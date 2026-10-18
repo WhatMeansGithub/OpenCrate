@@ -22,6 +22,28 @@ open-source; GPL-3.0 (required by `rbox`) is acceptable.
 5. Automatic backups of DJ app libraries before any write
 6. Audio file conversion via bundled FFmpeg, updating library paths afterwards
 
+Additions agreed after scaffolding: scheduled backups with restore, Engine DJ
+USB drives as sync targets, and (later) Rekordbox USB export via `rbox`.
+
+## Sync design (agreed)
+
+Sync = parse source → model → write target, through `backup` + `convert`.
+Options, modelled on Lexicon DJ's sync screen:
+
+- **Source / target:** Rekordbox (`master.db` or XML), Engine DJ local
+  library, Engine DJ USB drive (a drive's `Engine Library` folder).
+- **Scope:** full library, or selected playlists.
+- **Mode:** **Merge (default)** - add missing tracks, playlists and playlist
+  entries; never delete anything in the target. **Rewrite** - make the target's
+  playlists match the source exactly (explicit opt-in, with a warning).
+- **Cues:** hot cues only / memory cues only / both (Engine has no memory
+  cues, so they map into free hot cue slots); keep or drop duplicate cues.
+- **Engine options:** beatgrid lock handling, include album art.
+- **Backup is always on** (unlike Lexicon, not an option) - see safety rules.
+- **Preview before writing:** show what will be added/changed/removed and
+  write only after the user confirms.
+- Tracks are matched across apps by file path; MP3 cue offset applies (below).
+
 Out of scope for v1: other DJ apps (Serato, Traktor, VirtualDJ), streaming
 services, cloud sync, mobile.
 
