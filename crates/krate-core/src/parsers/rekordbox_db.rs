@@ -117,7 +117,7 @@ fn read_library(db: &mut MasterDb) -> Result<ParsedLibrary> {
     for view in &contents {
         let id = view.content.id.clone();
         let mut track = map_track(view);
-        track.beatgrid = read_beatgrid(db, &id);
+        (track.beatgrid, track.waveform) = read_analysis(db, &id);
         if let Some(cues) = cues_by_content.get(&id) {
             add_cues(&mut track, cues);
         }
@@ -174,6 +174,7 @@ fn map_track(view: &DjmdContentView) -> Track {
         cues: Vec::new(),
         loops: Vec::new(),
         beatgrid: Vec::new(),
+        waveform: Vec::new(),
     }
 }
 
@@ -243,20 +244,30 @@ fn add_cues(track: &mut Track, cues: &[DjmdCue]) {
     }
 }
 
-/// Read a track's beatgrid from its ANLZ `.DAT` file. Missing or
-/// unreadable analysis isn't an error - unanalysed tracks have no grid.
-fn read_beatgrid(db: &mut MasterDb, content_id: &str) -> Vec<BeatMarker> {
+/// Read a track's beatgrid and preview waveform from its ANLZ `.DAT`
+/// file. Missing or unreadable analysis isn't an error - unanalysed tracks
+/// have neither.
+fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u8>) {
     let Ok(Some(mut files)) = db.get_content_anlz_files(content_id) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    match files.dat.get_beat_grid() {
+    let grid = match files.dat.get_beat_grid() {
         Ok(Some(grid)) => beats_to_markers(
             grid.beats
                 .iter()
                 .map(|b| (b.time as f64, b.tempo as f64 / 100.0, b.beat_number)),
         ),
         _ => Vec::new(),
-    }
+    };
+    // PWAV: 400 columns, each a 5-bit height.
+    let waveform = match files.dat.get_waveform_preview() {
+        Ok(Some(preview)) => {
+            let heights: Vec<f32> = preview.data.iter().map(|c| c.height() as f32).collect();
+            crate::audio::waveform::preview_from(&heights)
+        }
+        _ => Vec::new(),
+    };
+    (grid, waveform)
 }
 
 /// ANLZ stores every single beat. The model only needs a marker where the

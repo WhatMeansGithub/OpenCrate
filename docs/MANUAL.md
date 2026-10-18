@@ -112,6 +112,9 @@ Tidy or restore), it re-reads any library that changed.
   all tracks.
 - The **search** box filters by title, artist, album, genre, label and comment.
 - Click a **column header** to sort.
+- A faint **waveform** behind each title shows the track's shape at a
+  glance (from Rekordbox's or Engine DJ's own analysis; tracks that haven't
+  been analysed show none).
 
 ---
 

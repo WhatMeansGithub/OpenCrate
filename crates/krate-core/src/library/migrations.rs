@@ -100,6 +100,11 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE sources ADD COLUMN fingerprint TEXT;",
     // 3: app settings
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    // 4: tiny overview waveform per track (audio::waveform::PREVIEW_LEN
+    // bytes); clearing the fingerprints re-imports database libraries once
+    // so existing tracks get theirs.
+    "ALTER TABLE tracks ADD COLUMN waveform BLOB;
+     UPDATE sources SET fingerprint = NULL;",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

@@ -115,6 +115,10 @@ pub struct Track {
     pub cues: Vec<Cue>,
     pub loops: Vec<Loop>,
     pub beatgrid: Vec<BeatMarker>,
+    /// Tiny overview waveform for the track list (`audio::waveform`); empty
+    /// when the DJ app hasn't analysed the track.
+    #[serde(default)]
+    pub waveform: Vec<u8>,
 }
 
 /// A node in a playlist tree: either a folder of further nodes or a

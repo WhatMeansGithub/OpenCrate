@@ -44,6 +44,8 @@ export interface TrackRow {
   bitrate_kbps: number | null;
   date_added: string | null;
   cue_count: number;
+  /** Tiny overview waveform (0-255 values), if the DJ app analysed it. */
+  waveform: number[] | null;
 }
 
 export type SortColumn =

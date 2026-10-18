@@ -2,6 +2,7 @@
   // Virtualised track list: only the rows in view (plus a small buffer) are
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
+  import MiniWave from "$lib/MiniWave.svelte";
   import {
     queryTracks,
     type SortColumn,
@@ -192,7 +193,15 @@
           {/if}
           {#if track}
             {#each columns as col (col.key)}
-              <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
+              {#if col.key === "title"}
+                <!-- The waveform sits faintly behind the title. -->
+                <span class="cell titled">
+                  {#if track.waveform}<MiniWave values={track.waveform} />{/if}
+                  <span class="label">{col.cell(track)}</span>
+                </span>
+              {:else}
+                <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
+              {/if}
             {/each}
           {/if}
         </div>
@@ -246,6 +255,12 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .titled {
+    position: relative;
+  }
+  .titled .label {
+    position: relative;
   }
   .right {
     text-align: right;

@@ -96,6 +96,7 @@ struct Row {
     beat_data: Option<Vec<u8>>,
     quick_cues: Option<Vec<u8>>,
     loops: Option<Vec<u8>>,
+    overview: Option<Vec<u8>>,
 }
 
 type Tracks = (Vec<(String, Track)>, HashMap<i64, usize>);
@@ -105,7 +106,7 @@ fn read_tracks(conn: &Connection, library_dir: &Path) -> Result<Tracks> {
         "SELECT t.id, t.path, t.title, t.artist, t.album, t.genre, t.label, t.remixer,
                 t.comment, t.fileType, t.length, t.bpmAnalyzed, t.bpm, t.key, t.year, t.rating,
                 t.bitrate, t.fileBytes, t.dateAdded,
-                p.trackData, p.beatData, p.quickCues, p.loops
+                p.trackData, p.beatData, p.quickCues, p.loops, p.overviewWaveFormData
          FROM Track t LEFT JOIN PerformanceData p ON p.trackId = t.id
          WHERE t.path IS NOT NULL AND t.path != ''
          ORDER BY t.id",
@@ -135,6 +136,7 @@ fn read_tracks(conn: &Connection, library_dir: &Path) -> Result<Tracks> {
             beat_data: r.get(20)?,
             quick_cues: r.get(21)?,
             loops: r.get(22)?,
+            overview: r.get(23)?,
         })
     })?;
 
@@ -189,7 +191,13 @@ fn map_track(row: Row, library_dir: &Path) -> Track {
     };
 
     // Performance data is best-effort: a corrupt blob loses that track's
-    // cues or grid, not the whole import.
+    // cues, grid or waveform, not the whole import.
+    track.waveform = row
+        .overview
+        .as_deref()
+        .and_then(|d| blobs::uncompress(d).ok())
+        .map(|d| crate::audio::waveform::preview_from_engine_overview(&d))
+        .unwrap_or_default();
     let sample_rate = row
         .track_data
         .as_deref()
