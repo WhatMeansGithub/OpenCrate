@@ -1,0 +1,31 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+
+# Node / SvelteKit
+node_modules/
+/build
+/.svelte-kit
+/package
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Rust (workspace target dir lives at the repo root)
+/target/
+src-tauri/target/
+src-tauri/gen/schemas
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Bundled FFmpeg binaries are downloaded per platform, not committed
+src-tauri/binaries/
+
+# Never commit real DJ libraries or Krate databases used while testing
+*.db
+*.db-shm
+*.db-wal
+/test-libraries/

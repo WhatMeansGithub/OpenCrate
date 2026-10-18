@@ -1,0 +1,23 @@
+//! Krate core: everything that isn't UI.
+//!
+//! Data flows like this:
+//!
+//! ```text
+//! DJ app library ──parsers──▶ model ──convert──▶ DJ app library
+//!                                │                  ▲
+//!                             library            backup (always runs first)
+//!                       (Krate's own SQLite)
+//! ```
+
+pub mod audio;
+pub mod backup;
+pub mod convert;
+pub mod error;
+pub mod library;
+pub mod model;
+pub mod parsers;
+
+pub use error::{Error, Result};
+
+/// Version of the core crate, handy for diagnostics and bug reports.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

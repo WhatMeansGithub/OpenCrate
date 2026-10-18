@@ -1,0 +1,104 @@
+# Krate
+
+Cross-platform (macOS + Windows) DJ library manager, similar to Lexicon DJ.
+Tauri v2 desktop app: Rust backend, SvelteKit (SPA mode) + TypeScript frontend,
+SQLite for Krate's own library database.
+
+**Priorities, in order:** never corrupt a user's library → low memory use → fast startup.
+
+The developer is an experienced Python programmer who is new to Rust. Explain
+non-obvious Rust (ownership, lifetimes, traits, error handling) briefly when
+introducing it, and prefer clear, idiomatic code over clever code.
+
+## Version 1 scope
+
+1. Import Rekordbox (XML first, later `master.db`) and Engine DJ libraries
+2. Unified UI to browse, search and manage playlists
+3. Track playback with waveform
+4. Convert playlists, cues, loops and beatgrids between Rekordbox and Engine DJ
+5. Automatic backups of DJ app libraries before any write
+6. Audio file conversion via bundled FFmpeg, updating library paths afterwards
+
+Out of scope for v1: other DJ apps (Serato, Traktor, VirtualDJ), streaming
+services, cloud sync, mobile.
+
+## Layout
+
+```
+Cargo.toml              Cargo workspace root (shared lockfile, target/, release profile)
+crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
+  src/model/            Unified, app-neutral types (Track, Playlist, Cue, Loop, BeatGrid)
+  src/library/          Krate's own SQLite DB + migrations
+  src/parsers/          Read-only readers: DJ app → model (rekordbox_xml, engine_dj)
+  src/convert/          Writers + mapping rules: model → DJ app
+  src/backup/           Backups of DJ app libraries
+  src/audio/            Waveform generation, FFmpeg conversion
+  src/error.rs          The crate's single Error enum + Result alias
+src-tauri/              Thin Tauri shell: window, IPC commands, bundling config
+  src/commands.rs       #[tauri::command] fns - call into krate-core, nothing more
+  tauri.conf.json       App/window/bundle config
+  capabilities/         Permissions granted to the webview (keep minimal)
+src/                    SvelteKit frontend
+  lib/api.ts            Typed wrappers for every IPC command (only place that calls invoke)
+  routes/               Pages
+```
+
+## Commands
+
+```sh
+npm run tauri dev          # run the app with hot reload (frontend + Rust)
+npm run tauri build        # release build + installer
+npm run check              # svelte-check / TypeScript
+cargo test --workspace     # Rust tests (core tests need no GUI)
+cargo clippy --workspace   # Rust lints - keep clean
+cargo fmt --all            # Rust formatting
+```
+
+## Library safety rules (non-negotiable)
+
+- Parsers open DJ app files **read-only** (SQLite: `SQLITE_OPEN_READ_ONLY`).
+- Before any write to a DJ app library, `backup` copies it into a timestamped
+  folder and verifies the copy. Writers take a proof-of-backup value as an
+  argument so skipping the backup is a compile error.
+- Write to a temp file in the same directory, fsync, then atomically rename.
+  For SQLite targets, use a transaction and run `PRAGMA integrity_check` after.
+- Refuse to write if the DJ app appears to be running (its DB is locked/in use).
+- Never delete a user's audio files. FFmpeg conversion writes a new file;
+  removal of originals is a separate, explicit user action.
+- Test against copies of real libraries kept in `test-libraries/` (git-ignored);
+  never against the user's live library.
+
+## Conventions
+
+**Rust**
+- Logic goes in `krate-core`; `src-tauri` only adapts it to IPC.
+- Return `krate_core::Result<T>`; use `?` to propagate. No `unwrap()`/`expect()`
+  outside tests and `main` startup.
+- Errors use `thiserror`; add a variant to `Error` rather than stringly-typed errors.
+- Unit tests sit in the same file (`#[cfg(test)] mod tests`); fixture-based
+  tests in `crates/krate-core/tests/`.
+- Model times are milliseconds (`f64`); app-specific units are converted at the
+  parser/writer boundary only.
+- Heavy work (parsing, waveforms, FFmpeg) runs off the main thread
+  (`tauri::async_runtime::spawn_blocking` or async commands) and reports progress
+  via Tauri events.
+- Use the `rbox` crate (Rust; the PyPI `rbox` is a binding of it) for Rekordbox.
+  Engine DJ is read/written directly with `rusqlite`.
+
+**Frontend**
+- Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript strict.
+- All backend calls go through `src/lib/api.ts`; IPC types mirror Rust structs.
+- Large track lists must be virtualised; never load the whole library into the DOM.
+
+**Startup / memory**
+- Do no work at startup that isn't needed for the first screen; load lazily.
+- Avoid adding dependencies (Rust or npm) without a reason; check binary size impact.
+
+**Git**
+- Small, focused commits with imperative messages ("Add Rekordbox XML parser").
+
+## Open decisions
+
+- Playback: HTML `<audio>` via Tauri's asset protocol vs. a Rust audio engine.
+- Set a real CSP in `tauri.conf.json` (currently `null`) once asset/media needs are known.
+- How the FFmpeg sidecar is fetched per platform at build time (and licence: prefer an LGPL build).
