@@ -25,6 +25,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::core_version,
             commands::import_rekordbox_xml,
+            commands::detect_rekordbox_db,
+            commands::import_rekordbox_db,
             commands::list_sources,
             commands::remove_source,
             commands::list_playlists,

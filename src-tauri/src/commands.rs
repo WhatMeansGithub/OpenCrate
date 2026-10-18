@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use krate_core::library::{ImportSummary, Library, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
-use krate_core::parsers::rekordbox_xml;
+use krate_core::parsers::{rekordbox_db, rekordbox_xml};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -65,6 +65,34 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
         Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed)?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// Where Rekordbox's own library lives on this computer, if anywhere.
+#[tauri::command]
+pub fn detect_rekordbox_db() -> Option<String> {
+    rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned())
+}
+
+/// Import (or re-import) Rekordbox's `master.db`. `path` defaults to the
+/// detected library. Reads a temporary snapshot; the original is only
+/// copied, never opened.
+#[tauri::command]
+pub async fn import_rekordbox_db(app: AppHandle, path: Option<String>) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let location = match path {
+            Some(p) => rekordbox_db::Location::from_db_path(&PathBuf::from(p)),
+            None => rekordbox_db::detect().ok_or_else(|| {
+                CommandError("No Rekordbox library found on this computer".into())
+            })?,
+        };
+        let parsed = rekordbox_db::parse(&location)?;
+        let path = location.db_path.to_string_lossy().into_owned();
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(SourceKind::RekordboxDb, &path, "Rekordbox", &parsed)?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?

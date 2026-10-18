@@ -59,7 +59,7 @@
     }
   });
 
-  const kindLabel = { rekordbox_xml: "Rekordbox XML", engine_dj: "Engine DJ" } as const;
+  const kindLabel = { rekordbox_xml: "Rekordbox XML", rekordbox_db: "Rekordbox", engine_dj: "Engine DJ" } as const;
 </script>
 
 <nav>

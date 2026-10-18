@@ -1,7 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { importRekordboxXml, listSources, removeSource, type Source } from "$lib/api";
+  import {
+    detectRekordboxDb,
+    importRekordboxDb,
+    importRekordboxXml,
+    listSources,
+    removeSource,
+    type ImportSummary,
+    type Source,
+  } from "$lib/api";
   import Sidebar from "$lib/Sidebar.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
 
@@ -13,6 +21,8 @@
   let busy = $state("");
   let notice = $state("");
   let error = $state("");
+  // Path of the local Rekordbox library, if one was found.
+  let rekordboxDb: string | null = $state(null);
 
   // Debounce: only search once the user pauses typing for 150 ms.
   $effect(() => {
@@ -31,21 +41,18 @@
 
   onMount(() => {
     refreshSources().catch((e) => (error = String(e)));
+    detectRekordboxDb()
+      .then((p) => (rekordboxDb = p))
+      .catch(() => {});
   });
 
-  async function importXml() {
+  // Shared by both import buttons: run the import, then select the result.
+  async function runImport(task: () => Promise<ImportSummary>) {
     error = "";
     notice = "";
-    const path = await open({
-      title: "Import Rekordbox XML",
-      multiple: false,
-      directory: false,
-      filters: [{ name: "Rekordbox XML", extensions: ["xml"] }],
-    });
-    if (typeof path !== "string") return;
     busy = "Importing…";
     try {
-      const summary = await importRekordboxXml(path);
+      const summary = await task();
       notice = `Imported ${summary.tracks.toLocaleString()} tracks and ${summary.playlists} playlists from ${summary.source.name}.`;
       await refreshSources();
       selectedSource = summary.source.id;
@@ -55,6 +62,19 @@
     } finally {
       busy = "";
     }
+  }
+
+  const importDb = () => runImport(() => importRekordboxDb());
+
+  async function importXml() {
+    const path = await open({
+      title: "Import Rekordbox XML",
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Rekordbox XML", extensions: ["xml"] }],
+    });
+    if (typeof path !== "string") return;
+    await runImport(() => importRekordboxXml(path));
   }
 
   async function remove(source: Source) {
@@ -83,9 +103,17 @@
       placeholder="Search title, artist, album, genre, label…"
       bind:value={searchInput}
     />
-    <button class="primary" onclick={importXml} disabled={busy !== ""}>
-      {busy || "Import Rekordbox XML…"}
-    </button>
+    <div class="actions">
+      {#if busy}
+        <span class="busy">{busy}</span>
+      {/if}
+      {#if rekordboxDb}
+        <button class="primary" onclick={importDb} disabled={busy !== ""} title={rekordboxDb}>
+          Import Rekordbox
+        </button>
+      {/if}
+      <button class="secondary" onclick={importXml} disabled={busy !== ""}>Import XML…</button>
+    </div>
   </header>
 
   {#if error || notice}
@@ -107,9 +135,22 @@
       {#if sources.length === 0}
         <div class="welcome">
           <h2>Welcome to Krate</h2>
-          <p>Import a Rekordbox XML export to get started.</p>
-          <p class="hint">In Rekordbox: File → Export Collection in xml format.</p>
-          <button class="primary" onclick={importXml} disabled={busy !== ""}>Import Rekordbox XML…</button>
+          {#if rekordboxDb}
+            <p>Found your Rekordbox library. Krate reads a copy of it and never changes the original.</p>
+            <p class="hint">{rekordboxDb}</p>
+            <div class="welcome-actions">
+              <button class="primary" onclick={importDb} disabled={busy !== ""}>
+                {busy || "Import Rekordbox library"}
+              </button>
+              <button class="secondary" onclick={importXml} disabled={busy !== ""}>Import XML instead…</button>
+            </div>
+          {:else}
+            <p>Import a Rekordbox XML export to get started.</p>
+            <p class="hint">In Rekordbox: File → Export Collection in xml format.</p>
+            <button class="primary" onclick={importXml} disabled={busy !== ""}>
+              {busy || "Import Rekordbox XML…"}
+            </button>
+          {/if}
         </div>
       {:else}
         <TrackTable sourceId={selectedSource} playlistId={selectedPlaylist} {search} />
@@ -172,8 +213,30 @@
     outline: none;
     border-color: var(--accent);
   }
-  .primary {
+  .actions {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .busy {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .secondary {
+    background: none;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 13px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .secondary:disabled {
+    opacity: 0.6;
+  }
+  .primary {
     background: var(--accent);
     color: white;
     border: none;
@@ -236,7 +299,10 @@
   .welcome .hint {
     font-size: 12px;
   }
-  .welcome .primary {
-    margin: 12px 0 0;
+  .welcome-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 12px;
   }
 </style>

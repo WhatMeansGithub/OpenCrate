@@ -1,0 +1,384 @@
+//! Rekordbox 6/7 library reader (`master.db` + `share/` ANLZ files), via `rbox`.
+//!
+//! **Safety:** `rbox` opens `master.db` read-write and sets SQLite pragmas
+//! on every connection, so it is never pointed at the user's real file.
+//! Instead we copy `master.db` (plus its `-wal` file, which holds recent
+//! changes not yet merged into the main file) into a private temporary
+//! folder and read that snapshot. The originals are only ever read by the
+//! copy. ANLZ analysis files are read in place; `rbox` opens them with
+//! `File::open`, which is read-only.
+//!
+//! What comes from where:
+//! - tracks, cues, loops, playlists: `master.db`
+//! - beatgrids: `ANLZ*.DAT` (PQTZ section)
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use rbox::enums::PlaylistType;
+use rbox::masterdb::models::{DjmdContentView, DjmdCue, DjmdPlaylist};
+use rbox::{MasterDb, RekordboxOptions};
+
+use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
+use crate::{Error, Result};
+
+/// Where Rekordbox keeps its library on this computer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Location {
+    pub db_path: PathBuf,
+    /// The `share` folder holding ANLZ analysis files.
+    pub analysis_root: PathBuf,
+}
+
+/// Find the local Rekordbox library from Rekordbox's own settings
+/// (`options.json`), or `None` if Rekordbox isn't set up here.
+pub fn detect() -> Option<Location> {
+    let options = RekordboxOptions::open().ok()?;
+    options.db_path.is_file().then_some(Location {
+        db_path: options.db_path,
+        analysis_root: options.analysis_root,
+    })
+}
+
+impl Location {
+    /// A `master.db` chosen by hand; its analysis files are assumed to be
+    /// in the `share` folder next to it, which is Rekordbox's default.
+    pub fn from_db_path(db_path: &Path) -> Self {
+        let dir = db_path.parent().unwrap_or(Path::new("."));
+        Location {
+            db_path: db_path.to_path_buf(),
+            analysis_root: dir.join("share"),
+        }
+    }
+}
+
+/// Read a Rekordbox library from a snapshot copy of its database.
+pub fn parse(location: &Location) -> Result<ParsedLibrary> {
+    if !location.db_path.is_file() {
+        return Err(Error::NotFound(location.db_path.clone()));
+    }
+    // `TempDir` deletes the folder when it goes out of scope (Rust's
+    // "Drop" - like a Python context manager, but automatic).
+    let snapshot_dir = tempfile::Builder::new()
+        .prefix("krate-rekordbox-")
+        .tempdir()?;
+    let snapshot = snapshot_dir.path().join("master.db");
+    std::fs::copy(&location.db_path, &snapshot)?;
+    let wal = sibling_with_suffix(&location.db_path, "-wal");
+    if wal.is_file() {
+        std::fs::copy(&wal, sibling_with_suffix(&snapshot, "-wal"))?;
+    }
+
+    let options = RekordboxOptions {
+        db_path: snapshot.clone(),
+        analysis_root: location.analysis_root.clone(),
+        settings_root: snapshot_dir.path().to_path_buf(),
+    };
+    let mut db = MasterDb::from_options(&options)?;
+    let parsed = read_library(&mut db);
+    // Close the database before the snapshot folder is deleted (Windows
+    // refuses to delete files that are still open).
+    drop(db);
+    drop(snapshot_dir);
+    parsed
+}
+
+fn sibling_with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_os_string();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+fn read_library(db: &mut MasterDb) -> Result<ParsedLibrary> {
+    let contents: Vec<DjmdContentView> = db
+        .get_contents_with_relations()?
+        .into_iter()
+        .filter(|c| c.content.rb_local_deleted == 0)
+        .collect();
+
+    // Group cues by track. `entry().or_default()` is "get or insert empty".
+    let mut cues_by_content: HashMap<String, Vec<DjmdCue>> = HashMap::new();
+    for cue in db.get_cues()? {
+        if cue.rb_local_deleted == 0 {
+            cues_by_content
+                .entry(cue.content_id.clone())
+                .or_default()
+                .push(cue);
+        }
+    }
+
+    let mut tracks = Vec::with_capacity(contents.len());
+    let mut index_by_id = HashMap::with_capacity(contents.len());
+    for view in &contents {
+        let id = view.content.id.clone();
+        let mut track = map_track(view);
+        track.beatgrid = read_beatgrid(db, &id);
+        if let Some(cues) = cues_by_content.get(&id) {
+            add_cues(&mut track, cues);
+        }
+        index_by_id.insert(id.clone(), tracks.len());
+        tracks.push((id, track));
+    }
+
+    let playlists = read_playlists(db, &index_by_id)?;
+    Ok(ParsedLibrary { tracks, playlists })
+}
+
+fn map_track(view: &DjmdContentView) -> Track {
+    let c = &view.content;
+    let name = |n: Option<&String>| n.cloned().unwrap_or_default();
+    Track {
+        title: c.title.clone().unwrap_or_default(),
+        artist: name(view.artist.as_ref().map(|a| &a.name)),
+        album: name(view.album.as_ref().map(|a| &a.name)),
+        genre: name(view.genre.as_ref().map(|g| &g.name)),
+        label: name(view.label.as_ref().map(|l| &l.name)),
+        remixer: name(view.remixer.as_ref().map(|r| &r.name)),
+        comment: c.commnt.clone().unwrap_or_default(),
+        location: c.folder_path.clone().unwrap_or_default(),
+        file_kind: file_kind(c.file_type).to_string(),
+        // Length is whole seconds.
+        duration_ms: c.length.filter(|l| *l > 0).map(|l| l as f64 * 1000.0),
+        // BPM is stored in hundredths: 12800 = 128.00.
+        bpm: c.bpm.filter(|b| *b > 0).map(|b| b as f64 / 100.0),
+        musical_key: view
+            .key
+            .as_ref()
+            .map(|k| k.name.clone())
+            .filter(|k| !k.is_empty()),
+        year: c.release_year.filter(|y| *y > 0),
+        // Already 0-5 in master.db (unlike the XML's 0-255).
+        rating: c
+            .rating
+            .and_then(|r| u8::try_from(r).ok())
+            .filter(|r| *r > 0),
+        play_count: c.dj_play_count.and_then(|p| u32::try_from(p).ok()),
+        bitrate_kbps: c
+            .bit_rate
+            .and_then(|b| u32::try_from(b).ok())
+            .filter(|b| *b > 0),
+        sample_rate_hz: c
+            .sample_rate
+            .and_then(|s| u32::try_from(s).ok())
+            .filter(|s| *s > 0),
+        file_size_bytes: c
+            .file_size
+            .and_then(|s| u64::try_from(s).ok())
+            .filter(|s| *s > 0),
+        date_added: c.stock_date.clone().filter(|d| !d.is_empty()),
+        cues: Vec::new(),
+        loops: Vec::new(),
+        beatgrid: Vec::new(),
+    }
+}
+
+/// Rekordbox's numeric file type, as the same labels the XML export uses.
+fn file_kind(file_type: i32) -> &'static str {
+    match file_type {
+        1 => "MP3 File",
+        4 => "M4A File",
+        5 => "FLAC File",
+        11 => "WAV File",
+        12 => "AIFF File",
+        _ => "",
+    }
+}
+
+/// `djmdCue.Kind` → hot cue slot. 0 is a memory cue; hot cues A-C are
+/// 1-3 and D-H are 5-9 (4 is skipped). Verified against the XML export of
+/// the same library.
+fn hot_cue_slot(kind: i32) -> Option<u8> {
+    match kind {
+        1..=3 => Some((kind - 1) as u8),
+        5..=9 => Some((kind - 2) as u8),
+        _ => None,
+    }
+}
+
+/// `djmdCue.ColorTableIndex` → the RGB Rekordbox writes for it in XML
+/// exports. Only indexes confirmed by comparing a real library's
+/// `master.db` with its XML export are listed; unknown ones get no colour
+/// rather than a guessed one. Extend this as more pairs are confirmed.
+fn cue_color(color_table_index: Option<i32>) -> Option<Rgb> {
+    let (r, g, b) = match color_table_index? {
+        8 => (69, 172, 219),
+        21 => (60, 235, 80),
+        22 => (40, 226, 20),
+        36 => (255, 140, 0),
+        43 => (255, 55, 111),
+        _ => return None,
+    };
+    Some(Rgb { r, g, b })
+}
+
+fn add_cues(track: &mut Track, cues: &[DjmdCue]) {
+    let mut cues: Vec<&DjmdCue> = cues.iter().collect();
+    cues.sort_by_key(|c| c.in_msec);
+    for c in cues {
+        let slot = hot_cue_slot(c.kind);
+        let name = c.comment.clone().unwrap_or_default();
+        let color = cue_color(c.color_table_index);
+        // A loop has an end point; plain cues store -1 there.
+        if c.out_msec > c.in_msec {
+            track.loops.push(Loop {
+                slot,
+                start_ms: c.in_msec as f64,
+                end_ms: c.out_msec as f64,
+                name,
+                color,
+            });
+        } else {
+            track.cues.push(Cue {
+                slot,
+                position_ms: c.in_msec as f64,
+                name,
+                color,
+            });
+        }
+    }
+}
+
+/// Read a track's beatgrid from its ANLZ `.DAT` file. Missing or
+/// unreadable analysis isn't an error - unanalysed tracks have no grid.
+fn read_beatgrid(db: &mut MasterDb, content_id: &str) -> Vec<BeatMarker> {
+    let Ok(Some(mut files)) = db.get_content_anlz_files(content_id) else {
+        return Vec::new();
+    };
+    match files.dat.get_beat_grid() {
+        Ok(Some(grid)) => beats_to_markers(
+            grid.beats
+                .iter()
+                .map(|b| (b.time as f64, b.tempo as f64 / 100.0, b.beat_number)),
+        ),
+        _ => Vec::new(),
+    }
+}
+
+/// ANLZ stores every single beat. The model only needs a marker where the
+/// grid starts and wherever the tempo changes, like the XML export.
+fn beats_to_markers(beats: impl Iterator<Item = (f64, f64, u16)>) -> Vec<BeatMarker> {
+    let mut markers: Vec<BeatMarker> = Vec::new();
+    for (position_ms, bpm, beat_number) in beats {
+        if markers.last().is_none_or(|m| (m.bpm - bpm).abs() > 0.001) {
+            markers.push(BeatMarker {
+                position_ms,
+                bpm,
+                beats_per_bar: 4,
+                beat_number: u8::try_from(beat_number).unwrap_or(1),
+            });
+        }
+    }
+    markers
+}
+
+fn read_playlists(
+    db: &mut MasterDb,
+    index_by_id: &HashMap<String, usize>,
+) -> Result<Vec<PlaylistNode>> {
+    let mut by_parent: HashMap<String, Vec<DjmdPlaylist>> = HashMap::new();
+    for p in db.get_playlists()? {
+        if p.rb_local_deleted == 0 {
+            by_parent.entry(p.parent_id.clone()).or_default().push(p);
+        }
+    }
+    for children in by_parent.values_mut() {
+        children.sort_by_key(|p| p.seq);
+    }
+    build_level(db, "root", &by_parent, index_by_id, 0)
+}
+
+fn build_level(
+    db: &mut MasterDb,
+    parent_id: &str,
+    by_parent: &HashMap<String, Vec<DjmdPlaylist>>,
+    index_by_id: &HashMap<String, usize>,
+    depth: usize,
+) -> Result<Vec<PlaylistNode>> {
+    // Guard against a corrupt parent chain looping forever.
+    if depth > 64 {
+        return Ok(Vec::new());
+    }
+    let mut nodes = Vec::new();
+    for p in by_parent
+        .get(parent_id)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let node = match p.attribute {
+            PlaylistType::Folder => PlaylistNode::Folder {
+                name: p.name.clone(),
+                children: build_level(db, &p.id, by_parent, index_by_id, depth + 1)?,
+            },
+            PlaylistType::SmartList => PlaylistNode::Playlist {
+                name: p.name.clone(),
+                // rbox evaluates the smart playlist's rules for us.
+                tracks: db
+                    .get_playlist_contents(&p.id)?
+                    .iter()
+                    .filter_map(|c| index_by_id.get(&c.id).copied())
+                    .collect(),
+            },
+            _ => {
+                let mut songs = db.get_playlist_songs(&p.id)?;
+                songs.sort_by_key(|s| s.track_no);
+                PlaylistNode::Playlist {
+                    name: p.name.clone(),
+                    tracks: songs
+                        .iter()
+                        .filter(|s| s.rb_local_deleted == 0)
+                        .filter_map(|s| index_by_id.get(&s.content_id).copied())
+                        .collect(),
+                }
+            }
+        };
+        nodes.push(node);
+    }
+    Ok(nodes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hot_cue_kinds_skip_four() {
+        let slots: Vec<_> = (0..=9).map(hot_cue_slot).collect();
+        assert_eq!(
+            slots,
+            [
+                None,
+                Some(0),
+                Some(1),
+                Some(2),
+                None,
+                Some(3),
+                Some(4),
+                Some(5),
+                Some(6),
+                Some(7)
+            ]
+        );
+    }
+
+    #[test]
+    fn beats_collapse_to_tempo_changes() {
+        let beats = [
+            (100.0, 128.0, 1),
+            (568.75, 128.0, 2),
+            (1037.5, 128.0, 3),
+            (1500.0, 130.0, 4),
+            (1961.5, 130.0, 1),
+        ];
+        let markers = beats_to_markers(beats.into_iter());
+        assert_eq!(markers.len(), 2);
+        assert_eq!((markers[0].position_ms, markers[0].bpm), (100.0, 128.0));
+        assert_eq!(
+            (
+                markers[1].position_ms,
+                markers[1].bpm,
+                markers[1].beat_number
+            ),
+            (1500.0, 130.0, 4)
+        );
+    }
+}

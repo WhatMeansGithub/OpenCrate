@@ -20,6 +20,9 @@ pub enum Error {
     #[error("XML error: {0}")]
     Xml(#[from] quick_xml::Error),
 
+    #[error("Rekordbox database error: {0}")]
+    Rekordbox(#[from] rbox::Error),
+
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 

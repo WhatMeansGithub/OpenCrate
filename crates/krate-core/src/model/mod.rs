@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     RekordboxXml,
+    RekordboxDb,
     EngineDj,
 }
 
@@ -24,6 +25,7 @@ impl SourceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             SourceKind::RekordboxXml => "rekordbox_xml",
+            SourceKind::RekordboxDb => "rekordbox_db",
             SourceKind::EngineDj => "engine_dj",
         }
     }
@@ -31,6 +33,7 @@ impl SourceKind {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "rekordbox_xml" => Some(SourceKind::RekordboxXml),
+            "rekordbox_db" => Some(SourceKind::RekordboxDb),
             "engine_dj" => Some(SourceKind::EngineDj),
             _ => None,
         }

@@ -4,7 +4,7 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "engine_dj";
+export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj";
 
 export interface Source {
   id: number;
@@ -84,6 +84,12 @@ export const coreVersion = () => invoke<string>("core_version");
 
 export const importRekordboxXml = (path: string) =>
   invoke<ImportSummary>("import_rekordbox_xml", { path });
+
+export const detectRekordboxDb = () => invoke<string | null>("detect_rekordbox_db");
+
+/** Omit `path` to import the detected local Rekordbox library. */
+export const importRekordboxDb = (path?: string) =>
+  invoke<ImportSummary>("import_rekordbox_db", { path: path ?? null });
 
 export const listSources = () => invoke<Source[]>("list_sources");
 
