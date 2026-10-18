@@ -20,6 +20,7 @@ pub mod health;
 pub mod library;
 pub mod model;
 pub mod parsers;
+pub mod usb;
 pub mod util;
 
 pub use error::{Error, Result};

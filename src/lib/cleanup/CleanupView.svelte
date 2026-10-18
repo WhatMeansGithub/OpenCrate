@@ -20,6 +20,7 @@
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
+  import UsbCheck from "./UsbCheck.svelte";
   import ValueCleanup from "./ValueCleanup.svelte";
 
   interface Props {
@@ -29,7 +30,7 @@
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files";
+  type Tab = "health" | "genres" | "artists" | "files" | "usb";
   let tab: Tab = $state("health");
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
@@ -145,12 +146,13 @@
 
 <div class="cleanup">
   <header>
-    <div class="picker"><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
+    <div class="picker" class:hidden={tab === "usb"}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
     <nav class="tabs">
       <button class:on={tab === "health"} onclick={() => (tab = "health")}>Health</button>
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
+      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
   </header>
 
@@ -189,7 +191,7 @@
     </div>
   {/if}
 
-  {#if pending.length > 0 && !result}
+  {#if pending.length > 0 && !result && tab !== "usb"}
     <div class="status warnbg">
       <div>
         <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
@@ -226,11 +228,14 @@
   {/if}
 
   <div class="body" class:split={tab === "health" && source !== null}>
-    {#if onExternalDrive}
+    {#if tab === "usb"}
+      <UsbCheck />
+    {:else if onExternalDrive}
       <div class="banner warn">
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
         directly would make the stick disagree with its own export database, and the next export would overwrite the
-        fixes anyway. Tidy the library on this computer, then re-export or sync the stick.
+        fixes anyway. Tidy the library on this computer, then re-export or sync the stick. To check the stick itself, use
+        <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.
       </div>
     {:else if !source}
       <p class="muted">Choose a library above.</p>
@@ -265,6 +270,9 @@
   .picker {
     width: 460px;
     flex: none;
+  }
+  .picker.hidden {
+    visibility: hidden;
   }
   .tabs {
     display: flex;

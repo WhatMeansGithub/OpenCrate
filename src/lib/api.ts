@@ -368,3 +368,45 @@ export const undoChangeSet = (dir: string) => invoke<Undone>("undo_change_set", 
 
 /** Changes in a change set that were actually written. */
 export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);
+
+// ---------------------------------------------------------------------------
+// USB sticks
+// ---------------------------------------------------------------------------
+
+export interface Stick {
+  root: string;
+  name: string;
+  rekordbox: boolean;
+  engine: boolean;
+}
+
+export type JunkKind = "apple_double" | "ds_store" | "export_lock";
+
+export interface ExportCheck {
+  tracks: number;
+  playlists: number;
+  error: string | null;
+  health: HealthReport | null;
+}
+
+export interface UsbReport {
+  root: string;
+  name: string;
+  filesystem: string | null;
+  filesystem_note: string | null;
+  rekordbox: ExportCheck | null;
+  rekordbox_has_pdb: boolean;
+  engine: ExportCheck | null;
+  junk: Partial<Record<JunkKind, { files: number; bytes: number }>>;
+}
+
+export interface Removed {
+  files: number;
+  bytes: number;
+  failed: [string, string][];
+}
+
+export const usbSticks = () => invoke<Stick[]>("usb_sticks");
+/** Read-only check of a stick. Emits `usb-progress` ({stage, done, total}). */
+export const usbCheck = (root: string) => invoke<UsbReport>("usb_check", { root });
+export const usbRemoveJunk = (root: string, kinds: JunkKind[]) => invoke<Removed>("usb_remove_junk", { root, kinds });

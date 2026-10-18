@@ -1,0 +1,137 @@
+//! Reader for a Rekordbox USB export (`PIONEER/rekordbox/exportLibrary.db`,
+//! the "OneLibrary" / Device Library Plus database) → model. Read-only.
+//!
+//! Like `master.db`, `rbox` opens the database read-write, so we read a
+//! snapshot copy in a temp folder and never touch the stick's file.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use rbox::enums::PlaylistType;
+use rbox::one_library::{OneLibrary, Playlist};
+
+use crate::model::{ParsedLibrary, PlaylistNode, Track};
+use crate::{Error, Result};
+
+/// Where a stick keeps its Rekordbox export database.
+pub fn database_path(stick_root: &Path) -> PathBuf {
+    stick_root.join("PIONEER/rekordbox/exportLibrary.db")
+}
+
+/// Read the export on the stick mounted at `stick_root`. Track locations
+/// are absolute paths on the stick. Tracks are in export (id) order, which
+/// is the order players import them in.
+pub fn parse(stick_root: &Path) -> Result<ParsedLibrary> {
+    let db_path = database_path(stick_root);
+    if !db_path.is_file() {
+        return Err(Error::NotFound(db_path));
+    }
+    let snapshot_dir = tempfile::Builder::new()
+        .prefix("krate-rekordbox-usb-")
+        .tempdir()?;
+    let snapshot = snapshot_dir.path().join("exportLibrary.db");
+    std::fs::copy(&db_path, &snapshot)?;
+    let db = OneLibrary::new(&snapshot)?;
+    let parsed = read_library(&db, stick_root);
+    // Close the database before the snapshot folder is deleted.
+    drop(db);
+    drop(snapshot_dir);
+    parsed
+}
+
+fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
+    let mut contents = db.get_contents_with_relations()?;
+    contents.sort_by_key(|v| v.content.id);
+
+    let mut tracks = Vec::with_capacity(contents.len());
+    let mut index_by_id = HashMap::with_capacity(contents.len());
+    for view in &contents {
+        let c = &view.content;
+        let name = |n: Option<&String>| n.cloned().unwrap_or_default();
+        let track = Track {
+            title: c.title.clone().unwrap_or_default(),
+            artist: name(view.artist.as_ref().map(|a| &a.name)),
+            album: name(view.album.as_ref().map(|a| &a.name)),
+            genre: name(view.genre.as_ref().map(|g| &g.name)),
+            label: name(view.label.as_ref().map(|l| &l.name)),
+            remixer: name(view.remixer.as_ref().map(|r| &r.name)),
+            comment: c.dj_comment.clone().unwrap_or_default(),
+            location: stick_root
+                .join(c.path.trim_start_matches('/'))
+                .to_string_lossy()
+                .into_owned(),
+            // Whole seconds, like master.db.
+            duration_ms: c.length.filter(|l| *l > 0).map(|l| l as f64 * 1000.0),
+            bpm: c.bpmx100.filter(|b| *b > 0).map(|b| b as f64 / 100.0),
+            bitrate_kbps: c
+                .bitrate
+                .and_then(|b| u32::try_from(b).ok())
+                .filter(|b| *b > 0),
+            sample_rate_hz: c
+                .sampling_rate
+                .and_then(|s| u32::try_from(s).ok())
+                .filter(|s| *s > 0),
+            file_size_bytes: c
+                .file_size
+                .and_then(|s| u64::try_from(s).ok())
+                .filter(|s| *s > 0),
+            ..Track::default()
+        };
+        index_by_id.insert(c.id, tracks.len());
+        tracks.push((c.id.to_string(), track));
+    }
+
+    // Build the playlist tree: children grouped by parent, in `seq` order.
+    let lists = db.get_playlists()?;
+    let ids: std::collections::HashSet<i32> = lists.iter().map(|p| p.id).collect();
+    let mut children: HashMap<i32, Vec<&Playlist>> = HashMap::new();
+    let mut top = Vec::new();
+    for p in &lists {
+        if ids.contains(&p.parent_id) {
+            children.entry(p.parent_id).or_default().push(p);
+        } else {
+            top.push(p);
+        }
+    }
+    for list in children.values_mut() {
+        list.sort_by_key(|p| p.seq);
+    }
+    top.sort_by_key(|p| p.seq);
+
+    // A nested fn can't capture local variables (unlike a closure), so the
+    // lookups are passed in explicitly.
+    fn build(
+        db: &OneLibrary,
+        nodes: &[&Playlist],
+        children: &HashMap<i32, Vec<&Playlist>>,
+        index_by_id: &HashMap<i32, usize>,
+    ) -> Result<Vec<PlaylistNode>> {
+        let mut out = Vec::new();
+        for p in nodes {
+            match p.attribute {
+                PlaylistType::Folder => out.push(PlaylistNode::Folder {
+                    name: p.name.clone(),
+                    children: build(
+                        db,
+                        children.get(&p.id).map(Vec::as_slice).unwrap_or(&[]),
+                        children,
+                        index_by_id,
+                    )?,
+                }),
+                PlaylistType::List => out.push(PlaylistNode::Playlist {
+                    name: p.name.clone(),
+                    tracks: db
+                        .get_playlist_contents(p.id)?
+                        .iter()
+                        .filter_map(|c| index_by_id.get(&c.id).copied())
+                        .collect(),
+                }),
+                // Smart lists are rules, not stored track lists.
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+    let playlists = build(db, &top, &children, &index_by_id)?;
+    Ok(ParsedLibrary { tracks, playlists })
+}
