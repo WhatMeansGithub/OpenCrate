@@ -33,7 +33,9 @@ pub enum Target {
 
 impl Target {
     /// The files that make up the library's database, relative to
-    /// [`Target::root`]. Includes SQLite side files if present.
+    /// [`Target::root`]. Includes SQLite side files (`-wal`, `-journal`)
+    /// when they have content; empty ones hold nothing to replay, so they
+    /// aren't part of the library's state.
     fn files(&self) -> Result<Vec<PathBuf>> {
         let mut files = Vec::new();
         match self {
@@ -63,6 +65,12 @@ impl Target {
                 }
             }
         }
+        let root = self.root();
+        files.retain(|rel| {
+            let name = rel.to_string_lossy();
+            let side_file = name.ends_with("-wal") || name.ends_with("-journal");
+            !side_file || fs::metadata(root.join(rel)).is_ok_and(|m| m.len() > 0)
+        });
         files.sort();
         if files.is_empty() {
             return Err(Error::NotFound(self.root()));
@@ -480,6 +488,8 @@ mod tests {
             .unwrap();
         drop(conn);
         fs::write(db_dir.join("notes.txt"), "not a database").unwrap();
+        // Engine leaves empty rollback journals around; they aren't state.
+        fs::write(db_dir.join("m.db-journal"), "").unwrap();
         Target::EngineDj {
             library_dir: dir.join("Engine Library"),
         }
@@ -501,6 +511,10 @@ mod tests {
         assert!(
             !proof.dir().join("Database2/notes.txt").exists(),
             "only db files"
+        );
+        assert!(
+            !proof.dir().join("Database2/m.db-journal").exists(),
+            "empty journal skipped"
         );
 
         let all = list(&root).unwrap();
