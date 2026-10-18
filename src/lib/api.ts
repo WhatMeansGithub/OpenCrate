@@ -261,6 +261,8 @@ export interface FieldChange {
   field: Field;
   before: string;
   after: string;
+  /** Fix kinds that contributed to this change (empty for renames). */
+  by: string[];
 }
 
 export interface TrackFix {

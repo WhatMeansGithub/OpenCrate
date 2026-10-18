@@ -51,8 +51,15 @@
     selected = next;
   }
 
+  // Only the changes shown here; selections hidden by a filter are kept.
   function setAll(on: boolean) {
-    selected = on ? new Set(fixes.flatMap((f) => f.changes.map((c) => key(f.location, c.field)))) : new Set();
+    const next = new Set(selected);
+    for (const f of fixes)
+      for (const c of f.changes) {
+        if (on) next.add(key(f.location, c.field));
+        else next.delete(key(f.location, c.field));
+      }
+    selected = next;
   }
 
   // Rendering thousands of rows at once is slow; show in pages.

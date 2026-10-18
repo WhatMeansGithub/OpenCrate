@@ -1,6 +1,7 @@
 <script lang="ts">
   // Health: tick the fixes you want, scan once, review the combined result,
-  // choose which changes to keep.
+  // choose which changes to keep. After a scan, click a fix to show only
+  // its changes. Both columns scroll independently.
   import { cleanupScan, type Fix, type SourceSpec, type TrackFix } from "$lib/api";
   import ChangePreview from "./ChangePreview.svelte";
 
@@ -50,18 +51,53 @@
   let loading = $state(false);
   let error = $state("");
   let applying = $state(false);
+  /** Show only changes made by this fix (after a scan). */
+  let filterFix: Fix["kind"] | null = $state(null);
+  let search = $state("");
 
   // Changing the library or the chosen fixes invalidates the scan.
   $effect(() => {
     void [source, enabled, allSpaceChars];
     fixes = null;
+    filterFix = null;
   });
+
+  // How many changes each fix contributed to.
+  const perFix = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const f of fixes ?? []) for (const c of f.changes) for (const k of c.by) counts.set(k, (counts.get(k) ?? 0) + 1);
+    return counts;
+  });
+
+  // The fix list filtered by the chosen fix and the search text.
+  const shown = $derived.by(() => {
+    if (!fixes) return [];
+    const q = search.trim().toLowerCase();
+    const out: TrackFix[] = [];
+    for (const f of fixes) {
+      const changes = f.changes.filter(
+        (c) =>
+          (!filterFix || c.by.includes(filterFix)) &&
+          (!q || f.display.toLowerCase().includes(q) || c.before.toLowerCase().includes(q) || c.after.toLowerCase().includes(q)),
+      );
+      if (changes.length) out.push({ ...f, changes });
+    }
+    return out;
+  });
+  const shownChanges = $derived(shown.reduce((n, f) => n + f.changes.length, 0));
 
   function toggleFix(id: Fix["kind"]) {
     const next = new Set(enabled);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     enabled = next;
+  }
+
+  /** Clicking a fix's name: filter the results to it after a scan,
+   *  otherwise just toggle it. */
+  function clickFix(id: Fix["kind"]) {
+    if (fixes && enabled.has(id)) filterFix = filterFix === id ? null : id;
+    else toggleFix(id);
   }
 
   function toggleChar(c: string) {
@@ -80,6 +116,7 @@
   async function scan() {
     loading = true;
     error = "";
+    filterFix = null;
     try {
       fixes = await cleanupScan(source, chosenFixes());
       selected = new Set(fixes.flatMap((f) => f.changes.map((c) => `${f.location}\u0000${c.field}`)));
@@ -109,16 +146,25 @@
       <button class="link" onclick={() => (enabled = new Set(fixList.map((f) => f.id)))}>All</button>
       <button class="link" onclick={() => (enabled = new Set())}>None</button>
     </div>
+    {#if fixes}
+      <p class="hint">Click a fix to show only its changes.</p>
+    {/if}
     <ul>
       {#each fixList as info (info.id)}
-        <li>
-          <label class="fix">
-            <input type="checkbox" checked={enabled.has(info.id)} onchange={() => toggleFix(info.id)} />
-            <span>
-              <span class="title">{info.title}</span>
+        {@const count = perFix.get(info.id) ?? 0}
+        <li class:filtered={filterFix === info.id} class:off={!enabled.has(info.id)}>
+          <div class="fix">
+            <input type="checkbox" checked={enabled.has(info.id)} onchange={() => toggleFix(info.id)} aria-label="Use {info.title}" />
+            <button class="fix-body" onclick={() => clickFix(info.id)}>
+              <span class="title-row">
+                <span class="title">{info.title}</span>
+                {#if fixes && enabled.has(info.id)}
+                  <span class="badge" class:zero={count === 0}>{count}</span>
+                {/if}
+              </span>
               <span class="desc">{info.description}</span>
-            </span>
-          </label>
+            </button>
+          </div>
           {#if info.id === "replace_with_space" && enabled.has(info.id)}
             <div class="chars">
               {#each commonChars as [c, name] (c)}
@@ -130,9 +176,11 @@
         </li>
       {/each}
     </ul>
-    <button class="primary scan" onclick={scan} disabled={enabled.size === 0 || loading}>
-      {loading ? "Scanning…" : `Scan with ${enabled.size} fix${enabled.size === 1 ? "" : "es"}`}
-    </button>
+    <div class="scan-wrap">
+      <button class="primary scan" onclick={scan} disabled={enabled.size === 0 || loading}>
+        {loading ? "Scanning…" : `Scan with ${enabled.size} fix${enabled.size === 1 ? "" : "es"}`}
+      </button>
+    </div>
   </section>
 
   <section class="results">
@@ -144,28 +192,53 @@
       <p class="banner ok">All good: none of the selected fixes are needed.</p>
     {:else}
       <div class="applybar">
-        <span>{fixes.length} tracks · {selected.size} changes selected</span>
+        <div class="filters">
+          <input class="search" type="search" placeholder="Search tracks and values…" bind:value={search} />
+          {#if filterFix}
+            <button class="pill" onclick={() => (filterFix = null)}>
+              {fixList.find((f) => f.id === filterFix)?.title} ✕
+            </button>
+          {/if}
+          <span class="muted">
+            {#if filterFix || search.trim()}
+              showing {shownChanges.toLocaleString()} of
+            {/if}
+            {fixes.reduce((n, f) => n + f.changes.length, 0).toLocaleString()} changes · {selected.size.toLocaleString()} selected
+          </span>
+        </div>
         <button class="primary" disabled={selected.size === 0 || applying || applyDisabled !== null} title={applyDisabled ?? ""} onclick={apply}>
           {applying ? "Applying…" : applyLabel}
         </button>
       </div>
       {#if applyDisabled}<p class="hint">{applyDisabled}</p>{/if}
-      <ChangePreview {fixes} bind:selected />
+      {#if shown.length === 0}
+        <p class="muted">No changes match the filter.</p>
+      {:else}
+        <ChangePreview fixes={shown} bind:selected />
+      {/if}
     {/if}
   </section>
 </div>
 
 <style>
+  /* Two columns that scroll independently and fill the available height. */
   .layout {
     display: grid;
     grid-template-columns: minmax(300px, 380px) 1fr;
     gap: 20px;
-    align-items: start;
+    height: 100%;
+    min-height: 0;
     font-size: 13px;
   }
+  .list,
+  .results {
+    overflow-y: auto;
+    min-height: 0;
+    padding-right: 6px;
+  }
   .list {
-    position: sticky;
-    top: 0;
+    display: flex;
+    flex-direction: column;
   }
   .list-head {
     display: flex;
@@ -187,17 +260,53 @@
   }
   li {
     border-bottom: 1px solid var(--border);
-    padding: 7px 0;
+    padding: 6px 4px;
+    border-radius: 6px;
+  }
+  li.filtered {
+    background: var(--accent-bg);
+  }
+  li.off .title {
+    color: var(--muted);
   }
   .fix {
     display: grid;
     grid-template-columns: 20px 1fr;
     gap: 6px;
+    align-items: start;
+  }
+  .fix input {
+    margin-top: 3px;
+  }
+  .fix-body {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
   }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
   .title {
-    display: block;
     font-weight: 600;
+  }
+  .badge {
+    margin-left: auto;
+    background: var(--accent);
+    color: white;
+    border-radius: 9px;
+    padding: 0 7px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .badge.zero {
+    background: var(--border);
+    color: var(--muted);
   }
   .desc {
     display: block;
@@ -245,6 +354,14 @@
     font-size: 12px;
     cursor: pointer;
   }
+  /* Keep the scan button visible at the bottom of the left column. */
+  .scan-wrap {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+    padding: 8px 0 2px;
+    margin-top: auto;
+  }
   .scan {
     width: 100%;
   }
@@ -256,6 +373,7 @@
     padding: 8px 14px;
     font: inherit;
     cursor: pointer;
+    flex: none;
   }
   .primary:disabled {
     opacity: 0.5;
@@ -265,6 +383,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     padding: 8px 12px;
     background: var(--panel);
     border: 1px solid var(--border);
@@ -274,12 +393,39 @@
     top: 0;
     z-index: 1;
   }
+  .filters {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .search {
+    width: 240px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 9px;
+    font: inherit;
+  }
+  .pill {
+    background: var(--accent-bg);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    border-radius: 12px;
+    padding: 2px 10px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
   .muted,
   .hint {
     color: var(--muted);
   }
   .hint {
     font-size: 12px;
+    margin: 0 0 6px;
   }
   .banner {
     padding: 8px 12px;

@@ -4,7 +4,7 @@
 
 pub mod text;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -71,6 +71,10 @@ pub struct FieldChange {
     pub field: Field,
     pub before: String,
     pub after: String,
+    /// Which fixes contributed to this change (their `kind` names, e.g.
+    /// "fix_casing"), so the UI can filter by fix. Empty for renames.
+    #[serde(default)]
+    pub by: Vec<String>,
 }
 
 /// All proposed changes for one track.
@@ -98,8 +102,12 @@ pub fn scan_all(fixes: &[Fix], library: &ParsedLibrary) -> Vec<TrackFix> {
     let mut out = Vec::new();
     for (_, original) in &library.tracks {
         let mut working = original.clone();
+        let mut by: HashMap<Field, Vec<String>> = HashMap::new();
         for fix in &ordered {
             for change in fix_track(fix, &working) {
+                by.entry(change.field)
+                    .or_default()
+                    .push(fix.kind_name().to_string());
                 set_field(&mut working, change.field, change.after);
             }
         }
@@ -110,6 +118,7 @@ pub fn scan_all(fixes: &[Fix], library: &ParsedLibrary) -> Vec<TrackFix> {
                 field,
                 before: field.get(original).to_string(),
                 after: field.get(&working).to_string(),
+                by: by.remove(&field).unwrap_or_default(),
             })
             .collect();
         if !changes.is_empty() {
@@ -122,6 +131,25 @@ pub fn scan_all(fixes: &[Fix], library: &ParsedLibrary) -> Vec<TrackFix> {
     }
     out.sort_by_key(|f| f.display.to_lowercase());
     out
+}
+
+impl Fix {
+    /// The fix's `kind` as serialised (matches the UI's ids).
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Fix::FixCasing => "fix_casing",
+            Fix::ReplaceWithSpace { .. } => "replace_with_space",
+            Fix::FixEncoded => "fix_encoded",
+            Fix::ExtractArtist => "extract_artist",
+            Fix::ExtractRemixer => "extract_remixer",
+            Fix::RemoveGarbage => "remove_garbage",
+            Fix::RemovePromo => "remove_promo",
+            Fix::RemoveNumberPrefix => "remove_number_prefix",
+            Fix::RemoveUrls => "remove_urls",
+            Fix::AddMixParentheses => "add_mix_parentheses",
+            Fix::TidySpacing => "tidy_spacing",
+        }
+    }
 }
 
 /// Position of a fix in the combined run: repair text first, then remove
@@ -164,6 +192,7 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
                 field,
                 before: before.to_string(),
                 after,
+                by: Vec::new(),
             });
         }
     };
@@ -259,6 +288,7 @@ pub fn rename(field: Field, from: &[String], to: &str, library: &ParsedLibrary) 
                     field,
                     before: field.get(t).to_string(),
                     after: to.to_string(),
+                    by: Vec::new(),
                 }],
             });
         }
@@ -319,12 +349,14 @@ mod tests {
                 FieldChange {
                     field: Field::Title,
                     before: "Caniche - Moaning Slow".into(),
-                    after: "Moaning Slow".into()
+                    after: "Moaning Slow".into(),
+                    by: vec!["extract_artist".into()]
                 },
                 FieldChange {
                     field: Field::Artist,
                     before: "".into(),
-                    after: "Caniche".into()
+                    after: "Caniche".into(),
+                    by: vec!["extract_artist".into()]
                 },
             ]
         );

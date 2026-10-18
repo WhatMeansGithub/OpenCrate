@@ -52,7 +52,7 @@
     </nav>
   </header>
 
-  <div class="body">
+  <div class="body" class:split={tab === "health" && source !== null}>
     {#if onExternalDrive}
       <div class="banner warn">
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
@@ -116,8 +116,19 @@
   }
   .body {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 16px 20px;
+  }
+  /* Health manages its own two scrolling columns. */
+  .body.split {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .body.split > :global(*) {
+    flex: 1;
+    min-height: 0;
   }
   .muted {
     color: var(--muted);
