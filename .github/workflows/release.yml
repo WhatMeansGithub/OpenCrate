@@ -1,0 +1,98 @@
+# Builds Krate for macOS (Apple Silicon + Intel .dmg) and Windows (.exe
+# installer).
+#
+# - Pushing a tag like `v0.2.0-alpha` builds all three and publishes them as
+#   a release in the PUBLIC downloads repo (no source code there), so
+#   friends can download without access to this private repo.
+# - "Run workflow" on the Actions tab makes a test build: the installers are
+#   attached to the run as artifacts, nothing is published.
+#
+# Setup (once): create the public repo below with at least one commit, and
+# add a fine-grained token with "Contents: read and write" on that repo as
+# the secret RELEASES_TOKEN in this repo.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  RELEASES_OWNER: WhatMeansGithub
+  RELEASES_REPO: krate-releases
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles dmg
+          - name: macOS (Intel)
+            runner: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --bundles dmg
+          - name: Windows
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --bundles nsis
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # rbox builds SQLCipher with a vendored OpenSSL; on Windows that
+      # needs NASM (Perl is preinstalled on the runner).
+      - if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@v1
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        id: tauri
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        with:
+          args: ${{ matrix.args }}
+          # Only tag pushes publish; manual runs just build.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Krate ${{ github.ref_name }}
+          owner: ${{ env.RELEASES_OWNER }}
+          repo: ${{ env.RELEASES_REPO }}
+          releaseCommitish: main
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          releaseBody: |
+            **Download:** `Krate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer), `Krate_…_x64.dmg` for Intel Macs, `Krate_…_x64-setup.exe` for Windows.
+
+            These builds aren't signed yet, so the first launch needs one extra step:
+            - **macOS:** open the .dmg and drag Krate to Applications. If macOS says it can't be opened, go to System Settings → Privacy & Security and click **Open Anyway** (or right-click Krate → Open).
+            - **Windows:** if SmartScreen warns, click **More info → Run anyway**.
+
+            Krate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
+
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Krate-${{ matrix.target }}
+          path: |
+            target/**/bundle/dmg/*.dmg
+            target/**/bundle/nsis/*.exe
+          if-no-files-found: error
