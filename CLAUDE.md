@@ -29,6 +29,27 @@ other gear (e.g. a Denon player's direct Rekordbox USB import dies silently at
 one track on an HFS+ stick) - bad characters, Unicode normalisation, path
 lengths, missing/corrupt files, oversized artwork, unsupported formats.
 
+## Cleanup design (agreed)
+
+Modelled on Lexicon DJ's Cleanup: **Smart Fixes** (fix casing, replace
+characters with space, fix encoded characters, extract artist / remixer from
+title, remove garbage (mojibake), promotional text, number prefixes, URLs, add
+mix parentheses, tidy spacing), **Genre Cleanup** and **Artist Cleanup**
+(values with counts; rename/merge/remove), plus **Health** (file-level checks:
+missing/empty/changed files, NFC/NFD path mismatches, `._` AppleDouble files,
+duplicates, unusual formats, oversized/odd artwork). Every fix previews first.
+
+- Applying writes **audio file tags** (via a tag library; audio data is never
+  re-encoded) **and Engine DJ's database** (with its verified backup).
+  Rekordbox picks changes up via its own "Reload Tag".
+- Before changing an audio file, back up its **tags + artwork** (default) or the
+  **whole file** (setting), so every change can be undone.
+- Online lookup: AcoustID (audio fingerprint) + MusicBrainz + Cover Art
+  Archive, Discogs (user token), iTunes Search for artwork. Respect rate limits
+  (MusicBrainz 1 req/s, proper User-Agent). No Beatport scraping, no Spotify.
+- Artwork: download/apply, and separately shrink embedded artwork to a small
+  baseline JPEG for players.
+
 ## Sync design (agreed)
 
 Sync = parse source → model → write target, through `backup` + `convert`.
