@@ -35,6 +35,18 @@
     ],
     "macOS": {
       "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyQkU3Q0I2NjY5Mjg0QkEKUldTNmhKSm10bnkrWXQ0T2hVSldwZVp4WlRnaVpibnVXQnVGS2NmdnJkcmlkTU1zT1NNSXBocmcK",
+      "endpoints": [
+        "https://raw.githubusercontent.com/WhatMeansGithub/krate-releases/main/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

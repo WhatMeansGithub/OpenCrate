@@ -23,6 +23,8 @@
   import TagChanges from "$lib/TagChanges.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
+  import UpdateBanner from "$lib/UpdateBanner.svelte";
+  import { startUpdates } from "$lib/updates.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
 
@@ -94,6 +96,7 @@
     detectLibraries()
       .then((d) => (detected = d))
       .catch(() => {});
+    startUpdates();
   });
 
   // Shared by all import buttons: run the import, then select the result.
@@ -189,6 +192,7 @@
     </div>
     {/if}
   </header>
+  <UpdateBanner />
 
   {#if error || notice}
     <div class="banner" class:error>

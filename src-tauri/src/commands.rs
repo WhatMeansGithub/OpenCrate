@@ -589,12 +589,19 @@ pub struct Settings {
     pub write_rekordbox_db: bool,
     /// Keep Engine DJ's library in step with Tidy's changes.
     pub write_engine_db: bool,
+    /// "auto" (install updates), "notify" (ask) or "off" (don't check).
+    pub update_mode: String,
+    /// An update version the user chose to skip ("" = none).
+    pub skipped_update: String,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
 const THEME: &str = "theme";
 const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
 const WRITE_ENGINE_DB: &str = "write_engine_db";
+const UPDATE_MODE: &str = "update_mode";
+const UPDATE_MODES: &[&str] = &["auto", "notify", "off"];
+const SKIPPED_UPDATE: &str = "skipped_update";
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -611,11 +618,18 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     // On unless turned off.
     let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
     let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
+    let update_mode = lib
+        .setting(UPDATE_MODE)?
+        .filter(|m| UPDATE_MODES.contains(&m.as_str()))
+        .unwrap_or_else(|| "notify".to_string());
+    let skipped_update = lib.setting(SKIPPED_UPDATE)?.unwrap_or_default();
     Ok(Settings {
         file_backup_mode: mode,
         theme,
         write_rekordbox_db,
         write_engine_db,
+        update_mode,
+        skipped_update,
     })
 }
 
@@ -625,6 +639,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
     };
+    if !UPDATE_MODES.contains(&settings.update_mode.as_str()) {
+        return Err(CommandError(format!(
+            "unknown update mode {:?}",
+            settings.update_mode
+        )));
+    }
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
     }
@@ -633,6 +653,8 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     let flag = |on: bool| if on { "1" } else { "0" };
     lib.set_setting(WRITE_REKORDBOX_DB, flag(settings.write_rekordbox_db))?;
     lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
+    lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
+    lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
     Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 

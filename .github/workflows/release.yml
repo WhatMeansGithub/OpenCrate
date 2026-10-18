@@ -9,8 +9,13 @@
 #   attached to the run as artifacts, nothing is published.
 #
 # Setup (once): the public repo below must exist with at least one commit,
-# and this repo needs the secret RELEASES_TOKEN: a fine-grained token with
-# "Contents: read and write" on that repo.
+# and this repo needs two secrets: RELEASES_TOKEN (fine-grained token with
+# "Contents: read and write" on that repo) and TAURI_SIGNING_PRIVATE_KEY
+# (the updater signing key, ~/.tauri/krate-updater.key; its public half is
+# in tauri.conf.json). Every build signs its update package with it.
+#
+# Krate's updater reads latest.json from the downloads repo's main branch;
+# it's written only after a release is complete and public.
 
 name: Release
 
@@ -79,11 +84,11 @@ jobs:
           - name: macOS (Apple Silicon)
             runner: macos-latest
             target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin --bundles dmg
+            args: --target aarch64-apple-darwin --bundles app,dmg
           - name: macOS (Intel)
             runner: macos-latest
             target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin --bundles dmg
+            args: --target x86_64-apple-darwin --bundles app,dmg
           - name: Windows
             runner: windows-latest
             target: x86_64-pc-windows-msvc
@@ -119,7 +124,11 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
+          # latest.json is written by the publish job once all builds are in.
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
           # Upload into the draft release (tag runs only); empty = just build.
           releaseId: ${{ needs.create-release.outputs.id }}
@@ -133,6 +142,8 @@ jobs:
           path: |
             target/**/bundle/dmg/*.dmg
             target/**/bundle/nsis/*.exe
+            target/**/bundle/macos/*.app.tar.gz*
+            target/**/bundle/nsis/*.sig
           if-no-files-found: error
 
   publish:
@@ -145,7 +156,35 @@ jobs:
         with:
           path: krate
 
-      - name: Put the user manual on the downloads page
+      - name: Write latest.json for Krate's updater
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          ID: ${{ needs.create-release.outputs.id }}
+        run: |
+          gh api "repos/$RELEASES_REPO/releases/$ID" > release.json
+          version=$(jq -r .version krate/src-tauri/tauri.conf.json)
+          platforms='{}'
+          for pair in "darwin-aarch64:aarch64.app.tar.gz" "darwin-x86_64:x64.app.tar.gz" "windows-x86_64:-setup.exe"; do
+            platform=${pair%%:*}; suffix=${pair#*:}
+            name=$(jq -r --arg s "$suffix" '.assets[].name | select(endswith($s))' release.json | head -n1)
+            sig_id=$(jq -r --arg n "$name.sig" '.assets[] | select(.name == $n) | .id' release.json)
+            if [ -z "$name" ] || [ -z "$sig_id" ]; then echo "::error::No signed update for $platform"; exit 1; fi
+            sig=$(gh api -H "Accept: application/octet-stream" "repos/$RELEASES_REPO/releases/assets/$sig_id")
+            url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$name"
+            platforms=$(jq --arg p "$platform" --arg u "$url" --arg s "$sig" '. + {($p): {url: $u, signature: $s}}' <<<"$platforms")
+          done
+          jq -n --arg v "$version" --arg n "Release notes: https://github.com/$RELEASES_REPO/releases/tag/$TAG" \
+            --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
+            '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json
+          cat latest.json
+
+      - name: Make the release public
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: gh api -X PATCH "repos/$RELEASES_REPO/releases/${{ needs.create-release.outputs.id }}" -F draft=false
+
+      - name: Check out the downloads repo
         uses: actions/checkout@v7
         with:
           repository: ${{ env.RELEASES_REPO }}
@@ -154,15 +193,11 @@ jobs:
 
       - run: |
           cp krate/docs/MANUAL.md releases/README.md
+          cp latest.json releases/latest.json
           cd releases
-          git add README.md
+          git add README.md latest.json
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "Krate release"
           git config user.email "actions@users.noreply.github.com"
-          git commit -m "Update user manual for ${{ github.ref_name }}"
+          git commit -m "Krate ${{ github.ref_name }}: manual and update info"
           git push
-
-      - name: Make the release public
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: gh api -X PATCH "repos/$RELEASES_REPO/releases/${{ needs.create-release.outputs.id }}" -F draft=false
