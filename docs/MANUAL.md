@@ -271,21 +271,26 @@ values back in Rekordbox and Engine DJ.
 
 ## Settings
 
-- **Updates:**
+Settings are grouped in a sidebar:
+
+- **General → Updates:**
   - **Install updates automatically:** downloads new versions in the
     background and installs them when you quit Krate.
   - **Tell me about updates** (default): shows a banner; you decide when.
   - **Don't check for updates.**
   - **Check now** looks right away. If you skipped a version, **Offer it
     again** brings it back.
-- **Theme:** Dark, Light, Gray, High contrast or Classic Winamp.
-- **Before changing audio files, back up…**
-  - **Tags and artwork only** (recommended): small backups, and undo still
-    restores the exact original file.
-  - **The entire file:** a full copy of every file before it's changed.
-- **Where Tidy writes its changes:** write into Rekordbox's library, and
-  keep Engine DJ's library in step (both on by default). The same switches
-  are on the Tidy screen.
+- **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
+  Winamp.
+- **Tidy & backups:**
+  - **Where Tidy writes its changes:** write into Rekordbox's library, and
+    keep Engine DJ's library in step (both on by default). The same switches
+    are on the Tidy screen.
+  - **Before changing audio files, back up…** **Tags and artwork only**
+    (recommended: small backups, and undo still restores the exact original
+    file) or **The entire file** (a full copy of every file before it's
+    changed).
+- **About:** Krate's version and licence.
 
 ---
 
