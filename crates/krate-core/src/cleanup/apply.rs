@@ -63,6 +63,9 @@ pub struct ChangeSet {
     pub entries: Vec<Entry>,
     pub engine: Option<EngineOutcome>,
     pub undone_at: Option<i64>,
+    /// The user stopped the run before every file was done.
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 impl ChangeSet {
@@ -85,7 +88,10 @@ pub struct EngineTarget<'a> {
 }
 
 /// Write `fixes` into the audio files (backing each up first) and, if
-/// given, into Engine DJ. `progress(done, total)` is called per file.
+/// given, into Engine DJ. `progress(done, total)` is called per file;
+/// `should_stop()` is asked before each file, and when it says yes the run
+/// ends there (files already changed stay changed, and Engine is still
+/// updated for them so the two stay in step).
 pub fn apply(
     fixes: &[TrackFix],
     label: &str,
@@ -93,6 +99,7 @@ pub fn apply(
     root: &Path,
     engine: Option<EngineTarget<'_>>,
     mut progress: impl FnMut(usize, usize),
+    should_stop: impl Fn() -> bool,
 ) -> Result<ChangeSet> {
     let created_at = now_unix();
     let (y, mo, d, h, mi, s) = utc_from_unix(created_at);
@@ -111,9 +118,15 @@ pub fn apply(
         entries: Vec::new(),
         engine: None,
         undone_at: None,
+        stopped: false,
     };
 
     for (i, fix) in fixes.iter().enumerate() {
+        if should_stop() {
+            set.stopped = true;
+            set.save()?;
+            break;
+        }
         let path = Path::new(&fix.location);
         let mut entry = Entry {
             location: fix.location.clone(),

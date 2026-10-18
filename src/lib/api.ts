@@ -348,6 +348,8 @@ export interface ChangeSet {
   entries: ChangeEntry[];
   engine: EngineOutcome | null;
   undone_at: number | null;
+  /** The user stopped the run before every file was done. */
+  stopped: boolean;
 }
 
 export interface Undone {
@@ -362,6 +364,10 @@ export const setSettings = (settings: Settings) => invoke<void>("set_settings", 
 /** Write the given (already filtered) changes into files and Engine DJ. */
 export const cleanupApply = (source: SourceSpec, fixes: TrackFix[], label: string) =>
   invoke<ChangeSet>("cleanup_apply", { source, fixes, label });
+
+/** Stop a running apply after the current file; `undo` also restores the
+ * files it already changed. The `cleanupApply` call then resolves. */
+export const stopApply = (undo: boolean) => invoke<void>("stop_apply", { undo });
 
 export const listChangeSets = () => invoke<ChangeSet[]>("list_change_sets");
 export const undoChangeSet = (dir: string) => invoke<Undone>("undo_change_set", { dir });

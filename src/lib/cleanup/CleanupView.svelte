@@ -9,6 +9,7 @@
     cleanupApply,
     djApps,
     exportPendingPlaylist,
+    stopApply,
     type AppId,
     type AppInfo,
     tidyPending,
@@ -76,6 +77,12 @@
   const visible = (s: string) =>
     s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
   let progress: { done: number; total: number } | null = $state(null);
+  /** "stop" / "undo" once the user asked to stop the running apply. */
+  let stopping: "stop" | "undo" | null = $state(null);
+  async function stop(undo: boolean) {
+    stopping = undo ? "undo" : "stop";
+    await stopApply(undo).catch(() => {});
+  }
   let result: ChangeSet | null = $state(null);
   let applyError = $state("");
 
@@ -100,6 +107,7 @@
     applyError = "";
     result = null;
     progress = { done: 0, total: chosen.length };
+    stopping = null;
     try {
       result = await cleanupApply(source, chosen, label);
       onchanged();
@@ -108,6 +116,7 @@
       applyError = String(e);
     } finally {
       progress = null;
+      stopping = null;
     }
   }
 
@@ -157,7 +166,18 @@
   </header>
 
   {#if progress}
-    <div class="status">Writing tags… {progress.done} / {progress.total} files</div>
+    <div class="status running">
+      <div class="run">
+        <span>
+          {#if stopping === "undo"}Stopping and undoing…{:else if stopping === "stop"}Stopping after this file…{:else}Writing tags… {progress.done} / {progress.total} files{/if}
+        </span>
+        <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
+      </div>
+      {#if !stopping}
+        <button class="secondary" onclick={() => stop(false)} title="Stop after the current file; files already changed stay changed">Stop</button>
+        <button class="secondary" onclick={() => stop(true)} title="Stop, and restore every file changed so far">Stop and undo</button>
+      {/if}
+    </div>
   {/if}
   {#if applyError}
     <div class="status error">
@@ -168,15 +188,19 @@
   {#if result}
     <div class="status" class:warnbg={failed.length > 0 || result.engine?.error}>
       <div>
-        <strong>Changed {appliedEntries(result).length} file{appliedEntries(result).length === 1 ? "" : "s"}.</strong>
-        {#if result.engine}
+        {#if result.undone_at}
+          <strong>Stopped and undone.</strong> The {appliedEntries(result).length} file{appliedEntries(result).length === 1 ? "" : "s"} changed before you stopped {appliedEntries(result).length === 1 ? "was" : "were"} restored{result.engine?.tracks_updated ? ", and Engine DJ has its old values back" : ""}.
+        {:else}
+          <strong>{result.stopped ? "Stopped. " : ""}Changed {appliedEntries(result).length} file{appliedEntries(result).length === 1 ? "" : "s"}{result.stopped ? ` before you stopped` : ""}.</strong>
+        {/if}
+        {#if result.engine && !result.undone_at}
           {#if result.engine.error}
             Engine DJ couldn't be updated: {result.engine.error}
           {:else if result.engine.tracks_updated > 0}
             Engine DJ updated for {result.engine.tracks_updated} track{result.engine.tracks_updated === 1 ? "" : "s"}.
           {/if}
         {/if}
-        {#if app === "rekordbox_db"}
+        {#if app === "rekordbox_db" && !result.undone_at}
           In Rekordbox, select these tracks and choose <em>Reload Tag</em> to see the changes there.
         {/if}
         {#if failed.length}
@@ -323,6 +347,27 @@
     background: #173a26;
     border-bottom: 1px solid var(--border);
     line-height: 1.5;
+  }
+  .status.running {
+    align-items: center;
+  }
+  .run {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .bar {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+    max-width: 420px;
+  }
+  .bar > div {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s;
   }
   .status.warnbg {
     background: #3a3117;

@@ -3,6 +3,7 @@
 //! the result into something serialisable.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use krate_core::backup::{self, BackupInfo, Target};
@@ -26,7 +27,14 @@ pub struct AppState {
     /// The most recently parsed DJ library, so cleanup screens don't
     /// re-read it for every action. Keyed by source and file fingerprint.
     pub parsed: Mutex<Option<(SourceSpec, String, Arc<ParsedLibrary>)>>,
+    /// Set while a Tidy apply runs: 0 = keep going, 1 = stop, 2 = stop and
+    /// undo. Atomics can be shared between threads without a lock.
+    pub apply_stop: Arc<AtomicU8>,
 }
+
+const KEEP_GOING: u8 = 0;
+const STOP: u8 = 1;
+const STOP_AND_UNDO: u8 = 2;
 
 /// Errors as the frontend sees them: a plain message. Tauri requires a
 /// command's error type to be `Serialize`.
@@ -603,6 +611,8 @@ pub async fn cleanup_apply(
     let root = tag_backups_root(&app)?;
     let backups = backups_root(&app)?;
     let mode = get_settings(app.state::<AppState>())?.file_backup_mode;
+    let stop = app.state::<AppState>().apply_stop.clone();
+    stop.store(KEEP_GOING, Ordering::SeqCst);
     blocking(move || {
         // Never touch library files on external drives (USB sticks).
         if let Some(f) = fixes.iter().find(|f| f.location.starts_with("/Volumes/")) {
@@ -644,10 +654,35 @@ pub async fn cleanup_apply(
                     let _ = app.emit("apply-progress", Progress { done, total });
                 }
             },
+            || stop.load(Ordering::SeqCst) != KEEP_GOING,
         )?;
+        if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
+            let engine = engine_dir
+                .as_deref()
+                .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                    library_dir: dir,
+                    backups_root: &backups,
+                });
+            krate_core::cleanup::apply::undo(&set, engine)?;
+            // Re-read it, now marked as undone.
+            let undone = krate_core::cleanup::apply::list(&root)?
+                .into_iter()
+                .find(|s| s.dir == set.dir)
+                .unwrap_or(set);
+            return Ok(undone);
+        }
         Ok(set)
     })
     .await
+}
+
+/// Ask a running Tidy apply to stop after the current file; with `undo`,
+/// also restore the files it already changed.
+#[tauri::command]
+pub fn stop_apply(state: State<'_, AppState>, undo: bool) {
+    state
+        .apply_stop
+        .store(if undo { STOP_AND_UNDO } else { STOP }, Ordering::SeqCst);
 }
 
 /// All change sets (each Apply), newest first.

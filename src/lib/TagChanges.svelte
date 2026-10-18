@@ -92,7 +92,7 @@
           <button class:on={s.dir === selectedDir} onclick={() => (selectedDir = s.dir)}>
             <span class="top">
               <span class="name">{s.label}</span>
-              {#if s.undone_at}<span class="badge undone">Undone</span>{/if}
+              {#if s.undone_at}<span class="badge undone">Undone</span>{:else if s.stopped}<span class="badge undone">Stopped early</span>{/if}
             </span>
             <span class="line">{when(s)} · {appliedEntries(s).length} files</span>
           </button>
