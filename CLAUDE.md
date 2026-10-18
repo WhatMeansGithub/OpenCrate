@@ -29,6 +29,34 @@ other gear (e.g. a Denon player's direct Rekordbox USB import dies silently at
 one track on an HFS+ stick) - bad characters, Unicode normalisation, path
 lengths, missing/corrupt files, oversized artwork, unsupported formats.
 
+## Cleanup design (agreed)
+
+UI tab **Tidy** (modelled on Lexicon DJ's Cleanup), sections: **Health** (a
+checklist of text fixes run together in a fixed order: repair mojibake, decode
+entities, remove promo text / URLs, replace characters with spaces, remove
+number prefixes, split artist from title, mix parentheses, fill remixer, fix
+casing, tidy spacing), **Genres** and **Artists** (values with counts;
+rename/merge/remove), and **Files** (read-only file checks: missing/empty/
+changed files, NFC/NFD path mismatches, `._` AppleDouble files, duplicates,
+unusual formats, oversized/odd artwork). Every fix previews first.
+
+- Tidy works on libraries **on this computer** (Rekordbox database, Engine).
+  Not on Rekordbox XML (snapshots can be older than the tags) and not on USB
+  sticks (exported copies; fix the source, then re-export/sync). Sticks get a
+  separate read-only "Check USB stick" with only harmless repairs (e.g.
+  deleting `._` junk).
+
+- Applying writes **audio file tags** (via a tag library; audio data is never
+  re-encoded) **and Engine DJ's database** (with its verified backup).
+  Rekordbox picks changes up via its own "Reload Tag".
+- Before changing an audio file, back up its **tags + artwork** (default) or the
+  **whole file** (setting), so every change can be undone.
+- Online lookup: AcoustID (audio fingerprint) + MusicBrainz + Cover Art
+  Archive, Discogs (user token), iTunes Search for artwork. Respect rate limits
+  (MusicBrainz 1 req/s, proper User-Agent). No Beatport scraping, no Spotify.
+- Artwork: download/apply, and separately shrink embedded artwork to a small
+  baseline JPEG for players.
+
 ## Sync design (agreed)
 
 Sync = parse source → model → write target, through `backup` + `convert`.
@@ -116,6 +144,8 @@ cargo fmt --all            # Rust formatting
   `Lavc`, else minus 229 samples (measured on 142 real MP3s; 141 fit). See
   `audio::mp3`. Parsers store each app's values as-is; converters apply the
   offset. WAV/AIFF/FLAC match exactly.
+- Rekordbox reads WAV tags only from the RIFF `LIST INFO` chunk, not the ID3
+  chunk; the tag writer keeps both in step (creating INFO if missing).
 - Heavy work (parsing, waveforms, FFmpeg) runs off the main thread
   (`tauri::async_runtime::spawn_blocking` or async commands) and reports progress
   via Tauri events.

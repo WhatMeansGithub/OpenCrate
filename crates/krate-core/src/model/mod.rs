@@ -7,6 +7,8 @@
 //! quirks (Rekordbox seconds, Engine sample offsets) are handled at the
 //! parser/writer boundary, never here.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Which DJ app a library came from.
@@ -142,4 +144,60 @@ pub struct ParsedLibrary {
     pub tracks: Vec<(String, Track)>,
     /// Top-level playlist nodes (the app's invisible root is dropped).
     pub playlists: Vec<PlaylistNode>,
+}
+
+impl ParsedLibrary {
+    /// For each track (by index into `tracks`), the playlists it's in, as
+    /// paths like "Folder › Sub › Playlist", in playlist-tree order.
+    pub fn playlist_paths(&self) -> HashMap<usize, Vec<String>> {
+        fn walk(nodes: &[PlaylistNode], prefix: &str, out: &mut HashMap<usize, Vec<String>>) {
+            for node in nodes {
+                match node {
+                    PlaylistNode::Folder { name, children } => {
+                        walk(children, &format!("{prefix}{name} › "), out)
+                    }
+                    PlaylistNode::Playlist { name, tracks } => {
+                        let path = format!("{prefix}{name}");
+                        for &i in tracks {
+                            let paths = out.entry(i).or_default();
+                            if !paths.contains(&path) {
+                                paths.push(path.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut out = HashMap::new();
+        walk(&self.playlists, "", &mut out);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playlist_paths_include_folders_and_skip_repeats() {
+        let lib = ParsedLibrary {
+            tracks: Vec::new(),
+            playlists: vec![
+                PlaylistNode::Folder {
+                    name: "Gigs".into(),
+                    children: vec![PlaylistNode::Playlist {
+                        name: "Friday".into(),
+                        tracks: vec![0, 1, 0],
+                    }],
+                },
+                PlaylistNode::Playlist {
+                    name: "New".into(),
+                    tracks: vec![1],
+                },
+            ],
+        };
+        let paths = lib.playlist_paths();
+        assert_eq!(paths[&0], vec!["Gigs › Friday"]);
+        assert_eq!(paths[&1], vec!["Gigs › Friday", "New"]);
+    }
 }

@@ -19,6 +19,7 @@ pub fn run() {
             let library = krate_core::library::Library::open(&db_path)?;
             app.manage(commands::AppState {
                 library: Mutex::new(library),
+                parsed: Mutex::new(None),
             });
             Ok(())
         })
@@ -42,6 +43,17 @@ pub fn run() {
             commands::list_backups,
             commands::restore_backup,
             commands::backup_changes,
+            commands::cleanup_scan,
+            commands::tidy_pending,
+            commands::export_pending_playlist,
+            commands::cleanup_values,
+            commands::cleanup_rename,
+            commands::health_check,
+            commands::get_settings,
+            commands::set_settings,
+            commands::cleanup_apply,
+            commands::list_change_sets,
+            commands::undo_change_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");

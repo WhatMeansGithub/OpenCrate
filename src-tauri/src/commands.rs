@@ -2,24 +2,30 @@
 //! Each one should do little more than call into `krate-core` and convert
 //! the result into something serialisable.
 
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use krate_core::backup::{self, BackupInfo, Target};
+use krate_core::cleanup::apply::PendingTrack;
+use krate_core::cleanup::{self, Field, Fix, TrackFix, ValueCount};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
+use krate_core::health::{self, HealthReport};
 use krate_core::library::{ImportSummary, Library, PlaylistRow, Source, TrackPage, TrackQuery};
-use krate_core::model::SourceKind;
+use krate_core::model::{ParsedLibrary, SourceKind};
 use krate_core::parsers::{
     self, PlaylistOutline, SourceSpec, engine_dj, rekordbox_db, rekordbox_xml,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Shared app state. `Mutex` because commands run on several threads and
 /// a SQLite connection must only be used by one at a time; `lock()` waits
 /// for exclusive access and releases it when the guard goes out of scope.
 pub struct AppState {
     pub library: Mutex<Library>,
+    /// The most recently parsed DJ library, so cleanup screens don't
+    /// re-read it for every action. Keyed by source and file fingerprint.
+    pub parsed: Mutex<Option<(SourceSpec, String, Arc<ParsedLibrary>)>>,
 }
 
 /// Errors as the frontend sees them: a plain message. Tauri requires a
@@ -398,4 +404,288 @@ pub async fn restore_backup(app: AppHandle, dir: String) -> CmdResult<backup::Re
 
 fn rbox_running() -> bool {
     krate_core::parsers::rekordbox_db::is_rekordbox_running()
+}
+
+// ---------------------------------------------------------------------------
+// Cleanup and health
+// ---------------------------------------------------------------------------
+
+/// Parse `source`, reusing the cached result while its files are unchanged.
+fn load_cached(app: &AppHandle, source: &SourceSpec) -> CmdResult<Arc<ParsedLibrary>> {
+    let state = app.state::<AppState>();
+    let fingerprint = parsers::source_fingerprint(source)
+        .ok_or_else(|| CommandError("library not found".into()))?;
+    if let Ok(cache) = state.parsed.lock()
+        && let Some((spec, fp, lib)) = cache.as_ref()
+        && spec == source
+        && *fp == fingerprint
+    {
+        return Ok(lib.clone());
+    }
+    let lib = Arc::new(parsers::load(source)?);
+    if let Ok(mut cache) = state.parsed.lock() {
+        *cache = Some((source.clone(), fingerprint, lib.clone()));
+    }
+    Ok(lib)
+}
+
+/// `source` as Tidy should see it: with tag changes Krate already wrote
+/// into the files but the library doesn't show yet (Rekordbox before
+/// "Reload Tag") applied on top, so fixed tracks don't come up again.
+fn load_for_tidy(
+    app: &AppHandle,
+    source: &SourceSpec,
+) -> CmdResult<(Arc<ParsedLibrary>, Vec<PendingTrack>)> {
+    let lib = load_cached(app, source)?;
+    let pending = krate_core::cleanup::apply::pending(&tag_backups_root(app)?, &lib)?;
+    if pending.is_empty() {
+        return Ok((lib, pending));
+    }
+    let overlaid = krate_core::cleanup::apply::overlay(&lib, &pending);
+    Ok((Arc::new(overlaid), pending))
+}
+
+/// Tracks whose files have changes from Tidy that `source` doesn't show yet.
+#[tauri::command]
+pub async fn tidy_pending(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<PendingTrack>> {
+    blocking(move || Ok(load_for_tidy(&app, &source)?.1)).await
+}
+
+/// Save an M3U8 playlist of the tracks waiting for "Reload Tag", for
+/// importing into Rekordbox. Returns how many tracks it lists.
+#[tauri::command]
+pub async fn export_pending_playlist(
+    app: AppHandle,
+    source: SourceSpec,
+    dest: String,
+) -> CmdResult<usize> {
+    blocking(move || {
+        let (_, pending) = load_for_tidy(&app, &source)?;
+        let locations: Vec<String> = pending.into_iter().map(|p| p.location).collect();
+        krate_core::cleanup::apply::write_m3u8(Path::new(&dest), "Krate - Reload Tag", &locations)?;
+        Ok(locations.len())
+    })
+    .await
+}
+
+/// Tracks the given fixes would change (applied in combination), with the
+/// proposed changes. Read-only.
+#[tauri::command]
+pub async fn cleanup_scan(
+    app: AppHandle,
+    source: SourceSpec,
+    fixes: Vec<Fix>,
+) -> CmdResult<Vec<TrackFix>> {
+    blocking(move || {
+        let (lib, _) = load_for_tidy(&app, &source)?;
+        Ok(cleanup::scan_all(&fixes, &lib))
+    })
+    .await
+}
+
+/// Distinct values of a field (e.g. genres) with track counts.
+#[tauri::command]
+pub async fn cleanup_values(
+    app: AppHandle,
+    source: SourceSpec,
+    field: Field,
+) -> CmdResult<Vec<ValueCount>> {
+    blocking(move || {
+        let (lib, _) = load_for_tidy(&app, &source)?;
+        Ok(cleanup::values(field, &lib))
+    })
+    .await
+}
+
+/// Changes a rename/merge (or, with empty `to`, removal) of values would make.
+#[tauri::command]
+pub async fn cleanup_rename(
+    app: AppHandle,
+    source: SourceSpec,
+    field: Field,
+    from: Vec<String>,
+    to: String,
+) -> CmdResult<Vec<TrackFix>> {
+    blocking(move || {
+        let (lib, _) = load_for_tidy(&app, &source)?;
+        Ok(cleanup::rename(field, &from, &to, &lib))
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Progress {
+    done: usize,
+    total: usize,
+}
+
+/// Health check over a library's audio files. Emits `health-progress`.
+#[tauri::command]
+pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<HealthReport> {
+    blocking(move || {
+        let lib = load_cached(&app, &source)?;
+        let mut last = std::time::Instant::now();
+        Ok(health::check(&lib, |done, total| {
+            // Throttle events to ~10/s; always send the final one.
+            if done == total || last.elapsed().as_millis() >= 100 {
+                last = std::time::Instant::now();
+                let _ = app.emit("health-progress", Progress { done, total });
+            }
+        }))
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Settings, applying cleanup changes, change history
+// ---------------------------------------------------------------------------
+
+/// App settings, as shown on the Settings screen.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct Settings {
+    /// How audio files are backed up before Krate changes their tags.
+    pub file_backup_mode: krate_core::backup::files::Mode,
+}
+
+const FILE_BACKUP_MODE: &str = "file_backup_mode";
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
+    let lib = locked(&state)?;
+    let mode = match lib.setting(FILE_BACKUP_MODE)?.as_deref() {
+        Some("full") => krate_core::backup::files::Mode::Full,
+        _ => krate_core::backup::files::Mode::Tags,
+    };
+    Ok(Settings {
+        file_backup_mode: mode,
+    })
+}
+
+#[tauri::command]
+pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+    let value = match settings.file_backup_mode {
+        krate_core::backup::files::Mode::Full => "full",
+        krate_core::backup::files::Mode::Tags => "tags",
+    };
+    Ok(locked(&state)?.set_setting(FILE_BACKUP_MODE, value)?)
+}
+
+fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join("tag-backups"))
+        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+}
+
+/// The Engine library to keep in step with tag changes: the one being
+/// tidied if it's an Engine library, else this computer's default one.
+fn engine_for(source: &SourceSpec) -> Option<PathBuf> {
+    match source {
+        SourceSpec::EngineDj { path: Some(p) } => Some(PathBuf::from(p)),
+        _ => engine_dj::detect(),
+    }
+}
+
+/// Write the given changes (already filtered to what the user selected)
+/// into the audio files and Engine DJ. Emits `apply-progress`.
+#[tauri::command]
+pub async fn cleanup_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    fixes: Vec<TrackFix>,
+    label: String,
+) -> CmdResult<krate_core::cleanup::apply::ChangeSet> {
+    if matches!(source, SourceSpec::RekordboxXml { .. }) {
+        return Err(CommandError(
+            "Tidy doesn't change Rekordbox XML libraries".into(),
+        ));
+    }
+    let root = tag_backups_root(&app)?;
+    let backups = backups_root(&app)?;
+    let mode = get_settings(app.state::<AppState>())?.file_backup_mode;
+    blocking(move || {
+        // Never touch library files on external drives (USB sticks).
+        if let Some(f) = fixes.iter().find(|f| f.location.starts_with("/Volumes/")) {
+            return Err(CommandError(format!(
+                "{} is on an external drive; Tidy only changes files on this computer",
+                f.location
+            )));
+        }
+        let engine_dir = engine_for(&source);
+        // Refuse before changing any file if Engine has these tracks but is
+        // open: files and Engine must not end up out of step.
+        if let Some(dir) = &engine_dir {
+            let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
+            if convert::engine_dj::count_tracks(dir, &locations).unwrap_or(0) > 0
+                && convert::engine_dj::is_engine_running()
+            {
+                return Err(CommandError(
+                    "Engine DJ is open. Close it so Krate can update it too, then apply again."
+                        .into(),
+                ));
+            }
+        }
+        let engine = engine_dir
+            .as_deref()
+            .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                library_dir: dir,
+                backups_root: &backups,
+            });
+        let mut last = std::time::Instant::now();
+        let set = krate_core::cleanup::apply::apply(
+            &fixes,
+            &label,
+            mode,
+            &root,
+            engine,
+            |done, total| {
+                if done == total || last.elapsed().as_millis() >= 100 {
+                    last = std::time::Instant::now();
+                    let _ = app.emit("apply-progress", Progress { done, total });
+                }
+            },
+        )?;
+        Ok(set)
+    })
+    .await
+}
+
+/// All change sets (each Apply), newest first.
+#[tauri::command]
+pub async fn list_change_sets(
+    app: AppHandle,
+) -> CmdResult<Vec<krate_core::cleanup::apply::ChangeSet>> {
+    let root = tag_backups_root(&app)?;
+    blocking(move || Ok(krate_core::cleanup::apply::list(&root)?)).await
+}
+
+/// Undo a change set: restore its files byte-for-byte and put the old
+/// values back into Engine DJ.
+#[tauri::command]
+pub async fn undo_change_set(
+    app: AppHandle,
+    dir: String,
+) -> CmdResult<krate_core::cleanup::apply::Undone> {
+    let root = tag_backups_root(&app)?;
+    let backups = backups_root(&app)?;
+    blocking(move || {
+        let set = krate_core::cleanup::apply::list(&root)?
+            .into_iter()
+            .find(|s| s.dir.as_os_str() == dir.as_str())
+            .ok_or_else(|| CommandError("change set not found".into()))?;
+        let engine_dir = set.engine.as_ref().map(|e| e.library_dir.clone());
+        if engine_dir.is_some() && convert::engine_dj::is_engine_running() {
+            return Err(CommandError(
+                "Engine DJ is open. Close it so Krate can undo its changes too.".into(),
+            ));
+        }
+        let engine = engine_dir
+            .as_deref()
+            .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                library_dir: dir,
+                backups_root: &backups,
+            });
+        Ok(krate_core::cleanup::apply::undo(&set, engine)?)
+    })
+    .await
 }

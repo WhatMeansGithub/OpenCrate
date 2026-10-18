@@ -1,0 +1,386 @@
+<script lang="ts">
+  // Tidy: Health fixes, Genre and Artist cleanup, and File checks, for one
+  // library on this computer.
+  import { onDestroy, onMount } from "svelte";
+  import { ask, save } from "@tauri-apps/plugin-dialog";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import {
+    appliedEntries,
+    cleanupApply,
+    djApps,
+    exportPendingPlaylist,
+    type AppId,
+    type AppInfo,
+    tidyPending,
+    type ChangeSet,
+    type PendingTrack,
+    type SourceSpec,
+    type TrackFix,
+  } from "$lib/api";
+  import LibraryPicker from "$lib/LibraryPicker.svelte";
+  import FileCheck from "./FileCheck.svelte";
+  import HealthFixes from "./HealthFixes.svelte";
+  import ValueCleanup from "./ValueCleanup.svelte";
+
+  interface Props {
+    /** Called after files/Engine changed, so imported libraries refresh. */
+    onchanged: () => void;
+    onshowbackups: () => void;
+  }
+  let { onchanged, onshowbackups }: Props = $props();
+
+  type Tab = "health" | "genres" | "artists" | "files";
+  let tab: Tab = $state("health");
+  let apps: AppInfo[] = $state([]);
+  let app: AppId | null = $state(null);
+  let path: string | null = $state(null);
+
+  onMount(async () => {
+    apps = await djApps();
+    app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
+  });
+
+  // XML exports are snapshots that may be older than the files' tags, so
+  // fixes based on them could bring back outdated values.
+  function usable(a: AppInfo): string | null {
+    if (!a.can_read) return "not supported";
+    if (a.id === "rekordbox_xml") return "use the Rekordbox library instead: XML exports can be out of date";
+    return null;
+  }
+
+  // Libraries on external drives (USB sticks) hold exported copies; fixing
+  // them makes the stick disagree with its own export and gets overwritten
+  // by the next export. Fix the computer's library, then re-export/sync.
+  const onExternalDrive = $derived(path !== null && /^\/Volumes\//.test(path));
+
+  const source: SourceSpec | null = $derived(
+    app && path && !onExternalDrive ? ({ kind: app, path } as SourceSpec) : null,
+  );
+
+  const applyDisabled: string | null = null;
+
+  // Tracks whose files Tidy already changed but the library doesn't show
+  // yet (Rekordbox until "Reload Tag"); scans treat them as fixed.
+  let pending: PendingTrack[] = $state([]);
+  async function loadPending() {
+    const s = source;
+    pending = s ? await tidyPending(s).catch(() => []) : [];
+  }
+  $effect(() => {
+    void source;
+    loadPending();
+  });
+  const appName = $derived(apps.find((a) => a.id === app)?.name ?? "the library");
+  // Zero-width and direction marks are invisible; show their code instead.
+  const visible = (s: string) =>
+    s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+  let progress: { done: number; total: number } | null = $state(null);
+  let result: ChangeSet | null = $state(null);
+  let applyError = $state("");
+
+  let unlisten: UnlistenFn | null = null;
+  listen<{ done: number; total: number }>("apply-progress", (e) => {
+    if (progress) progress = e.payload;
+  }).then((u) => (unlisten = u));
+  onDestroy(() => unlisten?.());
+
+  /** Write the selected changes into the audio files (and Engine DJ). */
+  async function apply(fixes: TrackFix[], selected: Set<string>, label: string) {
+    if (!source) return;
+    const chosen = fixes
+      .map((f) => ({ ...f, changes: f.changes.filter((c) => selected.has(`${f.location}\u0000${c.field}`)) }))
+      .filter((f) => f.changes.length > 0);
+    const changes = chosen.reduce((n, f) => n + f.changes.length, 0);
+    const ok = await ask(
+      `${changes} change${changes === 1 ? "" : "s"} will be written into ${chosen.length} audio file${chosen.length === 1 ? "" : "s"}, and into Engine DJ for tracks it has. Each file is backed up first, and you can undo this from the Backups tab.`,
+      { title: "Apply changes?", kind: "warning", okLabel: "Apply" },
+    );
+    if (!ok) return;
+    applyError = "";
+    result = null;
+    progress = { done: 0, total: chosen.length };
+    try {
+      result = await cleanupApply(source, chosen, label);
+      onchanged();
+      await loadPending();
+    } catch (e) {
+      applyError = String(e);
+    } finally {
+      progress = null;
+    }
+  }
+
+  /** Write the pending changes into their files once more, e.g. after a
+   * fix to how Krate writes a format. */
+  function rewritePending() {
+    const all = new Set(pending.flatMap((p) => p.changes.map((c) => `${p.location}\u0000${c.field}`)));
+    return apply(pending, all, "Write again for Reload Tag");
+  }
+
+  let playlistSaved = $state("");
+  /** Save the waiting tracks as a playlist to import into Rekordbox, so
+   * they can all be selected and reloaded at once. */
+  async function savePendingPlaylist() {
+    const s = source;
+    if (!s) return;
+    const dest = await save({
+      title: "Save playlist for Rekordbox",
+      defaultPath: "Krate - Reload Tag.m3u8",
+      filters: [{ name: "Playlist", extensions: ["m3u8"] }],
+    });
+    if (!dest) return;
+    try {
+      const n = await exportPendingPlaylist(s, dest);
+      playlistSaved = `Saved ${n} track${n === 1 ? "" : "s"}.`;
+    } catch (e) {
+      applyError = String(e);
+    }
+  }
+
+  function failedOf(r: ChangeSet | null) {
+    return r ? r.entries.filter((e) => e.error) : [];
+  }
+  const failed = $derived(failedOf(result));
+</script>
+
+<div class="cleanup">
+  <header>
+    <div class="picker"><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
+    <nav class="tabs">
+      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Health</button>
+      <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
+      <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
+      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
+    </nav>
+  </header>
+
+  {#if progress}
+    <div class="status">Writing tags… {progress.done} / {progress.total} files</div>
+  {/if}
+  {#if applyError}
+    <div class="status error">
+      <span>{applyError}</span>
+      <button class="x" onclick={() => (applyError = "")} aria-label="Dismiss">×</button>
+    </div>
+  {/if}
+  {#if result}
+    <div class="status" class:warnbg={failed.length > 0 || result.engine?.error}>
+      <div>
+        <strong>Changed {appliedEntries(result).length} file{appliedEntries(result).length === 1 ? "" : "s"}.</strong>
+        {#if result.engine}
+          {#if result.engine.error}
+            Engine DJ couldn't be updated: {result.engine.error}
+          {:else if result.engine.tracks_updated > 0}
+            Engine DJ updated for {result.engine.tracks_updated} track{result.engine.tracks_updated === 1 ? "" : "s"}.
+          {/if}
+        {/if}
+        {#if app === "rekordbox_db"}
+          In Rekordbox, select these tracks and choose <em>Reload Tag</em> to see the changes there.
+        {/if}
+        {#if failed.length}
+          <details>
+            <summary>{failed.length} file{failed.length === 1 ? "" : "s"} couldn't be changed</summary>
+            <ul>{#each failed as e}<li><b>{e.display}</b> — {e.error}</li>{/each}</ul>
+          </details>
+        {/if}
+        <button class="link" onclick={onshowbackups}>Undo or review in Backups</button>
+      </div>
+      <button class="x" onclick={() => (result = null)} aria-label="Dismiss">×</button>
+    </div>
+  {/if}
+
+  {#if pending.length > 0 && !result}
+    <div class="status warnbg">
+      <div>
+        <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
+        {#if app === "rekordbox_db"}
+          In Rekordbox, select {pending.length === 1 ? "it" : "them"} and choose <em>Reload Tag</em>. Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+          <div class="actions">
+            <button class="secondary" onclick={savePendingPlaylist}>Save as playlist for Rekordbox…</button>
+            <button class="link" onclick={rewritePending}>Write again</button>
+            <span class="muted">(if Reload Tag doesn't pick them up)</span>
+          </div>
+          {#if playlistSaved}
+            <p class="steps">
+              {playlistSaved} In Rekordbox: <em>File › Import › Import Playlist</em>, choose that file, open the new
+              playlist, select all (⌘A), right-click › <em>Reload Tag</em>. Then delete the playlist (the tracks stay).
+            </p>
+          {/if}
+        {:else}
+          Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+        {/if}
+        <details>
+          <summary>Show tracks</summary>
+          <ul>
+            {#each pending as p (p.location)}
+              <li title={p.location}>
+                <b>{p.display || p.location.split("/").pop()}</b>
+                {#if p.playlists.length}<div class="where">in {p.playlists.join(" · ")}</div>{:else}<div class="where">not in any playlist</div>{/if}
+                {#each p.changes as c (c.field)}<div class="pend">{c.field}: <s>{visible(c.before)}</s> → {visible(c.after)}</div>{/each}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      </div>
+    </div>
+  {/if}
+
+  <div class="body" class:split={tab === "health" && source !== null}>
+    {#if onExternalDrive}
+      <div class="banner warn">
+        <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
+        directly would make the stick disagree with its own export database, and the next export would overwrite the
+        fixes anyway. Tidy the library on this computer, then re-export or sync the stick.
+      </div>
+    {:else if !source}
+      <p class="muted">Choose a library above.</p>
+    {:else if tab === "health"}
+      <HealthFixes {source} onapply={apply} applyLabel="Apply selected" {applyDisabled} />
+    {:else if tab === "genres"}
+      <ValueCleanup {source} field="genre" noun="genre" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else if tab === "artists"}
+      <ValueCleanup {source} field="artist" noun="artist" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else}
+      <FileCheck {source} />
+    {/if}
+  </div>
+</div>
+
+<style>
+  .cleanup {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  header {
+    display: flex;
+    align-items: flex-start;
+    gap: 24px;
+    padding: 14px 20px 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    font-size: 13px;
+  }
+  .picker {
+    width: 460px;
+    flex: none;
+  }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+  }
+  .tabs button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font: inherit;
+    padding: 4px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .tabs button.on {
+    background: var(--accent-bg);
+    color: var(--text);
+  }
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px;
+  }
+  /* Health manages its own two scrolling columns. */
+  .body.split {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .body.split > :global(*) {
+    flex: 1;
+    min-height: 0;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 20px;
+    font-size: 13px;
+    background: #173a26;
+    border-bottom: 1px solid var(--border);
+    line-height: 1.5;
+  }
+  .status.warnbg {
+    background: #3a3117;
+  }
+  .status.error {
+    background: #3a1d1d;
+    color: var(--danger);
+  }
+  .status ul {
+    margin: 4px 0;
+    padding-left: 20px;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .where {
+    color: #e8d79a;
+    font-size: 12px;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 2px;
+  }
+  .secondary {
+    background: none;
+    border: 1px solid #7a6530;
+    color: inherit;
+    border-radius: 6px;
+    padding: 3px 10px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .steps {
+    margin: 4px 0;
+  }
+  .pend {
+    color: var(--muted);
+    font-size: 12px;
+    word-break: break-word;
+  }
+  .status .x {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 16px;
+    cursor: pointer;
+    align-self: flex-start;
+  }
+  .link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    margin-left: 6px;
+  }
+  .banner.warn {
+    background: #3a3117;
+    border: 1px solid #7a6530;
+    color: #f5e6b8;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    max-width: 760px;
+  }
+</style>

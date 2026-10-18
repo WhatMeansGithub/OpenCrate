@@ -1,0 +1,91 @@
+//! Inspect embedded artwork images (format, size, encoding) without
+//! decoding them. Used by Health checks and, later, artwork shrinking.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFormat {
+    Jpeg,
+    Png,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImageInfo {
+    pub format: ImageFormat,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: usize,
+    /// Progressive JPEG (some players can't decode these).
+    pub progressive: bool,
+    /// CMYK JPEG (print colour space; many decoders mishandle it).
+    pub cmyk: bool,
+}
+
+/// Describe an image from its bytes. Unknown formats get zero dimensions.
+pub fn inspect(data: &[u8]) -> ImageInfo {
+    let mut info = ImageInfo {
+        format: ImageFormat::Other,
+        width: 0,
+        height: 0,
+        bytes: data.len(),
+        progressive: false,
+        cmyk: false,
+    };
+    if data.len() >= 24 && data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        info.format = ImageFormat::Png;
+        info.width = u32::from_be_bytes([data[16], data[17], data[18], data[19]]);
+        info.height = u32::from_be_bytes([data[20], data[21], data[22], data[23]]);
+    } else if data.starts_with(&[0xFF, 0xD8]) {
+        info.format = ImageFormat::Jpeg;
+        // Walk JPEG segments to the frame header (SOFn).
+        let mut i = 2;
+        while i + 9 < data.len() {
+            if data[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            let marker = data[i + 1];
+            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+                info.progressive = matches!(marker, 0xC2 | 0xC6 | 0xCA | 0xCE);
+                info.height = u32::from(u16::from_be_bytes([data[i + 5], data[i + 6]]));
+                info.width = u32::from(u16::from_be_bytes([data[i + 7], data[i + 8]]));
+                info.cmyk = data[i + 9] == 4;
+                break;
+            }
+            if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+                i += 2;
+                continue;
+            }
+            let len = usize::from(u16::from_be_bytes([data[i + 2], data[i + 3]]));
+            i += 2 + len.max(2);
+        }
+    }
+    info
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_png_and_jpeg_headers() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend(600u32.to_be_bytes());
+        png.extend(500u32.to_be_bytes());
+        let p = inspect(&png);
+        assert_eq!((p.format, p.width, p.height), (ImageFormat::Png, 600, 500));
+
+        // SOI, APP0 (len 4), SOF2 progressive 3 components 1000x800.
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC2, 0x00, 0x11, 0x08, 0x03,
+            0x20, 0x03, 0xE8, 0x03, 0, 0, 0, 0,
+        ];
+        let j = inspect(&jpeg);
+        assert_eq!(
+            (j.format, j.width, j.height, j.progressive, j.cmyk),
+            (ImageFormat::Jpeg, 1000, 800, true, false)
+        );
+    }
+}

@@ -35,6 +35,9 @@ pub enum Error {
     #[error("{0} is running; close it before Krate writes to its library")]
     AppRunning(String),
 
+    #[error("tag problem: {0}")]
+    Tags(String),
+
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 

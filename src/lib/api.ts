@@ -239,3 +239,132 @@ export const djApps = () => invoke<AppInfo[]>("dj_apps");
 
 /** Validate a hand-picked library location; resolves to the path Krate uses. */
 export const locateLibrary = (app: AppId, path: string) => invoke<string>("locate_library", { app, path });
+
+// ---- Cleanup and health ----
+
+export type Field = "title" | "artist" | "album" | "genre" | "label" | "remixer" | "comment";
+
+export type Fix =
+  | { kind: "fix_casing" }
+  | { kind: "replace_with_space"; chars: string[] }
+  | { kind: "fix_encoded" }
+  | { kind: "extract_artist" }
+  | { kind: "extract_remixer" }
+  | { kind: "remove_garbage" }
+  | { kind: "remove_promo" }
+  | { kind: "remove_number_prefix" }
+  | { kind: "remove_urls" }
+  | { kind: "add_mix_parentheses" }
+  | { kind: "tidy_spacing" };
+
+export interface FieldChange {
+  field: Field;
+  before: string;
+  after: string;
+  /** Fix kinds that contributed to this change (empty for renames). */
+  by: string[];
+}
+
+export interface TrackFix {
+  location: string;
+  display: string;
+  changes: FieldChange[];
+}
+
+export interface ValueCount {
+  value: string;
+  count: number;
+}
+
+export type Severity = "error" | "warning" | "info";
+
+export interface HealthIssue {
+  kind: string;
+  severity: Severity;
+  detail: string;
+}
+
+export interface HealthReport {
+  scanned: number;
+  tracks: { location: string; display: string; issues: HealthIssue[] }[];
+  counts: Record<string, number>;
+}
+
+/** Changes the given fixes would make, applied in combination. */
+export const cleanupScan = (source: SourceSpec, fixes: Fix[]) =>
+  invoke<TrackFix[]>("cleanup_scan", { source, fixes });
+
+/** A track whose file holds Tidy changes its library doesn't show yet. */
+export interface PendingTrack extends TrackFix {
+  /** Playlists the track is in ("Folder › Playlist"). */
+  playlists: string[];
+}
+
+/** Tracks whose files have Tidy changes that `source` doesn't show yet
+ * (Rekordbox until "Reload Tag"). Tidy's scans already account for them. */
+export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_pending", { source });
+
+/** Save those tracks as an M3U8 playlist (for Rekordbox's Import Playlist). */
+export const exportPendingPlaylist = (source: SourceSpec, dest: string) =>
+  invoke<number>("export_pending_playlist", { source, dest });
+
+export const cleanupValues = (source: SourceSpec, field: Field) =>
+  invoke<ValueCount[]>("cleanup_values", { source, field });
+
+export const cleanupRename = (source: SourceSpec, field: Field, from: string[], to: string) =>
+  invoke<TrackFix[]>("cleanup_rename", { source, field, from, to });
+
+export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_check", { source });
+
+// ---- Settings, applying tidy changes, change history ----
+
+export type FileBackupMode = "tags" | "full";
+
+export interface Settings {
+  file_backup_mode: FileBackupMode;
+}
+
+export interface ChangeEntry {
+  location: string;
+  display: string;
+  changes: FieldChange[];
+  snapshot: { original: string; original_size: number; stored: { mode: FileBackupMode } } | null;
+  error: string | null;
+  new_size: number | null;
+}
+
+export interface EngineOutcome {
+  library_dir: string;
+  tracks_updated: number;
+  backup_dir: string | null;
+  error: string | null;
+}
+
+export interface ChangeSet {
+  dir: string;
+  created_at: number;
+  mode: FileBackupMode;
+  label: string;
+  entries: ChangeEntry[];
+  engine: EngineOutcome | null;
+  undone_at: number | null;
+}
+
+export interface Undone {
+  files_restored: number;
+  failed: [string, string][];
+  engine: EngineOutcome | null;
+}
+
+export const getSettings = () => invoke<Settings>("get_settings");
+export const setSettings = (settings: Settings) => invoke<void>("set_settings", { settings });
+
+/** Write the given (already filtered) changes into files and Engine DJ. */
+export const cleanupApply = (source: SourceSpec, fixes: TrackFix[], label: string) =>
+  invoke<ChangeSet>("cleanup_apply", { source, fixes, label });
+
+export const listChangeSets = () => invoke<ChangeSet[]>("list_change_sets");
+export const undoChangeSet = (dir: string) => invoke<Undone>("undo_change_set", { dir });
+
+/** Changes in a change set that were actually written. */
+export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);
