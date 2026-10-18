@@ -3,6 +3,14 @@
   import { onMount } from "svelte";
   import { getSettings, setSettings, type FileBackupMode, type Settings, type Theme } from "$lib/api";
   import { applyTheme } from "$lib/theme";
+  import { getVersion } from "@tauri-apps/api/app";
+  import { checkForUpdates, updates } from "$lib/updates.svelte";
+  import type { UpdateMode } from "$lib/api";
+
+  let version = $state("");
+  getVersion()
+    .then((v) => (version = v))
+    .catch(() => {});
 
   let settings: Settings | null = $state(null);
   let error = $state("");
@@ -29,6 +37,17 @@
   const setMode = (mode: FileBackupMode) => settings && save({ ...settings, file_backup_mode: mode });
   const setWriteRekordbox = (on: boolean) => settings && save({ ...settings, write_rekordbox_db: on });
   const setWriteEngine = (on: boolean) => settings && save({ ...settings, write_engine_db: on });
+  function setUpdateMode(mode: UpdateMode) {
+    if (!settings) return;
+    updates.mode = mode;
+    save({ ...settings, update_mode: mode });
+  }
+  const unskip = () => settings && save({ ...settings, skipped_update: "" });
+  const updateModes: [UpdateMode, string, string][] = [
+    ["auto", "Install updates automatically", "Downloads new versions in the background and installs them when you quit Krate."],
+    ["notify", "Tell me about updates", "Shows a banner when a new version is out; you decide when to install it."],
+    ["off", "Don't check for updates", "Krate never looks for new versions. Use Check now to look yourself."],
+  ];
   function setTheme(theme: Theme) {
     if (!settings) return;
     applyTheme(theme);
@@ -49,6 +68,26 @@
   <h2>Settings</h2>
   {#if error}<p class="banner error">{error}</p>{/if}
   {#if settings}
+    <section>
+      <h3>Updates</h3>
+      {#each updateModes as [mode, title, desc] (mode)}
+        <label class="option">
+          <input type="radio" name="update-mode" checked={settings.update_mode === mode} onchange={() => setUpdateMode(mode)} />
+          <span><b>{title}</b><span class="desc">{desc}</span></span>
+        </label>
+      {/each}
+      <div class="update-row">
+        <span class="muted">This is Krate {version || "…"}.</span>
+        <button class="secondary" onclick={() => checkForUpdates(true)} disabled={updates.state === "checking" || updates.state === "downloading"}>
+          {updates.state === "checking" ? "Checking…" : "Check now"}
+        </button>
+        {#if updates.message}<span>{updates.message}</span>{/if}
+        {#if settings.skipped_update}
+          <span class="muted">Skipped version {settings.skipped_update}.</span>
+          <button class="link" onclick={unskip}>Offer it again</button>
+        {/if}
+      </div>
+    </section>
     <section>
       <h3>Theme</h3>
       <div class="themes">
@@ -184,6 +223,33 @@
   }
   .lines span:nth-child(3) {
     width: 45%;
+  }
+  .update-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: 8px;
+  }
+  .secondary {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .muted {
+    color: var(--muted);
   }
   .tname {
     font-size: 12px;

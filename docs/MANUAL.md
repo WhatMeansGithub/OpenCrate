@@ -52,6 +52,18 @@ These builds aren't signed yet, so the first launch needs one extra step:
 - **Windows:** run the installer. If SmartScreen warns about an unknown
   app, click **More info → Run anyway**.
 
+### Updating Krate
+
+Krate updates itself. When a new version is out, a blue banner at the top
+offers it: **Download update**, then **Restart and update**. Or choose
+**Skip this version** or **Later**. Updates are signed, and Krate only
+installs updates that come from Krate's own releases. Krate never restarts
+by itself, and you can't restart while it's writing to a library. How Krate
+handles updates is set in [Settings](#settings).
+
+(Keep Krate in your Applications folder on a Mac; updates can't replace a
+copy that's still on the disk image.)
+
 ---
 
 ## How Krate keeps your library safe
@@ -259,6 +271,13 @@ values back in Rekordbox and Engine DJ.
 
 ## Settings
 
+- **Updates:**
+  - **Install updates automatically:** downloads new versions in the
+    background and installs them when you quit Krate.
+  - **Tell me about updates** (default): shows a banner; you decide when.
+  - **Don't check for updates.**
+  - **Check now** looks right away. If you skipped a version, **Offer it
+    again** brings it back.
 - **Theme:** Dark, Light, Gray, High contrast or Classic Winamp.
 - **Before changing audio files, back up…**
   - **Tags and artwork only** (recommended): small backups, and undo still

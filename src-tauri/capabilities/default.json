@@ -9,6 +9,9 @@
     "core:default",
     "dialog:allow-open",
     "dialog:allow-ask",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    "updater:default",
+    "process:allow-restart",
+    "core:window:allow-destroy"
   ]
 }

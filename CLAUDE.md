@@ -192,6 +192,14 @@ cargo fmt --all            # Rust formatting
   (workspace) and `package.json` (numeric, e.g. `0.2.0`), merge to `main`,
   then tag `v0.2.0` or `v0.2.0-alpha`. The workflow refuses a tag that
   doesn't match the version.
+- Self-updates: `tauri-plugin-updater` reads `latest.json` from the
+  downloads repo's `main` branch (written by the workflow's publish job,
+  only after a release is public). Update packages are signed with the key
+  in the secret `TAURI_SIGNING_PRIVATE_KEY` (kept at
+  `~/.tauri/krate-updater.key` on the developer's Mac, never in the repo);
+  the public key is in `tauri.conf.json`. Losing the key means installed
+  copies can't update any more. Krate never restarts itself or installs
+  while busy (`src/lib/updates.svelte.ts`).
 
 ## Open decisions
 
