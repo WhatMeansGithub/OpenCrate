@@ -21,6 +21,7 @@ use std::path::{Component, Path, PathBuf};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
+use crate::util::unix_to_date;
 use crate::{Error, Result};
 
 /// The default Engine Library folder for this user, if it exists.
@@ -286,25 +287,6 @@ fn key_name(key: i64) -> Option<&'static str> {
     usize::try_from(key).ok().and_then(|i| KEYS.get(i).copied())
 }
 
-/// Unix seconds → `YYYY-MM-DD` (UTC), without pulling in a date library.
-fn unix_to_date(secs: i64) -> Option<String> {
-    if secs <= 0 {
-        return None;
-    }
-    // Civil-from-days algorithm (Howard Hinnant), valid for all dates here.
-    let days = secs.div_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    Some(format!("{year:04}-{month:02}-{day:02}"))
-}
-
 /// Join a library-relative path and tidy `..` segments without touching
 /// the filesystem (the file may be on a disconnected drive).
 fn resolve_path(library_dir: &Path, relative: &str) -> String {
@@ -460,12 +442,6 @@ fn build_level(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn dates() {
-        assert_eq!(unix_to_date(1_728_684_000).as_deref(), Some("2024-10-11"));
-        assert_eq!(unix_to_date(0), None);
-    }
 
     #[test]
     fn paths_resolve_relative_to_library() {

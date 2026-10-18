@@ -23,6 +23,15 @@ pub enum Error {
     #[error("Rekordbox database error: {0}")]
     Rekordbox(#[from] rbox::Error),
 
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+
+    #[error("backup failed verification: {0}")]
+    BackupVerification(String),
+
+    #[error("the backup is for a different library than the one being written")]
+    BackupMismatch,
+
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 

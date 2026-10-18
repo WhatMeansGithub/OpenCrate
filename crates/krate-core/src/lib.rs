@@ -16,6 +16,7 @@ pub mod error;
 pub mod library;
 pub mod model;
 pub mod parsers;
+pub mod util;
 
 pub use error::{Error, Result};
 
