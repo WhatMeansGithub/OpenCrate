@@ -43,9 +43,12 @@ pub fn preview_from_engine_overview(data: &[u8]) -> Vec<u8> {
     if count == 0 || body.len() < count * 3 {
         return Vec::new();
     }
+    // `as_chunks` splits into fixed 3-byte arrays (plus an empty remainder).
     let values: Vec<f32> = body[..count * 3]
-        .chunks_exact(3)
-        .map(|b| b[0].max(b[1]).max(b[2]) as f32)
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|[low, mid, high]| *low.max(mid).max(high) as f32)
         .collect();
     preview_from(&values)
 }
