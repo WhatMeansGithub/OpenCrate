@@ -1,0 +1,197 @@
+//! MP3 timing differences between DJ apps.
+//!
+//! Apps decode the start of an MP3 differently (whether they skip the
+//! Xing/Info header frame and trim the encoder delay), so the same cue sits
+//! at slightly different times in each. Comparing a real library's
+//! Rekordbox grids with Engine DJ's copies of them (142 MP3s) gave a rule
+//! that held for 141:
+//!
+//! - header frame (Xing/Info) whose encoder tag is `LAME` or `Lavc`:
+//!   Engine position = Rekordbox position - 2292 samples
+//! - anything else (no header frame, `Lavf`, `Lame`, ...): - 229 samples
+//!
+//! WAV/AIFF/FLAC need no correction. Only the start of the file is read.
+
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use crate::Result;
+
+/// How an MP3 file starts, as far as timing offsets are concerned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mp3Start {
+    /// The first audio frame is a Xing/Info header frame.
+    pub has_header_frame: bool,
+    /// Encoder tag inside that frame (e.g. "LAME", "Lavc", "Lavf").
+    pub encoder: String,
+}
+
+/// Samples to *subtract* from a Rekordbox position to get Engine DJ's.
+pub fn rekordbox_to_engine_offset_samples(start: &Mp3Start) -> f64 {
+    if start.has_header_frame && (start.encoder == "LAME" || start.encoder == "Lavc") {
+        2292.0
+    } else {
+        229.0
+    }
+}
+
+/// Inspect the start of an MP3 file. Reads at most a few MB (ID3 tags with
+/// embedded artwork can be large).
+pub fn inspect(path: &Path) -> Result<Option<Mp3Start>> {
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut data)?;
+    Ok(inspect_bytes(&data))
+}
+
+pub fn inspect_bytes(d: &[u8]) -> Option<Mp3Start> {
+    let mut i = 0;
+    if d.len() >= 10 && &d[..3] == b"ID3" {
+        let size = (usize::from(d[6]) << 21)
+            | (usize::from(d[7]) << 14)
+            | (usize::from(d[8]) << 7)
+            | usize::from(d[9]);
+        let footer = if d[5] & 0x10 != 0 { 10 } else { 0 };
+        i = 10 + size + footer;
+    }
+    // The first real frame is where three consecutive valid headers chain.
+    let (pos, frame) = loop {
+        let frame = frame_header(d, i)?;
+        let next = frame_header(d, i + frame.size);
+        if let Some(next) = next
+            && frame_header(d, i + frame.size + next.size).is_some()
+        {
+            break (i, frame);
+        }
+        i += 1;
+    };
+    let side_info = match (frame.mpeg1, frame.mono) {
+        (true, false) => 32,
+        (true, true) => 17,
+        (false, false) => 17,
+        (false, true) => 9,
+    };
+    let tag_pos = pos + 4 + side_info;
+    let tag = d.get(tag_pos..tag_pos + 4)?;
+    if tag != b"Xing" && tag != b"Info" {
+        return Some(Mp3Start {
+            has_header_frame: false,
+            encoder: String::new(),
+        });
+    }
+    // Skip the optional Xing fields (frames, bytes, TOC, quality) to reach
+    // the encoder tag.
+    let flags = u32::from_be_bytes(d.get(tag_pos + 4..tag_pos + 8)?.try_into().ok()?);
+    let mut p = tag_pos + 8;
+    for (bit, len) in [(1, 4), (2, 4), (4, 100), (8, 4)] {
+        if flags & bit != 0 {
+            p += len;
+        }
+    }
+    let encoder = d
+        .get(p..p + 4)
+        .map(|b| {
+            String::from_utf8_lossy(b)
+                .trim_end_matches('\0')
+                .to_string()
+        })
+        .unwrap_or_default();
+    Some(Mp3Start {
+        has_header_frame: true,
+        encoder,
+    })
+}
+
+struct FrameHeader {
+    size: usize,
+    mpeg1: bool,
+    mono: bool,
+}
+
+/// Parse an MPEG audio Layer III frame header at `i`, if there is one.
+fn frame_header(d: &[u8], i: usize) -> Option<FrameHeader> {
+    let h = d.get(i..i + 4)?;
+    if h[0] != 0xFF || h[1] & 0xE0 != 0xE0 {
+        return None;
+    }
+    let version = (h[1] >> 3) & 3; // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+    let layer = (h[1] >> 1) & 3; // 1 = Layer III
+    let bitrate_index = usize::from(h[2] >> 4);
+    let rate_index = usize::from((h[2] >> 2) & 3);
+    if version == 1 || layer != 1 || bitrate_index == 0 || bitrate_index == 15 || rate_index == 3 {
+        return None;
+    }
+    const MPEG1_KBPS: [u32; 15] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+    ];
+    const MPEG2_KBPS: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    let rates: [u32; 3] = match version {
+        3 => [44100, 48000, 32000],
+        2 => [22050, 24000, 16000],
+        _ => [11025, 12000, 8000],
+    };
+    let mpeg1 = version == 3;
+    let kbps = if mpeg1 { MPEG1_KBPS } else { MPEG2_KBPS }[bitrate_index];
+    let sample_rate = rates[rate_index];
+    let padding = u32::from((h[2] >> 1) & 1);
+    let size = (if mpeg1 { 144_000 } else { 72_000 }) * kbps / sample_rate + padding;
+    Some(FrameHeader {
+        size: size as usize,
+        mpeg1,
+        mono: h[3] >> 6 == 3,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a fake MP3: optional header frame with an encoder tag, then
+    /// plain frames. 128 kbps MPEG1 stereo 44.1 kHz = 417-byte frames.
+    fn fake_mp3(header_tag: Option<(&[u8; 4], &[u8; 4])>) -> Vec<u8> {
+        let frame = |fill: u8| {
+            let mut f = vec![fill; 417];
+            f[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            f
+        };
+        let mut out = b"ID3\x04\x00\x00\x00\x00\x00\x05hello".to_vec();
+        if let Some((tag, encoder)) = header_tag {
+            let mut f = frame(0);
+            f[36..40].copy_from_slice(tag);
+            f[40..44].copy_from_slice(&0u32.to_be_bytes()); // no optional fields
+            f[44..48].copy_from_slice(encoder);
+            out.extend(f);
+        }
+        for _ in 0..4 {
+            out.extend(frame(0x55));
+        }
+        out
+    }
+
+    #[test]
+    fn detects_header_frames_and_encoders() {
+        let lame = inspect_bytes(&fake_mp3(Some((b"Info", b"LAME")))).unwrap();
+        assert_eq!(
+            lame,
+            Mp3Start {
+                has_header_frame: true,
+                encoder: "LAME".into()
+            }
+        );
+        assert_eq!(rekordbox_to_engine_offset_samples(&lame), 2292.0);
+
+        let lavf = inspect_bytes(&fake_mp3(Some((b"Xing", b"Lavf")))).unwrap();
+        assert_eq!(rekordbox_to_engine_offset_samples(&lavf), 229.0);
+
+        let bare = inspect_bytes(&fake_mp3(None)).unwrap();
+        assert!(!bare.has_header_frame);
+        assert_eq!(rekordbox_to_engine_offset_samples(&bare), 229.0);
+    }
+
+    #[test]
+    fn non_mp3_is_none() {
+        assert_eq!(inspect_bytes(b"RIFF....WAVEfmt "), None);
+    }
+}
