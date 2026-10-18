@@ -2,12 +2,13 @@
   // Tidy: Health fixes, Genre and Artist cleanup, and File checks, for one
   // library on this computer.
   import { onDestroy, onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import {
     appliedEntries,
     cleanupApply,
     djApps,
+    exportPendingPlaylist,
     type AppId,
     type AppInfo,
     tidyPending,
@@ -116,6 +117,26 @@
     return apply(pending, all, "Write again for Reload Tag");
   }
 
+  let playlistSaved = $state("");
+  /** Save the waiting tracks as a playlist to import into Rekordbox, so
+   * they can all be selected and reloaded at once. */
+  async function savePendingPlaylist() {
+    const s = source;
+    if (!s) return;
+    const dest = await save({
+      title: "Save playlist for Rekordbox",
+      defaultPath: "Krate - Reload Tag.m3u8",
+      filters: [{ name: "Playlist", extensions: ["m3u8"] }],
+    });
+    if (!dest) return;
+    try {
+      const n = await exportPendingPlaylist(s, dest);
+      playlistSaved = `Saved ${n} track${n === 1 ? "" : "s"}.`;
+    } catch (e) {
+      applyError = String(e);
+    }
+  }
+
   function failedOf(r: ChangeSet | null) {
     return r ? r.entries.filter((e) => e.error) : [];
   }
@@ -174,17 +195,27 @@
         <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
         {#if app === "rekordbox_db"}
           In Rekordbox, select {pending.length === 1 ? "it" : "them"} and choose <em>Reload Tag</em>. Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+          <div class="actions">
+            <button class="secondary" onclick={savePendingPlaylist}>Save as playlist for Rekordbox…</button>
+            <button class="link" onclick={rewritePending}>Write again</button>
+            <span class="muted">(if Reload Tag doesn't pick them up)</span>
+          </div>
+          {#if playlistSaved}
+            <p class="steps">
+              {playlistSaved} In Rekordbox: <em>File › Import › Import Playlist</em>, choose that file, open the new
+              playlist, select all (⌘A), right-click › <em>Reload Tag</em>. Then delete the playlist (the tracks stay).
+            </p>
+          {/if}
         {:else}
           Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
         {/if}
-        <button class="link" onclick={rewritePending}>Write again</button>
-        <span class="muted">(if Reload Tag doesn't pick them up)</span>
         <details>
           <summary>Show tracks</summary>
           <ul>
             {#each pending as p (p.location)}
               <li title={p.location}>
                 <b>{p.display || p.location.split("/").pop()}</b>
+                {#if p.playlists.length}<div class="where">in {p.playlists.join(" · ")}</div>{:else}<div class="where">not in any playlist</div>{/if}
                 {#each p.changes as c (c.field)}<div class="pend">{c.field}: <s>{visible(c.before)}</s> → {visible(c.after)}</div>{/each}
               </li>
             {/each}
@@ -297,6 +328,28 @@
     padding-left: 20px;
     max-height: 160px;
     overflow-y: auto;
+  }
+  .where {
+    color: #e8d79a;
+    font-size: 12px;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 2px;
+  }
+  .secondary {
+    background: none;
+    border: 1px solid #7a6530;
+    color: inherit;
+    border-radius: 6px;
+    padding: 3px 10px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .steps {
+    margin: 4px 0;
   }
   .pend {
     color: var(--muted);

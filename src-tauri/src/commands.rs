@@ -2,7 +2,7 @@
 //! Each one should do little more than call into `krate-core` and convert
 //! the result into something serialisable.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use krate_core::backup::{self, BackupInfo, Target};
@@ -449,6 +449,23 @@ fn load_for_tidy(
 #[tauri::command]
 pub async fn tidy_pending(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<PendingTrack>> {
     blocking(move || Ok(load_for_tidy(&app, &source)?.1)).await
+}
+
+/// Save an M3U8 playlist of the tracks waiting for "Reload Tag", for
+/// importing into Rekordbox. Returns how many tracks it lists.
+#[tauri::command]
+pub async fn export_pending_playlist(
+    app: AppHandle,
+    source: SourceSpec,
+    dest: String,
+) -> CmdResult<usize> {
+    blocking(move || {
+        let (_, pending) = load_for_tidy(&app, &source)?;
+        let locations: Vec<String> = pending.into_iter().map(|p| p.location).collect();
+        krate_core::cleanup::apply::write_m3u8(Path::new(&dest), "Krate - Reload Tag", &locations)?;
+        Ok(locations.len())
+    })
+    .await
 }
 
 /// Tracks the given fixes would change (applied in combination), with the

@@ -45,6 +45,7 @@ pub fn run() {
             commands::backup_changes,
             commands::cleanup_scan,
             commands::tidy_pending,
+            commands::export_pending_playlist,
             commands::cleanup_values,
             commands::cleanup_rename,
             commands::health_check,

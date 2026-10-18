@@ -290,6 +290,9 @@ pub struct PendingTrack {
     pub display: String,
     /// What the library still shows (`before`) and what the file now has (`after`).
     pub changes: Vec<FieldChange>,
+    /// Playlists the track is in ("Folder › Playlist"), to help find it.
+    #[serde(default)]
+    pub playlists: Vec<String>,
 }
 
 /// Tag changes from `root`'s change sets that `library` hasn't caught up
@@ -328,8 +331,9 @@ pub fn pending(root: &Path, library: &ParsedLibrary) -> Result<Vec<PendingTrack>
         return Ok(Vec::new());
     }
 
+    let playlists = library.playlist_paths();
     let mut out = Vec::new();
-    for (_, track) in &library.tracks {
+    for (index, (_, track)) in library.tracks.iter().enumerate() {
         let changes: Vec<FieldChange> = Field::ALL
             .iter()
             .filter_map(|&field| {
@@ -348,6 +352,7 @@ pub fn pending(root: &Path, library: &ParsedLibrary) -> Result<Vec<PendingTrack>
                 location: track.location.clone(),
                 display: displays.get(&track.location).cloned().unwrap_or_default(),
                 changes,
+                playlists: playlists.get(&index).cloned().unwrap_or_default(),
             });
         }
     }
@@ -367,4 +372,16 @@ pub fn overlay(library: &ParsedLibrary, pending: &[PendingTrack]) -> ParsedLibra
         }
     }
     out
+}
+
+/// Write an M3U8 playlist of `locations` to `dest`. Rekordbox can import it
+/// (File › Import › Import Playlist), giving one playlist to select all
+/// tracks in and run "Reload Tag" on.
+pub fn write_m3u8(dest: &Path, name: &str, locations: &[String]) -> Result<()> {
+    let mut text = format!("#EXTM3U\n#PLAYLIST:{name}\n");
+    for location in locations {
+        text.push_str(location);
+        text.push('\n');
+    }
+    write_atomically(dest, text.as_bytes())
 }
