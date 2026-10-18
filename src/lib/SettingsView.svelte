@@ -1,5 +1,6 @@
 <script lang="ts">
-  // App settings.
+  // App settings, grouped into categories in a sidebar. Add a category by
+  // adding it to `categories` and a matching `{#if page === ...}` block.
   import { onMount } from "svelte";
   import { getSettings, setSettings, type FileBackupMode, type Settings, type Theme } from "$lib/api";
   import { applyTheme } from "$lib/theme";
@@ -12,7 +13,31 @@
     .then((v) => (version = v))
     .catch(() => {});
 
-  let settings: Settings | null = $state(null);
+  let settings = $state<Settings | null>(null);
+
+  type Page = "general" | "appearance" | "tidy" | "about";
+  const categories: { id: Page; name: string; hint: string }[] = [
+    { id: "general", name: "General", hint: "Updates" },
+    { id: "appearance", name: "Appearance", hint: "Theme" },
+    { id: "tidy", name: "Tidy & backups", hint: "Where changes go, file backups" },
+    { id: "about", name: "About", hint: "Version, licence" },
+  ];
+  // Remember the last category (per viewer, a convenience only).
+  let page = $state<Page>("general");
+  try {
+    const last = localStorage.getItem("krate-settings-page") as Page | null;
+    if (last && categories.some((c) => c.id === last)) page = last;
+  } catch {
+    // Storage unavailable: start on General.
+  }
+  function open(p: Page) {
+    page = p;
+    try {
+      localStorage.setItem("krate-settings-page", p);
+    } catch {
+      // Ignore.
+    }
+  }
   let error = $state("");
   let saved = $state(false);
 
@@ -65,115 +90,186 @@
 </script>
 
 <div class="settings">
-  <h2>Settings</h2>
-  {#if error}<p class="banner error">{error}</p>{/if}
-  {#if settings}
-    <section>
+  <nav class="cats" aria-label="Settings categories">
+    <h2>Settings</h2>
+    {#each categories as c (c.id)}
+      <button class:on={page === c.id} onclick={() => open(c.id)} aria-current={page === c.id ? "page" : undefined}>
+        <span class="cname">{c.name}</span>
+        <span class="chint">{c.hint}</span>
+      </button>
+    {/each}
+  </nav>
+
+  <div class="content">
+    {#if error}<p class="banner error">{error}</p>{/if}
+    {#if !settings}
+      {#if !error}<p class="muted">Loading…</p>{/if}
+    {:else if page === "general"}
       <h3>Updates</h3>
-      {#each updateModes as [mode, title, desc] (mode)}
-        <label class="option">
-          <input type="radio" name="update-mode" checked={settings.update_mode === mode} onchange={() => setUpdateMode(mode)} />
-          <span><b>{title}</b><span class="desc">{desc}</span></span>
-        </label>
-      {/each}
-      <div class="update-row">
-        <span class="muted">This is Krate {version || "…"}.</span>
-        <button class="secondary" onclick={() => checkForUpdates(true)} disabled={updates.state === "checking" || updates.state === "downloading"}>
-          {updates.state === "checking" ? "Checking…" : "Check now"}
-        </button>
-        {#if updates.message}<span>{updates.message}</span>{/if}
-        {#if settings.skipped_update}
-          <span class="muted">Skipped version {settings.skipped_update}.</span>
-          <button class="link" onclick={unskip}>Offer it again</button>
-        {/if}
-      </div>
-    </section>
-    <section>
-      <h3>Theme</h3>
-      <div class="themes">
-        {#each themes as t (t.id)}
-          <button class="theme" class:on={settings.theme === t.id} onclick={() => setTheme(t.id)} aria-pressed={settings.theme === t.id}>
-            <span class="swatch" style="background: {t.colors[0]}; border-color: {t.colors[2]}">
-              <span class="side" style="background: {t.colors[1]}"></span>
-              <span class="lines">
-                <span style="background: {t.colors[3]}"></span>
-                <span style="background: {t.colors[3]}; opacity: 0.6"></span>
-                <span style="background: {t.colors[2]}"></span>
-              </span>
-            </span>
-            <span class="tname">{t.name}</span>
-          </button>
+      <section>
+        {#each updateModes as [mode, title, desc] (mode)}
+          <label class="option">
+            <input type="radio" name="update-mode" checked={settings.update_mode === mode} onchange={() => setUpdateMode(mode)} />
+            <span><b>{title}</b><span class="desc">{desc}</span></span>
+          </label>
         {/each}
-      </div>
-    </section>
-    <section>
-      <h3>Before changing audio files, back up…</h3>
-      <label class="option">
-        <input type="radio" name="mode" checked={settings.file_backup_mode === "tags"} onchange={() => setMode("tags")} />
-        <span>
-          <b>Tags and artwork only</b> <span class="tag">recommended</span>
-          <span class="desc">
-            Saves everything in the file except the audio itself (a few KB to a few MB per file). Undo restores the
-            exact original file, byte for byte. M4A files are always copied in full, since their tags and audio are
-            intertwined.
-          </span>
-        </span>
-      </label>
-      <label class="option">
-        <input type="radio" name="mode" checked={settings.file_backup_mode === "full"} onchange={() => setMode("full")} />
-        <span>
-          <b>The entire file</b>
-          <span class="desc">A complete copy of every file before it's changed. Uses as much space as the files themselves (often 10–70 MB each).</span>
-        </span>
-      </label>
-    </section>
-    <section>
+        <div class="update-row">
+          <span class="muted">This is Krate {version || "…"}.</span>
+          <button class="secondary" onclick={() => checkForUpdates(true)} disabled={updates.state === "checking" || updates.state === "downloading"}>
+            {updates.state === "checking" ? "Checking…" : "Check now"}
+          </button>
+          {#if updates.message}<span>{updates.message}</span>{/if}
+          {#if settings.skipped_update}
+            <span class="muted">Skipped version {settings.skipped_update}.</span>
+            <button class="link" onclick={unskip}>Offer it again</button>
+          {/if}
+        </div>
+      </section>
+    {:else if page === "appearance"}
+      <h3>Theme</h3>
+      <section>
+        <div class="themes">
+          {#each themes as t (t.id)}
+            <button class="theme" class:on={settings.theme === t.id} onclick={() => setTheme(t.id)} aria-pressed={settings.theme === t.id}>
+              <span class="swatch" style="background: {t.colors[0]}; border-color: {t.colors[2]}">
+                <span class="side" style="background: {t.colors[1]}"></span>
+                <span class="lines">
+                  <span style="background: {t.colors[3]}"></span>
+                  <span style="background: {t.colors[3]}; opacity: 0.6"></span>
+                  <span style="background: {t.colors[2]}"></span>
+                </span>
+              </span>
+              <span class="tname">{t.name}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {:else if page === "tidy"}
       <h3>Where Tidy writes its changes</h3>
-      <p class="desc">Audio files are always changed (each backed up first). Also update:</p>
-      <label class="option">
-        <input type="checkbox" checked={settings.write_rekordbox_db} onchange={(e) => setWriteRekordbox(e.currentTarget.checked)} />
-        <span>
-          <b>Write Tidy's changes into Rekordbox's library</b>
-          <span class="desc">
-            Changes appear in Rekordbox straight away, without “Reload Tag”. Krate backs up Rekordbox's database first
-            (restore it from Backups at any time), and Rekordbox must be closed while applying. Turn this off to only
-            change the audio files and use Rekordbox's “Reload Tag” yourself.
+      <section>
+        <p class="desc first">Audio files are always changed (each backed up first). Also update:</p>
+        <label class="option">
+          <input type="checkbox" checked={settings.write_rekordbox_db} onchange={(e) => setWriteRekordbox(e.currentTarget.checked)} />
+          <span>
+            <b>Write Tidy's changes into Rekordbox's library</b>
+            <span class="desc">
+              Changes appear in Rekordbox straight away, without “Reload Tag”. Krate backs up Rekordbox's database first
+              (restore it from Backups at any time), and Rekordbox must be closed while applying. Turn this off to only
+              change the audio files and use Rekordbox's “Reload Tag” yourself.
+            </span>
           </span>
-        </span>
-      </label>
-      <label class="option">
-        <input type="checkbox" checked={settings.write_engine_db} onchange={(e) => setWriteEngine(e.currentTarget.checked)} />
-        <span>
-          <b>Keep Engine DJ's library in step</b>
-          <span class="desc">Engine DJ doesn't re-read tags by itself, so Krate updates its library too (backed up first). Engine DJ must be closed while applying.</span>
-        </span>
-      </label>
-      {#if saved}<p class="saved">Saved.</p>{/if}
-    </section>
-  {:else if !error}
-    <p class="muted">Loading…</p>
-  {/if}
+        </label>
+        <label class="option">
+          <input type="checkbox" checked={settings.write_engine_db} onchange={(e) => setWriteEngine(e.currentTarget.checked)} />
+          <span>
+            <b>Keep Engine DJ's library in step</b>
+            <span class="desc">Engine DJ doesn't re-read tags by itself, so Krate updates its library too (backed up first). Engine DJ must be closed while applying.</span>
+          </span>
+        </label>
+      </section>
+      <h3>Before changing audio files, back up…</h3>
+      <section>
+        <label class="option">
+          <input type="radio" name="mode" checked={settings.file_backup_mode === "tags"} onchange={() => setMode("tags")} />
+          <span>
+            <b>Tags and artwork only</b> <span class="tag">recommended</span>
+            <span class="desc">
+              Saves everything in the file except the audio itself (a few KB to a few MB per file). Undo restores the
+              exact original file, byte for byte. M4A files are always copied in full, since their tags and audio are
+              intertwined.
+            </span>
+          </span>
+        </label>
+        <label class="option">
+          <input type="radio" name="mode" checked={settings.file_backup_mode === "full"} onchange={() => setMode("full")} />
+          <span>
+            <b>The entire file</b>
+            <span class="desc">A complete copy of every file before it's changed. Uses as much space as the files themselves (often 10–70 MB each).</span>
+          </span>
+        </label>
+      </section>
+    {:else if page === "about"}
+      <h3>About Krate</h3>
+      <section>
+        <p class="first"><b>Krate {version}</b> – DJ library manager for Rekordbox and Engine DJ.</p>
+        <p class="desc">
+          Free software under the GNU General Public License v3.0. The user manual is on the downloads page:
+          github.com/WhatMeansGithub/krate-releases
+        </p>
+      </section>
+    {/if}
+    {#if saved}<p class="saved">Saved.</p>{/if}
+  </div>
 </div>
 
 <style>
+  /* Sidebar of categories; the content scrolls on its own. */
   .settings {
-    padding: 16px 24px;
-    max-width: 720px;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
     font-size: 13px;
   }
-  h2 {
+  .cats {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 14px 10px;
+    overflow-y: auto;
+  }
+  .cats h2 {
     font-size: 15px;
-    margin: 0 0 16px;
+    margin: 0 8px 12px;
+  }
+  .cats button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
+    padding: 7px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+  .cats button:hover {
+    background: var(--hover);
+  }
+  .cats button.on {
+    background: var(--accent-bg);
+  }
+  .cname {
+    display: block;
+    font-weight: 600;
+  }
+  .chint {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 1px;
+  }
+  .content {
+    overflow-y: auto;
+    min-height: 0;
+    padding: 18px 28px 28px;
+  }
+  .content > * {
+    max-width: 720px;
   }
   h3 {
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--muted);
-    margin: 0 0 10px;
+    margin: 18px 0 8px;
   }
-  section + section {
-    margin-top: 14px;
+  h3:first-of-type {
+    margin-top: 0;
+  }
+  .first {
+    margin-top: 0;
   }
   .themes {
     display: flex;
