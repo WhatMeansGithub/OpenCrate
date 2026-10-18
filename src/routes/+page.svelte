@@ -15,12 +15,15 @@
   } from "$lib/api";
   import BackupsView from "$lib/BackupsView.svelte";
   import CleanupView from "$lib/cleanup/CleanupView.svelte";
+  import SettingsView from "$lib/SettingsView.svelte";
+  import TagChanges from "$lib/TagChanges.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
 
-  type View = "library" | "sync" | "cleanup" | "backups";
+  type View = "library" | "sync" | "cleanup" | "backups" | "settings";
   let view: View = $state("library");
+  let backupsSection: "libraries" | "tags" = $state("libraries");
 
   let sources: Source[] = $state([]);
   let selectedSource: number | null = $state(null);
@@ -147,6 +150,7 @@
       <button class:on={view === "sync"} onclick={() => (view = "sync")}>Sync</button>
       <button class:on={view === "cleanup"} onclick={() => (view = "cleanup")}>Tidy</button>
       <button class:on={view === "backups"} onclick={() => (view = "backups")}>Backups</button>
+      <button class:on={view === "settings"} onclick={() => (view = "settings")}>Settings</button>
     </nav>
     {#if view === "library"}
     <input
@@ -186,9 +190,25 @@
   {#if view === "sync"}
     <div class="full"><SyncView onshowbackups={() => (view = "backups")} onsynced={refreshChanged} /></div>
   {:else if view === "cleanup"}
-    <div class="full"><CleanupView /></div>
+    <div class="full">
+      <CleanupView onchanged={refreshChanged} onshowbackups={() => ((view = "backups"), (backupsSection = "tags"))} />
+    </div>
   {:else if view === "backups"}
-    <div class="full"><BackupsView onrestored={refreshChanged} /></div>
+    <div class="full backups">
+      <nav class="subtabs">
+        <button class:on={backupsSection === "libraries"} onclick={() => (backupsSection = "libraries")}>Libraries</button>
+        <button class:on={backupsSection === "tags"} onclick={() => (backupsSection = "tags")}>Tag changes</button>
+      </nav>
+      <div class="sub">
+        {#if backupsSection === "libraries"}
+          <BackupsView onrestored={refreshChanged} />
+        {:else}
+          <TagChanges onchanged={refreshChanged} />
+        {/if}
+      </div>
+    </div>
+  {:else if view === "settings"}
+    <div class="full"><SettingsView /></div>
   {:else}
   <div class="main">
     <Sidebar
@@ -293,6 +313,35 @@
     color: var(--text);
   }
   .full {
+    flex: 1;
+    min-height: 0;
+  }
+  .full.backups {
+    display: flex;
+    flex-direction: column;
+  }
+  .subtabs {
+    display: flex;
+    gap: 2px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .subtabs button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .subtabs button.on {
+    background: var(--accent-bg);
+    color: var(--text);
+  }
+  .sub {
     flex: 1;
     min-height: 0;
   }

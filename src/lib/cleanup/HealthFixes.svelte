@@ -8,7 +8,7 @@
   interface Props {
     source: SourceSpec;
     /** Apply the selected changes; resolves when done. */
-    onapply: (fixes: TrackFix[], selected: Set<string>) => Promise<void>;
+    onapply: (fixes: TrackFix[], selected: Set<string>, label: string) => Promise<void>;
     applyLabel: string;
     applyDisabled: string | null;
   }
@@ -131,7 +131,8 @@
     if (!fixes) return;
     applying = true;
     try {
-      await onapply(fixes, selected);
+      const names = fixList.filter((f) => enabled.has(f.id)).map((f) => f.title);
+      await onapply(fixes, selected, `Health: ${names.length > 3 ? `${names.length} fixes` : names.join(", ")}`);
       await scan();
     } finally {
       applying = false;

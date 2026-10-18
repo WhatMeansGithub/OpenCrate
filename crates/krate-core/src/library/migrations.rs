@@ -98,6 +98,8 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX playlist_tracks_track ON playlist_tracks(track_id);",
     // 2: fingerprint of the source files, to re-import when they change
     "ALTER TABLE sources ADD COLUMN fingerprint TEXT;",
+    // 3: app settings
+    "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

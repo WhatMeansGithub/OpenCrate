@@ -495,3 +495,157 @@ pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<Healt
     })
     .await
 }
+
+// ---------------------------------------------------------------------------
+// Settings, applying cleanup changes, change history
+// ---------------------------------------------------------------------------
+
+/// App settings, as shown on the Settings screen.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct Settings {
+    /// How audio files are backed up before Krate changes their tags.
+    pub file_backup_mode: krate_core::backup::files::Mode,
+}
+
+const FILE_BACKUP_MODE: &str = "file_backup_mode";
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
+    let lib = locked(&state)?;
+    let mode = match lib.setting(FILE_BACKUP_MODE)?.as_deref() {
+        Some("full") => krate_core::backup::files::Mode::Full,
+        _ => krate_core::backup::files::Mode::Tags,
+    };
+    Ok(Settings {
+        file_backup_mode: mode,
+    })
+}
+
+#[tauri::command]
+pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+    let value = match settings.file_backup_mode {
+        krate_core::backup::files::Mode::Full => "full",
+        krate_core::backup::files::Mode::Tags => "tags",
+    };
+    Ok(locked(&state)?.set_setting(FILE_BACKUP_MODE, value)?)
+}
+
+fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join("tag-backups"))
+        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+}
+
+/// The Engine library to keep in step with tag changes: the one being
+/// tidied if it's an Engine library, else this computer's default one.
+fn engine_for(source: &SourceSpec) -> Option<PathBuf> {
+    match source {
+        SourceSpec::EngineDj { path: Some(p) } => Some(PathBuf::from(p)),
+        _ => engine_dj::detect(),
+    }
+}
+
+/// Write the given changes (already filtered to what the user selected)
+/// into the audio files and Engine DJ. Emits `apply-progress`.
+#[tauri::command]
+pub async fn cleanup_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    fixes: Vec<TrackFix>,
+    label: String,
+) -> CmdResult<krate_core::cleanup::apply::ChangeSet> {
+    if matches!(source, SourceSpec::RekordboxXml { .. }) {
+        return Err(CommandError(
+            "Tidy doesn't change Rekordbox XML libraries".into(),
+        ));
+    }
+    let root = tag_backups_root(&app)?;
+    let backups = backups_root(&app)?;
+    let mode = get_settings(app.state::<AppState>())?.file_backup_mode;
+    blocking(move || {
+        // Never touch library files on external drives (USB sticks).
+        if let Some(f) = fixes.iter().find(|f| f.location.starts_with("/Volumes/")) {
+            return Err(CommandError(format!(
+                "{} is on an external drive; Tidy only changes files on this computer",
+                f.location
+            )));
+        }
+        let engine_dir = engine_for(&source);
+        // Refuse before changing any file if Engine has these tracks but is
+        // open: files and Engine must not end up out of step.
+        if let Some(dir) = &engine_dir {
+            let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
+            if convert::engine_dj::count_tracks(dir, &locations).unwrap_or(0) > 0
+                && convert::engine_dj::is_engine_running()
+            {
+                return Err(CommandError(
+                    "Engine DJ is open. Close it so Krate can update it too, then apply again."
+                        .into(),
+                ));
+            }
+        }
+        let engine = engine_dir
+            .as_deref()
+            .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                library_dir: dir,
+                backups_root: &backups,
+            });
+        let mut last = std::time::Instant::now();
+        let set = krate_core::cleanup::apply::apply(
+            &fixes,
+            &label,
+            mode,
+            &root,
+            engine,
+            |done, total| {
+                if done == total || last.elapsed().as_millis() >= 100 {
+                    last = std::time::Instant::now();
+                    let _ = app.emit("apply-progress", Progress { done, total });
+                }
+            },
+        )?;
+        Ok(set)
+    })
+    .await
+}
+
+/// All change sets (each Apply), newest first.
+#[tauri::command]
+pub async fn list_change_sets(
+    app: AppHandle,
+) -> CmdResult<Vec<krate_core::cleanup::apply::ChangeSet>> {
+    let root = tag_backups_root(&app)?;
+    blocking(move || Ok(krate_core::cleanup::apply::list(&root)?)).await
+}
+
+/// Undo a change set: restore its files byte-for-byte and put the old
+/// values back into Engine DJ.
+#[tauri::command]
+pub async fn undo_change_set(
+    app: AppHandle,
+    dir: String,
+) -> CmdResult<krate_core::cleanup::apply::Undone> {
+    let root = tag_backups_root(&app)?;
+    let backups = backups_root(&app)?;
+    blocking(move || {
+        let set = krate_core::cleanup::apply::list(&root)?
+            .into_iter()
+            .find(|s| s.dir.as_os_str() == dir.as_str())
+            .ok_or_else(|| CommandError("change set not found".into()))?;
+        let engine_dir = set.engine.as_ref().map(|e| e.library_dir.clone());
+        if engine_dir.is_some() && convert::engine_dj::is_engine_running() {
+            return Err(CommandError(
+                "Engine DJ is open. Close it so Krate can undo its changes too.".into(),
+            ));
+        }
+        let engine = engine_dir
+            .as_deref()
+            .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                library_dir: dir,
+                backups_root: &backups,
+            });
+        Ok(krate_core::cleanup::apply::undo(&set, engine)?)
+    })
+    .await
+}

@@ -8,7 +8,7 @@
     source: SourceSpec;
     field: Field;
     noun: string;
-    onapply: (fixes: TrackFix[], selected: Set<string>) => Promise<void>;
+    onapply: (fixes: TrackFix[], selected: Set<string>, label: string) => Promise<void>;
     applyLabel: string;
     applyDisabled: string | null;
   }
@@ -84,7 +84,9 @@
     if (!fixes) return;
     applying = true;
     try {
-      await onapply(fixes, selected);
+      const from = [...picked];
+      const what = from.length > 3 ? `${from.length} ${noun}s` : from.join(", ");
+      await onapply(fixes, selected, `${noun[0].toUpperCase()}${noun.slice(1)}s: ${what} → ${newName.trim() || "(removed)"}`);
       picked = new Set();
       fixes = null;
       newName = "";

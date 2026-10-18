@@ -301,3 +301,56 @@ export const cleanupRename = (source: SourceSpec, field: Field, from: string[], 
   invoke<TrackFix[]>("cleanup_rename", { source, field, from, to });
 
 export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_check", { source });
+
+// ---- Settings, applying tidy changes, change history ----
+
+export type FileBackupMode = "tags" | "full";
+
+export interface Settings {
+  file_backup_mode: FileBackupMode;
+}
+
+export interface ChangeEntry {
+  location: string;
+  display: string;
+  changes: FieldChange[];
+  snapshot: { original: string; original_size: number; stored: { mode: FileBackupMode } } | null;
+  error: string | null;
+  new_size: number | null;
+}
+
+export interface EngineOutcome {
+  library_dir: string;
+  tracks_updated: number;
+  backup_dir: string | null;
+  error: string | null;
+}
+
+export interface ChangeSet {
+  dir: string;
+  created_at: number;
+  mode: FileBackupMode;
+  label: string;
+  entries: ChangeEntry[];
+  engine: EngineOutcome | null;
+  undone_at: number | null;
+}
+
+export interface Undone {
+  files_restored: number;
+  failed: [string, string][];
+  engine: EngineOutcome | null;
+}
+
+export const getSettings = () => invoke<Settings>("get_settings");
+export const setSettings = (settings: Settings) => invoke<void>("set_settings", { settings });
+
+/** Write the given (already filtered) changes into files and Engine DJ. */
+export const cleanupApply = (source: SourceSpec, fixes: TrackFix[], label: string) =>
+  invoke<ChangeSet>("cleanup_apply", { source, fixes, label });
+
+export const listChangeSets = () => invoke<ChangeSet[]>("list_change_sets");
+export const undoChangeSet = (dir: string) => invoke<Undone>("undo_change_set", { dir });
+
+/** Changes in a change set that were actually written. */
+export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);

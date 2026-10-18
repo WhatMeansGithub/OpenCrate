@@ -317,6 +317,25 @@ impl Library {
         })
     }
 
+    /// A stored setting, or `None` if it was never set.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     pub fn sources(&self) -> Result<Vec<Source>> {
         let mut stmt = self
             .conn
@@ -608,6 +627,15 @@ mod tests {
             .unwrap();
         assert_eq!(again.source.id, sid);
         assert_eq!(again.source.fingerprint.as_deref(), Some("fp"));
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let mut lib = Library::open_in_memory().unwrap();
+        assert_eq!(lib.setting("x").unwrap(), None);
+        lib.set_setting("x", "1").unwrap();
+        lib.set_setting("x", "2").unwrap();
+        assert_eq!(lib.setting("x").unwrap().as_deref(), Some("2"));
     }
 
     #[test]

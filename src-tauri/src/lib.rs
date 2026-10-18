@@ -47,6 +47,11 @@ pub fn run() {
             commands::cleanup_values,
             commands::cleanup_rename,
             commands::health_check,
+            commands::get_settings,
+            commands::set_settings,
+            commands::cleanup_apply,
+            commands::list_change_sets,
+            commands::undo_change_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");

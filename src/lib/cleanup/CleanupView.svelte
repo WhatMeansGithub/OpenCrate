@@ -1,12 +1,30 @@
 <script lang="ts">
   // Tidy: Health fixes, Genre and Artist cleanup, and File checks, for one
   // library on this computer.
-  import { onMount } from "svelte";
-  import { djApps, type AppId, type AppInfo, type SourceSpec, type TrackFix } from "$lib/api";
+  import { onDestroy, onMount } from "svelte";
+  import { ask } from "@tauri-apps/plugin-dialog";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import {
+    appliedEntries,
+    cleanupApply,
+    djApps,
+    type AppId,
+    type AppInfo,
+    type ChangeSet,
+    type SourceSpec,
+    type TrackFix,
+  } from "$lib/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
   import ValueCleanup from "./ValueCleanup.svelte";
+
+  interface Props {
+    /** Called after files/Engine changed, so imported libraries refresh. */
+    onchanged: () => void;
+    onshowbackups: () => void;
+  }
+  let { onchanged, onshowbackups }: Props = $props();
 
   type Tab = "health" | "genres" | "artists" | "files";
   let tab: Tab = $state("health");
@@ -36,9 +54,46 @@
     app && path && !onExternalDrive ? ({ kind: app, path } as SourceSpec) : null,
   );
 
-  // Applying changes is the next build step.
-  const applyDisabled: string | null = "Applying fixes (writing tags + updating Engine DJ, with backups) is the next step being built. For now this is a preview.";
-  async function apply(_fixes: TrackFix[], _selected: Set<string>) {}
+  const applyDisabled: string | null = null;
+  let progress: { done: number; total: number } | null = $state(null);
+  let result: ChangeSet | null = $state(null);
+  let applyError = $state("");
+
+  let unlisten: UnlistenFn | null = null;
+  listen<{ done: number; total: number }>("apply-progress", (e) => {
+    if (progress) progress = e.payload;
+  }).then((u) => (unlisten = u));
+  onDestroy(() => unlisten?.());
+
+  /** Write the selected changes into the audio files (and Engine DJ). */
+  async function apply(fixes: TrackFix[], selected: Set<string>, label: string) {
+    if (!source) return;
+    const chosen = fixes
+      .map((f) => ({ ...f, changes: f.changes.filter((c) => selected.has(`${f.location}\u0000${c.field}`)) }))
+      .filter((f) => f.changes.length > 0);
+    const changes = chosen.reduce((n, f) => n + f.changes.length, 0);
+    const ok = await ask(
+      `${changes} change${changes === 1 ? "" : "s"} will be written into ${chosen.length} audio file${chosen.length === 1 ? "" : "s"}, and into Engine DJ for tracks it has. Each file is backed up first, and you can undo this from the Backups tab.`,
+      { title: "Apply changes?", kind: "warning", okLabel: "Apply" },
+    );
+    if (!ok) return;
+    applyError = "";
+    result = null;
+    progress = { done: 0, total: chosen.length };
+    try {
+      result = await cleanupApply(source, chosen, label);
+      onchanged();
+    } catch (e) {
+      applyError = String(e);
+    } finally {
+      progress = null;
+    }
+  }
+
+  function failedOf(r: ChangeSet | null) {
+    return r ? r.entries.filter((e) => e.error) : [];
+  }
+  const failed = $derived(failedOf(result));
 </script>
 
 <div class="cleanup">
@@ -51,6 +106,41 @@
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
     </nav>
   </header>
+
+  {#if progress}
+    <div class="status">Writing tags… {progress.done} / {progress.total} files</div>
+  {/if}
+  {#if applyError}
+    <div class="status error">
+      <span>{applyError}</span>
+      <button class="x" onclick={() => (applyError = "")} aria-label="Dismiss">×</button>
+    </div>
+  {/if}
+  {#if result}
+    <div class="status" class:warnbg={failed.length > 0 || result.engine?.error}>
+      <div>
+        <strong>Changed {appliedEntries(result).length} file{appliedEntries(result).length === 1 ? "" : "s"}.</strong>
+        {#if result.engine}
+          {#if result.engine.error}
+            Engine DJ couldn't be updated: {result.engine.error}
+          {:else if result.engine.tracks_updated > 0}
+            Engine DJ updated for {result.engine.tracks_updated} track{result.engine.tracks_updated === 1 ? "" : "s"}.
+          {/if}
+        {/if}
+        {#if app === "rekordbox_db"}
+          In Rekordbox, select these tracks and choose <em>Reload Tag</em> to see the changes there.
+        {/if}
+        {#if failed.length}
+          <details>
+            <summary>{failed.length} file{failed.length === 1 ? "" : "s"} couldn't be changed</summary>
+            <ul>{#each failed as e}<li><b>{e.display}</b> — {e.error}</li>{/each}</ul>
+          </details>
+        {/if}
+        <button class="link" onclick={onshowbackups}>Undo or review in Backups</button>
+      </div>
+      <button class="x" onclick={() => (result = null)} aria-label="Dismiss">×</button>
+    </div>
+  {/if}
 
   <div class="body" class:split={tab === "health" && source !== null}>
     {#if onExternalDrive}
@@ -132,6 +222,46 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 20px;
+    font-size: 13px;
+    background: #173a26;
+    border-bottom: 1px solid var(--border);
+    line-height: 1.5;
+  }
+  .status.warnbg {
+    background: #3a3117;
+  }
+  .status.error {
+    background: #3a1d1d;
+    color: var(--danger);
+  }
+  .status ul {
+    margin: 4px 0;
+    padding-left: 20px;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .status .x {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 16px;
+    cursor: pointer;
+    align-self: flex-start;
+  }
+  .link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    margin-left: 6px;
   }
   .banner.warn {
     background: #3a3117;
