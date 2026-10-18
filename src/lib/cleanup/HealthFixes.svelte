@@ -20,7 +20,7 @@
   }
   const fixList: FixInfo[] = [
     { id: "remove_garbage", title: "Repair broken characters", description: "'CafÃ©' → 'Café', and remove invisible characters such as hidden direction marks." },
-    { id: "fix_encoded", title: "Decode web characters", description: "'&amp;' → '&', '&#39;' → '’' and similar." },
+    { id: "fix_encoded", title: "Decode web characters", description: "&amp; → & and &#39; → an apostrophe, and similar web encodings." },
     { id: "remove_promo", title: "Remove promotional text", description: "'Free Download', 'OUT NOW', 'Buy Now', '[Promo]' and similar, in any field." },
     { id: "remove_urls", title: "Remove web addresses", description: "URLs, domains and e-mail addresses, including leftover 'Visit …' text." },
     { id: "replace_with_space", title: "Replace characters with spaces", description: "Turn the characters you pick below into spaces, e.g. 'Ket_Robinson_Body_Spell' → 'Ket Robinson Body Spell'." },

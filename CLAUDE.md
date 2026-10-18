@@ -31,13 +31,20 @@ lengths, missing/corrupt files, oversized artwork, unsupported formats.
 
 ## Cleanup design (agreed)
 
-Modelled on Lexicon DJ's Cleanup: **Smart Fixes** (fix casing, replace
-characters with space, fix encoded characters, extract artist / remixer from
-title, remove garbage (mojibake), promotional text, number prefixes, URLs, add
-mix parentheses, tidy spacing), **Genre Cleanup** and **Artist Cleanup**
-(values with counts; rename/merge/remove), plus **Health** (file-level checks:
-missing/empty/changed files, NFC/NFD path mismatches, `._` AppleDouble files,
-duplicates, unusual formats, oversized/odd artwork). Every fix previews first.
+UI tab **Tidy** (modelled on Lexicon DJ's Cleanup), sections: **Health** (a
+checklist of text fixes run together in a fixed order: repair mojibake, decode
+entities, remove promo text / URLs, replace characters with spaces, remove
+number prefixes, split artist from title, mix parentheses, fill remixer, fix
+casing, tidy spacing), **Genres** and **Artists** (values with counts;
+rename/merge/remove), and **Files** (read-only file checks: missing/empty/
+changed files, NFC/NFD path mismatches, `._` AppleDouble files, duplicates,
+unusual formats, oversized/odd artwork). Every fix previews first.
+
+- Tidy works on libraries **on this computer** (Rekordbox database, Engine).
+  Not on Rekordbox XML (snapshots can be older than the tags) and not on USB
+  sticks (exported copies; fix the source, then re-export/sync). Sticks get a
+  separate read-only "Check USB stick" with only harmless repairs (e.g.
+  deleting `._` junk).
 
 - Applying writes **audio file tags** (via a tag library; audio data is never
   re-encoded) **and Engine DJ's database** (with its verified backup).
