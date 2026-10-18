@@ -2,6 +2,7 @@
   // Health: tick the fixes you want, scan once, review the combined result,
   // choose which changes to keep. After a scan, click a fix to show only
   // its changes. Both columns scroll independently.
+  import { track } from "$lib/status.svelte";
   import { untrack } from "svelte";
   import { cleanupScan, type Fix, type SourceSpec, type TrackFix } from "$lib/api";
   import ChangePreview from "./ChangePreview.svelte";
@@ -157,7 +158,7 @@
     }
     error = "";
     try {
-      const result = await cleanupScan(source, chosenFixes());
+      const result = await track("Scanning library…", cleanupScan(source, chosenFixes()));
       if (id !== scanId) return; // a newer scan has started
       const skip = new Set(unticked);
       fixes = result;

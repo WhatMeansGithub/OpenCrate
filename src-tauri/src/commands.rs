@@ -736,6 +736,12 @@ pub async fn cleanup_apply(
     .await
 }
 
+/// Which DJ apps are open right now (for the status bar).
+#[tauri::command]
+pub async fn running_apps() -> CmdResult<krate_core::apps::Running> {
+    blocking(|| Ok(krate_core::apps::running())).await
+}
+
 /// Ask a running Tidy apply to stop after the current file; with `undo`,
 /// also restore the files it already changed.
 #[tauri::command]

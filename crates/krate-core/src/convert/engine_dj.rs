@@ -216,14 +216,7 @@ fn track_ids_by_path(conn: &Connection, library_dir: &Path) -> Result<HashMap<St
 
 /// True if an Engine DJ process is running on this computer.
 pub fn is_engine_running() -> bool {
-    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
-    let sys = System::new_with_specifics(
-        RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
-    );
-    sys.processes().values().any(|p| {
-        let name = p.name().to_string_lossy().to_lowercase();
-        name.trim_end_matches(".exe") == "engine dj"
-    })
+    crate::apps::running().engine
 }
 
 fn check_schema(conn: &Connection) -> Result<()> {

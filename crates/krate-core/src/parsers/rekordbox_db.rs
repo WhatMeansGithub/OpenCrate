@@ -24,7 +24,7 @@ use crate::{Error, Result};
 
 /// True if Rekordbox is running on this computer.
 pub fn is_rekordbox_running() -> bool {
-    rbox::is_rekordbox_running()
+    crate::apps::running().rekordbox
 }
 
 /// Where Rekordbox keeps its library on this computer.

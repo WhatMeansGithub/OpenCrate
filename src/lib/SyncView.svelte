@@ -2,6 +2,7 @@
   // Sync one DJ library into another: choose source, target and options,
   // preview exactly what will change, then sync. A verified backup of the
   // target is always taken first.
+  import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import {
@@ -117,7 +118,7 @@
     error = "";
     result = null;
     try {
-      preview = await syncPreview(source, toPath, options);
+      preview = await track("Preparing sync preview…", syncPreview(source, toPath, options));
       running = await engineRunning();
     } catch (e) {
       error = String(e);
@@ -143,7 +144,7 @@
     busy = "Backing up and syncing…";
     error = "";
     try {
-      result = await syncApply(source, toPath, options, preview);
+      result = await track("Syncing…", syncApply(source, toPath, options, preview));
       preview = null;
       onsynced();
     } catch (e) {

@@ -48,6 +48,7 @@ pub fn run() {
             commands::tidy_pending,
             commands::export_pending_playlist,
             commands::stop_apply,
+            commands::running_apps,
             commands::usb_sticks,
             commands::usb_check,
             commands::usb_remove_junk,

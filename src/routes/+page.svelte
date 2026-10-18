@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { track } from "$lib/status.svelte";
   import "$lib/themes.css";
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
@@ -21,6 +22,7 @@
   import SettingsView from "$lib/SettingsView.svelte";
   import TagChanges from "$lib/TagChanges.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
+  import StatusBar from "$lib/StatusBar.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
 
@@ -45,7 +47,7 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const refreshed = await refreshSources();
+      const refreshed = await track("Checking libraries for changes…", refreshSources());
       if (refreshed.length > 0) {
         // Playlist ids change on re-import; go back to the library view.
         if (refreshed.some((r) => r.source.id === selectedSource)) selectedPlaylist = null;
@@ -101,7 +103,7 @@
     notice = "";
     busy = "Importing…";
     try {
-      const summary = await task();
+      const summary = await track("Importing library…", task());
       notice = `Imported ${summary.tracks.toLocaleString()} tracks and ${summary.playlists} playlists from ${summary.source.name}.`;
       await loadSources();
       selectedSource = summary.source.id;
@@ -252,6 +254,7 @@
     </section>
   </div>
   {/if}
+  <StatusBar />
 </div>
 
 {#snippet otherImports(label: string)}

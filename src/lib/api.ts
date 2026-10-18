@@ -424,3 +424,10 @@ export const usbSticks = () => invoke<Stick[]>("usb_sticks");
 /** Read-only check of a stick. Emits `usb-progress` ({stage, done, total}). */
 export const usbCheck = (root: string) => invoke<UsbReport>("usb_check", { root });
 export const usbRemoveJunk = (root: string, kinds: JunkKind[]) => invoke<Removed>("usb_remove_junk", { root, kinds });
+
+/** Which DJ apps are open right now. */
+export interface RunningApps {
+  rekordbox: boolean;
+  engine: boolean;
+}
+export const runningApps = () => invoke<RunningApps>("running_apps");

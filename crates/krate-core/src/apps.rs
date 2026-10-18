@@ -175,3 +175,30 @@ mod tests {
         assert!(resolve(AppId::RekordboxXml, &bad).is_err());
     }
 }
+
+/// Which DJ apps are running right now. Krate never writes to an app's
+/// library while that app is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+pub struct Running {
+    pub rekordbox: bool,
+    pub engine: bool,
+}
+
+/// One cheap scan of process names (no CPU/memory details are loaded).
+pub fn running() -> Running {
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
+    );
+    let mut out = Running::default();
+    for p in sys.processes().values() {
+        let name = p.name().to_string_lossy().to_lowercase();
+        match name.trim_end_matches(".exe") {
+            "rekordbox" => out.rekordbox = true,
+            "engine dj" => out.engine = true,
+            _ => {}
+        }
+    }
+    out
+}
+

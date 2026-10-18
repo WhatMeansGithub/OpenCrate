@@ -1,6 +1,7 @@
 <script lang="ts">
   // Backup manager: every backup Krate made, what the sync after it did, and
   // exactly what restoring it would revert - then restore.
+  import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { backupChanges, listBackups, restoreBackup, type BackupInfo, type LibraryDiff } from "$lib/api";
@@ -99,7 +100,7 @@
     error = "";
     notice = "";
     try {
-      const { safety, safety_is_new } = await restoreBackup(b.dir);
+      const { safety, safety_is_new } = await track("Restoring backup…", restoreBackup(b.dir));
       notice = safety_is_new
         ? `Restored ${appName(b)} to ${when(b)}. The previous state was saved as a new backup.`
         : `Restored ${appName(b)} to ${when(b)}. The previous state was already in a backup (${when(safety)}), so no new one was made.`;

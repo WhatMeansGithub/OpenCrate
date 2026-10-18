@@ -1,6 +1,7 @@
 <script lang="ts">
   // Check USB stick: read-only check of a DJ stick's export(s) and files,
   // plus deleting junk that's always safe to remove.
+  import { track } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -40,7 +41,7 @@
     notice = "";
     progress = { stage: "", done: 0, total: 0 };
     try {
-      report = await usbCheck(root);
+      report = await track("Checking USB stick…", usbCheck(root));
     } catch (e) {
       error = String(e);
     } finally {
@@ -77,7 +78,7 @@
     removing = true;
     error = "";
     try {
-      const r = await usbRemoveJunk(root, toRemove);
+      const r = await track("Deleting junk files…", usbRemoveJunk(root, toRemove));
       notice = `Deleted ${r.files} file${r.files === 1 ? "" : "s"} (${kb(r.bytes)}).`;
       if (r.failed.length) error = `Couldn't delete: ${r.failed.map(([p, why]) => `${p} (${why})`).join("; ")}`;
       await run();

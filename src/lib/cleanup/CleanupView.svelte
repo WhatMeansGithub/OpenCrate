@@ -1,6 +1,7 @@
 <script lang="ts">
   // Tidy: Health fixes, Genre and Artist cleanup, and File checks, for one
   // library on this computer.
+  import { setActivityText, track } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -93,7 +94,10 @@
 
   let unlisten: UnlistenFn | null = null;
   listen<{ done: number; total: number }>("apply-progress", (e) => {
-    if (progress) progress = e.payload;
+    if (progress) {
+      progress = e.payload;
+      setActivityText(`Writing tags… ${e.payload.done} / ${e.payload.total} files`);
+    }
   }).then((u) => (unlisten = u));
   onDestroy(() => unlisten?.());
 
@@ -114,7 +118,7 @@
     progress = { done: 0, total: chosen.length };
     stopping = null;
     try {
-      result = await cleanupApply(source, chosen, label);
+      result = await track(`Writing tags… 0 / ${chosen.length} files`, cleanupApply(source, chosen, label));
       onchanged();
       await loadPending();
     } catch (e) {

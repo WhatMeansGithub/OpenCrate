@@ -1,6 +1,7 @@
 <script lang="ts">
   // History of tag changes Krate wrote into audio files (one entry per
   // Apply), with undo. Each file was backed up before it was changed.
+  import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { appliedEntries, listChangeSets, undoChangeSet, type ChangeSet, type Field } from "$lib/api";
@@ -63,7 +64,7 @@
     error = "";
     notice = "";
     try {
-      const r = await undoChangeSet(s.dir);
+      const r = await track("Undoing tag changes…", undoChangeSet(s.dir));
       notice = `Restored ${r.files_restored} file${r.files_restored === 1 ? "" : "s"}.`;
       if (r.rekordbox?.error) notice += ` Rekordbox couldn't be updated (${r.rekordbox.error}); select the tracks there and choose Reload Tag.`;
       else if (r.rekordbox?.tracks_updated) notice += ` Rekordbox updated for ${r.rekordbox.tracks_updated} tracks.`;
