@@ -49,53 +49,97 @@ const BLUE = "#2f8fff";
 const TRI = ["#1f5fe0", "#ff9a1f", "#f2f2f2"]; // bass, mids, highs
 const RGB_WEIGHT = [1, 1.2, 1.8];
 
-/** Draw waveform columns for detail indices [from, to) per pixel. */
+/** Column heights (0-1) for `n` pixels: the overall level and each band.
+ * Where a pixel covers less than one waveform value (zoomed in), values
+ * are blended between neighbours instead of stepping; where it covers
+ * several, their peak is used. A light smoothing pass softens the edge. */
+function columns(data: WaveData, n: number, indexAt: (x: number) => number) {
+  const { detail, bands } = data;
+  const out = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const sources = [detail, bands[0], bands[1], bands[2]];
+  const len = detail.length;
+  for (let x = 0; x < n; x++) {
+    const a = indexAt(x);
+    const b = indexAt(x + 1);
+    if (b < 0 || a >= len) continue;
+    for (let s = 0; s < 4; s++) {
+      const src = sources[s];
+      let v: number;
+      if (b - a < 1) {
+        // Blend between the two nearest values.
+        const c = Math.max(0, Math.min(len - 1, (a + b) / 2));
+        const i = Math.floor(c);
+        const f = c - i;
+        v = src[i] * (1 - f) + (src[Math.min(len - 1, i + 1)] ?? 0) * f;
+      } else {
+        v = 0;
+        for (let i = Math.max(0, Math.floor(a)); i < Math.min(len, Math.ceil(b)); i++) if (src[i] > v) v = src[i];
+      }
+      out[s][x] = v / 255;
+    }
+  }
+  for (const arr of out) {
+    let prev = arr[0];
+    for (let x = 1; x < n - 1; x++) {
+      const cur = arr[x];
+      arr[x] = prev * 0.25 + cur * 0.5 + arr[x + 1] * 0.25;
+      prev = cur;
+    }
+  }
+  return out;
+}
+
+/** Fill a mirrored shape whose half-height at column x is `heights[x] * half`. */
+function fillShape(ctx: CanvasRenderingContext2D, heights: Float32Array, mid: number, half: number) {
+  const n = heights.length;
+  ctx.beginPath();
+  ctx.moveTo(0, mid);
+  for (let x = 0; x < n; x++) ctx.lineTo(x + 0.5, mid - heights[x] * half);
+  ctx.lineTo(n, mid);
+  for (let x = n - 1; x >= 0; x--) ctx.lineTo(x + 0.5, mid + heights[x] * half);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Draw `n` columns of waveform (in device pixels) in the given style. */
 function drawColumns(
   ctx: CanvasRenderingContext2D,
   data: WaveData,
   style: WaveformStyle,
-  columns: number,
+  n: number,
   indexAt: (x: number) => number,
   mid: number,
   half: number,
 ) {
-  const { detail, bands } = data;
-  const band = [0, 0, 0];
-  if (style === "blue") ctx.fillStyle = BLUE;
-  for (let x = 0; x < columns; x++) {
-    const i0 = Math.max(0, Math.floor(indexAt(x)));
-    const i1 = Math.min(detail.length, Math.max(i0 + 1, Math.floor(indexAt(x + 1))));
-    if (i0 >= i1) continue;
-    let v = 0;
-    band[0] = band[1] = band[2] = 0;
-    for (let i = i0; i < i1; i++) {
-      if (detail[i] > v) v = detail[i];
-      if (bands[0][i] > band[0]) band[0] = bands[0][i];
-      if (bands[1][i] > band[1]) band[1] = bands[1][i];
-      if (bands[2][i] > band[2]) band[2] = bands[2][i];
+  const [v, bass, mids, highs] = columns(data, n, indexAt);
+  if (style === "blue") {
+    ctx.fillStyle = BLUE;
+    fillShape(ctx, v, mid, half);
+  } else if (style === "triband") {
+    // Same outline as the other styles, shared by the bands in proportion
+    // to their level: bass behind, highs in front.
+    const share = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (let x = 0; x < n; x++) {
+      const top = Math.max(bass[x], mids[x], highs[x], 1e-6);
+      share[0][x] = (bass[x] / top) * v[x];
+      share[1][x] = (mids[x] / top) * v[x];
+      share[2][x] = (highs[x] / top) * v[x];
     }
-    if (v === 0) continue;
-    const outer = (v / 255) * half;
-    if (style === "triband") {
-      // Same outline as the other styles; bands share it by level, the
-      // largest drawn first so every band stays visible.
-      const top = Math.max(band[0], band[1], band[2], 1);
-      const order = [0, 1, 2].sort((a, b) => band[b] - band[a]);
-      for (const b of order) {
-        const hgt = (band[b] / top) * outer;
-        if (hgt <= 0) continue;
-        ctx.fillStyle = TRI[b];
-        ctx.fillRect(x, mid - hgt, 1, hgt * 2);
-      }
-    } else {
-      if (style === "rgb") {
-        const r = band[0] * RGB_WEIGHT[0];
-        const g = band[1] * RGB_WEIGHT[1];
-        const bl = band[2] * RGB_WEIGHT[2];
-        const m = Math.max(r, g, bl, 1);
-        ctx.fillStyle = `rgb(${(r / m) * 255 | 0},${(g / m) * 255 | 0},${(bl / m) * 255 | 0})`;
-      }
-      ctx.fillRect(x, mid - outer, 1, outer * 2);
+    for (let b = 0; b < 3; b++) {
+      ctx.fillStyle = TRI[b];
+      fillShape(ctx, share[b], mid, half);
+    }
+  } else {
+    // RGB: colour per column (red = bass, green = mids, blue = highs).
+    for (let x = 0; x < n; x++) {
+      const hgt = v[x] * half;
+      if (hgt < 0.25) continue;
+      const r = bass[x] * RGB_WEIGHT[0];
+      const g = mids[x] * RGB_WEIGHT[1];
+      const bl = highs[x] * RGB_WEIGHT[2];
+      const m = Math.max(r, g, bl, 1e-6);
+      ctx.fillStyle = `rgb(${(r / m) * 255 | 0},${(g / m) * 255 | 0},${(bl / m) * 255 | 0})`;
+      ctx.fillRect(x, mid - hgt, 1, hgt * 2);
     }
   }
 }
@@ -116,10 +160,10 @@ export class WaveRenderer {
     c.width = Math.round(TILE * ratio);
     c.height = Math.round(h * ratio);
     const ctx = c.getContext("2d")!;
-    ctx.scale(ratio, ratio);
-    const perPx = DETAIL_PER_SECOND / pxPerSec;
-    const start = k * TILE;
-    drawColumns(ctx, this.data, style, TILE, (x) => (start + x) * perPx, h / 2, h / 2 - 3);
+    // Drawn in device pixels: one column per physical pixel.
+    const perPx = DETAIL_PER_SECOND / (pxPerSec * ratio);
+    const start = k * TILE * ratio;
+    drawColumns(ctx, this.data, style, c.width, (x) => (start + x) * perPx, c.height / 2, c.height / 2 - 3 * ratio);
     this.tiles.set(k, c);
     return c;
   }
@@ -142,11 +186,13 @@ export class WaveRenderer {
       this.key = key;
     }
     const colors = themeColors();
-    // Track pixel at the left edge of the view.
-    const left = (posMs / 1000) * pxPerSec - w / 2;
+    // Track pixel at the left edge of the view, on a whole device pixel so
+    // tiles are copied without resampling blur.
+    const left = Math.round(((posMs / 1000) * pxPerSec - w / 2) * ratio) / ratio;
     const first = Math.floor(left / TILE);
     const last = Math.floor((left + w) / TILE);
     const trackPx = (this.data.durationMs / 1000) * pxPerSec;
+    ctx.imageSmoothingQuality = "high";
     for (let k = Math.max(0, first); k <= last && k * TILE < trackPx; k++) {
       const t = this.tile(k, pxPerSec, h, ratio, style);
       ctx.drawImage(t, k * TILE - left, 0, TILE, h);
@@ -257,9 +303,9 @@ export class OverviewRenderer {
       c.width = Math.round(w * ratio);
       c.height = Math.round(h * ratio);
       const octx = c.getContext("2d")!;
+      const perPx = this.data.detail.length / c.width;
+      drawColumns(octx, this.data, style, c.width, (x) => x * perPx, c.height / 2, c.height / 2 - ratio);
       octx.scale(ratio, ratio);
-      const perPx = this.data.detail.length / w;
-      drawColumns(octx, this.data, style, w, (x) => x * perPx, h / 2, h / 2 - 1);
       for (const cue of this.data.cues) {
         const x = (cue.position_ms / this.data.durationMs) * w;
         octx.fillStyle = cue.slot === null ? "#ff5050" : cue.color ? `rgb(${cue.color.r},${cue.color.g},${cue.color.b})` : "#3ddc84";

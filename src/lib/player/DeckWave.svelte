@@ -72,6 +72,15 @@
   }
 </script>
 
+{#snippet magnifier(plus: boolean)}
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+    <circle cx="6.5" cy="6.5" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5" />
+    <line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+    <line x1="4.25" y1="6.5" x2="8.75" y2="6.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+    {#if plus}<line x1="6.5" y1="4.25" x2="6.5" y2="8.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />{/if}
+  </svg>
+{/snippet}
+
 <div class="wave">
   <span class="letter">{String.fromCharCode(65 + deck)}</span>
   <canvas
@@ -84,9 +93,13 @@
     aria-label="Deck {String.fromCharCode(65 + deck)} waveform: drag to scratch, click to jump"
   ></canvas>
   <div class="zoom" role="group" aria-label="Zoom">
-    <button onclick={() => zoomBy(1)} title="Zoom out (show more of the track)" aria-label="Zoom out">−</button>
+    <button onclick={() => zoomBy(1)} title="Zoom out (show more of the track)" aria-label="Zoom out">
+      {@render magnifier(false)}
+    </button>
     <span title="Seconds shown on screen">{d.zoom * 2} s</span>
-    <button onclick={() => zoomBy(-1)} title="Zoom in (show less of the track)" aria-label="Zoom in">+</button>
+    <button onclick={() => zoomBy(-1)} title="Zoom in (show less of the track)" aria-label="Zoom in">
+      {@render magnifier(true)}
+    </button>
   </div>
 </div>
 
@@ -141,7 +154,10 @@
     font-variant-numeric: tabular-nums;
   }
   .zoom button {
-    width: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
     height: 20px;
     background: none;
     border: none;

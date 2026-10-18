@@ -136,8 +136,8 @@ On a deck:
   are bright, beats are short ticks. Hot cues show as coloured flags with
   their letter, memory cues as red triangles at the bottom, saved loops as
   shaded areas, the cue point as an orange triangle. The zoom control in
-  its top right corner shows how many seconds are on screen; **+** zooms
-  in, **−** zooms out.
+  its top right corner shows how many seconds are on screen; the
+  magnifier with **+** zooms in, the one with **−** zooms out.
 - **Scratching:** hold the waveform and drag. The track follows your hand
   like a record, forwards and backwards; let go and it plays on (if it was
   playing). A click without dragging jumps to that spot.
