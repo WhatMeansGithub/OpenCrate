@@ -1,6 +1,8 @@
 //! Audio: waveform generation and file conversion.
 
 pub mod artwork;
+pub mod decode;
+pub mod engine;
 pub mod ffmpeg;
 pub mod mp3;
 pub mod tags;
