@@ -44,6 +44,7 @@ pub fn run() {
             commands::restore_backup,
             commands::backup_changes,
             commands::cleanup_scan,
+            commands::tidy_pending,
             commands::cleanup_values,
             commands::cleanup_rename,
             commands::health_check,

@@ -10,7 +10,9 @@
     djApps,
     type AppId,
     type AppInfo,
+    tidyPending,
     type ChangeSet,
+    type PendingTrack,
     type SourceSpec,
     type TrackFix,
   } from "$lib/api";
@@ -55,6 +57,22 @@
   );
 
   const applyDisabled: string | null = null;
+
+  // Tracks whose files Tidy already changed but the library doesn't show
+  // yet (Rekordbox until "Reload Tag"); scans treat them as fixed.
+  let pending: PendingTrack[] = $state([]);
+  async function loadPending() {
+    const s = source;
+    pending = s ? await tidyPending(s).catch(() => []) : [];
+  }
+  $effect(() => {
+    void source;
+    loadPending();
+  });
+  const appName = $derived(apps.find((a) => a.id === app)?.name ?? "the library");
+  // Zero-width and direction marks are invisible; show their code instead.
+  const visible = (s: string) =>
+    s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
   let progress: { done: number; total: number } | null = $state(null);
   let result: ChangeSet | null = $state(null);
   let applyError = $state("");
@@ -83,6 +101,7 @@
     try {
       result = await cleanupApply(source, chosen, label);
       onchanged();
+      await loadPending();
     } catch (e) {
       applyError = String(e);
     } finally {
@@ -139,6 +158,30 @@
         <button class="link" onclick={onshowbackups}>Undo or review in Backups</button>
       </div>
       <button class="x" onclick={() => (result = null)} aria-label="Dismiss">×</button>
+    </div>
+  {/if}
+
+  {#if pending.length > 0 && !result}
+    <div class="status warnbg">
+      <div>
+        <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
+        {#if app === "rekordbox_db"}
+          In Rekordbox, select {pending.length === 1 ? "it" : "them"} and choose <em>Reload Tag</em>. Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+        {:else}
+          Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+        {/if}
+        <details>
+          <summary>Show tracks</summary>
+          <ul>
+            {#each pending as p (p.location)}
+              <li title={p.location}>
+                <b>{p.display || p.location.split("/").pop()}</b>
+                {#each p.changes as c (c.field)}<div class="pend">{c.field}: <s>{visible(c.before)}</s> → {visible(c.after)}</div>{/each}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      </div>
     </div>
   {/if}
 
@@ -245,6 +288,11 @@
     padding-left: 20px;
     max-height: 160px;
     overflow-y: auto;
+  }
+  .pend {
+    color: var(--muted);
+    font-size: 12px;
+    word-break: break-word;
   }
   .status .x {
     background: none;

@@ -171,7 +171,7 @@ fn order(fix: &Fix) -> u8 {
     }
 }
 
-fn set_field(t: &mut Track, field: Field, value: String) {
+pub(crate) fn set_field(t: &mut Track, field: Field, value: String) {
     match field {
         Field::Title => t.title = value,
         Field::Artist => t.artist = value,

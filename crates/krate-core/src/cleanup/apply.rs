@@ -13,11 +13,14 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Field, FieldChange, TrackFix};
+use std::collections::HashMap;
+
+use super::{Field, FieldChange, TrackFix, set_field};
 use crate::audio::tags;
 use crate::backup::files::{self, FileSnapshot, Mode};
 use crate::backup::{self, Target, write_atomically};
 use crate::convert::engine_dj::{self, MetadataUpdate};
+use crate::model::ParsedLibrary;
 use crate::util::{now_unix, utc_from_unix};
 use crate::{Error, Result};
 
@@ -277,4 +280,91 @@ pub fn undo(set: &ChangeSet, engine: Option<EngineTarget<'_>>) -> Result<Undone>
     marked.undone_at = Some(now_unix());
     marked.save()?;
     Ok(result)
+}
+
+/// A track whose file holds tag changes Krate wrote that the library
+/// doesn't show yet - typically Rekordbox, until "Reload Tag".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingTrack {
+    pub location: String,
+    pub display: String,
+    /// What the library still shows (`before`) and what the file now has (`after`).
+    pub changes: Vec<FieldChange>,
+}
+
+/// Tag changes from `root`'s change sets that `library` hasn't caught up
+/// with. A change counts while it isn't undone, the file still has the
+/// size Krate left it at (i.e. nothing rewrote it since), and the library
+/// still shows the value from before the change. If the library shows
+/// something else entirely, it was edited there since and wins.
+pub fn pending(root: &Path, library: &ParsedLibrary) -> Result<Vec<PendingTrack>> {
+    let mut sets = list(root)?;
+    sets.retain(|s| s.undone_at.is_none());
+    sets.reverse(); // oldest first, so later changes build on earlier ones
+
+    // (location, field) -> (value before the first change, latest value).
+    let mut written: HashMap<(String, Field), (String, String)> = HashMap::new();
+    let mut displays: HashMap<String, String> = HashMap::new();
+    for entry in sets.iter().flat_map(|s| &s.entries).filter(|e| e.applied()) {
+        let size = fs::metadata(&entry.location).ok().map(|m| m.len());
+        let still_ours = size.is_some() && size == entry.new_size;
+        for c in &entry.changes {
+            let key = (entry.location.clone(), c.field);
+            if !still_ours {
+                written.remove(&key);
+                continue;
+            }
+            match written.get_mut(&key) {
+                // This change continued from the previous one.
+                Some((_, latest)) if *latest == c.before => *latest = c.after.clone(),
+                _ => {
+                    written.insert(key, (c.before.clone(), c.after.clone()));
+                }
+            }
+        }
+        displays.insert(entry.location.clone(), entry.display.clone());
+    }
+    if written.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut out = Vec::new();
+    for (_, track) in &library.tracks {
+        let changes: Vec<FieldChange> = Field::ALL
+            .iter()
+            .filter_map(|&field| {
+                let (before, after) = written.get(&(track.location.clone(), field))?;
+                let shown = field.get(track);
+                (shown == before && shown != after).then(|| FieldChange {
+                    field,
+                    before: before.clone(),
+                    after: after.clone(),
+                    by: Vec::new(),
+                })
+            })
+            .collect();
+        if !changes.is_empty() {
+            out.push(PendingTrack {
+                location: track.location.clone(),
+                display: displays.get(&track.location).cloned().unwrap_or_default(),
+                changes,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// `library` as its files now are: with the `pending` changes applied.
+pub fn overlay(library: &ParsedLibrary, pending: &[PendingTrack]) -> ParsedLibrary {
+    let by_location: HashMap<&str, &PendingTrack> =
+        pending.iter().map(|p| (p.location.as_str(), p)).collect();
+    let mut out = library.clone();
+    for (_, track) in &mut out.tracks {
+        if let Some(p) = by_location.get(track.location.as_str()) {
+            for c in &p.changes {
+                set_field(track, c.field, c.after.clone());
+            }
+        }
+    }
+    out
 }

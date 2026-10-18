@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use krate_core::backup::{self, BackupInfo, Target};
+use krate_core::cleanup::apply::PendingTrack;
 use krate_core::cleanup::{self, Field, Fix, TrackFix, ValueCount};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
 use krate_core::health::{self, HealthReport};
@@ -428,6 +429,28 @@ fn load_cached(app: &AppHandle, source: &SourceSpec) -> CmdResult<Arc<ParsedLibr
     Ok(lib)
 }
 
+/// `source` as Tidy should see it: with tag changes Krate already wrote
+/// into the files but the library doesn't show yet (Rekordbox before
+/// "Reload Tag") applied on top, so fixed tracks don't come up again.
+fn load_for_tidy(
+    app: &AppHandle,
+    source: &SourceSpec,
+) -> CmdResult<(Arc<ParsedLibrary>, Vec<PendingTrack>)> {
+    let lib = load_cached(app, source)?;
+    let pending = krate_core::cleanup::apply::pending(&tag_backups_root(app)?, &lib)?;
+    if pending.is_empty() {
+        return Ok((lib, pending));
+    }
+    let overlaid = krate_core::cleanup::apply::overlay(&lib, &pending);
+    Ok((Arc::new(overlaid), pending))
+}
+
+/// Tracks whose files have changes from Tidy that `source` doesn't show yet.
+#[tauri::command]
+pub async fn tidy_pending(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<PendingTrack>> {
+    blocking(move || Ok(load_for_tidy(&app, &source)?.1)).await
+}
+
 /// Tracks the given fixes would change (applied in combination), with the
 /// proposed changes. Read-only.
 #[tauri::command]
@@ -437,7 +460,7 @@ pub async fn cleanup_scan(
     fixes: Vec<Fix>,
 ) -> CmdResult<Vec<TrackFix>> {
     blocking(move || {
-        let lib = load_cached(&app, &source)?;
+        let (lib, _) = load_for_tidy(&app, &source)?;
         Ok(cleanup::scan_all(&fixes, &lib))
     })
     .await
@@ -451,7 +474,7 @@ pub async fn cleanup_values(
     field: Field,
 ) -> CmdResult<Vec<ValueCount>> {
     blocking(move || {
-        let lib = load_cached(&app, &source)?;
+        let (lib, _) = load_for_tidy(&app, &source)?;
         Ok(cleanup::values(field, &lib))
     })
     .await
@@ -467,7 +490,7 @@ pub async fn cleanup_rename(
     to: String,
 ) -> CmdResult<Vec<TrackFix>> {
     blocking(move || {
-        let lib = load_cached(&app, &source)?;
+        let (lib, _) = load_for_tidy(&app, &source)?;
         Ok(cleanup::rename(field, &from, &to, &lib))
     })
     .await

@@ -506,6 +506,21 @@ fn tidy_apply_and_undo_end_to_end() {
     }
     assert_eq!(apply::list(&root).unwrap().len(), 1);
 
+    // Engine caught up, so nothing is pending for it...
+    assert!(apply::pending(&root, &after).unwrap().is_empty());
+    // ...but a library still showing the old titles (Rekordbox before
+    // "Reload Tag") gets both reported, and the overlay shows the files.
+    let mut stale = after.clone();
+    for (_, t) in &mut stale.tracks {
+        if let Some((_, title)) = picked.iter().find(|(p, _)| Path::new(&t.location) == p) {
+            t.title = title.clone();
+        }
+    }
+    let pending = apply::pending(&root, &stale).unwrap();
+    assert_eq!(pending.len(), 2, "{pending:#?}");
+    let overlaid = apply::overlay(&stale, &pending);
+    assert!(apply::pending(&root, &overlaid).unwrap().is_empty());
+
     // Undo: files byte-identical, Engine titles back.
     let undone = apply::undo(
         &apply::list(&root).unwrap()[0],
@@ -533,5 +548,7 @@ fn tidy_apply_and_undo_end_to_end() {
         assert_eq!(&t.title, title);
     }
     assert!(apply::list(&root).unwrap()[0].undone_at.is_some());
+    // Undone changes are no longer pending anywhere.
+    assert!(apply::pending(&root, &stale).unwrap().is_empty());
     check_engine_invariants(&engine_dj::database_path(&lib));
 }

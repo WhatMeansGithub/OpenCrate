@@ -64,7 +64,7 @@
     notice = "";
     try {
       const r = await undoChangeSet(s.dir);
-      notice = `Restored ${r.files_restored} file${r.files_restored === 1 ? "" : "s"}.`;
+      notice = `Restored ${r.files_restored} file${r.files_restored === 1 ? "" : "s"}. If Rekordbox has these tracks, select them there and choose Reload Tag.`;
       if (r.engine?.error) notice += ` Engine DJ couldn't be updated: ${r.engine.error}`;
       else if (r.engine?.tracks_updated) notice += ` Engine DJ updated for ${r.engine.tracks_updated} tracks.`;
       if (r.failed.length) error = `Couldn't restore: ${r.failed.map(([t, why]) => `${t} (${why})`).join("; ")}`;

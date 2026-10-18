@@ -294,6 +294,13 @@ export interface HealthReport {
 export const cleanupScan = (source: SourceSpec, fixes: Fix[]) =>
   invoke<TrackFix[]>("cleanup_scan", { source, fixes });
 
+/** A track whose file holds Tidy changes its library doesn't show yet. */
+export type PendingTrack = TrackFix;
+
+/** Tracks whose files have Tidy changes that `source` doesn't show yet
+ * (Rekordbox until "Reload Tag"). Tidy's scans already account for them. */
+export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_pending", { source });
+
 export const cleanupValues = (source: SourceSpec, field: Field) =>
   invoke<ValueCount[]>("cleanup_values", { source, field });
 
