@@ -279,9 +279,25 @@ fn find_identical(
     files: &[PathBuf],
     backups_root: &Path,
 ) -> Result<Option<PathBuf>> {
+    // Older backups recorded empty side files; they aren't state (see
+    // `Target::files`), so leave them out of the comparison.
+    let state_files = |b: &BackupInfo| -> Vec<(PathBuf, String)> {
+        let mut v: Vec<(PathBuf, String)> = b
+            .manifest
+            .files
+            .iter()
+            .filter(|f| {
+                let name = f.path.to_string_lossy();
+                f.size > 0 || !(name.ends_with("-wal") || name.ends_with("-journal"))
+            })
+            .map(|f| (f.path.clone(), f.sha256.clone()))
+            .collect();
+        v.sort();
+        v
+    };
     let candidates: Vec<BackupInfo> = list(backups_root)?
         .into_iter()
-        .filter(|b| &b.manifest.target == target && b.manifest.files.len() == files.len())
+        .filter(|b| &b.manifest.target == target && state_files(b).len() == files.len())
         .collect();
     if candidates.is_empty() {
         return Ok(None);
@@ -293,14 +309,7 @@ fn find_identical(
     }
     current.sort();
     for b in candidates {
-        let mut recorded: Vec<(PathBuf, String)> = b
-            .manifest
-            .files
-            .iter()
-            .map(|f| (f.path.clone(), f.sha256.clone()))
-            .collect();
-        recorded.sort();
-        if recorded != current {
+        if state_files(&b) != current {
             continue;
         }
         let intact = b
