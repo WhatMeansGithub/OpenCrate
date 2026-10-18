@@ -107,19 +107,50 @@ pub struct GridMarker {
     pub beat_number: i64,
     /// Beats until the next marker.
     pub beats_to_next: i32,
+    /// Always 0 in observed data; preserved on round-trips.
+    pub unknown: i32,
+}
+
+/// Everything in a `beatData` blob.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BeatData {
+    pub sample_rate: f64,
+    /// Track length in whole seconds × sample rate.
+    pub sample_count: f64,
+    pub is_set: u8,
+    pub default_grid: Vec<GridMarker>,
+    pub adjusted_grid: Vec<GridMarker>,
+    /// Flag after the grids: 3 on grids Engine imported from Rekordbox,
+    /// 0 on grids it analysed itself. Followed by 8 zero bytes.
+    pub source_flag: u8,
 }
 
 /// `beatData`: returns the user-adjusted grid (what Engine plays with).
 pub fn beat_grid(beat_data: &[u8]) -> Result<Vec<GridMarker>> {
+    Ok(beat_data_full(beat_data)?
+        .map(|b| b.adjusted_grid)
+        .unwrap_or_default())
+}
+
+pub fn beat_data_full(beat_data: &[u8]) -> Result<Option<BeatData>> {
     if beat_data.is_empty() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let mut r = Reader::new(beat_data);
-    let _sample_rate = r.f64_be()?;
-    let _sample_count = r.f64_be()?;
-    let _is_set = r.u8()?;
-    let _default = read_markers(&mut r)?;
-    read_markers(&mut r)
+    let sample_rate = r.f64_be()?;
+    let sample_count = r.f64_be()?;
+    let is_set = r.u8()?;
+    let default_grid = read_markers(&mut r)?;
+    let adjusted_grid = read_markers(&mut r)?;
+    let source_flag = r.u8().unwrap_or(0);
+    Ok(Some(BeatData {
+        sample_rate,
+        sample_count,
+        is_set,
+        default_grid,
+        adjusted_grid,
+        source_flag,
+    }))
 }
 
 fn read_markers(r: &mut Reader) -> Result<Vec<GridMarker>> {
@@ -130,11 +161,12 @@ fn read_markers(r: &mut Reader) -> Result<Vec<GridMarker>> {
         let sample_offset = r.f64_le()?;
         let beat_number = r.i64_le()?;
         let beats_to_next = r.i32_le()?;
-        let _unknown = r.i32_le()?;
+        let unknown = r.i32_le()?;
         markers.push(GridMarker {
             sample_offset,
             beat_number,
             beats_to_next,
+            unknown,
         });
     }
     Ok(markers)
@@ -154,6 +186,17 @@ pub struct QuickCues {
     pub hot_cues: Vec<HotCue>,
     /// The main CUE point, if the user moved it from the default.
     pub main_cue: Option<f64>,
+    /// Raw main-cue fields, kept so a blob can be re-encoded unchanged.
+    pub raw_main: RawMainCue,
+    /// Number of slots in the blob (8 in practice).
+    pub slot_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RawMainCue {
+    pub adjusted: f64,
+    pub is_adjusted: u8,
+    pub default: f64,
 }
 
 /// `quickCues`: up to 8 hot cues (unset slots have offset -1) and the main cue.
@@ -178,11 +221,17 @@ pub fn quick_cues(data: &[u8]) -> Result<QuickCues> {
             });
         }
     }
-    let adjusted_main = r.f64_be()?;
-    let is_adjusted = r.u8()? != 0;
+    let raw_main = RawMainCue {
+        adjusted: r.f64_be()?,
+        is_adjusted: r.u8()?,
+        default: r.f64_be()?,
+    };
     Ok(QuickCues {
         hot_cues,
-        main_cue: (is_adjusted && adjusted_main >= 0.0).then_some(adjusted_main),
+        main_cue: (raw_main.is_adjusted != 0 && raw_main.adjusted >= 0.0)
+            .then_some(raw_main.adjusted),
+        raw_main,
+        slot_count: n,
     })
 }
 
@@ -224,22 +273,113 @@ pub fn loops(data: &[u8]) -> Result<Vec<SavedLoop>> {
     Ok(out)
 }
 
+// ---- Encoders: the exact inverse of the decoders above. ----
+
+/// Qt `qCompress`: big-endian uncompressed length + zlib stream.
+pub fn compress(raw: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(raw)?;
+    let mut out = (raw.len() as u32).to_be_bytes().to_vec();
+    out.extend(enc.finish()?);
+    Ok(out)
+}
+
+/// `trackData` (uncompressed): sample rate, sample count, key, 48 zero
+/// bytes - the 68-byte layout Engine DJ 3+ writes.
+pub fn encode_track_data(sample_rate: f64, sample_count: i64, key: Option<i32>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(68);
+    out.extend(sample_rate.to_be_bytes());
+    out.extend(sample_count.to_be_bytes());
+    out.extend(key.unwrap_or(-1).to_be_bytes());
+    out.resize(68, 0);
+    out
+}
+
+/// `beatData` (uncompressed).
+pub fn encode_beat_data(b: &BeatData) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend(b.sample_rate.to_be_bytes());
+    out.extend(b.sample_count.to_be_bytes());
+    out.push(b.is_set);
+    for grid in [&b.default_grid, &b.adjusted_grid] {
+        out.extend((grid.len() as i64).to_be_bytes());
+        for m in grid {
+            out.extend(m.sample_offset.to_le_bytes());
+            out.extend(m.beat_number.to_le_bytes());
+            out.extend(m.beats_to_next.to_le_bytes());
+            out.extend(m.unknown.to_le_bytes());
+        }
+    }
+    out.push(b.source_flag);
+    out.extend([0u8; 8]);
+    out
+}
+
+/// `quickCues` (uncompressed). Slots without a cue are written unset
+/// (offset -1, colour all zero including alpha).
+pub fn encode_quick_cues(q: &QuickCues) -> Vec<u8> {
+    let slots = q.slot_count.max(8);
+    let mut out = (slots as i64).to_be_bytes().to_vec();
+    for slot in 0..slots {
+        match q.hot_cues.iter().find(|c| usize::from(c.slot) == slot) {
+            Some(c) => {
+                push_label(&mut out, &c.label);
+                out.extend(c.sample_offset.to_be_bytes());
+                out.extend([0xFF, c.color.0, c.color.1, c.color.2]);
+            }
+            None => {
+                out.push(0);
+                out.extend((-1.0f64).to_be_bytes());
+                out.extend([0, 0, 0, 0]);
+            }
+        }
+    }
+    out.extend(q.raw_main.adjusted.to_be_bytes());
+    out.push(q.raw_main.is_adjusted);
+    out.extend(q.raw_main.default.to_be_bytes());
+    out
+}
+
+/// `loops` (stored uncompressed). 8 slots; unset ones are all zero.
+pub fn encode_loops(loops: &[SavedLoop]) -> Vec<u8> {
+    let mut out = 8i64.to_le_bytes().to_vec();
+    for slot in 0..8u8 {
+        match loops.iter().find(|l| l.slot == slot) {
+            Some(l) => {
+                push_label(&mut out, &l.label);
+                out.extend(l.start.to_le_bytes());
+                out.extend(l.end.to_le_bytes());
+                out.extend([1, 1, 0xFF, l.color.0, l.color.1, l.color.2]);
+            }
+            None => {
+                out.push(0);
+                out.extend((-1.0f64).to_le_bytes());
+                out.extend((-1.0f64).to_le_bytes());
+                out.extend([0, 0, 0, 0, 0, 0]);
+            }
+        }
+    }
+    out
+}
+
+fn push_label(out: &mut Vec<u8>, label: &str) {
+    // A one-byte length prefix: cut over-long labels at a char boundary.
+    let mut end = label.len().min(255);
+    while !label.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.push(end as u8);
+    out.extend(&label.as_bytes()[..end]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn q_compress(raw: &[u8]) -> Vec<u8> {
-        use std::io::Write;
-        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(raw).unwrap();
-        let mut out = (raw.len() as u32).to_be_bytes().to_vec();
-        out.extend(enc.finish().unwrap());
-        out
-    }
-
     #[test]
     fn uncompress_roundtrip_and_empty() {
-        assert_eq!(uncompress(&q_compress(b"hello")).unwrap(), b"hello");
+        assert_eq!(uncompress(&compress(b"hello").unwrap()).unwrap(), b"hello");
         assert!(uncompress(&[]).unwrap().is_empty());
     }
 
@@ -264,6 +404,58 @@ mod tests {
         assert_eq!(cues.hot_cues[0].label, "Drop");
         assert_eq!(cues.hot_cues[0].color, (40, 226, 20));
         assert_eq!(cues.main_cue, Some(1000.0));
+    }
+
+    /// Decode and re-encode every blob in the real Engine library copy
+    /// (`test-libraries/engine`, git ignored); the bytes must be identical.
+    /// Skipped when the fixture is absent.
+    #[test]
+    fn real_blobs_roundtrip_byte_for_byte() {
+        let db = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-libraries/engine/Database2/m.db");
+        if !db.is_file() {
+            return;
+        }
+        let conn =
+            rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT trackId, beatData, quickCues, loops FROM PerformanceData")
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<Vec<u8>>>(1)?,
+                    r.get::<_, Option<Vec<u8>>>(2)?,
+                    r.get::<_, Option<Vec<u8>>>(3)?,
+                ))
+            })
+            .unwrap();
+        let (mut grids, mut cues, mut loop_blobs) = (0, 0, 0);
+        for row in rows {
+            let (id, beat, quick, raw_loops) = row.unwrap();
+            if let Some(b) = beat.filter(|b| !b.is_empty()) {
+                let raw = uncompress(&b).unwrap();
+                let decoded = beat_data_full(&raw).unwrap().unwrap();
+                assert_eq!(encode_beat_data(&decoded), raw, "beatData of track {id}");
+                grids += 1;
+            }
+            if let Some(q) = quick.filter(|q| !q.is_empty()) {
+                let raw = uncompress(&q).unwrap();
+                assert_eq!(
+                    encode_quick_cues(&quick_cues(&raw).unwrap()),
+                    raw,
+                    "quickCues of track {id}"
+                );
+                cues += 1;
+            }
+            if let Some(l) = raw_loops.filter(|l| !l.is_empty()) {
+                assert_eq!(encode_loops(&loops(&l).unwrap()), l, "loops of track {id}");
+                loop_blobs += 1;
+            }
+        }
+        assert!(grids > 0 && cues > 0 && loop_blobs > 0);
     }
 
     #[test]

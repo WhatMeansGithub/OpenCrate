@@ -13,7 +13,7 @@
 //!   stale ones from an older copy of the library) are skipped.
 //! - Unsaved playlists (`isPersisted = 0`) are skipped.
 
-mod blobs;
+pub(crate) mod blobs;
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -476,12 +476,14 @@ mod tests {
                 sample_offset: 4410.0,
                 beat_number: -4,
                 beats_to_next: 8,
+                unknown: 0,
             },
             // 8 beats in 3.75 s = 128 BPM.
             blobs::GridMarker {
                 sample_offset: 4410.0 + 3.75 * 44100.0,
                 beat_number: 4,
                 beats_to_next: 0,
+                unknown: 0,
             },
         ];
         let markers = grid_to_markers(&grid, 44100.0);
@@ -500,11 +502,13 @@ mod tests {
                 sample_offset: -1200.0,
                 beat_number: 0,
                 beats_to_next: 4,
+                unknown: 0,
             },
             blobs::GridMarker {
                 sample_offset: 800.0,
                 beat_number: 4,
                 beats_to_next: 0,
+                unknown: 0,
             },
         ];
         let m = &grid_to_markers(&grid, rate)[0];

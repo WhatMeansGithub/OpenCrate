@@ -2,4 +2,103 @@
 //! (cue colours, hot-cue slots, loop limits, beatgrid representation).
 //!
 //! Every writer MUST obtain a backup via `crate::backup` before touching a
-//! DJ app's files, and should write to a temp file then atomically rename.
+//! DJ app's files: writing functions take a `&BackupProof`.
+//!
+//! Sync works in two steps so the user can review before anything changes:
+//! `plan` (read-only) computes a [`SyncSummary`], and `apply` re-computes the
+//! plan inside a write transaction, refuses if it no longer matches the
+//! summary the user saw, and only then writes.
+
+pub mod engine_dj;
+pub mod keys;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncMode {
+    /// Add what's missing; never remove anything from the target.
+    #[default]
+    Merge,
+    /// Make the synced playlists in the target match the source exactly.
+    Rewrite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CueSelection {
+    #[default]
+    HotOnly,
+    MemoryOnly,
+    Both,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncOptions {
+    pub mode: SyncMode,
+    pub cues: CueSelection,
+    /// Keep a cue even if the target already has one at the same position.
+    pub keep_duplicate_cues: bool,
+    /// Replace cues, loops and beatgrids on tracks that already exist in the
+    /// target, instead of only filling gaps.
+    pub overwrite_performance: bool,
+    /// Lock beatgrids of tracks Krate adds or changes, so the target app
+    /// doesn't re-analyse them.
+    pub lock_beatgrids: bool,
+    /// Playlist paths (folder names then playlist name) to sync. Empty means
+    /// the whole library; otherwise only these playlists and their tracks.
+    pub playlists: Vec<Vec<String>>,
+}
+
+/// What a sync will do (or did), for the preview and the result screen.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct SyncSummary {
+    pub tracks_added: Vec<String>,
+    pub tracks_updated: Vec<TrackChange>,
+    pub playlists_created: Vec<String>,
+    pub playlists_changed: Vec<PlaylistChange>,
+    pub playlists_removed: Vec<String>,
+    pub skipped: Vec<Skipped>,
+    /// Tracks whose MP3 cue/grid offset was estimated (see `audio::mp3`).
+    pub mp3_offsets_estimated: usize,
+}
+
+impl SyncSummary {
+    pub fn is_empty(&self) -> bool {
+        self.tracks_added.is_empty()
+            && self.tracks_updated.is_empty()
+            && self.playlists_created.is_empty()
+            && self.playlists_changed.is_empty()
+            && self.playlists_removed.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrackChange {
+    pub title: String,
+    pub cues_added: usize,
+    pub loops_added: usize,
+    pub beatgrid: GridChange,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GridChange {
+    Unchanged,
+    Added,
+    Replaced,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlaylistChange {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Skipped {
+    pub title: String,
+    pub reason: String,
+}

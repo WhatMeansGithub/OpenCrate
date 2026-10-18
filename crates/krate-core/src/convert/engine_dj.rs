@@ -1,0 +1,1580 @@
+//! Sync into an Engine DJ library (`Engine Library/Database2/m.db`).
+//!
+//! [`plan`] opens the database read-only and describes what a sync would
+//! do. [`apply`] requires a [`BackupProof`] for the same library, refuses
+//! while Engine DJ is running, re-computes the plan inside a write
+//! transaction and aborts if it differs from what the user previewed, then
+//! writes and runs `PRAGMA integrity_check`. If that check fails, the backup
+//! is restored automatically.
+//!
+//! Engine rules this follows (all verified against a real Engine 5 library):
+//! - Track paths are relative to the `Engine Library` folder, `/`-separated.
+//! - A track insert triggers creation of its `PerformanceData` row.
+//! - Playlist order is kept by triggers when inserting with `nextListId = 0`.
+//! - Each playlist has one `nextEntityId` chain over all its entries,
+//!   including entries owned by other databases; those are never touched.
+//! - Parent playlists hold inherited entries (`membershipReference` = number
+//!   of immediate child playlists whose subtree contains the track).
+//! - A track can appear at most once per playlist.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags, Transaction, params};
+
+use super::keys::engine_key_index;
+use super::{
+    CueSelection, GridChange, PlaylistChange, Skipped, SyncMode, SyncOptions, SyncSummary,
+    TrackChange,
+};
+use crate::audio::mp3;
+use crate::backup::{self, BackupProof, Target};
+use crate::model::{BeatMarker, ParsedLibrary, PlaylistNode, Rgb, Track};
+use crate::parsers::engine_dj::blobs::{self, BeatData, GridMarker, HotCue, QuickCues, SavedLoop};
+use crate::parsers::engine_dj::database_path;
+use crate::util::now_unix;
+use crate::{Error, Result};
+
+/// Engine schema versions this writer has been verified against.
+const SUPPORTED_SCHEMA: (i64, i64) = (3, 0);
+/// Hot cue colour Rekordbox uses when a cue has none.
+const DEFAULT_CUE_COLOR: Rgb = Rgb {
+    r: 40,
+    g: 226,
+    b: 20,
+};
+/// Two cues closer than this are considered the same cue.
+const DUPLICATE_CUE_MS: f64 = 5.0;
+
+/// Describe what syncing `source` into the Engine library would change.
+/// Read-only.
+pub fn plan(
+    source: &ParsedLibrary,
+    library_dir: &Path,
+    options: &SyncOptions,
+) -> Result<SyncSummary> {
+    let conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let state = TargetState::read(&conn, library_dir)?;
+    Ok(compute(source, &state, library_dir, options)?.summary)
+}
+
+/// Apply a sync the user has previewed as `expected`.
+pub fn apply(
+    source: &ParsedLibrary,
+    library_dir: &Path,
+    options: &SyncOptions,
+    expected: &SyncSummary,
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<SyncSummary> {
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    // IMMEDIATE takes the write lock now; if Engine (or anything) holds the
+    // database, this fails instead of waiting.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let state = TargetState::read(&tx, library_dir)?;
+    let plan = compute(source, &state, library_dir, options)?;
+    if &plan.summary != expected {
+        return Err(Error::Unsupported(
+            "the Engine library changed since the preview; please preview again".into(),
+        ));
+    }
+    execute(&tx, &state, &plan, source, options)?;
+    tx.commit()?;
+
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        // Put the library back exactly as it was before this sync.
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after sync ({check}); the backup was restored"
+        )));
+    }
+    Ok(plan.summary)
+}
+
+/// True if an Engine DJ process is running on this computer.
+pub fn is_engine_running() -> bool {
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
+    );
+    sys.processes().values().any(|p| {
+        let name = p.name().to_string_lossy().to_lowercase();
+        name.trim_end_matches(".exe") == "engine dj"
+    })
+}
+
+fn check_schema(conn: &Connection) -> Result<()> {
+    let (major, minor): (i64, i64) = conn.query_row(
+        "SELECT schemaVersionMajor, schemaVersionMinor FROM Information",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if (major, minor) != SUPPORTED_SCHEMA {
+        return Err(Error::Unsupported(format!(
+            "Engine DJ database schema {major}.{minor} hasn't been tested with Krate; not writing to it"
+        )));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Target state
+// ---------------------------------------------------------------------------
+
+struct TargetTrack {
+    id: i64,
+    title: String,
+    length_s: i64,
+    sample_rate: Option<f64>,
+    quick_cues: Option<QuickCues>,
+    loops: Vec<SavedLoop>,
+    beat: Option<BeatData>,
+}
+
+#[derive(Clone)]
+struct TargetList {
+    id: i64,
+    title: String,
+    parent: i64,
+    persisted: bool,
+}
+
+#[derive(Clone)]
+struct Entity {
+    id: i64,
+    track: i64,
+    local: bool,
+    next: i64,
+    membership: i64,
+}
+
+struct TargetState {
+    uuid: String,
+    tracks: Vec<TargetTrack>,
+    /// Normalised absolute path → index into `tracks`.
+    by_path: HashMap<String, usize>,
+    lists: Vec<TargetList>,
+    entities: HashMap<i64, Vec<Entity>>,
+}
+
+impl TargetState {
+    fn read(conn: &Connection, library_dir: &Path) -> Result<Self> {
+        let uuid: String = conn.query_row("SELECT uuid FROM Information", [], |r| r.get(0))?;
+        let mut stmt = conn.prepare(
+            "SELECT t.id, t.path, IFNULL(t.title, ''), IFNULL(t.length, 0),
+                    p.trackData, p.quickCues, p.loops, p.beatData
+             FROM Track t LEFT JOIN PerformanceData p ON p.trackId = t.id",
+        )?;
+        let mut tracks = Vec::new();
+        let mut by_path = HashMap::new();
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let path: Option<String> = r.get(1)?;
+            let blob = |i: usize| -> rusqlite::Result<Option<Vec<u8>>> { r.get(i) };
+            let decompressed = |b: Option<Vec<u8>>| {
+                b.and_then(|b| blobs::uncompress(&b).ok())
+                    .filter(|b| !b.is_empty())
+            };
+            let track = TargetTrack {
+                id: r.get(0)?,
+                title: r.get(2)?,
+                length_s: r.get(3)?,
+                sample_rate: decompressed(blob(4)?)
+                    .and_then(|d| blobs::sample_rate(&d).ok().flatten()),
+                quick_cues: decompressed(blob(5)?).and_then(|d| blobs::quick_cues(&d).ok()),
+                loops: blob(6)?
+                    .and_then(|d| blobs::loops(&d).ok())
+                    .unwrap_or_default(),
+                beat: decompressed(blob(7)?).and_then(|d| blobs::beat_data_full(&d).ok().flatten()),
+            };
+            if let Some(p) = path {
+                by_path.insert(path_key(&resolve(library_dir, &p)), tracks.len());
+            }
+            tracks.push(track);
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT id, IFNULL(title, ''), IFNULL(parentListId, 0), IFNULL(isPersisted, 1) FROM Playlist",
+        )?;
+        let lists = stmt
+            .query_map([], |r| {
+                Ok(TargetList {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    parent: r.get(2)?,
+                    persisted: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let mut entities: HashMap<i64, Vec<Entity>> = HashMap::new();
+        let mut stmt = conn.prepare(
+            "SELECT id, listId, trackId, databaseUuid, IFNULL(nextEntityId, 0), IFNULL(membershipReference, 0)
+             FROM PlaylistEntity",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let db: Option<String> = r.get(3)?;
+            entities.entry(r.get(1)?).or_default().push(Entity {
+                id: r.get(0)?,
+                track: r.get(2)?,
+                local: db.as_deref() == Some(uuid.as_str()),
+                next: r.get(4)?,
+                membership: r.get(5)?,
+            });
+        }
+        Ok(TargetState {
+            uuid,
+            tracks,
+            by_path,
+            lists,
+            entities,
+        })
+    }
+
+    /// A playlist by parent and title, saved or not. (Engine keeps unsaved
+    /// playlists - e.g. ones deleted in Engine - and their names stay taken.)
+    fn find_list(&self, parent: i64, title: &str) -> Option<&TargetList> {
+        self.lists
+            .iter()
+            .find(|l| l.parent == parent && l.title == title)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Planning
+// ---------------------------------------------------------------------------
+
+/// A track in the target, either existing or added by this sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TrackRef {
+    Existing(i64),
+    New(usize),
+}
+
+/// A playlist in the target, either existing or created by this sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ListRef {
+    Root,
+    Existing(i64),
+    New(usize),
+}
+
+struct NewTrack {
+    source_index: usize,
+    relative_path: String,
+    file_size: Option<u64>,
+    performance: Performance,
+}
+
+/// Encoded `PerformanceData` blobs to write (`None` = leave as is).
+#[derive(Default)]
+struct Performance {
+    track_data: Option<Vec<u8>>,
+    quick_cues: Option<Vec<u8>>,
+    loops: Option<Vec<u8>>,
+    beat_data: Option<Vec<u8>>,
+}
+
+struct NewList {
+    title: String,
+    parent: ListRef,
+}
+
+/// The desired direct contents of one playlist.
+struct ListContents {
+    list: ListRef,
+    path: String,
+    tracks: Vec<TrackRef>,
+}
+
+struct Plan {
+    summary: SyncSummary,
+    new_tracks: Vec<NewTrack>,
+    updates: Vec<(i64, Performance)>,
+    new_lists: Vec<NewList>,
+    contents: Vec<ListContents>,
+    removed_lists: Vec<i64>,
+    /// Unsaved playlists to mark saved again, because the source has them.
+    revived_lists: Vec<i64>,
+}
+
+fn compute(
+    source: &ParsedLibrary,
+    state: &TargetState,
+    library_dir: &Path,
+    options: &SyncOptions,
+) -> Result<Plan> {
+    let mut summary = SyncSummary::default();
+
+    // 1. Which source playlists and tracks are in scope.
+    let selected = select_playlists(&source.playlists, &options.playlists);
+    let in_scope: Vec<usize> = if options.playlists.is_empty() {
+        (0..source.tracks.len()).collect()
+    } else {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (_, node) in &selected {
+            collect_tracks(node, &mut |i| {
+                if seen.insert(i) {
+                    out.push(i);
+                }
+            });
+        }
+        out
+    };
+
+    // 2. Tracks: match by path, add or update.
+    let mut track_refs: HashMap<usize, TrackRef> = HashMap::new();
+    let mut new_tracks = Vec::new();
+    let mut updates = Vec::new();
+    for &i in &in_scope {
+        let (_, track) = &source.tracks[i];
+        let mp3_offset = mp3_offset_samples(track);
+        let estimated = mp3_offset.is_some_and(|o| o.1);
+        let offset = mp3_offset.map(|o| o.0).unwrap_or(0.0);
+
+        if let Some(&ti) = state.by_path.get(&path_key(&track.location)) {
+            let existing = &state.tracks[ti];
+            track_refs.insert(i, TrackRef::Existing(existing.id));
+            let (perf, change) = update_performance(track, existing, offset, options);
+            if let Some(change) = change {
+                summary.mp3_offsets_estimated += usize::from(estimated);
+                summary.tracks_updated.push(change);
+                updates.push((existing.id, perf));
+            }
+            continue;
+        }
+        // New track.
+        let location = Path::new(&track.location);
+        if !location.is_file() {
+            summary.skipped.push(skip(track, "audio file not found"));
+            continue;
+        }
+        let Some(relative_path) = relative_to(library_dir, location) else {
+            summary
+                .skipped
+                .push(skip(track, "on a different drive than the Engine Library"));
+            continue;
+        };
+        if is_on_external_volume(location) != is_on_external_volume(library_dir) {
+            summary.skipped.push(skip(
+                track,
+                "on an external drive; sync it to that drive's Engine Library instead",
+            ));
+            continue;
+        }
+        let performance = new_performance(track, offset, options);
+        let has_timing = performance.quick_cues.is_some() || performance.beat_data.is_some();
+        summary.mp3_offsets_estimated += usize::from(estimated && has_timing);
+        track_refs.insert(i, TrackRef::New(new_tracks.len()));
+        summary.tracks_added.push(display_title(track));
+        new_tracks.push(NewTrack {
+            source_index: i,
+            relative_path,
+            file_size: track
+                .file_size_bytes
+                .or_else(|| std::fs::metadata(location).ok().map(|m| m.len())),
+            performance,
+        });
+    }
+
+    // 3. Playlists.
+    let mut new_lists: Vec<NewList> = Vec::new();
+    let mut revived: Vec<i64> = Vec::new();
+    let mut contents: Vec<ListContents> = Vec::new();
+    let mut touched_existing: HashSet<i64> = HashSet::new();
+    for (parent_path, node) in &selected {
+        // Find or create the folders above a selected playlist.
+        let mut parent = ListRef::Root;
+        let mut path: Vec<String> = Vec::new();
+        for name in parent_path {
+            path.push(name.clone());
+            parent = ensure_list(
+                state,
+                &mut new_lists,
+                &mut revived,
+                &mut summary,
+                parent,
+                name,
+                &path,
+            );
+        }
+        plan_node(
+            node,
+            parent,
+            &mut path,
+            state,
+            &track_refs,
+            options,
+            &mut Lists {
+                new: &mut new_lists,
+                revived: &mut revived,
+            },
+            &mut contents,
+            &mut touched_existing,
+            &mut summary,
+        );
+    }
+
+    // 4. Rewrite: remove target playlists that aren't in the synced source.
+    let mut removed_lists = Vec::new();
+    if options.mode == SyncMode::Rewrite {
+        let roots: Vec<i64> = if options.playlists.is_empty() {
+            state
+                .lists
+                .iter()
+                .filter(|l| l.parent == 0)
+                .map(|l| l.id)
+                .collect()
+        } else {
+            touched_existing.iter().copied().collect()
+        };
+        let mut stack = roots;
+        let mut seen = HashSet::new();
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(list) = state.lists.iter().find(|l| l.id == id)
+                && list.persisted
+                && !touched_existing.contains(&id)
+            {
+                removed_lists.push(id);
+                summary.playlists_removed.push(list_path(state, id));
+                continue; // its children go with it
+            }
+            stack.extend(state.lists.iter().filter(|l| l.parent == id).map(|l| l.id));
+        }
+    }
+
+    Ok(Plan {
+        summary,
+        new_tracks,
+        updates,
+        new_lists,
+        contents,
+        removed_lists,
+        revived_lists: revived,
+    })
+}
+
+/// Playlists the plan creates or revives.
+struct Lists<'a> {
+    new: &'a mut Vec<NewList>,
+    revived: &'a mut Vec<i64>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plan_node(
+    node: &PlaylistNode,
+    parent: ListRef,
+    path: &mut Vec<String>,
+    state: &TargetState,
+    track_refs: &HashMap<usize, TrackRef>,
+    options: &SyncOptions,
+    lists: &mut Lists,
+    contents: &mut Vec<ListContents>,
+    touched: &mut HashSet<i64>,
+    summary: &mut SyncSummary,
+) {
+    let name = match node {
+        PlaylistNode::Folder { name, .. } | PlaylistNode::Playlist { name, .. } => name,
+    };
+    path.push(name.clone());
+    let list = ensure_list(state, lists.new, lists.revived, summary, parent, name, path);
+    if let ListRef::Existing(id) = list {
+        touched.insert(id);
+    }
+    match node {
+        PlaylistNode::Folder { children, .. } => {
+            for child in children {
+                plan_node(
+                    child, list, path, state, track_refs, options, lists, contents, touched,
+                    summary,
+                );
+            }
+        }
+        PlaylistNode::Playlist { tracks, .. } => {
+            // Engine allows a track once per playlist: keep first occurrences.
+            let mut seen = HashSet::new();
+            let wanted: Vec<TrackRef> = tracks
+                .iter()
+                .filter_map(|i| track_refs.get(i).copied())
+                .filter(|r| seen.insert(*r))
+                .collect();
+            let current: Vec<i64> = match list {
+                ListRef::Existing(id) => direct_local_tracks(state, id),
+                _ => Vec::new(),
+            };
+            let current_set: HashSet<i64> = current.iter().copied().collect();
+            let wanted_existing: HashSet<i64> = wanted
+                .iter()
+                .filter_map(|r| match r {
+                    TrackRef::Existing(id) => Some(*id),
+                    TrackRef::New(_) => None,
+                })
+                .collect();
+            let added = wanted
+                .iter()
+                .filter(|r| !matches!(r, TrackRef::Existing(id) if current_set.contains(id)))
+                .count();
+            let (removed, reordered) = match options.mode {
+                SyncMode::Merge => (0, false),
+                SyncMode::Rewrite => {
+                    let removed = current
+                        .iter()
+                        .filter(|id| !wanted_existing.contains(id))
+                        .count();
+                    let kept: Vec<i64> = current
+                        .iter()
+                        .copied()
+                        .filter(|id| wanted_existing.contains(id))
+                        .collect();
+                    let wanted_order: Vec<i64> = wanted
+                        .iter()
+                        .filter_map(|r| match r {
+                            TrackRef::Existing(id) if current_set.contains(id) => Some(*id),
+                            _ => None,
+                        })
+                        .collect();
+                    (removed, kept != wanted_order)
+                }
+            };
+            if matches!(list, ListRef::Existing(_)) && (added > 0 || removed > 0 || reordered) {
+                summary.playlists_changed.push(PlaylistChange {
+                    path: path.join(" / "),
+                    added,
+                    removed,
+                });
+            }
+            contents.push(ListContents {
+                list,
+                path: path.join(" / "),
+                tracks: wanted,
+            });
+        }
+    }
+    path.pop();
+}
+
+/// Find a playlist by parent and title, or plan its creation.
+fn ensure_list(
+    state: &TargetState,
+    new_lists: &mut Vec<NewList>,
+    revived: &mut Vec<i64>,
+    summary: &mut SyncSummary,
+    parent: ListRef,
+    title: &str,
+    path: &[String],
+) -> ListRef {
+    // Only an existing parent can already have this playlist as a child.
+    let existing_parent = match parent {
+        ListRef::Root => Some(0),
+        ListRef::Existing(id) => Some(id),
+        ListRef::New(_) => None,
+    };
+    if let Some(list) = existing_parent.and_then(|pid| state.find_list(pid, title)) {
+        if !list.persisted && !revived.contains(&list.id) {
+            // Shown as created: to the user it's a playlist that reappears.
+            revived.push(list.id);
+            summary.playlists_created.push(path.join(" / "));
+        }
+        return ListRef::Existing(list.id);
+    }
+    if let Some(i) = new_lists
+        .iter()
+        .position(|l| l.parent == parent && l.title == title)
+    {
+        return ListRef::New(i);
+    }
+    new_lists.push(NewList {
+        title: title.to_string(),
+        parent,
+    });
+    summary.playlists_created.push(path.join(" / "));
+    ListRef::New(new_lists.len() - 1)
+}
+
+/// The selected playlist nodes with the folder path above each.
+fn select_playlists<'a>(
+    roots: &'a [PlaylistNode],
+    selection: &[Vec<String>],
+) -> Vec<(Vec<String>, &'a PlaylistNode)> {
+    if selection.is_empty() {
+        return roots.iter().map(|n| (Vec::new(), n)).collect();
+    }
+    let mut out = Vec::new();
+    for wanted in selection {
+        let mut level = roots;
+        let mut parents = Vec::new();
+        for (depth, name) in wanted.iter().enumerate() {
+            let Some(node) = level.iter().find(|n| node_name(n) == name) else {
+                break;
+            };
+            if depth == wanted.len() - 1 {
+                out.push((parents.clone(), node));
+            } else if let PlaylistNode::Folder { children, .. } = node {
+                parents.push(name.clone());
+                level = children;
+            } else {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn node_name(n: &PlaylistNode) -> &str {
+    match n {
+        PlaylistNode::Folder { name, .. } | PlaylistNode::Playlist { name, .. } => name,
+    }
+}
+
+fn collect_tracks(node: &PlaylistNode, f: &mut impl FnMut(usize)) {
+    match node {
+        PlaylistNode::Folder { children, .. } => children.iter().for_each(|c| collect_tracks(c, f)),
+        PlaylistNode::Playlist { tracks, .. } => tracks.iter().for_each(|&i| f(i)),
+    }
+}
+
+fn direct_local_tracks(state: &TargetState, list_id: i64) -> Vec<i64> {
+    let Some(entities) = state.entities.get(&list_id) else {
+        return Vec::new();
+    };
+    chain_order(entities)
+        .into_iter()
+        .filter(|e| e.local && e.membership == 0)
+        .map(|e| e.track)
+        .collect()
+}
+
+fn list_path(state: &TargetState, mut id: i64) -> String {
+    let mut parts = Vec::new();
+    while let Some(l) = state.lists.iter().find(|l| l.id == id) {
+        parts.push(l.title.clone());
+        id = l.parent;
+        if parts.len() > 64 {
+            break;
+        }
+    }
+    parts.reverse();
+    parts.join(" / ")
+}
+
+/// Entities in `nextEntityId` order; unreachable ones are appended by id.
+fn chain_order(entities: &[Entity]) -> Vec<Entity> {
+    let pointed: HashSet<i64> = entities.iter().map(|e| e.next).collect();
+    let by_id: HashMap<i64, &Entity> = entities.iter().map(|e| (e.id, e)).collect();
+    let mut out = Vec::with_capacity(entities.len());
+    let mut seen = HashSet::new();
+    let mut current = entities
+        .iter()
+        .filter(|e| !pointed.contains(&e.id))
+        .map(|e| e.id)
+        .min();
+    while let Some(id) = current {
+        let Some(e) = by_id.get(&id) else { break };
+        if !seen.insert(id) {
+            break;
+        }
+        out.push((*e).clone());
+        current = Some(e.next).filter(|n| *n != 0);
+    }
+    let mut rest: Vec<Entity> = entities
+        .iter()
+        .filter(|e| !seen.contains(&e.id))
+        .cloned()
+        .collect();
+    rest.sort_by_key(|e| e.id);
+    out.extend(rest);
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Performance data (cues, loops, beatgrid)
+// ---------------------------------------------------------------------------
+
+/// `(samples to subtract, estimated)` for MP3 files; `None` otherwise.
+fn mp3_offset_samples(track: &Track) -> Option<(f64, bool)> {
+    if !track.location.to_lowercase().ends_with(".mp3") {
+        return None;
+    }
+    match mp3::inspect(Path::new(&track.location)) {
+        Ok(Some(start)) => Some((mp3::rekordbox_to_engine_offset_samples(&start), true)),
+        // Unreadable: use the more common case.
+        _ => Some((2292.0, true)),
+    }
+}
+
+/// Cues to transfer, as (preferred slot or None, cue) in time order.
+fn wanted_cues(track: &Track, options: &SyncOptions) -> Vec<(Option<u8>, f64, String, Rgb)> {
+    let mut out: Vec<_> = track
+        .cues
+        .iter()
+        .filter(|c| match options.cues {
+            CueSelection::HotOnly => c.slot.is_some(),
+            CueSelection::MemoryOnly => c.slot.is_none(),
+            CueSelection::Both => true,
+        })
+        .map(|c| {
+            (
+                c.slot.filter(|s| *s < 8),
+                c.position_ms,
+                c.name.clone(),
+                c.color.unwrap_or(DEFAULT_CUE_COLOR),
+            )
+        })
+        .collect();
+    // Hot cues first so they keep their slots; memory cues fill what's left.
+    out.sort_by(|a, b| a.0.is_none().cmp(&b.0.is_none()).then(a.1.total_cmp(&b.1)));
+    out
+}
+
+fn wanted_loops(track: &Track, options: &SyncOptions) -> Vec<(Option<u8>, f64, f64, String, Rgb)> {
+    let include_memory = options.cues != CueSelection::HotOnly;
+    let mut out: Vec<_> = track
+        .loops
+        .iter()
+        .filter(|l| l.slot.is_some() || include_memory)
+        .map(|l| {
+            (
+                l.slot.filter(|s| *s < 8),
+                l.start_ms,
+                l.end_ms,
+                l.name.clone(),
+                l.color.unwrap_or(DEFAULT_CUE_COLOR),
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.is_none().cmp(&b.0.is_none()).then(a.1.total_cmp(&b.1)));
+    out
+}
+
+fn to_samples(ms: f64, sample_rate: f64, offset: f64) -> f64 {
+    (ms / 1000.0 * sample_rate - offset).max(0.0)
+}
+
+/// Place cues into 8 slots: preferred slot if free, else the first free
+/// one. Skips duplicates of cues already present unless allowed.
+fn place_cues(
+    existing: &[HotCue],
+    wanted: &[(Option<u8>, f64, String, Rgb)],
+    sample_rate: f64,
+    offset: f64,
+    keep_duplicates: bool,
+) -> Vec<HotCue> {
+    let mut placed: Vec<HotCue> = existing.to_vec();
+    for (slot, ms, name, color) in wanted {
+        let samples = to_samples(*ms, sample_rate, offset);
+        let tolerance = DUPLICATE_CUE_MS / 1000.0 * sample_rate;
+        if !keep_duplicates
+            && placed
+                .iter()
+                .any(|c| (c.sample_offset - samples).abs() < tolerance)
+        {
+            continue;
+        }
+        let used: HashSet<u8> = placed.iter().map(|c| c.slot).collect();
+        let target = slot
+            .filter(|s| !used.contains(s))
+            .or_else(|| (0..8).find(|s| !used.contains(s)));
+        if let Some(s) = target {
+            placed.push(HotCue {
+                slot: s,
+                label: name.clone(),
+                sample_offset: samples,
+                color: (color.r, color.g, color.b),
+            });
+        }
+    }
+    placed.sort_by_key(|c| c.slot);
+    placed
+}
+
+fn place_loops(
+    existing: &[SavedLoop],
+    wanted: &[(Option<u8>, f64, f64, String, Rgb)],
+    sample_rate: f64,
+    offset: f64,
+    keep_duplicates: bool,
+) -> Vec<SavedLoop> {
+    let mut placed: Vec<SavedLoop> = existing.to_vec();
+    for (slot, start, end, name, color) in wanted {
+        let (s, e) = (
+            to_samples(*start, sample_rate, offset),
+            to_samples(*end, sample_rate, offset),
+        );
+        let tolerance = DUPLICATE_CUE_MS / 1000.0 * sample_rate;
+        if !keep_duplicates && placed.iter().any(|l| (l.start - s).abs() < tolerance) {
+            continue;
+        }
+        let used: HashSet<u8> = placed.iter().map(|l| l.slot).collect();
+        let target = slot
+            .filter(|x| !used.contains(x))
+            .or_else(|| (0..8).find(|x| !used.contains(x)));
+        if let Some(x) = target {
+            placed.push(SavedLoop {
+                slot: x,
+                label: name.clone(),
+                start: s,
+                end: e,
+                color: (color.r, color.g, color.b),
+            });
+        }
+    }
+    placed.sort_by_key(|l| l.slot);
+    placed
+}
+
+/// Engine beatgrid markers for the model's grid. Engine starts the grid 4
+/// beats before the first downbeat and ends it on the first beat past the
+/// end of the track.
+fn engine_grid(
+    grid: &[BeatMarker],
+    sample_rate: f64,
+    offset: f64,
+    length_s: i64,
+) -> Vec<GridMarker> {
+    let Some(first) = grid.first() else {
+        return Vec::new();
+    };
+    let end_samples = length_s as f64 * sample_rate;
+    let mut markers = Vec::new();
+    let beat_len = |bpm: f64| 60.0 / bpm * sample_rate;
+
+    // Beat 0 is the first downbeat at or before the first marker.
+    let first_pos = first.position_ms / 1000.0 * sample_rate - offset;
+    let mut beat_number: i64 = i64::from(first.beat_number.clamp(1, 4)) - 1;
+    let start = first_pos - (4 + beat_number) as f64 * beat_len(first.bpm);
+    markers.push((start, -4i64, first.bpm));
+    for pair in grid.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        let beats = ((b.position_ms - a.position_ms) / 1000.0 * sample_rate / beat_len(a.bpm))
+            .round() as i64;
+        if beats <= 0 {
+            continue;
+        }
+        beat_number += beats;
+        markers.push((
+            b.position_ms / 1000.0 * sample_rate - offset,
+            beat_number,
+            b.bpm,
+        ));
+    }
+    // Final marker: first beat at or past the end of the track.
+    let (last_pos, last_beat, last_bpm) = *markers.last().expect("at least one marker");
+    let mut lead = if markers.len() == 1 {
+        4 + i64::from(first.beat_number.clamp(1, 4)) - 1
+    } else {
+        0
+    };
+    let step = beat_len(last_bpm);
+    let remaining = ((end_samples - last_pos) / step).ceil().max(1.0) as i64;
+    lead = lead.max(remaining);
+    markers.push((last_pos + lead as f64 * step, last_beat + lead, last_bpm));
+
+    markers
+        .windows(2)
+        .map(|w| GridMarker {
+            sample_offset: w[0].0,
+            beat_number: w[0].1,
+            beats_to_next: (w[1].1 - w[0].1) as i32,
+            unknown: 0,
+        })
+        .chain(markers.last().map(|m| GridMarker {
+            sample_offset: m.0,
+            beat_number: m.1,
+            beats_to_next: 0,
+            unknown: 0,
+        }))
+        .collect()
+}
+
+fn beat_data(track: &Track, sample_rate: f64, offset: f64, length_s: i64) -> Option<BeatData> {
+    let grid = engine_grid(&track.beatgrid, sample_rate, offset, length_s);
+    (!grid.is_empty()).then(|| BeatData {
+        sample_rate,
+        sample_count: length_s as f64 * sample_rate,
+        is_set: 1,
+        default_grid: grid.clone(),
+        adjusted_grid: grid,
+        // What Engine writes for grids imported from Rekordbox.
+        source_flag: 3,
+    })
+}
+
+fn length_seconds(track: &Track) -> i64 {
+    track
+        .duration_ms
+        .map(|ms| (ms / 1000.0).round() as i64)
+        .unwrap_or(0)
+}
+
+fn new_performance(track: &Track, offset: f64, options: &SyncOptions) -> Performance {
+    let Some(rate) = track.sample_rate_hz.map(f64::from).filter(|r| *r > 0.0) else {
+        return Performance::default();
+    };
+    let length_s = length_seconds(track);
+    let key = track.musical_key.as_deref().and_then(engine_key_index);
+    let cues = place_cues(
+        &[],
+        &wanted_cues(track, options),
+        rate,
+        offset,
+        options.keep_duplicate_cues,
+    );
+    let loops = place_loops(
+        &[],
+        &wanted_loops(track, options),
+        rate,
+        offset,
+        options.keep_duplicate_cues,
+    );
+    let quick = QuickCues {
+        hot_cues: cues,
+        main_cue: None,
+        raw_main: blobs::RawMainCue {
+            adjusted: 0.0,
+            is_adjusted: 0,
+            default: 0.0,
+        },
+        slot_count: 8,
+    };
+    Performance {
+        track_data: blobs::compress(&blobs::encode_track_data(
+            rate,
+            (length_s as f64 * rate) as i64,
+            key,
+        ))
+        .ok(),
+        quick_cues: blobs::compress(&blobs::encode_quick_cues(&quick)).ok(),
+        loops: Some(blobs::encode_loops(&loops)),
+        beat_data: beat_data(track, rate, offset, length_s)
+            .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok()),
+    }
+}
+
+fn update_performance(
+    track: &Track,
+    existing: &TargetTrack,
+    offset: f64,
+    options: &SyncOptions,
+) -> (Performance, Option<TrackChange>) {
+    let mut perf = Performance::default();
+    let Some(rate) = existing.sample_rate.or(track.sample_rate_hz.map(f64::from)) else {
+        return (perf, None);
+    };
+    let overwrite = options.overwrite_performance;
+
+    let old_cues = existing.quick_cues.clone().unwrap_or_default();
+    let base: &[HotCue] = if overwrite { &[] } else { &old_cues.hot_cues };
+    let cues = place_cues(
+        base,
+        &wanted_cues(track, options),
+        rate,
+        offset,
+        options.keep_duplicate_cues,
+    );
+    let cues_added = cues.len().saturating_sub(base.len());
+    if cues != old_cues.hot_cues {
+        let quick = QuickCues {
+            hot_cues: cues,
+            slot_count: old_cues.slot_count.max(8),
+            ..old_cues.clone()
+        };
+        perf.quick_cues = blobs::compress(&blobs::encode_quick_cues(&quick)).ok();
+    }
+
+    let base_loops: &[SavedLoop] = if overwrite { &[] } else { &existing.loops };
+    let loops = place_loops(
+        base_loops,
+        &wanted_loops(track, options),
+        rate,
+        offset,
+        options.keep_duplicate_cues,
+    );
+    let loops_added = loops.len().saturating_sub(base_loops.len());
+    if loops != existing.loops {
+        perf.loops = Some(blobs::encode_loops(&loops));
+    }
+
+    let has_grid = existing
+        .beat
+        .as_ref()
+        .is_some_and(|b| !b.adjusted_grid.is_empty());
+    let mut grid_change = GridChange::Unchanged;
+    if !track.beatgrid.is_empty() && (!has_grid || overwrite) {
+        let length_s = if existing.length_s > 0 {
+            existing.length_s
+        } else {
+            length_seconds(track)
+        };
+        if let Some(new) = beat_data(track, rate, offset, length_s) {
+            let unchanged = existing
+                .beat
+                .as_ref()
+                .is_some_and(|old| old.adjusted_grid == new.adjusted_grid);
+            if !unchanged {
+                grid_change = if has_grid {
+                    GridChange::Replaced
+                } else {
+                    GridChange::Added
+                };
+                perf.beat_data = blobs::compress(&blobs::encode_beat_data(&new)).ok();
+            }
+        }
+    }
+
+    let changed = perf.quick_cues.is_some() || perf.loops.is_some() || perf.beat_data.is_some();
+    let change = changed.then(|| TrackChange {
+        title: if existing.title.is_empty() {
+            display_title(track)
+        } else {
+            existing.title.clone()
+        },
+        cues_added,
+        loops_added,
+        beatgrid: grid_change,
+    });
+    (perf, change)
+}
+
+// ---------------------------------------------------------------------------
+// Execution
+// ---------------------------------------------------------------------------
+
+fn execute(
+    tx: &Transaction,
+    state: &TargetState,
+    plan: &Plan,
+    source: &ParsedLibrary,
+    options: &SyncOptions,
+) -> Result<()> {
+    let now = now_unix();
+
+    // Tracks.
+    let mut new_track_ids = Vec::with_capacity(plan.new_tracks.len());
+    for nt in &plan.new_tracks {
+        let track = &source.tracks[nt.source_index].1;
+        let file_name = Path::new(&track.location)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file_type = Path::new(&track.location)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        tx.execute(
+            "INSERT INTO Track (length, bpm, year, path, filename, bitrate, bpmAnalyzed, albumArtId,
+                fileBytes, title, artist, album, genre, comment, label, remixer, key, rating,
+                isPlayed, fileType, isAnalyzed, dateCreated, dateAdded, isAvailable,
+                isMetadataOfPackedTrackChanged, isPerfomanceDataOfPackedTrackChanged,
+                isMetadataImported, pdbImportKey, isBeatGridLocked, streamingFlags, explicitLyrics,
+                lastEditTime)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                0, ?18, ?19, ?20, ?20, 1, 0, 0, 1, 0, ?21, 0, 0, ?20)",
+            params![
+                length_seconds(track),
+                track.bpm.map(|b| b.round() as i64),
+                track.year,
+                nt.relative_path,
+                file_name,
+                track.bitrate_kbps,
+                track.bpm,
+                nt.file_size.map(|s| s as i64),
+                track.title,
+                track.artist,
+                track.album,
+                track.genre,
+                track.comment,
+                track.label,
+                track.remixer,
+                track.musical_key.as_deref().and_then(engine_key_index),
+                track.rating.map(|r| i64::from(r) * 20).unwrap_or(0),
+                file_type,
+                // Without a waveform Engine must analyse the track; locking
+                // the grid keeps the Rekordbox grid through that analysis.
+                0,
+                now,
+                options.lock_beatgrids && nt.performance.beat_data.is_some(),
+            ],
+        )?;
+        let id = tx.last_insert_rowid();
+        new_track_ids.push(id);
+        write_performance(tx, id, &nt.performance)?;
+    }
+    for (id, perf) in &plan.updates {
+        write_performance(tx, *id, perf)?;
+        if options.lock_beatgrids && perf.beat_data.is_some() {
+            tx.execute("UPDATE Track SET isBeatGridLocked = 1 WHERE id = ?1", [id])?;
+        }
+    }
+    let resolve_track = |r: TrackRef| match r {
+        TrackRef::Existing(id) => id,
+        TrackRef::New(i) => new_track_ids[i],
+    };
+
+    // Remove playlists (Rewrite). Children first: SQLite doesn't run the
+    // delete trigger recursively, so grandchildren would be orphaned.
+    for &id in &plan.removed_lists {
+        delete_list_tree(tx, state, id)?;
+    }
+
+    // Revive unsaved playlists the source has (the isPersist trigger also
+    // marks their parents saved).
+    for &id in &plan.revived_lists {
+        tx.execute(
+            "UPDATE Playlist SET isPersisted = 1, lastEditTime = ?1 WHERE id = ?2",
+            params![now, id],
+        )?;
+    }
+
+    // Create playlists in plan order (parents are always created first).
+    let mut new_list_ids: Vec<i64> = Vec::with_capacity(plan.new_lists.len());
+    for nl in &plan.new_lists {
+        let parent = match nl.parent {
+            ListRef::Root => 0,
+            ListRef::Existing(id) => id,
+            ListRef::New(i) => new_list_ids[i],
+        };
+        tx.execute(
+            "INSERT INTO Playlist (title, parentListId, isPersisted, nextListId, lastEditTime, isExplicitlyExported)
+             VALUES (?1, ?2, 1, 0, ?3, 0)",
+            params![nl.title, parent, now],
+        )?;
+        new_list_ids.push(tx.last_insert_rowid());
+    }
+    let resolve_list = |r: ListRef| match r {
+        ListRef::Root => 0,
+        ListRef::Existing(id) => id,
+        ListRef::New(i) => new_list_ids[i],
+    };
+
+    // Direct playlist contents.
+    for c in &plan.contents {
+        let list_id = resolve_list(c.list);
+        let wanted: Vec<i64> = c.tracks.iter().map(|&r| resolve_track(r)).collect();
+        set_direct_entries(tx, &state.uuid, list_id, &wanted, options.mode, now)
+            .map_err(|e| Error::Unsupported(format!("updating playlist {}: {e}", c.path)))?;
+    }
+
+    // Inherited entries in every parent playlist.
+    rebuild_inherited(tx, &state.uuid)?;
+    Ok(())
+}
+
+fn write_performance(tx: &Transaction, track_id: i64, p: &Performance) -> Result<()> {
+    // The insert trigger creates the row for new tracks; make sure it exists.
+    tx.execute(
+        "INSERT OR IGNORE INTO PerformanceData (trackId) VALUES (?1)",
+        [track_id],
+    )?;
+    if let Some(b) = &p.track_data {
+        tx.execute(
+            "UPDATE PerformanceData SET trackData = ?1 WHERE trackId = ?2",
+            params![b, track_id],
+        )?;
+    }
+    if let Some(b) = &p.quick_cues {
+        tx.execute(
+            "UPDATE PerformanceData SET quickCues = ?1 WHERE trackId = ?2",
+            params![b, track_id],
+        )?;
+    }
+    if let Some(b) = &p.loops {
+        tx.execute(
+            "UPDATE PerformanceData SET loops = ?1 WHERE trackId = ?2",
+            params![b, track_id],
+        )?;
+    }
+    if let Some(b) = &p.beat_data {
+        tx.execute(
+            "UPDATE PerformanceData SET beatData = ?1 WHERE trackId = ?2",
+            params![b, track_id],
+        )?;
+    }
+    Ok(())
+}
+
+fn delete_list_tree(tx: &Transaction, state: &TargetState, id: i64) -> Result<()> {
+    for child in state.lists.iter().filter(|l| l.parent == id) {
+        delete_list_tree(tx, state, child.id)?;
+    }
+    tx.execute("DELETE FROM PlaylistEntity WHERE listId = ?1", [id])?;
+    tx.execute("DELETE FROM Playlist WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+fn read_entities(tx: &Transaction, uuid: &str, list_id: i64) -> Result<Vec<Entity>> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT id, trackId, databaseUuid, IFNULL(nextEntityId, 0), IFNULL(membershipReference, 0)
+         FROM PlaylistEntity WHERE listId = ?1",
+    )?;
+    let rows = stmt.query_map([list_id], |r| {
+        let db: Option<String> = r.get(2)?;
+        Ok(Entity {
+            id: r.get(0)?,
+            track: r.get(1)?,
+            local: db.as_deref() == Some(uuid),
+            next: r.get(3)?,
+            membership: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Make a playlist's direct local entries match `wanted` (Rewrite) or add
+/// the missing ones at the end (Merge), then re-link the entry chain.
+fn set_direct_entries(
+    tx: &Transaction,
+    uuid: &str,
+    list_id: i64,
+    wanted: &[i64],
+    mode: SyncMode,
+    now: i64,
+) -> Result<()> {
+    let before = chain_order(&read_entities(tx, uuid, list_id)?);
+    let direct: Vec<&Entity> = before
+        .iter()
+        .filter(|e| e.local && e.membership == 0)
+        .collect();
+    let present: HashSet<i64> = direct.iter().map(|e| e.track).collect();
+    let wanted_set: HashSet<i64> = wanted.iter().copied().collect();
+
+    if mode == SyncMode::Rewrite {
+        for e in direct.iter().filter(|e| !wanted_set.contains(&e.track)) {
+            tx.execute("DELETE FROM PlaylistEntity WHERE id = ?1", [e.id])?;
+        }
+    }
+    let mut changed = mode == SyncMode::Rewrite;
+    for &t in wanted.iter().filter(|t| !present.contains(t)) {
+        // An inherited row for this track would violate the one-row-per-
+        // track rule; it's rebuilt afterwards anyway.
+        tx.execute(
+            "DELETE FROM PlaylistEntity WHERE listId = ?1 AND trackId = ?2 AND databaseUuid = ?3",
+            params![list_id, t, uuid],
+        )?;
+        tx.execute(
+            "INSERT INTO PlaylistEntity (listId, trackId, databaseUuid, nextEntityId, membershipReference)
+             VALUES (?1, ?2, ?3, 0, 0)",
+            params![list_id, t, uuid],
+        )?;
+        changed = true;
+    }
+    if !changed {
+        return Ok(());
+    }
+
+    // New chain: other databases' entries in their old order, then direct
+    // local entries (Rewrite: in source order; Merge: old order + new), then
+    // inherited entries.
+    let after = read_entities(tx, uuid, list_id)?;
+    let by_track: HashMap<i64, i64> = after
+        .iter()
+        .filter(|e| e.local && e.membership == 0)
+        .map(|e| (e.track, e.id))
+        .collect();
+    let after_ids: HashSet<i64> = after.iter().map(|e| e.id).collect();
+    let mut order: Vec<i64> = before
+        .iter()
+        .filter(|e| !e.local && after_ids.contains(&e.id))
+        .map(|e| e.id)
+        .collect();
+    match mode {
+        SyncMode::Rewrite => order.extend(wanted.iter().filter_map(|t| by_track.get(t))),
+        SyncMode::Merge => {
+            let mut seen = HashSet::new();
+            for e in before
+                .iter()
+                .filter(|e| e.local && e.membership == 0 && after_ids.contains(&e.id))
+            {
+                seen.insert(e.track);
+                order.push(e.id);
+            }
+            order.extend(
+                wanted
+                    .iter()
+                    .filter(|t| seen.insert(**t))
+                    .filter_map(|t| by_track.get(t)),
+            );
+        }
+    }
+    let ordered: HashSet<i64> = order.iter().copied().collect();
+    let mut rest: Vec<&Entity> = after.iter().filter(|e| !ordered.contains(&e.id)).collect();
+    rest.sort_by_key(|e| e.id);
+    order.extend(rest.iter().map(|e| e.id));
+    relink(tx, &order)?;
+    tx.execute(
+        "UPDATE Playlist SET lastEditTime = ?1 WHERE id = ?2",
+        params![now, list_id],
+    )?;
+    Ok(())
+}
+
+fn relink(tx: &Transaction, order: &[i64]) -> Result<()> {
+    let mut stmt =
+        tx.prepare_cached("UPDATE PlaylistEntity SET nextEntityId = ?1 WHERE id = ?2")?;
+    for (i, id) in order.iter().enumerate() {
+        let next = order.get(i + 1).copied().unwrap_or(0);
+        stmt.execute(params![next, id])?;
+    }
+    Ok(())
+}
+
+/// Recompute every parent playlist's inherited entries from the direct
+/// entries below it. Only local rows with `membershipReference > 0` change.
+fn rebuild_inherited(tx: &Transaction, uuid: &str) -> Result<()> {
+    let mut stmt = tx.prepare("SELECT id, IFNULL(parentListId, 0) FROM Playlist")?;
+    let lists: Vec<(i64, i64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut children: HashMap<i64, Vec<i64>> = HashMap::new();
+    for &(id, parent) in &lists {
+        children.entry(parent).or_default().push(id);
+    }
+    let mut direct: HashMap<i64, HashSet<i64>> = HashMap::new();
+    let mut stmt = tx.prepare(
+        "SELECT listId, trackId FROM PlaylistEntity WHERE databaseUuid = ?1 AND IFNULL(membershipReference, 0) = 0",
+    )?;
+    for row in stmt.query_map([uuid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+        let (l, t) = row?;
+        direct.entry(l).or_default().insert(t);
+    }
+
+    // subtree(l) = direct(l) ∪ subtree(children); memoised.
+    fn subtree(
+        l: i64,
+        children: &HashMap<i64, Vec<i64>>,
+        direct: &HashMap<i64, HashSet<i64>>,
+        memo: &mut HashMap<i64, HashSet<i64>>,
+        depth: usize,
+    ) -> HashSet<i64> {
+        if let Some(s) = memo.get(&l) {
+            return s.clone();
+        }
+        let mut s = direct.get(&l).cloned().unwrap_or_default();
+        if depth < 64 {
+            for &c in children.get(&l).map(Vec::as_slice).unwrap_or_default() {
+                s.extend(subtree(c, children, direct, memo, depth + 1));
+            }
+        }
+        memo.insert(l, s.clone());
+        s
+    }
+    let mut memo = HashMap::new();
+    for &(list, _) in &lists {
+        let mut wanted: HashMap<i64, i64> = HashMap::new();
+        for &c in children.get(&list).map(Vec::as_slice).unwrap_or_default() {
+            for t in subtree(c, &children, &direct, &mut memo, 0) {
+                *wanted.entry(t).or_default() += 1;
+            }
+        }
+        let own = direct.get(&list).cloned().unwrap_or_default();
+        wanted.retain(|t, _| !own.contains(t));
+
+        let entities = read_entities(tx, uuid, list)?;
+        let current: HashMap<i64, &Entity> = entities
+            .iter()
+            .filter(|e| e.local && e.membership > 0)
+            .map(|e| (e.track, e))
+            .collect();
+        let mut changed = false;
+        for (t, e) in &current {
+            match wanted.get(t) {
+                None => {
+                    tx.execute("DELETE FROM PlaylistEntity WHERE id = ?1", [e.id])?;
+                    changed = true;
+                }
+                Some(&n) if n != e.membership => {
+                    tx.execute(
+                        "UPDATE PlaylistEntity SET membershipReference = ?1 WHERE id = ?2",
+                        params![n, e.id],
+                    )?;
+                }
+                _ => {}
+            }
+        }
+        let mut missing: Vec<(&i64, &i64)> = wanted
+            .iter()
+            .filter(|(t, _)| !current.contains_key(t))
+            .collect();
+        missing.sort();
+        for (t, n) in &missing {
+            tx.execute(
+                "INSERT INTO PlaylistEntity (listId, trackId, databaseUuid, nextEntityId, membershipReference)
+                 VALUES (?1, ?2, ?3, 0, ?4)",
+                params![list, t, uuid, n],
+            )?;
+            changed = true;
+        }
+        if changed {
+            // Keep the existing order, append new rows at the end.
+            let before: Vec<i64> = chain_order(&entities).iter().map(|e| e.id).collect();
+            let after = read_entities(tx, uuid, list)?;
+            let after_ids: HashSet<i64> = after.iter().map(|e| e.id).collect();
+            let mut order: Vec<i64> = before
+                .into_iter()
+                .filter(|id| after_ids.contains(id))
+                .collect();
+            let known: HashSet<i64> = order.iter().copied().collect();
+            let mut new_ids: Vec<i64> = after
+                .iter()
+                .map(|e| e.id)
+                .filter(|id| !known.contains(id))
+                .collect();
+            new_ids.sort();
+            order.extend(new_ids);
+            relink(tx, &order)?;
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------
+
+fn resolve(library_dir: &Path, relative: &str) -> String {
+    let mut out = PathBuf::new();
+    for part in library_dir.join(relative).components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
+/// Comparison key for paths: case-insensitive, `/`-separated (macOS and
+/// Windows file systems are case-insensitive by default).
+fn path_key(path: &str) -> String {
+    path.replace('\\', "/").to_lowercase()
+}
+
+/// `file` relative to `base`, `/`-separated, or `None` if they're on
+/// different roots (e.g. different Windows drives).
+fn relative_to(base: &Path, file: &Path) -> Option<String> {
+    let base: Vec<Component> = base.components().collect();
+    let file: Vec<Component> = file.components().collect();
+    if base.first() != file.first() {
+        return None;
+    }
+    let common = base.iter().zip(&file).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<String> =
+        std::iter::repeat_n("..".to_string(), base.len() - common).collect();
+    parts.extend(
+        file[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    Some(parts.join("/"))
+}
+
+/// macOS external drives live under `/Volumes`.
+fn is_on_external_volume(path: &Path) -> bool {
+    path.starts_with("/Volumes")
+}
+
+fn display_title(track: &Track) -> String {
+    match (track.artist.is_empty(), track.title.is_empty()) {
+        (false, false) => format!("{} - {}", track.artist, track.title),
+        (true, false) => track.title.clone(),
+        _ => Path::new(&track.location)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
+}
+
+fn skip(track: &Track, reason: &str) -> Skipped {
+    Skipped {
+        title: display_title(track),
+        reason: reason.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_paths() {
+        assert_eq!(
+            relative_to(
+                Path::new("/Users/me/Music/Engine Library"),
+                Path::new("/Users/me/Music/PioneerDJ/a.mp3")
+            )
+            .as_deref(),
+            Some("../PioneerDJ/a.mp3")
+        );
+        assert_eq!(
+            relative_to(
+                Path::new("/Volumes/USB/Engine Library"),
+                Path::new("/Volumes/USB/Music/a.mp3")
+            )
+            .as_deref(),
+            Some("../Music/a.mp3")
+        );
+    }
+
+    #[test]
+    fn engine_grid_matches_engines_own_conversion() {
+        // Demo Track 1: Rekordbox grid at 25 ms, 128 BPM, beat 1; 173 s MP3
+        // with a 229-sample offset. Engine's own import wrote markers at
+        // -81814 (beat -4) and 7649467 (beat 370).
+        let grid = [BeatMarker {
+            position_ms: 25.0,
+            bpm: 128.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let m = engine_grid(&grid, 44100.0, 229.0, 173);
+        assert_eq!(m.len(), 2);
+        assert!((m[0].sample_offset - -81814.0).abs() < 1.0, "{:?}", m[0]);
+        assert_eq!((m[0].beat_number, m[0].beats_to_next), (-4, 374));
+        assert!((m[1].sample_offset - 7649467.0).abs() < 1.0, "{:?}", m[1]);
+        assert_eq!(m[1].beat_number, 370);
+    }
+
+    #[test]
+    fn cues_fill_free_slots_and_skip_duplicates() {
+        let existing = vec![HotCue {
+            slot: 0,
+            label: "A".into(),
+            sample_offset: 44100.0,
+            color: (1, 2, 3),
+        }];
+        let wanted = vec![
+            (Some(0), 1000.0, "dup".to_string(), DEFAULT_CUE_COLOR), // same position as A
+            (Some(0), 5000.0, "moved".to_string(), DEFAULT_CUE_COLOR), // slot 0 taken
+            (Some(3), 9000.0, "kept slot".to_string(), DEFAULT_CUE_COLOR),
+        ];
+        let placed = place_cues(&existing, &wanted, 44100.0, 0.0, false);
+        let summary: Vec<(u8, &str)> = placed.iter().map(|c| (c.slot, c.label.as_str())).collect();
+        assert_eq!(summary, [(0, "A"), (1, "moved"), (3, "kept slot")]);
+    }
+}

@@ -32,6 +32,9 @@ pub enum Error {
     #[error("the backup is for a different library than the one being written")]
     BackupMismatch,
 
+    #[error("{0} is running; close it before Krate writes to its library")]
+    AppRunning(String),
+
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
