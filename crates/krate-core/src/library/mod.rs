@@ -3,3 +3,631 @@
 //! Stores the unified model plus Krate-only data (import sources, history).
 //! Owns schema migrations. This is the ONLY database Krate writes freely;
 //! DJ app databases are written exclusively through `convert` + `backup`.
+
+mod migrations;
+
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
+use crate::{Error, Result};
+
+/// An imported DJ app library.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Source {
+    pub id: i64,
+    pub kind: SourceKind,
+    /// The file (Rekordbox XML) or folder (Engine Library) imported from.
+    pub path: String,
+    pub name: String,
+    /// Unix seconds.
+    pub imported_at: i64,
+    pub track_count: i64,
+}
+
+/// One row of the track table: the columns the UI lists, not the full
+/// track with cues and beatgrid.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrackRow {
+    pub id: i64,
+    pub source_id: i64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+    pub label: String,
+    pub location: String,
+    pub file_kind: String,
+    pub duration_ms: Option<f64>,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    pub year: Option<i32>,
+    pub rating: Option<u8>,
+    pub bitrate_kbps: Option<u32>,
+    pub date_added: Option<String>,
+    pub cue_count: i64,
+}
+
+/// A playlist or folder, flattened; the frontend rebuilds the tree from
+/// `parent_id`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlaylistRow {
+    pub id: i64,
+    pub source_id: i64,
+    pub parent_id: Option<i64>,
+    pub name: String,
+    pub is_folder: bool,
+    pub position: i64,
+    pub track_count: i64,
+}
+
+/// Columns the track list can be sorted by. An enum (not a free string)
+/// so user input can never end up inside SQL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortColumn {
+    #[default]
+    Title,
+    Artist,
+    Album,
+    Genre,
+    Bpm,
+    Key,
+    Duration,
+    Year,
+    Rating,
+    DateAdded,
+    /// Playlist order; only meaningful when filtering by playlist.
+    Position,
+}
+
+impl SortColumn {
+    fn sql(self) -> &'static str {
+        match self {
+            SortColumn::Title => "t.title COLLATE NOCASE",
+            SortColumn::Artist => "t.artist COLLATE NOCASE",
+            SortColumn::Album => "t.album COLLATE NOCASE",
+            SortColumn::Genre => "t.genre COLLATE NOCASE",
+            SortColumn::Bpm => "t.bpm",
+            SortColumn::Key => "t.musical_key",
+            SortColumn::Duration => "t.duration_ms",
+            SortColumn::Year => "t.year",
+            SortColumn::Rating => "t.rating",
+            SortColumn::DateAdded => "t.date_added",
+            SortColumn::Position => "pt.position",
+        }
+    }
+}
+
+/// What to show in the track list.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TrackQuery {
+    pub source_id: Option<i64>,
+    pub playlist_id: Option<i64>,
+    /// Free text; every word must match title, artist, album, genre,
+    /// label or comment.
+    #[serde(default)]
+    pub search: String,
+    #[serde(default)]
+    pub sort: SortColumn,
+    #[serde(default)]
+    pub descending: bool,
+    pub offset: i64,
+    pub limit: i64,
+}
+
+/// One page of results plus the total, so the UI can size its scrollbar.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrackPage {
+    pub total: i64,
+    pub offset: i64,
+    pub rows: Vec<TrackRow>,
+}
+
+/// Summary returned after an import.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ImportSummary {
+    pub source: Source,
+    pub tracks: usize,
+    pub playlists: usize,
+}
+
+/// Handle to Krate's database. Owns the SQLite connection.
+pub struct Library {
+    conn: Connection,
+}
+
+impl Library {
+    /// Open (creating if needed) the database at `path` and migrate it.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    /// An in-memory database, for tests.
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        // WAL: readers don't block the writer, and a crash mid-write can't
+        // corrupt the database. foreign_keys is off by default in SQLite.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let mut lib = Library { conn };
+        migrations::run(&mut lib.conn)?;
+        Ok(lib)
+    }
+
+    /// Store a parsed library as a source. Importing the same `kind` +
+    /// `path` again replaces the previous import of it.
+    ///
+    /// All-or-nothing: everything happens in one transaction, which is
+    /// rolled back if any step fails (including on early return via `?`,
+    /// because the transaction rolls back when dropped uncommitted).
+    pub fn import(
+        &mut self,
+        kind: SourceKind,
+        path: &str,
+        name: &str,
+        parsed: &ParsedLibrary,
+    ) -> Result<ImportSummary> {
+        let tx = self.conn.transaction()?;
+        // ON DELETE CASCADE removes the old tracks, playlists etc.
+        tx.execute(
+            "DELETE FROM sources WHERE kind = ?1 AND path = ?2",
+            params![kind.as_str(), path],
+        )?;
+        tx.execute(
+            "INSERT INTO sources (kind, path, name, imported_at) VALUES (?1, ?2, ?3, unixepoch())",
+            params![kind.as_str(), path, name],
+        )?;
+        let source_id = tx.last_insert_rowid();
+
+        // Krate ids of the inserted tracks, by index in `parsed.tracks`.
+        let mut track_ids = Vec::with_capacity(parsed.tracks.len());
+        let mut playlists = 0;
+        // A block scope: the prepared statements borrow `tx`, so they must
+        // be dropped (at the closing brace) before `tx.commit()` can take
+        // ownership of `tx`. The borrow checker enforces this.
+        {
+            let mut insert_track = tx.prepare(
+                "INSERT INTO tracks (source_id, source_track_id, title, artist, album, genre,
+                    label, remixer, comment, location, file_kind, duration_ms, bpm, musical_key,
+                    year, rating, play_count, bitrate_kbps, sample_rate_hz, file_size_bytes,
+                    date_added)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                    ?17, ?18, ?19, ?20, ?21)",
+            )?;
+            let mut insert_cue = tx.prepare(
+                "INSERT INTO cues (track_id, slot, position_ms, name, color) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            let mut insert_loop = tx.prepare(
+                "INSERT INTO loops (track_id, slot, start_ms, end_ms, name, color)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            let mut insert_beat = tx.prepare(
+                "INSERT INTO beatgrid (track_id, position_ms, bpm, beats_per_bar, beat_number)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+
+            for (source_track_id, t) in &parsed.tracks {
+                insert_track.execute(params![
+                    source_id,
+                    source_track_id,
+                    t.title,
+                    t.artist,
+                    t.album,
+                    t.genre,
+                    t.label,
+                    t.remixer,
+                    t.comment,
+                    t.location,
+                    t.file_kind,
+                    t.duration_ms,
+                    t.bpm,
+                    t.musical_key,
+                    t.year,
+                    t.rating,
+                    t.play_count,
+                    t.bitrate_kbps,
+                    t.sample_rate_hz,
+                    // SQLite integers are signed 64-bit.
+                    t.file_size_bytes.map(|s| s as i64),
+                    t.date_added,
+                ])?;
+                let track_id = tx.last_insert_rowid();
+                track_ids.push(track_id);
+
+                for c in &t.cues {
+                    insert_cue.execute(params![
+                        track_id,
+                        c.slot,
+                        c.position_ms,
+                        c.name,
+                        c.color.map(rgb_to_int)
+                    ])?;
+                }
+                for l in &t.loops {
+                    insert_loop.execute(params![
+                        track_id,
+                        l.slot,
+                        l.start_ms,
+                        l.end_ms,
+                        l.name,
+                        l.color.map(rgb_to_int)
+                    ])?;
+                }
+                for b in &t.beatgrid {
+                    insert_beat.execute(params![
+                        track_id,
+                        b.position_ms,
+                        b.bpm,
+                        b.beats_per_bar,
+                        b.beat_number
+                    ])?;
+                }
+            }
+        }
+        for (position, node) in parsed.playlists.iter().enumerate() {
+            insert_playlist(
+                &tx,
+                source_id,
+                None,
+                position,
+                node,
+                &track_ids,
+                &mut playlists,
+            )?;
+        }
+
+        let source = read_source(&tx, source_id)?;
+        tx.commit()?;
+        Ok(ImportSummary {
+            source,
+            tracks: parsed.tracks.len(),
+            playlists,
+        })
+    }
+
+    pub fn sources(&self) -> Result<Vec<Source>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!("{SOURCE_SELECT} ORDER BY s.id"))?;
+        let rows = stmt.query_map([], source_from_row)?;
+        // `collect` into `Result<Vec<_>, _>` stops at the first error.
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn remove_source(&mut self, source_id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM sources WHERE id = ?1", [source_id])?;
+        Ok(())
+    }
+
+    pub fn playlists(&self, source_id: i64) -> Result<Vec<PlaylistRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.source_id, p.parent_id, p.name, p.is_folder, p.position,
+                    (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id)
+             FROM playlists p WHERE p.source_id = ?1
+             ORDER BY p.parent_id NULLS FIRST, p.position",
+        )?;
+        let rows = stmt.query_map([source_id], |r| {
+            Ok(PlaylistRow {
+                id: r.get(0)?,
+                source_id: r.get(1)?,
+                parent_id: r.get(2)?,
+                name: r.get(3)?,
+                is_folder: r.get(4)?,
+                position: r.get(5)?,
+                track_count: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// One page of the track list, filtered, searched and sorted.
+    pub fn query_tracks(&self, q: &TrackQuery) -> Result<TrackPage> {
+        // Build the WHERE clause from fixed fragments; all user-supplied
+        // values go in as bound parameters (`?`), never into the SQL text.
+        let mut from = String::from("FROM tracks t");
+        let mut wheres: Vec<&str> = Vec::new();
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(pid) = q.playlist_id {
+            from.push_str(" JOIN playlist_tracks pt ON pt.track_id = t.id");
+            wheres.push("pt.playlist_id = ?");
+            args.push(pid.into());
+        } else if let Some(sid) = q.source_id {
+            wheres.push("t.source_id = ?");
+            args.push(sid.into());
+        }
+        for word in q.search.split_whitespace() {
+            wheres.push(
+                "(t.title LIKE ? ESCAPE '\\' OR t.artist LIKE ? ESCAPE '\\'
+                  OR t.album LIKE ? ESCAPE '\\' OR t.genre LIKE ? ESCAPE '\\'
+                  OR t.label LIKE ? ESCAPE '\\' OR t.comment LIKE ? ESCAPE '\\')",
+            );
+            let pattern = format!("%{}%", escape_like(word));
+            for _ in 0..6 {
+                args.push(pattern.clone().into());
+            }
+        }
+        let where_sql = if wheres.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", wheres.join(" AND "))
+        };
+
+        let total: i64 = self.conn.query_row(
+            &format!("SELECT COUNT(*) {from} {where_sql}"),
+            rusqlite::params_from_iter(args.iter()),
+            |r| r.get(0),
+        )?;
+
+        let sort = if q.sort == SortColumn::Position && q.playlist_id.is_none() {
+            SortColumn::Title
+        } else {
+            q.sort
+        };
+        let dir = if q.descending { "DESC" } else { "ASC" };
+        let sql = format!(
+            "SELECT t.id, t.source_id, t.title, t.artist, t.album, t.genre, t.label, t.location,
+                    t.file_kind, t.duration_ms, t.bpm, t.musical_key, t.year, t.rating,
+                    t.bitrate_kbps, t.date_added,
+                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id)
+             {from} {where_sql}
+             ORDER BY {} {dir} NULLS LAST, t.id
+             LIMIT {} OFFSET {}",
+            sort.sql(),
+            q.limit.clamp(1, 1000),
+            q.offset.max(0),
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            Ok(TrackRow {
+                id: r.get(0)?,
+                source_id: r.get(1)?,
+                title: r.get(2)?,
+                artist: r.get(3)?,
+                album: r.get(4)?,
+                genre: r.get(5)?,
+                label: r.get(6)?,
+                location: r.get(7)?,
+                file_kind: r.get(8)?,
+                duration_ms: r.get(9)?,
+                bpm: r.get(10)?,
+                musical_key: r.get(11)?,
+                year: r.get(12)?,
+                rating: r.get(13)?,
+                bitrate_kbps: r.get(14)?,
+                date_added: r.get(15)?,
+                cue_count: r.get(16)?,
+            })
+        })?;
+        Ok(TrackPage {
+            total,
+            offset: q.offset.max(0),
+            rows: rows.collect::<rusqlite::Result<Vec<_>>>()?,
+        })
+    }
+}
+
+const SOURCE_SELECT: &str = "SELECT s.id, s.kind, s.path, s.name, s.imported_at,
+    (SELECT COUNT(*) FROM tracks t WHERE t.source_id = s.id) FROM sources s";
+
+fn source_from_row(r: &rusqlite::Row) -> rusqlite::Result<Source> {
+    let kind: String = r.get(1)?;
+    Ok(Source {
+        id: r.get(0)?,
+        kind: SourceKind::parse(&kind).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Text,
+                format!("unknown source kind {kind:?}").into(),
+            )
+        })?,
+        path: r.get(2)?,
+        name: r.get(3)?,
+        imported_at: r.get(4)?,
+        track_count: r.get(5)?,
+    })
+}
+
+fn read_source(conn: &Connection, id: i64) -> Result<Source> {
+    conn.query_row(
+        &format!("{SOURCE_SELECT} WHERE s.id = ?1"),
+        [id],
+        source_from_row,
+    )
+    .optional()?
+    .ok_or_else(|| Error::Unsupported(format!("source {id} vanished during import")))
+}
+
+/// Insert a playlist node and (recursively) its children.
+fn insert_playlist(
+    conn: &Connection,
+    source_id: i64,
+    parent_id: Option<i64>,
+    position: usize,
+    node: &PlaylistNode,
+    track_ids: &[i64],
+    count: &mut usize,
+) -> Result<()> {
+    let (name, is_folder) = match node {
+        PlaylistNode::Folder { name, .. } => (name, true),
+        PlaylistNode::Playlist { name, .. } => (name, false),
+    };
+    conn.execute(
+        "INSERT INTO playlists (source_id, parent_id, name, is_folder, position)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![source_id, parent_id, name, is_folder, position as i64],
+    )?;
+    let id = conn.last_insert_rowid();
+    *count += 1;
+    match node {
+        PlaylistNode::Folder { children, .. } => {
+            for (i, child) in children.iter().enumerate() {
+                insert_playlist(conn, source_id, Some(id), i, child, track_ids, count)?;
+            }
+        }
+        PlaylistNode::Playlist { tracks, .. } => {
+            let mut stmt = conn.prepare_cached(
+                "INSERT INTO playlist_tracks (playlist_id, position, track_id) VALUES (?1, ?2, ?3)",
+            )?;
+            for (i, idx) in tracks.iter().enumerate() {
+                // Indexes come from the parser; skip rather than panic on
+                // a bad one.
+                if let Some(track_id) = track_ids.get(*idx) {
+                    stmt.execute(params![id, i as i64, track_id])?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn rgb_to_int(c: crate::model::Rgb) -> i64 {
+    ((c.r as i64) << 16) | ((c.g as i64) << 8) | c.b as i64
+}
+
+/// Escape `%`, `_` and `\` so a search for "100%" matches literally.
+fn escape_like(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parsers::rekordbox_xml;
+
+    const XML: &str = r#"<DJ_PLAYLISTS Version="1.0.0"><COLLECTION Entries="3">
+      <TRACK TrackID="1" Name="Alpha" Artist="Zed" Genre="House" AverageBpm="124" Location="file://localhost/a.mp3">
+        <POSITION_MARK Type="0" Start="1" Num="0"/>
+      </TRACK>
+      <TRACK TrackID="2" Name="Beta" Artist="Yan" Genre="Techno" AverageBpm="130" Location="file://localhost/b.mp3"/>
+      <TRACK TrackID="3" Name="100% Gamma" Artist="Xu" Genre="House" Location="file://localhost/c.mp3"/>
+    </COLLECTION><PLAYLISTS><NODE Type="0" Name="ROOT">
+      <NODE Type="0" Name="Folder"><NODE Type="1" Name="Set" KeyType="0">
+        <TRACK Key="3"/><TRACK Key="1"/>
+      </NODE></NODE>
+    </NODE></PLAYLISTS></DJ_PLAYLISTS>"#;
+
+    fn lib_with_sample() -> (Library, i64) {
+        let mut lib = Library::open_in_memory().unwrap();
+        let parsed = rekordbox_xml::parse_str(XML).unwrap();
+        let s = lib
+            .import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed)
+            .unwrap();
+        (lib, s.source.id)
+    }
+
+    fn titles(page: &TrackPage) -> Vec<&str> {
+        page.rows.iter().map(|r| r.title.as_str()).collect()
+    }
+
+    fn query(source_id: i64) -> TrackQuery {
+        TrackQuery {
+            source_id: Some(source_id),
+            limit: 100,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn import_and_list() {
+        let (lib, sid) = lib_with_sample();
+        let sources = lib.sources().unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].track_count, 3);
+
+        let page = lib.query_tracks(&query(sid)).unwrap();
+        assert_eq!(page.total, 3);
+        assert_eq!(titles(&page), ["100% Gamma", "Alpha", "Beta"]);
+        assert_eq!(page.rows[1].cue_count, 1);
+    }
+
+    #[test]
+    fn reimport_replaces_instead_of_duplicating() {
+        let (mut lib, _) = lib_with_sample();
+        let parsed = rekordbox_xml::parse_str(XML).unwrap();
+        lib.import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed)
+            .unwrap();
+        let sources = lib.sources().unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].track_count, 3);
+    }
+
+    #[test]
+    fn search_sort_and_page() {
+        let (lib, sid) = lib_with_sample();
+        let mut q = query(sid);
+        q.search = "house".into();
+        q.sort = SortColumn::Artist;
+        let page = lib.query_tracks(&q).unwrap();
+        assert_eq!(titles(&page), ["100% Gamma", "Alpha"]);
+
+        q.search = "house zed".into();
+        assert_eq!(titles(&lib.query_tracks(&q).unwrap()), ["Alpha"]);
+
+        // `%` is literal, not a wildcard.
+        q.search = "100%".into();
+        assert_eq!(titles(&lib.query_tracks(&q).unwrap()), ["100% Gamma"]);
+        q.search = "0%".into();
+        assert_eq!(lib.query_tracks(&q).unwrap().total, 1);
+
+        let mut q = query(sid);
+        q.sort = SortColumn::Bpm;
+        q.descending = true;
+        q.limit = 2;
+        q.offset = 1;
+        let page = lib.query_tracks(&q).unwrap();
+        assert_eq!(page.total, 3);
+        // Beta 130, Alpha 124, Gamma (no BPM) last.
+        assert_eq!(titles(&page), ["Alpha", "100% Gamma"]);
+    }
+
+    #[test]
+    fn playlists_keep_tree_and_order() {
+        let (lib, sid) = lib_with_sample();
+        let pls = lib.playlists(sid).unwrap();
+        assert_eq!(pls.len(), 2);
+        let folder = &pls[0];
+        let set = &pls[1];
+        assert!(folder.is_folder);
+        assert_eq!(set.parent_id, Some(folder.id));
+        assert_eq!(set.track_count, 2);
+
+        let mut q = query(sid);
+        q.playlist_id = Some(set.id);
+        q.sort = SortColumn::Position;
+        assert_eq!(
+            titles(&lib.query_tracks(&q).unwrap()),
+            ["100% Gamma", "Alpha"]
+        );
+    }
+
+    #[test]
+    fn remove_source_cascades() {
+        let (mut lib, sid) = lib_with_sample();
+        lib.remove_source(sid).unwrap();
+        assert!(lib.sources().unwrap().is_empty());
+        let n: i64 = lib
+            .conn
+            .query_row("SELECT COUNT(*) FROM tracks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+}

@@ -16,6 +16,15 @@ pub enum Error {
 
     #[error("unsupported library format: {0}")]
     Unsupported(String),
+
+    #[error("XML error: {0}")]
+    Xml(#[from] quick_xml::Error),
+
+    #[error("database error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+
+    #[error("Krate library database is newer (v{found}) than this app supports (v{supported})")]
+    SchemaTooNew { found: i64, supported: i64 },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

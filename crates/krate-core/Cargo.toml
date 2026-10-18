@@ -7,5 +7,11 @@ edition.workspace = true
 # Keep this crate free of any Tauri dependency so it can be tested
 # (and later driven from a CLI) without a GUI.
 [dependencies]
+percent-encoding = "2"
+quick-xml = "0.42"
+rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

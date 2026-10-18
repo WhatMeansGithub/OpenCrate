@@ -3,7 +3,140 @@
 //! Every parser produces these types and every writer consumes them, so
 //! converting Rekordbox → Engine DJ is "parse into model, write from model".
 //!
-//! Planned types: `Track`, `Playlist` (and folders), `CuePoint`, `Loop`,
-//! `BeatGrid`. Positions are stored in milliseconds (f64) in the model;
-//! each app's quirks (Rekordbox seconds, Engine sample offsets) are
-//! handled at the parser/writer boundary, never here.
+//! Positions are stored in milliseconds (f64) in the model; each app's
+//! quirks (Rekordbox seconds, Engine sample offsets) are handled at the
+//! parser/writer boundary, never here.
+
+use serde::{Deserialize, Serialize};
+
+/// Which DJ app a library came from.
+///
+/// `#[serde(rename_all = ...)]` makes this serialise as `"rekordbox_xml"`
+/// etc., which is what the frontend and the database see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    RekordboxXml,
+    EngineDj,
+}
+
+impl SourceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SourceKind::RekordboxXml => "rekordbox_xml",
+            SourceKind::EngineDj => "engine_dj",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "rekordbox_xml" => Some(SourceKind::RekordboxXml),
+            "engine_dj" => Some(SourceKind::EngineDj),
+            _ => None,
+        }
+    }
+}
+
+/// A colour as 8-bit RGB. Apps use different palettes; mapping between
+/// them is a writer concern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rgb {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+/// A cue point. `slot` is `Some(n)` for hot cue n (0-based), `None` for a
+/// memory cue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cue {
+    pub slot: Option<u8>,
+    pub position_ms: f64,
+    pub name: String,
+    pub color: Option<Rgb>,
+}
+
+/// A saved loop. Same `slot` convention as [`Cue`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Loop {
+    pub slot: Option<u8>,
+    pub start_ms: f64,
+    pub end_ms: f64,
+    pub name: String,
+    pub color: Option<Rgb>,
+}
+
+/// One beatgrid anchor: from `position_ms` onwards the tempo is `bpm`.
+/// A constant-tempo track has a single marker; tracks with tempo changes
+/// have several.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BeatMarker {
+    pub position_ms: f64,
+    pub bpm: f64,
+    /// Beats per bar (the "4" in 4/4).
+    pub beats_per_bar: u8,
+    /// Which beat of the bar this marker sits on, 1-based.
+    pub beat_number: u8,
+}
+
+/// A track as Krate understands it.
+///
+/// `Option<T>` is Rust's "may be absent" type - like `T | None` in Python,
+/// except the compiler forces you to handle the `None` case.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+    pub label: String,
+    pub remixer: String,
+    pub comment: String,
+    /// Absolute path of the audio file.
+    pub location: String,
+    pub file_kind: String,
+    pub duration_ms: Option<f64>,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    pub year: Option<i32>,
+    /// 0-5 stars.
+    pub rating: Option<u8>,
+    pub play_count: Option<u32>,
+    pub bitrate_kbps: Option<u32>,
+    pub sample_rate_hz: Option<u32>,
+    pub file_size_bytes: Option<u64>,
+    /// ISO date (`YYYY-MM-DD`) as the source app reports it.
+    pub date_added: Option<String>,
+    pub cues: Vec<Cue>,
+    pub loops: Vec<Loop>,
+    pub beatgrid: Vec<BeatMarker>,
+}
+
+/// A node in a playlist tree: either a folder of further nodes or a
+/// playlist referencing tracks.
+///
+/// Rust enums can carry data per variant (like a tagged union), which
+/// models "folder XOR playlist" exactly - there's no way to build a
+/// folder that also has tracks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PlaylistNode {
+    Folder {
+        name: String,
+        children: Vec<PlaylistNode>,
+    },
+    Playlist {
+        name: String,
+        /// Indexes into [`ParsedLibrary::tracks`], in playlist order.
+        tracks: Vec<usize>,
+    },
+}
+
+/// Everything a parser read from one DJ app library.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParsedLibrary {
+    /// `(id in the source app, track)` pairs. The source id lets a
+    /// re-import recognise the same track again.
+    pub tracks: Vec<(String, Track)>,
+    /// Top-level playlist nodes (the app's invisible root is dropped).
+    pub playlists: Vec<PlaylistNode>,
+}

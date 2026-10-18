@@ -1,0 +1,144 @@
+//! Schema migrations for Krate's database.
+//!
+//! SQLite's built-in `user_version` pragma records how many migrations
+//! have run. To change the schema, append a new entry to `MIGRATIONS` -
+//! never edit one that has shipped, because existing databases already
+//! ran it.
+
+use rusqlite::Connection;
+
+use crate::{Error, Result};
+
+const MIGRATIONS: &[&str] = &[
+    // 1: initial schema
+    "CREATE TABLE sources (
+        id          INTEGER PRIMARY KEY,
+        kind        TEXT NOT NULL,
+        path        TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        imported_at INTEGER NOT NULL,
+        UNIQUE (kind, path)
+    );
+
+    CREATE TABLE tracks (
+        id              INTEGER PRIMARY KEY,
+        source_id       INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        source_track_id TEXT NOT NULL,
+        title           TEXT NOT NULL DEFAULT '',
+        artist          TEXT NOT NULL DEFAULT '',
+        album           TEXT NOT NULL DEFAULT '',
+        genre           TEXT NOT NULL DEFAULT '',
+        label           TEXT NOT NULL DEFAULT '',
+        remixer         TEXT NOT NULL DEFAULT '',
+        comment         TEXT NOT NULL DEFAULT '',
+        location        TEXT NOT NULL,
+        file_kind       TEXT NOT NULL DEFAULT '',
+        duration_ms     REAL,
+        bpm             REAL,
+        musical_key     TEXT,
+        year            INTEGER,
+        rating          INTEGER,
+        play_count      INTEGER,
+        bitrate_kbps    INTEGER,
+        sample_rate_hz  INTEGER,
+        file_size_bytes INTEGER,
+        date_added      TEXT,
+        UNIQUE (source_id, source_track_id)
+    );
+    CREATE INDEX tracks_location ON tracks(location);
+
+    -- slot NULL = memory cue/loop, 0.. = hot cue slot. color = 0xRRGGBB.
+    CREATE TABLE cues (
+        id          INTEGER PRIMARY KEY,
+        track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        slot        INTEGER,
+        position_ms REAL NOT NULL,
+        name        TEXT NOT NULL DEFAULT '',
+        color       INTEGER
+    );
+    CREATE INDEX cues_track ON cues(track_id);
+
+    CREATE TABLE loops (
+        id       INTEGER PRIMARY KEY,
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        slot     INTEGER,
+        start_ms REAL NOT NULL,
+        end_ms   REAL NOT NULL,
+        name     TEXT NOT NULL DEFAULT '',
+        color    INTEGER
+    );
+    CREATE INDEX loops_track ON loops(track_id);
+
+    CREATE TABLE beatgrid (
+        id            INTEGER PRIMARY KEY,
+        track_id      INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        position_ms   REAL NOT NULL,
+        bpm           REAL NOT NULL,
+        beats_per_bar INTEGER NOT NULL DEFAULT 4,
+        beat_number   INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX beatgrid_track ON beatgrid(track_id);
+
+    CREATE TABLE playlists (
+        id        INTEGER PRIMARY KEY,
+        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        parent_id INTEGER REFERENCES playlists(id) ON DELETE CASCADE,
+        name      TEXT NOT NULL,
+        is_folder INTEGER NOT NULL,
+        position  INTEGER NOT NULL
+    );
+    CREATE INDEX playlists_source ON playlists(source_id);
+
+    CREATE TABLE playlist_tracks (
+        playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+        position    INTEGER NOT NULL,
+        track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        PRIMARY KEY (playlist_id, position)
+    );
+    CREATE INDEX playlist_tracks_track ON playlist_tracks(track_id);",
+];
+
+/// Bring the database schema up to date. Each migration runs in its own
+/// transaction together with the version bump, so a failure leaves the
+/// database at the previous version rather than half-migrated.
+pub fn run(conn: &mut Connection) -> Result<()> {
+    let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let latest = MIGRATIONS.len() as i64;
+    if current > latest {
+        // Opened by a newer Krate; touching it could lose data.
+        return Err(Error::SchemaTooNew {
+            found: current,
+            supported: latest,
+        });
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i as i64 + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_from_scratch_and_is_idempotent() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run(&mut conn).unwrap();
+        run(&mut conn).unwrap();
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, MIGRATIONS.len() as i64);
+    }
+
+    #[test]
+    fn refuses_newer_schema() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", 999).unwrap();
+        assert!(matches!(run(&mut conn), Err(Error::SchemaTooNew { .. })));
+    }
+}
