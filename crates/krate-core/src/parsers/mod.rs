@@ -71,6 +71,38 @@ pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String
     (!parts.is_empty()).then(|| parts.join("|"))
 }
 
+/// Fingerprint of whatever a [`SourceSpec`] points at, for caching parsed
+/// libraries. `None` if the library can't be found.
+pub fn source_fingerprint(spec: &SourceSpec) -> Option<String> {
+    use crate::model::SourceKind;
+    match spec {
+        SourceSpec::RekordboxDb { path } => {
+            let db = match path {
+                Some(p) => PathBuf::from(p),
+                None => rekordbox_db::detect()?.db_path,
+            };
+            fingerprint(SourceKind::RekordboxDb, &db)
+        }
+        SourceSpec::EngineDj { path } => {
+            let dir = match path {
+                Some(p) => PathBuf::from(p),
+                None => engine_dj::detect()?,
+            };
+            fingerprint(SourceKind::EngineDj, &dir)
+        }
+        SourceSpec::RekordboxXml { path } => {
+            let meta = std::fs::metadata(path).ok()?;
+            let modified = meta
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_nanos();
+            Some(format!("xml:{}:{modified}", meta.len()))
+        }
+    }
+}
+
 /// A playlist tree with names and track counts only, for pickers in the UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlaylistOutline {

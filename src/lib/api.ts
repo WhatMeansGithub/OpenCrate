@@ -239,3 +239,61 @@ export const djApps = () => invoke<AppInfo[]>("dj_apps");
 
 /** Validate a hand-picked library location; resolves to the path Krate uses. */
 export const locateLibrary = (app: AppId, path: string) => invoke<string>("locate_library", { app, path });
+
+// ---- Cleanup and health ----
+
+export type Field = "title" | "artist" | "album" | "genre" | "label" | "remixer" | "comment";
+
+export type Fix =
+  | { kind: "fix_casing" }
+  | { kind: "replace_with_space"; chars: string[] }
+  | { kind: "fix_encoded" }
+  | { kind: "extract_artist" }
+  | { kind: "extract_remixer" }
+  | { kind: "remove_garbage" }
+  | { kind: "remove_promo" }
+  | { kind: "remove_number_prefix" }
+  | { kind: "remove_urls" }
+  | { kind: "add_mix_parentheses" }
+  | { kind: "tidy_spacing" };
+
+export interface FieldChange {
+  field: Field;
+  before: string;
+  after: string;
+}
+
+export interface TrackFix {
+  location: string;
+  display: string;
+  changes: FieldChange[];
+}
+
+export interface ValueCount {
+  value: string;
+  count: number;
+}
+
+export type Severity = "error" | "warning" | "info";
+
+export interface HealthIssue {
+  kind: string;
+  severity: Severity;
+  detail: string;
+}
+
+export interface HealthReport {
+  scanned: number;
+  tracks: { location: string; display: string; issues: HealthIssue[] }[];
+  counts: Record<string, number>;
+}
+
+export const cleanupScan = (source: SourceSpec, fix: Fix) => invoke<TrackFix[]>("cleanup_scan", { source, fix });
+
+export const cleanupValues = (source: SourceSpec, field: Field) =>
+  invoke<ValueCount[]>("cleanup_values", { source, field });
+
+export const cleanupRename = (source: SourceSpec, field: Field, from: string[], to: string) =>
+  invoke<TrackFix[]>("cleanup_rename", { source, field, from, to });
+
+export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_check", { source });

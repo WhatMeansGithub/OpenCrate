@@ -14,11 +14,12 @@
     type Source,
   } from "$lib/api";
   import BackupsView from "$lib/BackupsView.svelte";
+  import CleanupView from "$lib/cleanup/CleanupView.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
 
-  type View = "library" | "sync" | "backups";
+  type View = "library" | "sync" | "cleanup" | "backups";
   let view: View = $state("library");
 
   let sources: Source[] = $state([]);
@@ -144,6 +145,7 @@
     <nav class="tabs">
       <button class:on={view === "library"} onclick={() => (view = "library")}>Library</button>
       <button class:on={view === "sync"} onclick={() => (view = "sync")}>Sync</button>
+      <button class:on={view === "cleanup"} onclick={() => (view = "cleanup")}>Cleanup</button>
       <button class:on={view === "backups"} onclick={() => (view = "backups")}>Backups</button>
     </nav>
     {#if view === "library"}
@@ -183,6 +185,8 @@
 
   {#if view === "sync"}
     <div class="full"><SyncView onshowbackups={() => (view = "backups")} onsynced={refreshChanged} /></div>
+  {:else if view === "cleanup"}
+    <div class="full"><CleanupView /></div>
   {:else if view === "backups"}
     <div class="full"><BackupsView onrestored={refreshChanged} /></div>
   {:else}

@@ -3,23 +3,28 @@
 //! the result into something serialisable.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use krate_core::backup::{self, BackupInfo, Target};
+use krate_core::cleanup::{self, Field, Fix, TrackFix, ValueCount};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
+use krate_core::health::{self, HealthReport};
 use krate_core::library::{ImportSummary, Library, PlaylistRow, Source, TrackPage, TrackQuery};
-use krate_core::model::SourceKind;
+use krate_core::model::{ParsedLibrary, SourceKind};
 use krate_core::parsers::{
     self, PlaylistOutline, SourceSpec, engine_dj, rekordbox_db, rekordbox_xml,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Shared app state. `Mutex` because commands run on several threads and
 /// a SQLite connection must only be used by one at a time; `lock()` waits
 /// for exclusive access and releases it when the guard goes out of scope.
 pub struct AppState {
     pub library: Mutex<Library>,
+    /// The most recently parsed DJ library, so cleanup screens don't
+    /// re-read it for every action. Keyed by source and file fingerprint.
+    pub parsed: Mutex<Option<(SourceSpec, String, Arc<ParsedLibrary>)>>,
 }
 
 /// Errors as the frontend sees them: a plain message. Tauri requires a
@@ -398,4 +403,94 @@ pub async fn restore_backup(app: AppHandle, dir: String) -> CmdResult<backup::Re
 
 fn rbox_running() -> bool {
     krate_core::parsers::rekordbox_db::is_rekordbox_running()
+}
+
+// ---------------------------------------------------------------------------
+// Cleanup and health
+// ---------------------------------------------------------------------------
+
+/// Parse `source`, reusing the cached result while its files are unchanged.
+fn load_cached(app: &AppHandle, source: &SourceSpec) -> CmdResult<Arc<ParsedLibrary>> {
+    let state = app.state::<AppState>();
+    let fingerprint = parsers::source_fingerprint(source)
+        .ok_or_else(|| CommandError("library not found".into()))?;
+    if let Ok(cache) = state.parsed.lock()
+        && let Some((spec, fp, lib)) = cache.as_ref()
+        && spec == source
+        && *fp == fingerprint
+    {
+        return Ok(lib.clone());
+    }
+    let lib = Arc::new(parsers::load(source)?);
+    if let Ok(mut cache) = state.parsed.lock() {
+        *cache = Some((source.clone(), fingerprint, lib.clone()));
+    }
+    Ok(lib)
+}
+
+/// Tracks a Smart Fix would change, with the proposed changes. Read-only.
+#[tauri::command]
+pub async fn cleanup_scan(
+    app: AppHandle,
+    source: SourceSpec,
+    fix: Fix,
+) -> CmdResult<Vec<TrackFix>> {
+    blocking(move || {
+        let lib = load_cached(&app, &source)?;
+        Ok(cleanup::scan(&fix, &lib))
+    })
+    .await
+}
+
+/// Distinct values of a field (e.g. genres) with track counts.
+#[tauri::command]
+pub async fn cleanup_values(
+    app: AppHandle,
+    source: SourceSpec,
+    field: Field,
+) -> CmdResult<Vec<ValueCount>> {
+    blocking(move || {
+        let lib = load_cached(&app, &source)?;
+        Ok(cleanup::values(field, &lib))
+    })
+    .await
+}
+
+/// Changes a rename/merge (or, with empty `to`, removal) of values would make.
+#[tauri::command]
+pub async fn cleanup_rename(
+    app: AppHandle,
+    source: SourceSpec,
+    field: Field,
+    from: Vec<String>,
+    to: String,
+) -> CmdResult<Vec<TrackFix>> {
+    blocking(move || {
+        let lib = load_cached(&app, &source)?;
+        Ok(cleanup::rename(field, &from, &to, &lib))
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Progress {
+    done: usize,
+    total: usize,
+}
+
+/// Health check over a library's audio files. Emits `health-progress`.
+#[tauri::command]
+pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<HealthReport> {
+    blocking(move || {
+        let lib = load_cached(&app, &source)?;
+        let mut last = std::time::Instant::now();
+        Ok(health::check(&lib, |done, total| {
+            // Throttle events to ~10/s; always send the final one.
+            if done == total || last.elapsed().as_millis() >= 100 {
+                last = std::time::Instant::now();
+                let _ = app.emit("health-progress", Progress { done, total });
+            }
+        }))
+    })
+    .await
 }
