@@ -259,13 +259,23 @@ pub fn remove_promo(s: &str) -> String {
     tidy(&BARE.replace_all(&s, ""))
 }
 
-/// Remove URLs, bare domains ("www.electronicfresh.com", "label.bandcamp.com")
-/// and e-mail addresses.
+// URLs, bare domains ("www.electronicfresh.com", "label.bandcamp.com") and
+// e-mail addresses. URLs stop at whitespace, brackets and quotes, so
+// "<https://www.freac.org/>" doesn't swallow its closing ">".
+re!(
+    URL,
+    r#"(?i)\b(https?://[^\s()\[\]<>"]+|www\.[^\s()\[\]<>"]+|[\w.+-]+@[\w-]+\.[\w.]+|[\w-]+(\.[\w-]+)*\.(com|net|org|de|nl|co\.uk|uk|io|fm|me|info|biz|ru|fr|es|it|be|ch|at|pl|xyz|club|music|audio|dj)\b(/[^\s()\[\]<>"]*)?)"#
+);
+
+/// Whether `s` contains a URL, domain or e-mail address.
+pub fn has_url(s: &str) -> bool {
+    URL.is_match(s)
+}
+
+/// Remove URLs, bare domains and e-mail addresses, plus what they leave
+/// behind: empty brackets ("<>", "()") and lead-ins like "Visit".
 pub fn remove_urls(s: &str) -> String {
-    re!(
-        URL,
-        r"(?i)\b(https?://[^\s)\]]+|www\.[^\s)\]]+|[\w.+-]+@[\w-]+\.[\w.]+|[\w-]+(\.[\w-]+)*\.(com|net|org|de|nl|co\.uk|uk|io|fm|me|info|biz|ru|fr|es|it|be|ch|at|pl|xyz|club|music|audio|dj)\b(/[^\s)\]]*)?)"
-    );
+    re!(EMPTY_BRACKETS, r"[(\[<{]\s*[)\]>}]");
     re!(
         LEFTOVER,
         r"(?i)^\s*(visit|see|via|at|from|purchased( at| from)?|bought( at| from)?|downloaded( at| from)?|get it( at| on)?|buy( at| on)?|available( at| on)?|more( at)?|info)?\s*[:\-|]?\s*$"
@@ -273,7 +283,8 @@ pub fn remove_urls(s: &str) -> String {
     if !URL.is_match(s) {
         return s.to_string();
     }
-    let s = tidy(&URL.replace_all(s, ""));
+    let s = URL.replace_all(s, "");
+    let s = tidy(&EMPTY_BRACKETS.replace_all(&s, ""));
     // "Visit https://..." would leave just "Visit".
     if LEFTOVER.is_match(&s) {
         String::new()
@@ -512,6 +523,12 @@ mod tests {
         assert_eq!(remove_urls("Mr. Fingers"), "Mr. Fingers");
         assert_eq!(remove_urls("Visit https://lobstertheremin.com"), "");
         assert_eq!(remove_urls("https://heydj.pro/"), "");
+        assert_eq!(
+            remove_urls("fre:ac - free audio converter <https://www.freac.org/>"),
+            "fre:ac - free audio converter"
+        );
+        assert!(has_url("www.mediahuman.com"));
+        assert!(!has_url("Saw Recordings – SAW009"));
         assert_eq!(
             remove_promo("When You Groove  (Original Mix)"),
             "When You Groove  (Original Mix)"

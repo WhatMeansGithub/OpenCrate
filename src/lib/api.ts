@@ -253,7 +253,7 @@ export type Fix =
   | { kind: "remove_garbage" }
   | { kind: "remove_promo" }
   | { kind: "remove_number_prefix" }
-  | { kind: "remove_urls" }
+  | { kind: "remove_urls"; whole_comment: boolean }
   | { kind: "add_mix_parentheses" }
   | { kind: "tidy_spacing" };
 

@@ -24,7 +24,7 @@
     { id: "remove_garbage", title: "Repair broken characters", description: "'CafÃ©' → 'Café', and remove invisible characters such as hidden direction marks." },
     { id: "fix_encoded", title: "Decode web characters", description: "&amp; → & and &#39; → an apostrophe, and similar web encodings." },
     { id: "remove_promo", title: "Remove promotional text", description: "'Free Download', 'OUT NOW', 'Buy Now', '[Promo]' and similar, in any field." },
-    { id: "remove_urls", title: "Remove web addresses", description: "URLs, domains and e-mail addresses, including leftover 'Visit …' text." },
+    { id: "remove_urls", title: "Remove web addresses", description: "URLs, domains and e-mail addresses, including leftover 'Visit …' text and empty brackets." },
     { id: "replace_with_space", title: "Replace characters with spaces", description: "Turn the characters you pick below into spaces, e.g. 'Ket_Robinson_Body_Spell' → 'Ket Robinson Body Spell'." },
     { id: "remove_number_prefix", title: "Remove track numbers from titles", description: "'01 - Title' or '1-03 Title' → 'Title'. Titles that really start with a number (e.g. '5 Minutes Late') are left alone." },
     { id: "extract_artist", title: "Split artist out of the title", description: "For tracks without an artist: 'Artist - Title' becomes artist + title." },
@@ -45,6 +45,10 @@
   let spaceChars = $state(new Set(["_"]));
   let extraChars = $state("");
   const allSpaceChars = $derived([...new Set([...spaceChars, ...[...extraChars].filter((c) => c.trim())])]);
+
+  // Comments with a web address are nearly always ads for a site, a
+  // converter or a shop, so by default the whole comment goes.
+  let wholeComment = $state(true);
 
   let enabled = $state(new Set<Fix["kind"]>(fixList.map((f) => f.id)));
   let fixes: TrackFix[] | null = $state(null);
@@ -69,7 +73,7 @@
   // so results can't simply be hidden), keeping what the user unticked.
   let rescanTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    void [enabled, allSpaceChars];
+    void [enabled, allSpaceChars, wholeComment];
     untrack(() => {
       if (fixes === null) return;
       if (filterFix && !enabled.has(filterFix)) filterFix = null;
@@ -129,7 +133,13 @@
   function chosenFixes(): Fix[] {
     return fixList
       .filter((f) => enabled.has(f.id))
-      .map((f) => (f.id === "replace_with_space" ? { kind: f.id, chars: allSpaceChars } : { kind: f.id })) as Fix[];
+      .map((f) =>
+        f.id === "replace_with_space"
+          ? { kind: f.id, chars: allSpaceChars }
+          : f.id === "remove_urls"
+            ? { kind: f.id, whole_comment: wholeComment }
+            : { kind: f.id },
+      ) as Fix[];
   }
 
   const keysOf = (list: TrackFix[]) => list.flatMap((f) => f.changes.map((c) => `${f.location}\u0000${c.field}`));
@@ -201,6 +211,13 @@
               <span class="desc">{info.description}</span>
             </button>
           </div>
+          {#if info.id === "remove_urls" && enabled.has(info.id)}
+            <div class="choice">
+              <span class="muted">In comments:</span>
+              <label><input type="radio" name="url-comment" checked={wholeComment} onchange={() => (wholeComment = true)} /> clear the whole comment</label>
+              <label><input type="radio" name="url-comment" checked={!wholeComment} onchange={() => (wholeComment = false)} /> remove only the address</label>
+            </div>
+          {/if}
           {#if info.id === "replace_with_space" && enabled.has(info.id)}
             <div class="chars">
               {#each commonChars as [c, name] (c)}
@@ -350,6 +367,16 @@
     color: var(--muted);
     font-size: 12px;
     margin-top: 1px;
+  }
+  .choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 6px 0 0 26px;
+    font-size: 12px;
+  }
+  .choice label {
+    cursor: pointer;
   }
   .chars {
     display: flex;

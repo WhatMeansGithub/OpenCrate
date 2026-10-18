@@ -23,7 +23,9 @@ fn smart_fixes_on_real_library() {
         Fix::RemoveGarbage,
         Fix::RemovePromo,
         Fix::RemoveNumberPrefix,
-        Fix::RemoveUrls,
+        Fix::RemoveUrls {
+            whole_comment: false,
+        },
         Fix::AddMixParentheses,
         Fix::TidySpacing,
     ];
