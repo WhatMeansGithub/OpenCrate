@@ -91,10 +91,16 @@ fn edit(file: &mut File, path: &Path, changes: &[(Field, String)]) -> Result<()>
                 f.set_id3v2(Id3v2Tag::new());
             }
             apply_id3(f.id3v2_mut().expect("just set"), changes);
-            // Keep an existing RIFF INFO list in step, so apps that read it
-            // don't show stale values.
+            // Rekordbox reads WAV tags only from RIFF INFO, ignoring ID3. So
+            // keep an existing INFO list in step, and give a WAV without
+            // one an INFO list copied from its (just updated) ID3 tag.
             if let Some(info) = f.riff_info_mut() {
                 apply_accessor(info, changes);
+            } else {
+                let info = riff_info_from(f.id3v2().expect("just set"));
+                if !info.is_empty() {
+                    f.set_riff_info(info);
+                }
             }
             f.save_to(file, write).map_err(tag_error)?;
         }
@@ -189,6 +195,28 @@ fn apply_accessor(tag: &mut impl Accessor, changes: &[(Field, String)]) {
             (Field::Label | Field::Remixer, _) => {}
         }
     }
+}
+
+/// A RIFF INFO list with the common text fields of `id3`.
+fn riff_info_from(id3: &Id3v2Tag) -> lofty::iff::wav::RiffInfoList {
+    let mut info = lofty::iff::wav::RiffInfoList::default();
+    // `title()` etc. return `Option<Cow<str>>`; `into_owned` gets a String.
+    if let Some(v) = id3.title() {
+        info.set_title(v.into_owned());
+    }
+    if let Some(v) = id3.artist() {
+        info.set_artist(v.into_owned());
+    }
+    if let Some(v) = id3.album() {
+        info.set_album(v.into_owned());
+    }
+    if let Some(v) = id3.genre() {
+        info.set_genre(v.into_owned());
+    }
+    if let Some(v) = id3.comment() {
+        info.set_comment(v.into_owned());
+    }
+    info
 }
 
 fn apply_id3(tag: &mut Id3v2Tag, changes: &[(Field, String)]) {
@@ -302,5 +330,44 @@ mod tests {
         let tag = tagged.primary_tag().unwrap();
         assert_eq!(tag.title().as_deref(), Some("New Title"));
         assert_eq!(tag.comment().as_deref(), Some("a comment"));
+    }
+
+    /// A tiny PCM WAV with no tags.
+    fn bare_wav() -> Vec<u8> {
+        let data = vec![0u8; 4410 * 4];
+        let mut fmt = Vec::new();
+        fmt.extend(1u16.to_le_bytes()); // PCM
+        fmt.extend(2u16.to_le_bytes()); // channels
+        fmt.extend(44100u32.to_le_bytes());
+        fmt.extend((44100u32 * 4).to_le_bytes());
+        fmt.extend(4u16.to_le_bytes());
+        fmt.extend(16u16.to_le_bytes());
+        let mut body = b"WAVE".to_vec();
+        for (id, chunk) in [(b"fmt ", &fmt), (b"data", &data)] {
+            body.extend(id);
+            body.extend((chunk.len() as u32).to_le_bytes());
+            body.extend(chunk);
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend((body.len() as u32).to_le_bytes());
+        out.extend(body);
+        out
+    }
+
+    #[test]
+    fn wav_without_riff_info_gets_one_for_rekordbox() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("t.wav");
+        fs::write(&path, bare_wav()).unwrap();
+        write_fields(&path, &[(Field::Artist, "Someone".into())]).unwrap();
+        write_fields(&path, &[(Field::Title, "A Title".into())]).unwrap();
+
+        let mut file = File::open(&path).unwrap();
+        let wav = lofty::iff::wav::WavFile::read_from(&mut file, ParseOptions::new()).unwrap();
+        // The second write keeps the INFO list made by the first in step.
+        let info = wav.riff_info().expect("RIFF INFO written");
+        assert_eq!(info.title().as_deref(), Some("A Title"));
+        assert_eq!(info.artist().as_deref(), Some("Someone"));
+        assert_eq!(wav.id3v2().unwrap().title().as_deref(), Some("A Title"));
     }
 }

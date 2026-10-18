@@ -144,6 +144,8 @@ cargo fmt --all            # Rust formatting
   `Lavc`, else minus 229 samples (measured on 142 real MP3s; 141 fit). See
   `audio::mp3`. Parsers store each app's values as-is; converters apply the
   offset. WAV/AIFF/FLAC match exactly.
+- Rekordbox reads WAV tags only from the RIFF `LIST INFO` chunk, not the ID3
+  chunk; the tag writer keeps both in step (creating INFO if missing).
 - Heavy work (parsing, waveforms, FFmpeg) runs off the main thread
   (`tauri::async_runtime::spawn_blocking` or async commands) and reports progress
   via Tauri events.

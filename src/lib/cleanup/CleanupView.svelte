@@ -109,6 +109,13 @@
     }
   }
 
+  /** Write the pending changes into their files once more, e.g. after a
+   * fix to how Krate writes a format. */
+  function rewritePending() {
+    const all = new Set(pending.flatMap((p) => p.changes.map((c) => `${p.location}\u0000${c.field}`)));
+    return apply(pending, all, "Write again for Reload Tag");
+  }
+
   function failedOf(r: ChangeSet | null) {
     return r ? r.entries.filter((e) => e.error) : [];
   }
@@ -170,6 +177,8 @@
         {:else}
           Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
         {/if}
+        <button class="link" onclick={rewritePending}>Write again</button>
+        <span class="muted">(if Reload Tag doesn't pick them up)</span>
         <details>
           <summary>Show tracks</summary>
           <ul>
