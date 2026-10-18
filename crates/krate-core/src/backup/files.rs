@@ -90,8 +90,23 @@ pub fn snapshot(file: &Path, dir: &Path, name: &str, mode: Mode) -> Result<FileS
         stored,
     };
     // Prove the backup can recreate the file before anything changes it.
-    let rebuilt = rebuild(&snap, &bytes)?;
-    if hex(&Sha256::digest(&rebuilt)) != snap.original_sha256 {
+    // A direct byte comparison is enough here (and much cheaper than
+    // hashing again): the stored parts plus the payload must equal `bytes`.
+    let reproduces = match &snap.stored {
+        Stored::Full { copy } => fs::read(copy)? == bytes,
+        Stored::Tags {
+            prefix,
+            suffix,
+            payload_len,
+            ..
+        } => {
+            let (p, s) = (fs::read(prefix)?, fs::read(suffix)?);
+            p.len() as u64 + payload_len + s.len() as u64 == bytes.len() as u64
+                && bytes.starts_with(&p)
+                && bytes.ends_with(&s)
+        }
+    };
+    if !reproduces {
         return Err(Error::BackupVerification(format!(
             "backup of {} doesn't reproduce it",
             file.display()

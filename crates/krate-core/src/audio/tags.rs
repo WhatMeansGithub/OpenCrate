@@ -192,6 +192,7 @@ fn apply_accessor(tag: &mut impl Accessor, changes: &[(Field, String)]) {
 }
 
 fn apply_id3(tag: &mut Id3v2Tag, changes: &[(Field, String)]) {
+    repair_languages(tag);
     apply_accessor(tag, changes);
     for (field, value) in changes {
         let id = match field {
@@ -209,6 +210,22 @@ fn apply_id3(tag: &mut Id3v2Tag, changes: &[(Field, String)]) {
             )));
         }
     }
+}
+
+/// Comment and lyrics frames carry a 3-letter language code. Some tools
+/// write three zero bytes there, which lofty refuses to write back, failing
+/// the whole save. Replace invalid codes with "XXX", ID3's own code for
+/// "unknown language"; the text itself is untouched.
+fn repair_languages(tag: &mut Id3v2Tag) {
+    let valid = |lang: &[u8; 3]| lang.iter().all(|b| b.is_ascii_alphabetic());
+    tag.retain_mut(|frame| {
+        match frame {
+            Frame::Comment(c) if !valid(&c.language) => c.language = *b"XXX",
+            Frame::UnsynchronizedText(u) if !valid(&u.language) => u.language = *b"XXX",
+            _ => {}
+        }
+        true
+    });
 }
 
 /// Re-read the edited copy and check every field has its new value.
@@ -240,4 +257,50 @@ fn verify(path: &Path, changes: &[(Field, String)]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An MP3 whose ID3v2.3 COMM frame has an all-zero language code (as
+    /// written by some converters), followed by a few MPEG frames.
+    fn mp3_with_bad_comment_language() -> Vec<u8> {
+        let mut comm = vec![0u8]; // Latin-1
+        comm.extend([0, 0, 0]); // invalid language
+        comm.push(0); // empty description
+        comm.extend(b"a comment");
+        let mut frame = b"COMM".to_vec();
+        frame.extend((comm.len() as u32).to_be_bytes());
+        frame.extend([0, 0]);
+        frame.extend(&comm);
+        let size = frame.len() as u32;
+        let syncsafe = [
+            (size >> 21) as u8 & 0x7F,
+            (size >> 14) as u8 & 0x7F,
+            (size >> 7) as u8 & 0x7F,
+            size as u8 & 0x7F,
+        ];
+        let mut out = b"ID3\x03\x00\x00".to_vec();
+        out.extend(syncsafe);
+        out.extend(frame);
+        for _ in 0..6 {
+            let mut f = vec![0x55u8; 417];
+            f[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            out.extend(f);
+        }
+        out
+    }
+
+    #[test]
+    fn writes_despite_invalid_comment_language_and_keeps_the_comment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("bad.mp3");
+        fs::write(&path, mp3_with_bad_comment_language()).unwrap();
+        write_fields(&path, &[(Field::Title, "New Title".into())]).unwrap();
+        let tagged = lofty::read_from_path(&path).unwrap();
+        let tag = tagged.primary_tag().unwrap();
+        assert_eq!(tag.title().as_deref(), Some("New Title"));
+        assert_eq!(tag.comment().as_deref(), Some("a comment"));
+    }
 }
