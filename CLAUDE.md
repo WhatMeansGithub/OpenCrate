@@ -10,6 +10,9 @@ The developer is an experienced Python programmer who is new to Rust. Explain
 non-obvious Rust (ownership, lifetimes, traits, error handling) briefly when
 introducing it, and prefer clear, idiomatic code over clever code.
 
+**Licence:** personal use for now. If ever released it will be free and
+open-source; GPL-3.0 (required by `rbox`) is acceptable.
+
 ## Version 1 scope
 
 1. Import Rekordbox (XML first, later `master.db`) and Engine DJ libraries
@@ -82,9 +85,12 @@ cargo fmt --all            # Rust formatting
 - Heavy work (parsing, waveforms, FFmpeg) runs off the main thread
   (`tauri::async_runtime::spawn_blocking` or async commands) and reports progress
   via Tauri events.
-- Rekordbox XML is parsed directly with `quick-xml` (streaming). Engine DJ is
-  read/written directly with `rusqlite`. `rbox` is only a candidate for
-  `master.db`/ANLZ - see Open decisions.
+- Rekordbox XML is parsed directly with `quick-xml` (streaming). Use the `rbox`
+  crate for Rekordbox `master.db` and ANLZ files. Engine DJ is read/written
+  directly with `rusqlite`.
+- `rbox` pins `libsqlite3-sys` 0.33 (SQLCipher, vendored OpenSSL) and only one
+  SQLite native lib may be linked, so `rusqlite` is held at 0.35. Bump both
+  together. Krate's own DB is unencrypted, i.e. plain SQLite.
 
 **Frontend**
 - Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript strict.
@@ -100,10 +106,6 @@ cargo fmt --all            # Rust formatting
 
 ## Open decisions
 
-- `rbox` (needed for Rekordbox `master.db`/ANLZ) is **GPL-3.0-only**: using it
-  makes Krate GPL. Its default features also bundle SQLCipher + OpenSSL
-  (binary size, possible `libsqlite3-sys` clash with `rusqlite`). Decide
-  licence before adding it.
 
 - Playback: HTML `<audio>` via Tauri's asset protocol vs. a Rust audio engine.
 - Set a real CSP in `tauri.conf.json` (currently `null`) once asset/media needs are known.
