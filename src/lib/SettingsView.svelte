@@ -6,7 +6,7 @@
   import { applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
-  import { view } from "$lib/player/player.svelte";
+  import { view } from "$lib/player/playback.svelte";
   import type { WaveformStyle } from "$lib/api";
   import type { UpdateMode } from "$lib/api";
 

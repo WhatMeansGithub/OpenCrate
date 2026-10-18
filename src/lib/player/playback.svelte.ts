@@ -6,11 +6,15 @@ import {
   deckLoad,
   deckPause,
   deckPlay,
+  deckScratchEnd,
+  deckScratchMove,
+  deckScratchStart,
   deckSeek,
   deckSetVolume,
   decksState,
   type BeatMarker,
   type DeckLoaded,
+  type PlayerLayout,
   type WaveformStyle,
 } from "$lib/api";
 
@@ -27,21 +31,50 @@ export interface DeckView {
   /** Where Cue returns to (CDJ-style). */
   cueMs: number;
   volume: number;
+  /** CUE held at the cue point: playing until released. */
+  previewing: boolean;
+  /** Play was pressed while previewing: keep playing after release. */
+  keepPlaying: boolean;
+  /** Hand on the waveform ("record"). */
+  scratching: boolean;
 }
 
 function emptyDeck(): DeckView {
-  return { loading: false, error: "", loaded: null, playing: false, positionMs: 0, polledAt: 0, cueMs: 0, volume: 1 };
+  return {
+    loading: false,
+    error: "",
+    loaded: null,
+    playing: false,
+    positionMs: 0,
+    polledAt: 0,
+    cueMs: 0,
+    volume: 1,
+    previewing: false,
+    keepPlaying: false,
+    scratching: false,
+  };
 }
 
 export const decks = $state<DeckView[]>([emptyDeck(), emptyDeck()]);
 
 /** Display options shared by all decks (from Settings). */
-export const view = $state({ waveformStyle: "blue" as WaveformStyle });
+export const view = $state({
+  waveformStyle: "blue" as WaveformStyle,
+  layout: "single" as PlayerLayout,
+  /** The track selected in the track list (for "Load" buttons). */
+  selectedTrackId: null as number | null,
+});
+
+/** Load into the first deck that isn't playing (deck A in 1-deck modes). */
+export function loadAuto(trackId: number) {
+  const deck = view.layout === "double" && decks[0].playing && !decks[1].playing ? 1 : 0;
+  return load(deck, trackId);
+}
 
 /** The deck's position right now, extrapolated since the last poll. */
 export function livePosition(d: DeckView, now = performance.now()): number {
   if (!d.loaded) return 0;
-  const p = d.playing ? d.positionMs + (now - d.polledAt) : d.positionMs;
+  const p = d.playing && !d.scratching ? d.positionMs + (now - d.polledAt) : d.positionMs;
   return Math.min(p, d.loaded.duration_ms);
 }
 
@@ -53,12 +86,12 @@ async function poll() {
     const now = performance.now();
     states.forEach((s, i) => {
       const d = decks[i];
-      if (!d) return;
+      if (!d || d.scratching) return;
       d.playing = s.playing;
       d.positionMs = s.position_ms;
       d.polledAt = now;
     });
-    if (!decks.some((d) => d.playing)) stopPolling();
+    if (!decks.some((d) => d.playing || d.scratching)) stopPolling();
   } catch {
     stopPolling();
   }
@@ -137,7 +170,13 @@ export async function pause(deck: number) {
 }
 
 export async function togglePlay(deck: number) {
-  return decks[deck].playing ? pause(deck) : play(deck);
+  const d = decks[deck];
+  if (d.previewing) {
+    // Play while holding CUE: carry on playing after CUE is released.
+    d.keepPlaying = true;
+    return;
+  }
+  return d.playing ? pause(deck) : play(deck);
 }
 
 export async function seek(deck: number, ms: number) {
@@ -149,24 +188,68 @@ export async function seek(deck: number, ms: number) {
   await deckSeek(deck, clamped);
 }
 
-/** CDJ-style Cue: while playing, go back to the cue point and stop; while
- * stopped away from it, set a new cue point here. */
-export async function cue(deck: number) {
+/** CUE pressed (CDJ-style): while playing, back to the cue point and
+ * stop; stopped at the cue point, play for as long as CUE is held; stopped
+ * elsewhere, make this the new cue point. */
+export async function cueDown(deck: number) {
   const d = decks[deck];
   if (!d.loaded) return;
   if (d.playing) {
     await pause(deck);
     await seek(deck, d.cueMs);
-  } else {
-    const here = livePosition(d);
-    if (Math.abs(here - d.cueMs) > 5) d.cueMs = here;
-    else await seek(deck, d.cueMs);
+    return;
   }
+  const here = livePosition(d);
+  if (Math.abs(here - d.cueMs) > 5) {
+    d.cueMs = here;
+    return;
+  }
+  d.previewing = true;
+  d.keepPlaying = false;
+  await play(deck);
 }
 
-/** Hot cue: jump there; keeps playing if it was playing. */
+/** CUE released: end a cue preview (unless Play was pressed meanwhile). */
+export async function cueUp(deck: number) {
+  const d = decks[deck];
+  if (!d.previewing) return;
+  d.previewing = false;
+  if (d.keepPlaying) return;
+  await pause(deck);
+  await seek(deck, d.cueMs);
+}
+
+/** Hot cue: jump there and play (as on a CDJ). */
 export async function hotCue(deck: number, ms: number) {
   await seek(deck, ms);
+  if (!decks[deck].playing) await play(deck);
+}
+
+/** Hand on the waveform: the track follows the hand (scratching). */
+export async function scratchStart(deck: number) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  d.positionMs = livePosition(d);
+  d.scratching = true;
+  await deckScratchStart(deck);
+  startPolling();
+}
+
+export async function scratchMove(deck: number, ms: number) {
+  const d = decks[deck];
+  if (!d.loaded || !d.scratching) return;
+  d.positionMs = Math.max(0, Math.min(ms, d.loaded.duration_ms));
+  d.polledAt = performance.now();
+  await deckScratchMove(deck, d.positionMs);
+}
+
+/** Let go: playback carries on from here if the deck was playing. */
+export async function scratchEnd(deck: number) {
+  const d = decks[deck];
+  if (!d.scratching) return;
+  d.scratching = false;
+  await deckScratchEnd(deck);
+  await poll();
 }
 
 export async function setVolume(deck: number, volume: number) {

@@ -118,20 +118,35 @@ Tidy or restore), it re-reads any library that changed.
 
 ### Playing tracks
 
-**Double-click** a track to load it into the deck at the bottom of the
+**Double-click** a track to load it into a deck at the bottom of the
 window. Playback keeps going while you switch tabs.
+
+Choose the player at the top right of the player area:
+
+- **Simple:** one compact player with play, cue and the track overview.
+- **1 deck:** the full deck with the big waveform, hot cues and scratching.
+- **2 decks:** two full decks. Double-click loads into deck A, or into
+  deck B while A is playing; **Load selected** loads the track selected in
+  the list into that deck.
+
+On a deck:
 
 - **Waveform:** scrolls past the white playhead in the middle. Bar lines
   are bright, beats are short ticks. Hot cues show as coloured flags with
   their letter, memory cues as red triangles at the bottom, saved loops as
-  shaded areas. Click anywhere on it to jump there; **+ / −** zoom.
+  shaded areas, the cue point as an orange triangle. **+ / −** zoom.
+- **Scratching:** hold the waveform and drag. The track follows your hand
+  like a record, forwards and backwards; let go and it plays on (if it was
+  playing). A click without dragging jumps to that spot.
 - **Overview:** the whole track below; click to jump.
-- **CUE:** while playing, jumps back to the cue point and stops. While
-  stopped somewhere else, sets the cue point there. A loaded track starts
-  at its first memory cue; if it has none, at the point where the sound
-  starts (snapped to the nearest beat), like Rekordbox's auto cue.
+- **CUE** works like on a CDJ: while playing, it jumps back to the cue
+  point and stops. Stopped at the cue point, **hold** CUE to play from it;
+  release to jump back. Press ▶ while holding CUE to keep playing. Stopped
+  anywhere else, CUE sets the cue point there. A loaded track starts at its
+  first memory cue; if it has none, where the sound starts (snapped to the
+  nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
-- **A–H:** jump to the track's hot cues (playback continues if playing).
+- **A–H:** hot cues: jump there and play.
 - **Vol:** deck volume.
 
 Cue points and beatgrids come from the library the track belongs to, and
@@ -341,8 +356,8 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- A second deck and mixing tools: tempo, keylock, BPM sync, nudge,
-  crossfader, loops (in progress)
+- Mixing tools: tempo, keylock, BPM sync, nudge, crossfader, loops,
+  editing beatgrids (in progress)
 - EQ, filter and effects; keyboard shortcuts; DJ controller support
 - Editing playlists inside Krate
 - Syncing from Engine DJ to Rekordbox

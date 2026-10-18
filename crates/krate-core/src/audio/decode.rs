@@ -31,8 +31,8 @@ pub struct TrackAudio {
     pub samples: Vec<i16>,
     /// Peak level (0-255, loudest = 255) per 1/150 s, for drawing.
     pub detail: Vec<u8>,
-    /// The same per frequency band (bass, mids, highs), each scaled to its
-    /// own loudest moment, for coloured waveforms.
+    /// The same per frequency band (bass, mids, highs), all on one scale
+    /// (the loudest band moment = 255), for coloured waveforms.
     pub bands: [Vec<u8>; 3],
 }
 
@@ -164,10 +164,13 @@ fn band_waveforms(samples: &[i16], sample_rate: u32) -> [Vec<u8>; 3] {
             list.push(p);
         }
     }
-    peaks.map(|list| {
-        let loudest = list.iter().cloned().fold(1.0f32, f32::max);
-        list.iter().map(|p| (p / loudest * 255.0) as u8).collect()
-    })
+    // One shared scale, so the bands keep their real proportions and their
+    // outline matches the overall waveform.
+    let loudest = peaks
+        .iter()
+        .flat_map(|list| list.iter().cloned())
+        .fold(1.0f32, f32::max);
+    peaks.map(|list| list.iter().map(|p| (p / loudest * 255.0) as u8).collect())
 }
 
 #[cfg(test)]

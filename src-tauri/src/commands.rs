@@ -597,6 +597,8 @@ pub struct Settings {
     pub skipped_update: String,
     /// Deck waveform colours: "blue", "triband" or "rgb".
     pub waveform_style: String,
+    /// "simple", "single" or "double".
+    pub player_layout: String,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -608,6 +610,8 @@ const UPDATE_MODES: &[&str] = &["auto", "notify", "off"];
 const SKIPPED_UPDATE: &str = "skipped_update";
 const WAVEFORM_STYLE: &str = "waveform_style";
 const WAVEFORM_STYLES: &[&str] = &["blue", "triband", "rgb"];
+const PLAYER_LAYOUT: &str = "player_layout";
+const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double"];
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -633,6 +637,10 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(WAVEFORM_STYLE)?
         .filter(|s| WAVEFORM_STYLES.contains(&s.as_str()))
         .unwrap_or_else(|| "blue".to_string());
+    let player_layout = lib
+        .setting(PLAYER_LAYOUT)?
+        .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
+        .unwrap_or_else(|| "single".to_string());
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -641,6 +649,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         update_mode,
         skipped_update,
         waveform_style,
+        player_layout,
     })
 }
 
@@ -650,6 +659,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
     };
+    if !PLAYER_LAYOUTS.contains(&settings.player_layout.as_str()) {
+        return Err(CommandError(format!(
+            "unknown player layout {:?}",
+            settings.player_layout
+        )));
+    }
     if !WAVEFORM_STYLES.contains(&settings.waveform_style.as_str()) {
         return Err(CommandError(format!(
             "unknown waveform style {:?}",
@@ -673,6 +688,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
     lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
     lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;
+    lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
     Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 
@@ -1035,6 +1051,25 @@ pub fn deck_set_volume(state: State<'_, AppState>, deck: usize, volume: f32) -> 
 #[tauri::command]
 pub fn deck_set_rate(state: State<'_, AppState>, deck: usize, rate: f64) -> CmdResult<()> {
     with_engine(&state, |e| e.set_rate(deck, rate))
+}
+
+#[tauri::command]
+pub fn deck_scratch_start(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.scratch_start(deck))
+}
+
+#[tauri::command]
+pub fn deck_scratch_move(
+    state: State<'_, AppState>,
+    deck: usize,
+    position_ms: f64,
+) -> CmdResult<()> {
+    with_engine(&state, |e| e.scratch_move(deck, position_ms))
+}
+
+#[tauri::command]
+pub fn deck_scratch_end(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.scratch_end(deck))
 }
 
 /// Every deck's position and play state (polled by the UI while playing).

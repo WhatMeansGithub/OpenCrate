@@ -3,7 +3,7 @@
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
   import MiniWave from "$lib/MiniWave.svelte";
-  import { load } from "$lib/player/player.svelte";
+  import { loadAuto, view } from "$lib/player/playback.svelte";
   import {
     queryTracks,
     type SortColumn,
@@ -186,8 +186,8 @@
           role="row"
           tabindex="-1"
           aria-selected={track !== undefined && track.id === selectedId}
-          onclick={() => track && (selectedId = track.id)}
-          ondblclick={() => track && load(0, track.id)}
+          onclick={() => track && ((selectedId = track.id), (view.selectedTrackId = track.id))}
+          ondblclick={() => track && loadAuto(track.id)}
           title={track?.location}
         >
           {#if playlistId !== null}

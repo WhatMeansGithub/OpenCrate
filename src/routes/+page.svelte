@@ -23,7 +23,7 @@
   import TagChanges from "$lib/TagChanges.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
-  import Deck from "$lib/player/Deck.svelte";
+  import Player from "$lib/player/Player.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import { startUpdates } from "$lib/updates.svelte";
   import SyncView from "$lib/SyncView.svelte";
@@ -259,7 +259,7 @@
     </section>
   </div>
   {/if}
-  <Deck deck={0} />
+  <Player />
   <StatusBar />
 </div>
 

@@ -35,6 +35,10 @@ enum Command {
     Volume(usize, f32),
     /// Playback speed: 1.0 = normal, 1.08 = +8 %.
     Rate(usize, f64),
+    /// Hand on the "record": the deck follows a target position (ms).
+    ScratchStart(usize),
+    ScratchMove(usize, f64),
+    ScratchEnd(usize),
 }
 
 /// A deck's state as seen from outside the audio thread.
@@ -148,6 +152,22 @@ impl Engine {
         self.send(Command::Rate(deck, rate.clamp(0.5, 2.0)))
     }
 
+    /// Start scratching: the deck stops following its own playback and
+    /// follows `scratch_move` targets instead, audibly, in both directions.
+    pub fn scratch_start(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::ScratchStart(deck))
+    }
+    pub fn scratch_move(&self, deck: usize, position_ms: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::ScratchMove(deck, position_ms))
+    }
+    /// Let go: playback resumes from here if the deck was playing.
+    pub fn scratch_end(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::ScratchEnd(deck))
+    }
+
     pub fn state(&self, deck: usize) -> Result<DeckState> {
         Self::check(deck)?;
         let d = &self.decks[deck];
@@ -168,6 +188,8 @@ struct Deck {
     playing: bool,
     volume: f32,
     rate: f64,
+    /// While scratching: the position (frames) the hand is at.
+    scratch_target: Option<f64>,
 }
 
 impl Default for Deck {
@@ -178,6 +200,7 @@ impl Default for Deck {
             playing: false,
             volume: 1.0,
             rate: 1.0,
+            scratch_target: None,
         }
     }
 }
@@ -227,6 +250,21 @@ impl Mixer {
                 }
                 Command::Volume(i, v) => self.decks[i].volume = v,
                 Command::Rate(i, r) => self.decks[i].rate = r,
+                Command::ScratchStart(i) => {
+                    let d = &mut self.decks[i];
+                    if d.audio.is_some() {
+                        d.scratch_target = Some(d.position);
+                    }
+                }
+                Command::ScratchMove(i, ms) => {
+                    let d = &mut self.decks[i];
+                    if let (Some(a), Some(_)) = (&d.audio, d.scratch_target) {
+                        let frames =
+                            (ms / 1000.0 * a.sample_rate as f64).clamp(0.0, a.frames() as f64);
+                        d.scratch_target = Some(frames);
+                    }
+                }
+                Command::ScratchEnd(i) => self.decks[i].scratch_target = None,
             }
         }
     }
@@ -237,14 +275,27 @@ impl Mixer {
         for frame in out.chunks_mut(channels) {
             let (mut left, mut right) = (0.0f32, 0.0f32);
             for d in self.decks.iter_mut() {
-                let (Some(audio), true) = (&d.audio, d.playing) else {
+                let Some(audio) = &d.audio else { continue };
+                let frames = audio.frames();
+                // Scratching: glide towards the hand's position (reaching it
+                // in ~15 ms), which plays the audio at the hand's speed and
+                // direction; stops when the hand stops.
+                let step = if let Some(target) = d.scratch_target {
+                    let max = 8.0 * audio.sample_rate as f64 / self.output_rate;
+                    ((target - d.position) / (0.015 * self.output_rate)).clamp(-max, max)
+                } else if d.playing {
+                    audio.sample_rate as f64 / self.output_rate * d.rate
+                } else {
                     continue;
                 };
-                let frames = audio.frames();
-                if d.position >= (frames - 1) as f64 {
+                if frames < 2 {
+                    continue;
+                }
+                if d.position >= (frames - 1) as f64 && step >= 0.0 {
                     d.playing = false;
                     continue;
                 }
+                d.position = d.position.max(0.0);
                 // Linear interpolation between neighbouring frames.
                 let i = d.position as usize;
                 let t = (d.position - i as f64) as f32;
@@ -253,7 +304,7 @@ impl Mixer {
                 let r = s[2 * i + 1] as f32 * (1.0 - t) + s[2 * i + 3] as f32 * t;
                 left += l / 32768.0 * d.volume;
                 right += r / 32768.0 * d.volume;
-                d.position += audio.sample_rate as f64 / self.output_rate * d.rate;
+                d.position = (d.position + step).clamp(0.0, (frames - 1) as f64);
             }
             let (left, right) = (left.clamp(-1.0, 1.0), right.clamp(-1.0, 1.0));
             for (c, sample) in frame.iter_mut().enumerate() {
@@ -388,5 +439,27 @@ mod tests {
         let mut long = vec![0.0f32; 2 * 1000];
         m.render(&mut long, 2);
         assert!(!m.decks[0].playing, "stops at the end");
+    }
+
+    #[test]
+    fn scratching_follows_the_hand_both_ways_then_resumes() {
+        let (mut m, tx) = mixer_with(ramp(44_100));
+        tx.send(Command::Seek(0, 500.0)).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        tx.send(Command::ScratchStart(0)).unwrap();
+        let mut out = vec![0.0f32; 2 * 4410];
+        m.render(&mut out, 2);
+        // Hand still: position stays put although the deck is "playing".
+        let pos = |m: &Mixer| m.decks[0].position / 44.1;
+        assert!((pos(&m) - 500.0).abs() < 1.0);
+        // Drag back 100 ms: it gets there (audibly, backwards).
+        tx.send(Command::ScratchMove(0, 400.0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((pos(&m) - 400.0).abs() < 1.0, "{}", pos(&m));
+        assert!(out.iter().any(|s| *s != 0.0));
+        // Let go: normal playback resumes from there.
+        tx.send(Command::ScratchEnd(0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((pos(&m) - 500.0).abs() < 1.0, "{}", pos(&m));
     }
 }

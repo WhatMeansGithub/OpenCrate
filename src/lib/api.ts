@@ -341,9 +341,12 @@ export interface Settings {
   skipped_update: string;
   /** Deck waveform colours. */
   waveform_style: WaveformStyle;
+  /** Simple player, one deck, or two decks. */
+  player_layout: PlayerLayout;
 }
 
 export type WaveformStyle = "blue" | "triband" | "rgb";
+export type PlayerLayout = "simple" | "single" | "double";
 
 export type UpdateMode = "auto" | "notify" | "off";
 
@@ -513,3 +516,7 @@ export const deckSeek = (deck: number, positionMs: number) => invoke<void>("deck
 export const deckSetVolume = (deck: number, volume: number) => invoke<void>("deck_set_volume", { deck, volume });
 export const deckSetRate = (deck: number, rate: number) => invoke<void>("deck_set_rate", { deck, rate });
 export const decksState = () => invoke<DeckState[]>("decks_state");
+export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_start", { deck });
+export const deckScratchMove = (deck: number, positionMs: number) =>
+  invoke<void>("deck_scratch_move", { deck, positionMs });
+export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end", { deck });

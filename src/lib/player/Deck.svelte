@@ -3,12 +3,33 @@
   // full-track overview to click-seek, and transport controls.
   import { onDestroy, onMount } from "svelte";
   import { getSettings, type Cue, type Rgb, type WaveformStyle } from "$lib/api";
-  import { DETAIL_PER_SECOND, cue, decks, hotCue, livePosition, seek, setVolume, togglePlay, view } from "./player.svelte";
+  import {
+    DETAIL_PER_SECOND,
+    cueDown,
+    cueUp,
+    decks,
+    hotCue,
+    livePosition,
+    load,
+    scratchEnd,
+    scratchMove,
+    scratchStart,
+    seek,
+    setVolume,
+    togglePlay,
+    view,
+  } from "./playback.svelte";
 
   interface Props {
     deck: number;
+    /** "full": big waveform and pads; "simple": one compact row. */
+    variant?: "full" | "simple";
+    /** Show a button to load the track selected in the list. */
+    loadButton?: boolean;
+    /** Shorter waveform, for two decks. */
+    half?: boolean;
   }
-  let { deck }: Props = $props();
+  let { deck, variant = "full", loadButton = false, half = false }: Props = $props();
   const d = $derived(decks[deck]);
   const track = $derived(d.loaded?.track ?? null);
 
@@ -153,7 +174,8 @@
   // Waveform colours per style.
   const BLUE = "#2f8fff";
   const TRI = ["#1f5fe0", "#ff9a1f", "#f2f2f2"]; // bass, mids, highs
-  const TRI_SCALE = [1, 0.75, 0.5];
+  // Mids and highs carry less energy than bass; weigh them up for colour.
+  const RGB_WEIGHT = [1, 1.2, 1.8];
 
   /** Draw one waveform column from detail/band values [i0, i1), mirrored
    * around `mid` with up to `half` pixels each way. */
@@ -179,10 +201,14 @@
     if (v === 0) return;
     ctx.globalAlpha = alpha;
     const style: WaveformStyle = view.waveformStyle;
+    const outer = (v / 255) * half;
     if (style === "triband") {
-      // Layered like Rekordbox's 3-band view: bass behind, highs in front.
-      for (let b = 0; b < 3; b++) {
-        const hgt = (band[b] / 255) * TRI_SCALE[b] * half;
+      // Same outline as the other styles; the bands share it in proportion
+      // to their level, largest drawn first so every band stays visible.
+      const top = Math.max(band[0], band[1], band[2], 1);
+      const layers = [0, 1, 2].sort((a, b) => band[b] - band[a]);
+      for (const b of layers) {
+        const hgt = (band[b] / top) * outer;
         if (hgt <= 0) continue;
         ctx.fillStyle = TRI[b];
         ctx.fillRect(x, mid - hgt, 1, hgt * 2);
@@ -190,13 +216,13 @@
     } else {
       if (style === "rgb") {
         // Red = bass, green = mids, blue = highs, brightened to full.
-        const m = Math.max(band[0], band[1], band[2], 1);
-        ctx.fillStyle = `rgb(${(band[0] / m) * 255},${(band[1] / m) * 255},${(band[2] / m) * 255})`;
+        const w = band.map((b, i) => b * RGB_WEIGHT[i]);
+        const m = Math.max(w[0], w[1], w[2], 1);
+        ctx.fillStyle = `rgb(${(w[0] / m) * 255},${(w[1] / m) * 255},${(w[2] / m) * 255})`;
       } else {
         ctx.fillStyle = BLUE;
       }
-      const hgt = (v / 255) * half;
-      ctx.fillRect(x, mid - hgt, 1, hgt * 2);
+      ctx.fillRect(x, mid - outer, 1, outer * 2);
     }
     ctx.globalAlpha = 1;
   }
@@ -233,17 +259,37 @@
     const rect = overview.getBoundingClientRect();
     seek(deck, ((e.clientX - rect.left) / rect.width) * d.loaded.duration_ms);
   }
-  function clickWave(e: MouseEvent) {
+  // Scratching: hold the waveform and drag. Dragging left pushes the
+  // track forward, like moving a record. A click without dragging jumps
+  // to that spot instead.
+  let drag: { x: number; startMs: number; moved: boolean; msPerPx: number } | null = null;
+  function waveDown(e: PointerEvent) {
     if (!d.loaded || !wave) return;
-    const rect = wave.getBoundingClientRect();
-    const msPerPx = (zoom * 2000) / rect.width;
-    seek(deck, livePosition(d) + (e.clientX - rect.left - rect.width / 2) * msPerPx);
+    wave.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, startMs: livePosition(d), moved: false, msPerPx: (zoom * 2000) / wave.clientWidth };
+    scratchStart(deck);
+  }
+  function waveMove(e: PointerEvent) {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 2) drag.moved = true;
+    if (drag.moved) scratchMove(deck, drag.startMs - dx * drag.msPerPx);
+  }
+  async function waveUp(e: PointerEvent) {
+    if (!drag || !wave) return;
+    const { moved, startMs, msPerPx } = drag;
+    drag = null;
+    await scratchEnd(deck);
+    if (!moved) {
+      const rect = wave.getBoundingClientRect();
+      seek(deck, startMs + (e.clientX - rect.left - rect.width / 2) * msPerPx);
+    }
   }
 
   const position = $derived(livePosition(d, now));
 </script>
 
-<div class="deck" class:empty={!d.loaded}>
+<div class="deck" class:empty={!d.loaded} class:simple={variant === "simple"} class:half>
   <div class="info">
     <span class="letter">{String.fromCharCode(65 + deck)}</span>
     {#if d.loading}
@@ -258,32 +304,66 @@
     {:else}
       <span class="muted">Double-click a track to load it.</span>
     {/if}
+    {#if loadButton}
+      <button
+        class="load"
+        disabled={view.selectedTrackId === null || d.playing}
+        onclick={() => view.selectedTrackId !== null && load(deck, view.selectedTrackId)}
+        title={d.playing ? "Stop this deck to load another track" : "Load the track selected in the list"}
+      >
+        Load selected
+      </button>
+    {/if}
   </div>
 
-  <canvas class="wave" bind:this={wave} onclick={clickWave} aria-label="Waveform"></canvas>
+  {#if variant === "full"}
+    <canvas
+      class="wave"
+      class:grabbing={d.scratching}
+      bind:this={wave}
+      onpointerdown={waveDown}
+      onpointermove={waveMove}
+      onpointerup={waveUp}
+      onpointercancel={waveUp}
+      aria-label="Waveform: drag to scratch, click to jump"
+    ></canvas>
+  {/if}
   <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview"></canvas>
 
   <div class="controls">
-    <button class="cue" onclick={() => cue(deck)} disabled={!d.loaded} title="Cue">CUE</button>
+    <button
+      class="cue"
+      onpointerdown={() => cueDown(deck)}
+      onpointerup={() => cueUp(deck)}
+      onpointerleave={() => cueUp(deck)}
+      disabled={!d.loaded}
+      title="Cue: hold at the cue point to play; while playing, back to the cue point"
+    >
+      CUE
+    </button>
     <button class="play" class:on={d.playing} onclick={() => togglePlay(deck)} disabled={!d.loaded} title="Play / pause">
       {d.playing ? "❚❚" : "▶"}
     </button>
-    <div class="pads">
-      {#each hotCues as hc, slot (slot)}
-        <button
-          class="pad"
-          disabled={!hc}
-          style={hc ? `--pad: ${css(hc.color, "#3ddc84")}` : ""}
-          onclick={() => hc && hotCue(deck, hc.position_ms)}
-          title={hc ? `${String.fromCharCode(65 + slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)})` : "No hot cue"}
-        >
-          {String.fromCharCode(65 + slot)}
-        </button>
-      {/each}
-    </div>
+    {#if variant === "full"}
+      <div class="pads">
+        {#each hotCues as hc, slot (slot)}
+          <button
+            class="pad"
+            disabled={!hc}
+            style={hc ? `--pad: ${css(hc.color, "#3ddc84")}` : ""}
+            onclick={() => hc && hotCue(deck, hc.position_ms)}
+            title={hc ? `${String.fromCharCode(65 + slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)})` : "No hot cue"}
+          >
+            {String.fromCharCode(65 + slot)}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="right">
-      <button class="small" onclick={() => (zoom = Math.min(16, zoom * 2))} title="Zoom out">−</button>
-      <button class="small" onclick={() => (zoom = Math.max(1, zoom / 2))} title="Zoom in">+</button>
+      {#if variant === "full"}
+        <button class="small" onclick={() => (zoom = Math.min(16, zoom * 2))} title="Zoom out">−</button>
+        <button class="small" onclick={() => (zoom = Math.max(1, zoom / 2))} title="Zoom in">+</button>
+      {/if}
       <label class="vol" title="Volume">
         Vol
         <input type="range" min="0" max="1" step="0.01" value={d.volume} oninput={(e) => setVolume(deck, +e.currentTarget.value)} />
@@ -298,13 +378,50 @@
     grid-template-rows: auto 88px 26px auto;
     gap: 6px;
     padding: 8px 12px 10px;
-    border-top: 1px solid var(--border);
-    background: var(--panel);
     font-size: 13px;
     flex: none;
   }
   .deck.empty {
     grid-template-rows: auto;
+  }
+  .deck.half {
+    grid-template-rows: auto 64px 20px auto;
+    padding-top: 6px;
+  }
+  .deck.half + :global(.deck) {
+    border-top: 1px solid var(--border);
+  }
+  /* Simple player: info, overview and transport in one compact block. */
+  .deck.simple {
+    grid-template-rows: auto 22px auto;
+    gap: 4px;
+    padding: 6px 12px 8px;
+  }
+  .deck.simple .controls button.cue,
+  .deck.simple .controls button.play {
+    height: 28px;
+  }
+  canvas.wave {
+    cursor: grab;
+  }
+  canvas.wave.grabbing {
+    cursor: grabbing;
+  }
+  .load {
+    margin-left: auto;
+    flex: none;
+    font: inherit;
+    font-size: 12px;
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 2px 10px;
+    cursor: pointer;
+  }
+  .load:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .deck.empty canvas,
   .deck.empty .controls {
