@@ -11,6 +11,9 @@
     djApps,
     exportPendingPlaylist,
     getSettings,
+    pushPendingToRekordbox,
+    setSettings,
+    type Settings,
     stopApply,
     type AppId,
     type AppInfo,
@@ -39,11 +42,21 @@
   let app: AppId | null = $state(null);
   let path: string | null = $state(null);
 
-  let writeRekordbox = $state(true);
+  // Where changes go besides the audio files; the same switches as in
+  // Settings, shown here so it's clear before applying.
+  let settings = $state<Settings | null>(null);
+  const writeRekordbox = $derived(settings?.write_rekordbox_db ?? true);
+  const writeEngine = $derived(settings?.write_engine_db ?? true);
+  async function setTarget(key: "write_rekordbox_db" | "write_engine_db", on: boolean) {
+    if (!settings) return;
+    settings = { ...settings, [key]: on };
+    await setSettings(settings).catch((e) => (applyError = String(e)));
+  }
   onMount(async () => {
     getSettings()
-      .then((s) => (writeRekordbox = s.write_rekordbox_db))
+      .then((s) => (settings = s))
       .catch(() => {});
+    window.addEventListener("focus", onFocus);
     apps = await djApps();
     app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
   });
@@ -52,7 +65,7 @@
   // fixes based on them could bring back outdated values.
   function usable(a: AppInfo): string | null {
     if (!a.can_read) return "not supported";
-    if (a.id === "rekordbox_xml") return "use the Rekordbox library instead: XML exports can be out of date";
+    if (a.id === "rekordbox_xml") return "may be out of date";
     return null;
   }
 
@@ -78,6 +91,34 @@
     void source;
     loadPending();
   });
+  // Rekordbox may have reloaded tags meanwhile: re-check on return.
+  function onFocus() {
+    loadPending();
+  }
+  onDestroy(() => window.removeEventListener("focus", onFocus));
+
+  let pushing = $state(false);
+  let pushNotice = $state("");
+  /** Write the waiting changes straight into Rekordbox. */
+  async function pushPending() {
+    const s = source;
+    if (!s) return;
+    pushing = true;
+    applyError = "";
+    pushNotice = "";
+    try {
+      const r = await track(`Writing ${pending.length} tracks into Rekordbox…`, pushPendingToRekordbox(s));
+      if (r.error) applyError = `Rekordbox couldn't be updated: ${r.error}`;
+      else pushNotice = `Rekordbox updated for ${r.tracks_updated} track${r.tracks_updated === 1 ? "" : "s"}.`;
+      onchanged();
+      await loadPending();
+    } catch (e) {
+      applyError = String(e);
+    } finally {
+      pushing = false;
+    }
+  }
+
   const appName = $derived(apps.find((a) => a.id === app)?.name ?? "the library");
   // Zero-width and direction marks are invisible; show their code instead.
   const visible = (s: string) =>
@@ -172,6 +213,18 @@
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
       <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
+    {#if tab !== "usb" && settings}
+      <div class="targets">
+        <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
+        <span class="always">Audio files</span>
+        <label title="Write changes straight into Rekordbox's library (backed up first; Rekordbox must be closed). Off: use Reload Tag in Rekordbox.">
+          <input type="checkbox" checked={writeRekordbox} onchange={(e) => setTarget("write_rekordbox_db", e.currentTarget.checked)} /> Rekordbox
+        </label>
+        <label title="Keep Engine DJ's library in step (backed up first; Engine DJ must be closed).">
+          <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
+        </label>
+      </div>
+    {/if}
   </header>
 
   {#if progress}
@@ -230,17 +283,31 @@
     </div>
   {/if}
 
+  {#if pushNotice && pending.length === 0}
+    <div class="status">
+      <span>{pushNotice}</span>
+      <button class="x" onclick={() => (pushNotice = "")} aria-label="Dismiss">×</button>
+    </div>
+  {/if}
   {#if pending.length > 0 && !result && tab !== "usb"}
     <div class="status warnbg">
       <div>
         <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
         {#if app === "rekordbox_db"}
-          In Rekordbox, select {pending.length === 1 ? "it" : "them"} and choose <em>Reload Tag</em>. Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
-          <div class="actions">
-            <button class="secondary" onclick={savePendingPlaylist}>Save as playlist for Rekordbox…</button>
-            <button class="link" onclick={rewritePending}>Write again</button>
-            <span class="muted">(if Reload Tag doesn't pick them up)</span>
-          </div>
+          {#if writeRekordbox}
+            Krate can write them into Rekordbox now (Rekordbox must be closed). Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+            <div class="actions">
+              <button class="secondary" onclick={pushPending} disabled={pushing}>{pushing ? "Writing…" : "Write into Rekordbox now"}</button>
+              <button class="link" onclick={savePendingPlaylist}>or save a playlist for Reload Tag…</button>
+            </div>
+          {:else}
+            In Rekordbox, select {pending.length === 1 ? "it" : "them"} and choose <em>Reload Tag</em>. Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+            <div class="actions">
+              <button class="secondary" onclick={savePendingPlaylist}>Save as playlist for Rekordbox…</button>
+              <button class="link" onclick={rewritePending}>Write files again</button>
+              <span class="muted">(if Reload Tag doesn't pick them up)</span>
+            </div>
+          {/if}
           {#if playlistSaved}
             <p class="steps">
               {playlistSaved} In Rekordbox: <em>File › Import › Import Playlist</em>, choose that file, open the new
@@ -299,16 +366,42 @@
   }
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
-    gap: 24px;
+    gap: 8px 24px;
     padding: 14px 20px 6px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     font-size: 13px;
   }
   .picker {
-    width: 460px;
+    width: 380px;
+    max-width: 100%;
     flex: none;
+  }
+  .targets {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+  .targets label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .targets input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+  }
+  .always::before {
+    content: "✓ ";
+    color: var(--ok);
   }
   .picker.hidden {
     visibility: hidden;

@@ -296,7 +296,44 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
     // Rekordbox now matches the file, so nothing waits for Reload Tag.
     assert!(apply::pending(&root, &after).unwrap().is_empty());
 
+    // Applied without Rekordbox (setting off): it waits for Reload Tag;
+    // pushing the pending change writes it and records it for undo.
     let undone = apply::undo(&apply::list(&root).unwrap()[0], targets()).unwrap();
+    assert_eq!(undone.rekordbox.as_ref().unwrap().tracks_updated, 1);
+    let set = apply::apply(
+        &fixes,
+        "files only",
+        Mode::Tags,
+        &root,
+        Targets::default(),
+        |_, _| {},
+        || false,
+    )
+    .unwrap();
+    assert!(set.rekordbox.is_none());
+    let stale = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let pending = apply::pending(&root, &stale).unwrap();
+    assert_eq!(pending.len(), 1);
+    let target = RekordboxTarget {
+        db_path: &db,
+        backups_root: &backups,
+    };
+    let pushed = apply::push_pending_to_rekordbox(&root, &pending, &target).unwrap();
+    assert_eq!(pushed.tracks_updated, 1, "{pushed:?}");
+    let now = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    assert!(apply::pending(&root, &now).unwrap().is_empty());
+    assert_eq!(
+        track(&now, &copy_str).title,
+        format!("{} (Tidied)", t.title)
+    );
+    let latest = apply::list(&root)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.label == "files only")
+        .unwrap();
+    assert_eq!(latest.rekordbox.as_ref().unwrap().tracks_updated, 1);
+
+    let undone = apply::undo(&latest, targets()).unwrap();
     assert_eq!(undone.files_restored, 1);
     assert_eq!(undone.rekordbox.as_ref().unwrap().tracks_updated, 1);
     assert_eq!(std::fs::read(&copy).unwrap(), file_before);

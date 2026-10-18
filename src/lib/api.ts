@@ -308,6 +308,10 @@ export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_
 export const exportPendingPlaylist = (source: SourceSpec, dest: string) =>
   invoke<number>("export_pending_playlist", { source, dest });
 
+/** Write the changes waiting for Reload Tag straight into Rekordbox. */
+export const pushPendingToRekordbox = (source: SourceSpec) =>
+  invoke<EngineOutcome>("push_pending_to_rekordbox", { source });
+
 export const cleanupValues = (source: SourceSpec, field: Field) =>
   invoke<ValueCount[]>("cleanup_values", { source, field });
 
@@ -327,6 +331,8 @@ export interface Settings {
   theme: Theme;
   /** Write Tidy's changes straight into Rekordbox's database. */
   write_rekordbox_db: boolean;
+  /** Keep Engine DJ's library in step with Tidy's changes. */
+  write_engine_db: boolean;
 }
 
 export interface ChangeEntry {

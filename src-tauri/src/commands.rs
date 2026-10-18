@@ -476,6 +476,35 @@ pub async fn export_pending_playlist(
     .await
 }
 
+/// Write the changes waiting for "Reload Tag" straight into Rekordbox's
+/// database (after a backup).
+#[tauri::command]
+pub async fn push_pending_to_rekordbox(
+    app: AppHandle,
+    source: SourceSpec,
+) -> CmdResult<krate_core::cleanup::apply::EngineOutcome> {
+    let backups = backups_root(&app)?;
+    let root = tag_backups_root(&app)?;
+    blocking(move || {
+        let db = rekordbox_for(&source)
+            .ok_or_else(|| CommandError("no Rekordbox library found on this computer".into()))?;
+        if rbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Close it so Krate can write the changes into it.".into(),
+            ));
+        }
+        let (_, pending) = load_for_tidy(&app, &source)?;
+        let target = krate_core::cleanup::apply::RekordboxTarget {
+            db_path: &db,
+            backups_root: &backups,
+        };
+        Ok(krate_core::cleanup::apply::push_pending_to_rekordbox(
+            &root, &pending, &target,
+        )?)
+    })
+    .await
+}
+
 /// Tracks the given fixes would change (applied in combination), with the
 /// proposed changes. Read-only.
 #[tauri::command]
@@ -558,11 +587,14 @@ pub struct Settings {
     /// Write Tidy's changes straight into Rekordbox's database (with a
     /// backup), instead of leaving them for Rekordbox's "Reload Tag".
     pub write_rekordbox_db: bool,
+    /// Keep Engine DJ's library in step with Tidy's changes.
+    pub write_engine_db: bool,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
 const THEME: &str = "theme";
 const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
+const WRITE_ENGINE_DB: &str = "write_engine_db";
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -578,10 +610,12 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .unwrap_or_else(|| "dark".to_string());
     // On unless turned off.
     let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
+    let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
     Ok(Settings {
         file_backup_mode: mode,
         theme,
         write_rekordbox_db,
+        write_engine_db,
     })
 }
 
@@ -596,14 +630,9 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     }
     let mut lib = locked(&state)?;
     lib.set_setting(FILE_BACKUP_MODE, value)?;
-    lib.set_setting(
-        WRITE_REKORDBOX_DB,
-        if settings.write_rekordbox_db {
-            "1"
-        } else {
-            "0"
-        },
-    )?;
+    let flag = |on: bool| if on { "1" } else { "0" };
+    lib.set_setting(WRITE_REKORDBOX_DB, flag(settings.write_rekordbox_db))?;
+    lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
     Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 
@@ -652,6 +681,7 @@ pub async fn cleanup_apply(
     let settings = get_settings(app.state::<AppState>())?;
     let mode = settings.file_backup_mode;
     let write_rekordbox = settings.write_rekordbox_db;
+    let write_engine = settings.write_engine_db;
     let stop = app.state::<AppState>().apply_stop.clone();
     stop.store(KEEP_GOING, Ordering::SeqCst);
     blocking(move || {
@@ -662,7 +692,11 @@ pub async fn cleanup_apply(
                 f.location
             )));
         }
-        let engine_dir = engine_for(&source);
+        let engine_dir = if write_engine {
+            engine_for(&source)
+        } else {
+            None
+        };
         // Refuse before changing any file if Engine has these tracks but is
         // open: files and Engine must not end up out of step.
         if let Some(dir) = &engine_dir {

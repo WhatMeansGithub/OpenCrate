@@ -463,3 +463,52 @@ pub fn write_m3u8(dest: &Path, name: &str, locations: &[String]) -> Result<()> {
     }
     write_atomically(dest, text.as_bytes())
 }
+
+/// Write the `pending` changes (in files, not yet in Rekordbox) into
+/// Rekordbox's database, after a backup. Each change set they came from
+/// then records Rekordbox as updated, so undoing it puts the old values
+/// back in Rekordbox too.
+pub fn push_pending_to_rekordbox(
+    root: &Path,
+    pending: &[PendingTrack],
+    target: &RekordboxTarget<'_>,
+) -> Result<EngineOutcome> {
+    let updates: Vec<MetadataUpdate> = pending
+        .iter()
+        .map(|p| MetadataUpdate {
+            location: p.location.clone(),
+            fields: p
+                .changes
+                .iter()
+                .map(|c| (c.field, c.after.clone()))
+                .collect(),
+            file_bytes: None,
+        })
+        .collect();
+    let outcome = update_rekordbox(target, &updates, "before writing tidy changes");
+    if outcome.error.is_some() || outcome.tracks_updated == 0 {
+        return Ok(outcome);
+    }
+    let pushed: std::collections::HashSet<&str> =
+        pending.iter().map(|p| p.location.as_str()).collect();
+    for mut set in list(root)? {
+        if set.undone_at.is_some() || set.rekordbox.as_ref().is_some_and(|r| r.tracks_updated > 0) {
+            continue;
+        }
+        let n = set
+            .entries
+            .iter()
+            .filter(|e| e.applied() && pushed.contains(e.location.as_str()))
+            .count();
+        if n > 0 {
+            set.rekordbox = Some(EngineOutcome {
+                library_dir: target.db_path.to_path_buf(),
+                tracks_updated: n,
+                backup_dir: outcome.backup_dir.clone(),
+                error: None,
+            });
+            set.save()?;
+        }
+    }
+    Ok(outcome)
+}

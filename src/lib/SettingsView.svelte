@@ -28,6 +28,7 @@
   }
   const setMode = (mode: FileBackupMode) => settings && save({ ...settings, file_backup_mode: mode });
   const setWriteRekordbox = (on: boolean) => settings && save({ ...settings, write_rekordbox_db: on });
+  const setWriteEngine = (on: boolean) => settings && save({ ...settings, write_engine_db: on });
   function setTheme(theme: Theme) {
     if (!settings) return;
     applyTheme(theme);
@@ -88,7 +89,8 @@
       </label>
     </section>
     <section>
-      <h3>Rekordbox</h3>
+      <h3>Where Tidy writes its changes</h3>
+      <p class="desc">Audio files are always changed (each backed up first). Also update:</p>
       <label class="option">
         <input type="checkbox" checked={settings.write_rekordbox_db} onchange={(e) => setWriteRekordbox(e.currentTarget.checked)} />
         <span>
@@ -98,6 +100,13 @@
             (restore it from Backups at any time), and Rekordbox must be closed while applying. Turn this off to only
             change the audio files and use Rekordbox's “Reload Tag” yourself.
           </span>
+        </span>
+      </label>
+      <label class="option">
+        <input type="checkbox" checked={settings.write_engine_db} onchange={(e) => setWriteEngine(e.currentTarget.checked)} />
+        <span>
+          <b>Keep Engine DJ's library in step</b>
+          <span class="desc">Engine DJ doesn't re-read tags by itself, so Krate updates its library too (backed up first). Engine DJ must be closed while applying.</span>
         </span>
       </label>
       {#if saved}<p class="saved">Saved.</p>{/if}

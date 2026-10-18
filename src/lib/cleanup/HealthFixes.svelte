@@ -201,7 +201,9 @@
         {@const count = perFix.get(info.id) ?? 0}
         <li class:filtered={filterFix === info.id} class:off={!enabled.has(info.id)}>
           <div class="fix">
-            <input type="checkbox" checked={enabled.has(info.id)} onchange={() => toggleFix(info.id)} aria-label="Use {info.title}" />
+            <label class="tick" title="Use this fix">
+              <input type="checkbox" checked={enabled.has(info.id)} onchange={() => toggleFix(info.id)} aria-label="Use {info.title}" />
+            </label>
             <button class="fix-body" onclick={() => clickFix(info.id)}>
               <span class="title-row">
                 <span class="title">{info.title}</span>
@@ -330,12 +332,28 @@
   }
   .fix {
     display: grid;
-    grid-template-columns: 20px 1fr;
-    gap: 6px;
+    grid-template-columns: 30px 1fr;
+    gap: 4px;
     align-items: start;
   }
-  .fix input {
-    margin-top: 3px;
+  /* A generous click area around a larger checkbox. */
+  .tick {
+    display: flex;
+    justify-content: center;
+    padding: 2px 0 8px;
+    margin: -2px 0 -8px;
+    cursor: pointer;
+    border-radius: 5px;
+  }
+  .tick:hover {
+    background: var(--hover);
+  }
+  .tick input {
+    width: 18px;
+    height: 18px;
+    margin: 1px 0 0;
+    cursor: pointer;
+    accent-color: var(--accent);
   }
   .fix-body {
     background: none;
@@ -377,7 +395,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    margin: 6px 0 0 26px;
+    margin: 6px 0 0 34px;
     font-size: 12px;
   }
   .choice label {
@@ -386,7 +404,7 @@
   .chars {
     display: flex;
     gap: 4px;
-    margin: 6px 0 0 26px;
+    margin: 6px 0 0 34px;
     align-items: center;
   }
   .char {
