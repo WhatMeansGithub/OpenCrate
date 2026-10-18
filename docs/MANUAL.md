@@ -116,6 +116,26 @@ Tidy or restore), it re-reads any library that changed.
   glance (from Rekordbox's or Engine DJ's own analysis; tracks that haven't
   been analysed show none).
 
+### Playing tracks
+
+**Double-click** a track to load it into the deck at the bottom of the
+window. Playback keeps going while you switch tabs.
+
+- **Waveform:** scrolls past the white playhead in the middle. Bar lines
+  are bright, beats are short ticks. Hot cues show as coloured flags with
+  their letter, memory cues as red triangles at the bottom, saved loops as
+  shaded areas. Click anywhere on it to jump there; **+ / −** zoom.
+- **Overview:** the whole track below; click to jump.
+- **CUE:** while playing, jumps back to the cue point and stops. While
+  stopped somewhere else, sets the cue point there. A loaded track starts
+  at its first memory cue.
+- **▶ / ❚❚:** play and pause.
+- **A–H:** jump to the track's hot cues (playback continues if playing).
+- **Vol:** deck volume.
+
+Cue points and beatgrids come from the library the track belongs to, and
+line up with the audio for both Rekordbox and Engine DJ libraries.
+
 ---
 
 ## Sync: Rekordbox to Engine DJ
@@ -317,7 +337,9 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- Playing tracks and showing waveforms
+- A second deck and mixing tools: tempo, keylock, BPM sync, nudge,
+  crossfader, loops (in progress)
+- EQ, filter and effects; keyboard shortcuts; DJ controller support
 - Editing playlists inside Krate
 - Syncing from Engine DJ to Rekordbox
 - Syncing straight onto an Engine DJ USB stick (copying the music too)

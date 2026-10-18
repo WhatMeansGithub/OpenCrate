@@ -30,6 +30,8 @@ pub struct AppState {
     /// Set while a Tidy apply runs: 0 = keep going, 1 = stop, 2 = stop and
     /// undo. Atomics can be shared between threads without a lock.
     pub apply_stop: Arc<AtomicU8>,
+    /// The playback engine, started when the first track is loaded.
+    pub engine: Mutex<Option<krate_core::audio::engine::Engine>>,
 }
 
 const KEEP_GOING: u8 = 0;
@@ -921,4 +923,113 @@ pub async fn usb_remove_junk(
         )?)
     })
     .await
+}
+
+// ---------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------
+
+/// A track loaded into a deck: its cues/grid on the decoded audio's
+/// timeline, length, and the detail waveform for drawing.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeckLoaded {
+    pub track: krate_core::library::PlaybackTrack,
+    pub duration_ms: f64,
+    /// Peak level per 1/150 s (0-255).
+    pub detail: Vec<u8>,
+}
+
+fn with_engine<T>(
+    state: &AppState,
+    f: impl FnOnce(&krate_core::audio::engine::Engine) -> krate_core::Result<T>,
+) -> CmdResult<T> {
+    let mut guard = state
+        .engine
+        .lock()
+        .map_err(|_| CommandError("audio engine unavailable".into()))?;
+    if guard.is_none() {
+        *guard = Some(krate_core::audio::engine::Engine::start()?);
+    }
+    Ok(f(guard.as_ref().expect("just started"))?)
+}
+
+/// Decode a track and load it into `deck` (paused at the start).
+#[tauri::command]
+pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<DeckLoaded> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut track = locked(&state)?.playback_track(track_id)?;
+        let path = PathBuf::from(&track.location);
+        let audio = krate_core::audio::decode::decode(&path)?;
+        // Engine DJ counts MP3 positions without the encoder delay that the
+        // decoded audio (like Rekordbox) includes: shift onto our timeline.
+        if track.source_kind == krate_core::model::SourceKind::EngineDj
+            && let Ok(Some(start)) = krate_core::audio::mp3::inspect(&path)
+        {
+            let shift = krate_core::audio::mp3::rekordbox_to_engine_offset_samples(&start)
+                / audio.sample_rate as f64
+                * 1000.0;
+            for c in &mut track.cues {
+                c.position_ms += shift;
+            }
+            for l in &mut track.loops {
+                l.start_ms += shift;
+                l.end_ms += shift;
+            }
+            for b in &mut track.beatgrid {
+                b.position_ms += shift;
+            }
+        }
+        let duration_ms = audio.duration_ms();
+        let detail = audio.detail.clone();
+        with_engine(&state, |e| e.load(deck, Arc::new(audio)))?;
+        Ok(DeckLoaded {
+            track,
+            duration_ms,
+            detail,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn deck_play(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.play(deck))
+}
+
+#[tauri::command]
+pub fn deck_pause(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.pause(deck))
+}
+
+#[tauri::command]
+pub fn deck_seek(state: State<'_, AppState>, deck: usize, position_ms: f64) -> CmdResult<()> {
+    with_engine(&state, |e| e.seek(deck, position_ms))
+}
+
+#[tauri::command]
+pub fn deck_set_volume(state: State<'_, AppState>, deck: usize, volume: f32) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_volume(deck, volume))
+}
+
+#[tauri::command]
+pub fn deck_set_rate(state: State<'_, AppState>, deck: usize, rate: f64) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_rate(deck, rate))
+}
+
+/// Every deck's position and play state (polled by the UI while playing).
+#[tauri::command]
+pub fn decks_state(
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<krate_core::audio::engine::DeckState>> {
+    let guard = state
+        .engine
+        .lock()
+        .map_err(|_| CommandError("audio engine unavailable".into()))?;
+    let Some(engine) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    (0..krate_core::audio::engine::DECKS)
+        .map(|d| Ok(engine.state(d)?))
+        .collect()
 }

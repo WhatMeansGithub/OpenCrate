@@ -23,6 +23,7 @@ pub fn run() {
                 library: Mutex::new(library),
                 parsed: Mutex::new(None),
                 apply_stop: Default::default(),
+                engine: Mutex::new(None),
             });
             Ok(())
         })
@@ -52,6 +53,13 @@ pub fn run() {
             commands::export_pending_playlist,
             commands::stop_apply,
             commands::running_apps,
+            commands::deck_load,
+            commands::deck_play,
+            commands::deck_pause,
+            commands::deck_seek,
+            commands::deck_set_volume,
+            commands::deck_set_rate,
+            commands::decks_state,
             commands::usb_sticks,
             commands::usb_check,
             commands::usb_remove_junk,

@@ -445,3 +445,65 @@ export interface RunningApps {
   engine: boolean;
 }
 export const runningApps = () => invoke<RunningApps>("running_apps");
+
+// ---------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------
+
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+export interface Cue {
+  /** Hot cue slot (0 = A) or null for a memory cue. */
+  slot: number | null;
+  position_ms: number;
+  name: string;
+  color: Rgb | null;
+}
+export interface Loop {
+  slot: number | null;
+  start_ms: number;
+  end_ms: number;
+  name: string;
+  color: Rgb | null;
+}
+export interface BeatMarker {
+  position_ms: number;
+  bpm: number;
+  beats_per_bar: number;
+  beat_number: number;
+}
+export interface PlaybackTrack {
+  id: number;
+  title: string;
+  artist: string;
+  location: string;
+  bpm: number | null;
+  musical_key: string | null;
+  source_kind: string;
+  cues: Cue[];
+  loops: Loop[];
+  beatgrid: BeatMarker[];
+}
+export interface DeckLoaded {
+  track: PlaybackTrack;
+  duration_ms: number;
+  /** Peak level per 1/150 s (0-255). */
+  detail: number[];
+}
+export interface DeckState {
+  loaded: boolean;
+  playing: boolean;
+  position_ms: number;
+  duration_ms: number;
+}
+
+export const deckLoad = (deck: number, trackId: number) => invoke<DeckLoaded>("deck_load", { deck, trackId });
+export const deckPlay = (deck: number) => invoke<void>("deck_play", { deck });
+export const deckPause = (deck: number) => invoke<void>("deck_pause", { deck });
+export const deckSeek = (deck: number, positionMs: number) => invoke<void>("deck_seek", { deck, positionMs });
+export const deckSetVolume = (deck: number, volume: number) => invoke<void>("deck_set_volume", { deck, volume });
+export const deckSetRate = (deck: number, rate: number) => invoke<void>("deck_set_rate", { deck, rate });
+export const decksState = () => invoke<DeckState[]>("decks_state");
