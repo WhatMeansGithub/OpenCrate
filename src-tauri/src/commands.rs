@@ -190,6 +190,21 @@ pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<Playlist
     blocking(move || Ok(parsers::outline(&parsers::load(&source)?.playlists))).await
 }
 
+/// The DJ apps Krate supports, with their default libraries detected.
+#[tauri::command]
+pub async fn dj_apps() -> CmdResult<Vec<krate_core::apps::AppInfo>> {
+    blocking(|| Ok(krate_core::apps::all())).await
+}
+
+/// Check a library location the user picked by hand; returns the path
+/// Krate will use (e.g. the Engine Library folder when m.db was picked).
+#[tauri::command]
+pub fn locate_library(app: krate_core::apps::AppId, path: String) -> CmdResult<String> {
+    Ok(krate_core::apps::resolve(app, std::path::Path::new(&path))?
+        .to_string_lossy()
+        .into_owned())
+}
+
 #[tauri::command]
 pub fn engine_running() -> bool {
     convert::engine_dj::is_engine_running()

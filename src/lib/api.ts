@@ -193,3 +193,22 @@ export const syncApply = (
 export const listBackups = () => invoke<BackupInfo[]>("list_backups");
 
 export const restoreBackup = (dir: string) => invoke<BackupInfo>("restore_backup", { dir });
+
+// ---- DJ apps ----
+
+export type AppId = "rekordbox_db" | "rekordbox_xml" | "engine_dj";
+
+export interface AppInfo {
+  id: AppId;
+  name: string;
+  can_read: boolean;
+  can_write: boolean;
+  detected: string | null;
+  pick: { kind: "file"; extensions: string[] } | { kind: "folder" };
+  locate_hint: string;
+}
+
+export const djApps = () => invoke<AppInfo[]>("dj_apps");
+
+/** Validate a hand-picked library location; resolves to the path Krate uses. */
+export const locateLibrary = (app: AppId, path: string) => invoke<string>("locate_library", { app, path });

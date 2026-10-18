@@ -2,14 +2,17 @@
   // Sync one DJ library into another: choose source, target and options,
   // preview exactly what will change, then sync. A verified backup of the
   // target is always taken first.
-  import { ask, open } from "@tauri-apps/plugin-dialog";
+  import { onMount } from "svelte";
+  import { ask } from "@tauri-apps/plugin-dialog";
   import {
+    djApps,
     engineRunning,
     syncApply,
     syncPreview,
     syncSourcePlaylists,
+    type AppId,
+    type AppInfo,
     type CueSelection,
-    type DetectedLibraries,
     type PlaylistOutline,
     type SourceSpec,
     type SyncMode,
@@ -17,18 +20,20 @@
     type SyncResult,
     type SyncSummary,
   } from "$lib/api";
+  import LibraryPicker from "$lib/LibraryPicker.svelte";
   import PlaylistPicker from "$lib/PlaylistPicker.svelte";
 
   interface Props {
-    detected: DetectedLibraries;
     onshowbackups: () => void;
   }
-  let { detected, onshowbackups }: Props = $props();
+  let { onshowbackups }: Props = $props();
 
   // ---- Choices ----
-  let sourceKind: "rekordbox_db" | "rekordbox_xml" = $state("rekordbox_db");
-  let xmlPath: string | null = $state(null);
-  let targetPath: string | null = $state(null); // null = detected Engine library
+  let apps: AppInfo[] = $state([]);
+  let fromApp: AppId | null = $state(null);
+  let fromPath: string | null = $state(null);
+  let toApp: AppId | null = $state(null);
+  let toPath: string | null = $state(null);
   let scope: "full" | "playlists" = $state("full");
   let selected: string[][] = $state([]);
   let mode: SyncMode = $state("merge");
@@ -46,13 +51,34 @@
   let error = $state("");
   let running = $state(false);
 
+  onMount(async () => {
+    try {
+      apps = await djApps();
+      // Default: the first readable app that was found, synced into the
+      // first writable app that isn't the same one.
+      const readable = apps.filter((a) => a.can_read);
+      fromApp = (readable.find((a) => a.detected && a.id !== "engine_dj") ?? readable[0])?.id ?? null;
+      toApp = apps.find((a) => a.can_write && a.id !== fromApp)?.id ?? null;
+    } catch (e) {
+      error = String(e);
+    }
+  });
+
+  // Which apps each dropdown can offer, and why not.
+  const sameFamily = (a: AppId | null, b: AppId) => a !== null && a.split("_")[0] === b.split("_")[0];
+  function fromUnavailable(a: AppInfo): string | null {
+    return a.can_read ? null : "not supported yet";
+  }
+  function toUnavailable(a: AppInfo): string | null {
+    if (sameFamily(fromApp, a.id)) return "same as source";
+    if (!a.can_write) return "syncing into it is coming later";
+    return null;
+  }
+
   const source: SourceSpec | null = $derived(
-    sourceKind === "rekordbox_db"
-      ? { kind: "rekordbox_db", path: null }
-      : xmlPath
-        ? { kind: "rekordbox_xml", path: xmlPath }
-        : null,
+    fromApp && fromPath ? ({ kind: fromApp, path: fromPath } as SourceSpec) : null,
   );
+  const targetLabel = $derived(toApp === "engine_dj" ? (toPath ?? "") : "");
   const options: SyncOptions = $derived({
     mode,
     cues,
@@ -61,14 +87,13 @@
     lock_beatgrids: lockGrids,
     playlists: scope === "full" ? [] : selected,
   });
-  const targetLabel = $derived(targetPath ?? detected.engine_dj ?? "");
   const canPreview = $derived(
     source !== null && targetLabel !== "" && (scope === "full" || selected.length > 0) && busy === "",
   );
 
   // Any change to the choices invalidates the preview.
   $effect(() => {
-    void [source, targetPath, options];
+    void [source, toPath, options];
     preview = null;
     error = "";
   });
@@ -84,23 +109,13 @@
       .catch((e) => (outlineError = String(e)));
   });
 
-  async function chooseXml() {
-    const path = await open({ title: "Choose a Rekordbox XML export", filters: [{ name: "Rekordbox XML", extensions: ["xml"] }] });
-    if (typeof path === "string") xmlPath = path;
-  }
-
-  async function chooseTarget() {
-    const path = await open({ title: "Choose an Engine Library folder", directory: true });
-    if (typeof path === "string") targetPath = path;
-  }
-
   async function runPreview() {
     if (!source) return;
     busy = "Comparing libraries…";
     error = "";
     result = null;
     try {
-      preview = await syncPreview(source, targetPath, options);
+      preview = await syncPreview(source, toPath, options);
       running = await engineRunning();
     } catch (e) {
       error = String(e);
@@ -126,7 +141,7 @@
     busy = "Backing up and syncing…";
     error = "";
     try {
-      result = await syncApply(source, targetPath, options, preview);
+      result = await syncApply(source, toPath, options, preview);
       preview = null;
     } catch (e) {
       error = String(e);
@@ -144,32 +159,11 @@
   <form class="options" onsubmit={(e) => (e.preventDefault(), runPreview())}>
     <h2>Sync</h2>
 
-    <label class="row">
-      <span>From</span>
-      <select bind:value={sourceKind}>
-        <option value="rekordbox_db" disabled={!detected.rekordbox_db}>
-          Rekordbox{detected.rekordbox_db ? "" : " (not found)"}
-        </option>
-        <option value="rekordbox_xml">Rekordbox XML file</option>
-      </select>
-    </label>
-    {#if sourceKind === "rekordbox_xml"}
-      <div class="row sub">
-        <span></span>
-        <button type="button" class="link" onclick={chooseXml}>{xmlPath ?? "Choose file…"}</button>
-      </div>
+    <LibraryPicker label="From" {apps} unavailable={fromUnavailable} bind:app={fromApp} bind:path={fromPath} />
+    <LibraryPicker label="To" {apps} unavailable={toUnavailable} bind:app={toApp} bind:path={toPath} />
+    {#if apps.length && fromApp && !apps.some((a) => toUnavailable(a) === null)}
+      <p class="hint warn">Syncing from {apps.find((a) => a.id === fromApp)?.name} into another app is coming later.</p>
     {/if}
-
-    <div class="row">
-      <span>To</span>
-      <div class="target">
-        <div class="path" title={targetLabel}>Engine DJ · {targetLabel || "not found"}</div>
-        <button type="button" class="link" onclick={chooseTarget}>Other folder…</button>
-        {#if targetPath}
-          <button type="button" class="link" onclick={() => (targetPath = null)}>Use this Mac's library</button>
-        {/if}
-      </div>
-    </div>
 
     <div class="row">
       <span>What</span>
@@ -372,9 +366,6 @@
   .row > span:first-child {
     color: var(--muted);
   }
-  .row.sub {
-    margin-top: -4px;
-  }
   select {
     background: var(--bg);
     color: var(--text);
@@ -382,14 +373,6 @@
     border-radius: 6px;
     padding: 6px 8px;
     font: inherit;
-  }
-  .target {
-    min-width: 0;
-  }
-  .path {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .link {
     background: none;

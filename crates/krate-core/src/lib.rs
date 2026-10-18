@@ -9,6 +9,7 @@
 //!                       (Krate's own SQLite)
 //! ```
 
+pub mod apps;
 pub mod audio;
 pub mod backup;
 pub mod convert;

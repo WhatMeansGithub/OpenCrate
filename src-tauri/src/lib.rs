@@ -34,6 +34,8 @@ pub fn run() {
             commands::query_tracks,
             commands::sync_source_playlists,
             commands::engine_running,
+            commands::dj_apps,
+            commands::locate_library,
             commands::sync_preview,
             commands::sync_apply,
             commands::list_backups,

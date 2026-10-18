@@ -1,0 +1,177 @@
+//! The DJ apps Krate knows about: what it can do with each, where their
+//! libraries live by default, and how to recognise one the user points at.
+//!
+//! The UI builds its app pickers from [`all`], so supporting another DJ app
+//! starts here.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::parsers::{engine_dj, rekordbox_db};
+use crate::{Error, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppId {
+    RekordboxDb,
+    RekordboxXml,
+    EngineDj,
+}
+
+/// What the user picks when locating a library by hand.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Pick {
+    File { extensions: Vec<String> },
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppInfo {
+    pub id: AppId,
+    pub name: String,
+    pub can_read: bool,
+    /// Krate can sync into this app.
+    pub can_write: bool,
+    /// The library found in its default location, if any.
+    pub detected: Option<String>,
+    pub pick: Pick,
+    /// Shown when locating by hand: what to look for and where.
+    pub locate_hint: String,
+}
+
+/// All supported apps, with their default library detected.
+pub fn all() -> Vec<AppInfo> {
+    vec![
+        AppInfo {
+            id: AppId::RekordboxDb,
+            name: "Rekordbox 6/7".into(),
+            can_read: true,
+            can_write: false,
+            detected: rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned()),
+            pick: Pick::File {
+                extensions: vec!["db".into()],
+            },
+            locate_hint: if cfg!(windows) {
+                "Choose Rekordbox's database file, master.db. It's normally in %APPDATA%\\Pioneer\\rekordbox (type that into the address bar of the file dialog)."
+            } else {
+                "Choose Rekordbox's database file, master.db. It's normally in your user folder under Library › Pioneer › rekordbox (press ⌘⇧G in the file dialog and type ~/Library/Pioneer/rekordbox)."
+            }
+            .into(),
+        },
+        AppInfo {
+            id: AppId::RekordboxXml,
+            name: "Rekordbox XML".into(),
+            can_read: true,
+            can_write: false,
+            detected: None,
+            pick: Pick::File {
+                extensions: vec!["xml".into()],
+            },
+            locate_hint: "Choose an XML file exported from Rekordbox (File › Export Collection in xml format).".into(),
+        },
+        AppInfo {
+            id: AppId::EngineDj,
+            name: "Engine DJ".into(),
+            can_read: true,
+            can_write: true,
+            detected: engine_dj::detect().map(|p| p.to_string_lossy().into_owned()),
+            pick: Pick::Folder,
+            locate_hint: "Choose the folder named “Engine Library” (it contains a Database2 folder with m.db). On this computer it's normally in your Music folder; on a USB drive it's at the top level of the drive.".into(),
+        },
+    ]
+}
+
+/// Check that `path` holds a library of app `id` and return the canonical
+/// location Krate uses for it. Accepts reasonable nearby picks, e.g. the
+/// Engine `Database2` folder or `m.db` instead of `Engine Library`.
+pub fn resolve(id: AppId, path: &Path) -> Result<PathBuf> {
+    let not_it =
+        |what: &str| Error::Unsupported(format!("{} doesn't look like {what}", path.display()));
+    match id {
+        AppId::RekordboxDb => {
+            let candidate = if path.is_dir() {
+                path.join("master.db")
+            } else {
+                path.to_path_buf()
+            };
+            if candidate.is_file() && candidate.extension().is_some_and(|e| e == "db") {
+                Ok(candidate)
+            } else {
+                Err(not_it("a Rekordbox master.db"))
+            }
+        }
+        AppId::RekordboxXml => {
+            let mut head = [0u8; 512];
+            let n = std::fs::File::open(path)
+                .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+                .map_err(|_| not_it("a Rekordbox XML export"))?;
+            if String::from_utf8_lossy(&head[..n]).contains("DJ_PLAYLISTS") {
+                Ok(path.to_path_buf())
+            } else {
+                Err(not_it("a Rekordbox XML export"))
+            }
+        }
+        AppId::EngineDj => {
+            // Accept the Engine Library folder itself, its Database2 folder,
+            // m.db, or a folder (e.g. a USB drive) containing Engine Library.
+            let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase());
+            let dir = match name.as_deref() {
+                Some("m.db") => path.parent().and_then(Path::parent),
+                Some("database2") => path.parent(),
+                _ => Some(path),
+            };
+            if let Some(dir) = dir {
+                for candidate in [dir.to_path_buf(), dir.join("Engine Library")] {
+                    if engine_dj::database_path(&candidate).is_file() {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            Err(not_it("an Engine Library folder"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_library_is_found_from_nearby_picks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = tmp.path().join("Engine Library");
+        std::fs::create_dir_all(lib.join("Database2")).unwrap();
+        std::fs::write(lib.join("Database2/m.db"), b"").unwrap();
+        for pick in [
+            lib.clone(),
+            lib.join("Database2"),
+            lib.join("Database2/m.db"),
+            tmp.path().to_path_buf(),
+        ] {
+            assert_eq!(
+                resolve(AppId::EngineDj, &pick).unwrap(),
+                lib,
+                "{}",
+                pick.display()
+            );
+        }
+        assert!(resolve(AppId::EngineDj, &tmp.path().join("nope")).is_err());
+    }
+
+    #[test]
+    fn rekordbox_xml_is_checked_by_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let good = tmp.path().join("a.xml");
+        std::fs::write(
+            &good,
+            r#"<?xml version="1.0"?><DJ_PLAYLISTS Version="1.0.0">"#,
+        )
+        .unwrap();
+        let bad = tmp.path().join("b.xml");
+        std::fs::write(&bad, "<rss/>").unwrap();
+        assert!(resolve(AppId::RekordboxXml, &good).is_ok());
+        assert!(resolve(AppId::RekordboxXml, &bad).is_err());
+    }
+}

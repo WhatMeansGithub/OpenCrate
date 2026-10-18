@@ -153,7 +153,7 @@
   {/if}
 
   {#if view === "sync"}
-    <div class="full"><SyncView {detected} onshowbackups={() => (view = "backups")} /></div>
+    <div class="full"><SyncView onshowbackups={() => (view = "backups")} /></div>
   {:else if view === "backups"}
     <div class="full"><BackupsView /></div>
   {:else}
