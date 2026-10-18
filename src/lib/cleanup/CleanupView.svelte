@@ -9,6 +9,7 @@
     cleanupApply,
     djApps,
     exportPendingPlaylist,
+    getSettings,
     stopApply,
     type AppId,
     type AppInfo,
@@ -37,7 +38,11 @@
   let app: AppId | null = $state(null);
   let path: string | null = $state(null);
 
+  let writeRekordbox = $state(true);
   onMount(async () => {
+    getSettings()
+      .then((s) => (writeRekordbox = s.write_rekordbox_db))
+      .catch(() => {});
     apps = await djApps();
     app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
   });
@@ -100,7 +105,7 @@
       .filter((f) => f.changes.length > 0);
     const changes = chosen.reduce((n, f) => n + f.changes.length, 0);
     const ok = await ask(
-      `${changes} change${changes === 1 ? "" : "s"} will be written into ${chosen.length} audio file${chosen.length === 1 ? "" : "s"}, and into Engine DJ for tracks it has. Each file is backed up first, and you can undo this from the Backups tab.`,
+      `${changes} change${changes === 1 ? "" : "s"} will be written into ${chosen.length} audio file${chosen.length === 1 ? "" : "s"}, and into ${writeRekordbox ? "Rekordbox and Engine DJ" : "Engine DJ"} for tracks they have. Each file and library is backed up first, and you can undo this from the Backups tab.${writeRekordbox ? " Rekordbox must be closed." : ""}`,
       { title: "Apply changes?", kind: "warning", okLabel: "Apply" },
     );
     if (!ok) return;
@@ -200,7 +205,13 @@
             Engine DJ updated for {result.engine.tracks_updated} track{result.engine.tracks_updated === 1 ? "" : "s"}.
           {/if}
         {/if}
-        {#if app === "rekordbox_db" && !result.undone_at}
+        {#if result.rekordbox && !result.undone_at}
+          {#if result.rekordbox.error}
+            Rekordbox couldn't be updated: {result.rekordbox.error} Use <em>Reload Tag</em> in Rekordbox instead.
+          {:else if result.rekordbox.tracks_updated > 0}
+            Rekordbox updated for {result.rekordbox.tracks_updated} track{result.rekordbox.tracks_updated === 1 ? "" : "s"}.
+          {/if}
+        {:else if app === "rekordbox_db" && !result.undone_at}
           In Rekordbox, select these tracks and choose <em>Reload Tag</em> to see the changes there.
         {/if}
         {#if failed.length}

@@ -325,6 +325,8 @@ export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
 export interface Settings {
   file_backup_mode: FileBackupMode;
   theme: Theme;
+  /** Write Tidy's changes straight into Rekordbox's database. */
+  write_rekordbox_db: boolean;
 }
 
 export interface ChangeEntry {
@@ -350,6 +352,8 @@ export interface ChangeSet {
   label: string;
   entries: ChangeEntry[];
   engine: EngineOutcome | null;
+  /** Rekordbox's database, if Krate wrote the changes into it too. */
+  rekordbox: EngineOutcome | null;
   undone_at: number | null;
   /** The user stopped the run before every file was done. */
   stopped: boolean;
@@ -359,6 +363,7 @@ export interface Undone {
   files_restored: number;
   failed: [string, string][];
   engine: EngineOutcome | null;
+  rekordbox: EngineOutcome | null;
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");

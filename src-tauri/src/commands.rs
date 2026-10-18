@@ -555,10 +555,14 @@ pub struct Settings {
     pub file_backup_mode: krate_core::backup::files::Mode,
     /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
     pub theme: String,
+    /// Write Tidy's changes straight into Rekordbox's database (with a
+    /// backup), instead of leaving them for Rekordbox's "Reload Tag".
+    pub write_rekordbox_db: bool,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
 const THEME: &str = "theme";
+const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -572,9 +576,12 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(THEME)?
         .filter(|t| THEMES.contains(&t.as_str()))
         .unwrap_or_else(|| "dark".to_string());
+    // On unless turned off.
+    let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
     Ok(Settings {
         file_backup_mode: mode,
         theme,
+        write_rekordbox_db,
     })
 }
 
@@ -589,6 +596,14 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     }
     let mut lib = locked(&state)?;
     lib.set_setting(FILE_BACKUP_MODE, value)?;
+    lib.set_setting(
+        WRITE_REKORDBOX_DB,
+        if settings.write_rekordbox_db {
+            "1"
+        } else {
+            "0"
+        },
+    )?;
     Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 
@@ -608,8 +623,18 @@ fn engine_for(source: &SourceSpec) -> Option<PathBuf> {
     }
 }
 
+/// The Rekordbox database to write tag changes into: the one being tidied
+/// if it's a Rekordbox library, else this computer's default one.
+fn rekordbox_for(source: &SourceSpec) -> Option<PathBuf> {
+    match source {
+        SourceSpec::RekordboxDb { path: Some(p) } => Some(PathBuf::from(p)),
+        _ => krate_core::parsers::rekordbox_db::detect().map(|l| l.db_path),
+    }
+}
+
 /// Write the given changes (already filtered to what the user selected)
-/// into the audio files and Engine DJ. Emits `apply-progress`.
+/// into the audio files, Engine DJ and (if enabled) Rekordbox. Emits
+/// `apply-progress`.
 #[tauri::command]
 pub async fn cleanup_apply(
     app: AppHandle,
@@ -624,7 +649,9 @@ pub async fn cleanup_apply(
     }
     let root = tag_backups_root(&app)?;
     let backups = backups_root(&app)?;
-    let mode = get_settings(app.state::<AppState>())?.file_backup_mode;
+    let settings = get_settings(app.state::<AppState>())?;
+    let mode = settings.file_backup_mode;
+    let write_rekordbox = settings.write_rekordbox_db;
     let stop = app.state::<AppState>().apply_stop.clone();
     stop.store(KEEP_GOING, Ordering::SeqCst);
     blocking(move || {
@@ -649,19 +676,44 @@ pub async fn cleanup_apply(
                 ));
             }
         }
-        let engine = engine_dir
-            .as_deref()
-            .map(|dir| krate_core::cleanup::apply::EngineTarget {
-                library_dir: dir,
-                backups_root: &backups,
-            });
+        let rekordbox_db = if write_rekordbox {
+            rekordbox_for(&source)
+        } else {
+            None
+        };
+        if let Some(db) = &rekordbox_db {
+            let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
+            if convert::rekordbox_db::count_tracks(db, &locations).unwrap_or(0) > 0
+                && rbox_running()
+            {
+                return Err(CommandError(
+                    "Rekordbox is open. Close it so Krate can update it too, then apply again. \
+                     (Or turn off writing to Rekordbox in Settings and use Reload Tag.)"
+                        .into(),
+                ));
+            }
+        }
+        let targets = || krate_core::cleanup::apply::Targets {
+            engine: engine_dir
+                .as_deref()
+                .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                    library_dir: dir,
+                    backups_root: &backups,
+                }),
+            rekordbox: rekordbox_db.as_deref().map(|db| {
+                krate_core::cleanup::apply::RekordboxTarget {
+                    db_path: db,
+                    backups_root: &backups,
+                }
+            }),
+        };
         let mut last = std::time::Instant::now();
         let set = krate_core::cleanup::apply::apply(
             &fixes,
             &label,
             mode,
             &root,
-            engine,
+            targets(),
             |done, total| {
                 if done == total || last.elapsed().as_millis() >= 100 {
                     last = std::time::Instant::now();
@@ -671,13 +723,7 @@ pub async fn cleanup_apply(
             || stop.load(Ordering::SeqCst) != KEEP_GOING,
         )?;
         if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
-            let engine = engine_dir
-                .as_deref()
-                .map(|dir| krate_core::cleanup::apply::EngineTarget {
-                    library_dir: dir,
-                    backups_root: &backups,
-                });
-            krate_core::cleanup::apply::undo(&set, engine)?;
+            krate_core::cleanup::apply::undo(&set, targets())?;
             // Re-read it, now marked as undone.
             let undone = krate_core::cleanup::apply::list(&root)?
                 .into_iter()
@@ -728,13 +774,31 @@ pub async fn undo_change_set(
                 "Engine DJ is open. Close it so Krate can undo its changes too.".into(),
             ));
         }
-        let engine = engine_dir
-            .as_deref()
-            .map(|dir| krate_core::cleanup::apply::EngineTarget {
-                library_dir: dir,
-                backups_root: &backups,
-            });
-        Ok(krate_core::cleanup::apply::undo(&set, engine)?)
+        let rekordbox_db = set
+            .rekordbox
+            .as_ref()
+            .filter(|r| r.tracks_updated > 0)
+            .map(|r| r.library_dir.clone());
+        if rekordbox_db.is_some() && rbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Close it so Krate can undo its changes there too.".into(),
+            ));
+        }
+        let targets = krate_core::cleanup::apply::Targets {
+            engine: engine_dir
+                .as_deref()
+                .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                    library_dir: dir,
+                    backups_root: &backups,
+                }),
+            rekordbox: rekordbox_db.as_deref().map(|db| {
+                krate_core::cleanup::apply::RekordboxTarget {
+                    db_path: db,
+                    backups_root: &backups,
+                }
+            }),
+        };
+        Ok(krate_core::cleanup::apply::undo(&set, targets)?)
     })
     .await
 }

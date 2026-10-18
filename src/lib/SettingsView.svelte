@@ -27,6 +27,7 @@
     }
   }
   const setMode = (mode: FileBackupMode) => settings && save({ ...settings, file_backup_mode: mode });
+  const setWriteRekordbox = (on: boolean) => settings && save({ ...settings, write_rekordbox_db: on });
   function setTheme(theme: Theme) {
     if (!settings) return;
     applyTheme(theme);
@@ -83,6 +84,20 @@
         <span>
           <b>The entire file</b>
           <span class="desc">A complete copy of every file before it's changed. Uses as much space as the files themselves (often 10–70 MB each).</span>
+        </span>
+      </label>
+    </section>
+    <section>
+      <h3>Rekordbox</h3>
+      <label class="option">
+        <input type="checkbox" checked={settings.write_rekordbox_db} onchange={(e) => setWriteRekordbox(e.currentTarget.checked)} />
+        <span>
+          <b>Write Tidy's changes into Rekordbox's library</b>
+          <span class="desc">
+            Changes appear in Rekordbox straight away, without “Reload Tag”. Krate backs up Rekordbox's database first
+            (restore it from Backups at any time), and Rekordbox must be closed while applying. Turn this off to only
+            change the audio files and use Rekordbox's “Reload Tag” yourself.
+          </span>
         </span>
       </label>
       {#if saved}<p class="saved">Saved.</p>{/if}
