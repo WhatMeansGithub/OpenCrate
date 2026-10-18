@@ -344,7 +344,7 @@ pub async fn backup_changes(
 /// Restore a backup over the live library. A safety backup of the current
 /// state is taken first, so this can be undone.
 #[tauri::command]
-pub async fn restore_backup(app: AppHandle, dir: String) -> CmdResult<BackupInfo> {
+pub async fn restore_backup(app: AppHandle, dir: String) -> CmdResult<backup::Restored> {
     let root = backups_root(&app)?;
     blocking(move || {
         let info = backup::list(&root)?

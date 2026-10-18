@@ -210,7 +210,14 @@ export const syncApply = (
 
 export const listBackups = () => invoke<BackupInfo[]>("list_backups");
 
-export const restoreBackup = (dir: string) => invoke<BackupInfo>("restore_backup", { dir });
+export interface Restored {
+  /** The backup holding the state from just before the restore. */
+  safety: BackupInfo;
+  /** False if an existing backup already held that state (none written). */
+  safety_is_new: boolean;
+}
+
+export const restoreBackup = (dir: string) => invoke<Restored>("restore_backup", { dir });
 
 // ---- DJ apps ----
 

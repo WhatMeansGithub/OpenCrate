@@ -76,7 +76,7 @@
     const b = selected;
     if (!b) return;
     const ok = await ask(
-      `${appName(b)} will be put back exactly as it was on ${when(b)}. The changes listed are undone. The current state is backed up first, so this restore can be undone too.`,
+      `${appName(b)} will be put back exactly as it was on ${when(b)}. The changes listed are undone. The current state is kept in a backup first (an identical existing one is reused), so this restore can be undone too.`,
       { title: "Restore this backup?", kind: "warning", okLabel: "Restore" },
     );
     if (!ok) return;
@@ -84,8 +84,10 @@
     error = "";
     notice = "";
     try {
-      const safety = await restoreBackup(b.dir);
-      notice = `Restored ${appName(b)} to ${when(b)}. The previous state was saved as a new backup.`;
+      const { safety, safety_is_new } = await restoreBackup(b.dir);
+      notice = safety_is_new
+        ? `Restored ${appName(b)} to ${when(b)}. The previous state was saved as a new backup.`
+        : `Restored ${appName(b)} to ${when(b)}. The previous state was already in a backup (${when(safety)}), so no new one was made.`;
       await refresh();
       selectedDir = safety.dir;
       onrestored();
@@ -100,7 +102,7 @@
 <div class="manager">
   <aside>
     <h2>Backups</h2>
-    <p class="hint">Made before every sync. The last 20 per library are kept.</p>
+    <p class="hint">Made before every sync and restore - unless an identical backup already exists. The last 20 per library are kept.</p>
     {#if loading}
       <p class="muted">Loading…</p>
     {:else if backups.length === 0}

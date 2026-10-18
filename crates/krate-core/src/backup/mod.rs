@@ -151,6 +151,7 @@ pub fn attach_details(proof: &BackupProof, details: &impl Serialize) -> Result<(
 pub struct BackupProof {
     target: Target,
     dir: PathBuf,
+    reused: bool,
 }
 
 impl BackupProof {
@@ -159,6 +160,11 @@ impl BackupProof {
     }
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+    /// True if an existing backup already held exactly the current state,
+    /// so no new backup was written.
+    pub fn reused(&self) -> bool {
+        self.reused
     }
     /// Writers call this to make sure the proof is for the library they're
     /// about to change, not some other one.
@@ -172,9 +178,18 @@ impl BackupProof {
 }
 
 /// Back up `target` into `backups_root`, verify it, and return the proof.
-/// On any failure the partial backup folder is removed.
+/// If an intact existing backup already holds exactly the library's current
+/// files (same checksums), that backup is returned instead of writing a
+/// duplicate. On any failure the partial backup folder is removed.
 pub fn create(target: &Target, backups_root: &Path, reason: &str) -> Result<BackupProof> {
     let files = target.files()?;
+    if let Some(existing) = find_identical(target, &files, backups_root)? {
+        return Ok(BackupProof {
+            target: target.clone(),
+            dir: existing,
+            reused: true,
+        });
+    }
     let created_at = now_unix();
     let (y, mo, d, h, mi, s) = utc_from_unix(created_at);
     let target_dir = backups_root.join(target.id());
@@ -203,6 +218,7 @@ pub fn create(target: &Target, backups_root: &Path, reason: &str) -> Result<Back
             Ok(BackupProof {
                 target: target.clone(),
                 dir,
+                reused: false,
             })
         }
         Err(e) => {
@@ -246,6 +262,49 @@ fn copy_and_verify(target: &Target, files: &[PathBuf], dir: &Path) -> Result<Vec
         });
     }
     Ok(recorded)
+}
+
+/// The newest backup of `target` whose files exactly match the library's
+/// current `files`, after checking that backup's own files are intact.
+fn find_identical(
+    target: &Target,
+    files: &[PathBuf],
+    backups_root: &Path,
+) -> Result<Option<PathBuf>> {
+    let candidates: Vec<BackupInfo> = list(backups_root)?
+        .into_iter()
+        .filter(|b| &b.manifest.target == target && b.manifest.files.len() == files.len())
+        .collect();
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    let root = target.root();
+    let mut current = Vec::with_capacity(files.len());
+    for rel in files {
+        current.push((rel.clone(), hash_file(&root.join(rel))?));
+    }
+    current.sort();
+    for b in candidates {
+        let mut recorded: Vec<(PathBuf, String)> = b
+            .manifest
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.sha256.clone()))
+            .collect();
+        recorded.sort();
+        if recorded != current {
+            continue;
+        }
+        let intact = b
+            .manifest
+            .files
+            .iter()
+            .all(|f| hash_file(&b.dir.join(&f.path)).is_ok_and(|h| h == f.sha256));
+        if intact {
+            return Ok(Some(b.dir));
+        }
+    }
+    Ok(None)
 }
 
 /// Write via a temp file in the same folder, fsync, then rename, so a crash
@@ -349,11 +408,20 @@ pub fn prune(target: &Target, backups_root: &Path, keep: usize) -> Result<usize>
     Ok(removed)
 }
 
-/// Restore a backup over the live library. Takes a fresh backup of the
-/// current state first, so a restore can itself be undone; returns that
-/// backup. Every file is checked against the manifest before anything is
-/// overwritten.
-pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<BackupInfo> {
+/// Result of [`restore`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Restored {
+    /// The backup holding the state from just before the restore.
+    pub safety: BackupInfo,
+    /// False if an existing backup already held that state.
+    pub safety_is_new: bool,
+}
+
+/// Restore a backup over the live library. Makes sure the current state is
+/// backed up first (reusing an identical existing backup), so a restore can
+/// itself be undone. Every file is checked against the manifest before
+/// anything is overwritten.
+pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<Restored> {
     let target = &backup.manifest.target;
     for f in &backup.manifest.files {
         if hash_file(&backup.dir.join(&f.path))? != f.sha256 {
@@ -386,10 +454,16 @@ pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<BackupInfo> {
         }
     }
     let manifest_bytes = fs::read(safety.dir.join("manifest.json"))?;
-    Ok(BackupInfo {
-        manifest: serde_json::from_slice(&manifest_bytes)?,
-        dir: safety.dir,
-        details: None,
+    let details = fs::read(safety.dir.join("details.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    Ok(Restored {
+        safety_is_new: !safety.reused,
+        safety: BackupInfo {
+            manifest: serde_json::from_slice(&manifest_bytes)?,
+            dir: safety.dir,
+            details,
+        },
     })
 }
 
@@ -463,12 +537,39 @@ mod tests {
         assert_ne!(original, changed);
 
         let backup = list(&root).unwrap().pop().unwrap();
-        let safety = restore(&backup, &root).unwrap();
+        let restored = restore(&backup, &root).unwrap();
+        assert!(restored.safety_is_new);
         assert_eq!(fs::read(&db).unwrap(), original);
         assert_eq!(
-            fs::read(safety.dir.join("Database2/m.db")).unwrap(),
+            fs::read(restored.safety.dir.join("Database2/m.db")).unwrap(),
             changed
         );
+
+        // Undoing the restore: the current state equals the first backup,
+        // so it's reused instead of writing a third one.
+        let undo = restore(&restored.safety, &root).unwrap();
+        assert!(!undo.safety_is_new);
+        assert_eq!(undo.safety.dir, backup.dir);
+        assert_eq!(fs::read(&db).unwrap(), changed);
+        assert_eq!(list(&root).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn unchanged_library_reuses_existing_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = engine_library(tmp.path());
+        let root = tmp.path().join("backups");
+        let first = create(&target, &root, "a").unwrap();
+        let second = create(&target, &root, "b").unwrap();
+        assert!(!first.reused());
+        assert!(second.reused());
+        assert_eq!(first.dir(), second.dir());
+        assert_eq!(list(&root).unwrap().len(), 1);
+
+        // A damaged backup is never reused.
+        fs::write(first.dir().join("Database2/m.db"), "garbage").unwrap();
+        let third = create(&target, &root, "c").unwrap();
+        assert!(!third.reused());
     }
 
     #[test]
@@ -490,7 +591,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let target = engine_library(tmp.path());
         let root = tmp.path().join("backups");
-        for _ in 0..3 {
+        let db = tmp.path().join("Engine Library/Database2/m.db");
+        for i in 0..3 {
+            // Change the library each time so every backup is distinct.
+            Connection::open(&db)
+                .unwrap()
+                .execute("INSERT INTO t VALUES (?1)", [i])
+                .unwrap();
             create(&target, &root, "x").unwrap();
         }
         assert_eq!(prune(&target, &root, 1).unwrap(), 2);
