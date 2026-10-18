@@ -44,6 +44,33 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
     }
 }
 
+/// A cheap summary of a database library's files (name, size, modification
+/// time), to tell whether it changed since Krate imported it. `None` for
+/// XML exports, which are snapshots and aren't refreshed automatically.
+pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String> {
+    use crate::model::SourceKind;
+    let db = match kind {
+        SourceKind::RekordboxDb => path.to_path_buf(),
+        SourceKind::EngineDj => engine_dj::database_path(path),
+        SourceKind::RekordboxXml => return None,
+    };
+    let mut parts = Vec::new();
+    for suffix in ["", "-wal"] {
+        let mut file = db.clone().into_os_string();
+        file.push(suffix);
+        if let Ok(meta) = std::fs::metadata(&file) {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            parts.push(format!("{suffix}:{}:{modified}", meta.len()));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("|"))
+}
+
 /// A playlist tree with names and track counts only, for pickers in the UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlaylistOutline {

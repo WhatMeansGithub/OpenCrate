@@ -13,8 +13,10 @@
     sourceId: number | null;
     playlistId: number | null;
     search: string;
+    /** Bumped when the library was re-imported, to reload rows. */
+    revision: number;
   }
-  let { sourceId, playlistId, search }: Props = $props();
+  let { sourceId, playlistId, search, revision }: Props = $props();
 
   const ROW_HEIGHT = 28;
   const PAGE_SIZE = 200;
@@ -72,6 +74,7 @@
 
   // Re-run from scratch whenever the query inputs change.
   $effect(() => {
+    void revision;
     const q = baseQuery();
     generation += 1;
     loading.clear();

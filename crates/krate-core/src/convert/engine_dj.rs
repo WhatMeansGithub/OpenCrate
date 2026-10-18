@@ -561,7 +561,12 @@ fn plan_node(
                     (removed, kept != wanted_order)
                 }
             };
-            if matches!(list, ListRef::Existing(_)) && (added > 0 || removed > 0 || reordered) {
+            // Revived playlists are already reported as created.
+            let revived = matches!(list, ListRef::Existing(id) if lists.revived.contains(&id));
+            if matches!(list, ListRef::Existing(_))
+                && !revived
+                && (added > 0 || removed > 0 || reordered)
+            {
                 summary.playlists_changed.push(PlaylistChange {
                     path: path.join(" / "),
                     added,

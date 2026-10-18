@@ -132,6 +132,17 @@ pub struct Manifest {
 pub struct BackupInfo {
     pub dir: PathBuf,
     pub manifest: Manifest,
+    /// What the operation that followed this backup did (e.g. the sync's
+    /// summary), if it recorded it. See [`attach_details`].
+    pub details: Option<serde_json::Value>,
+}
+
+/// Record what the operation after a backup changed, for the backup manager.
+pub fn attach_details(proof: &BackupProof, details: &impl Serialize) -> Result<()> {
+    write_atomically(
+        &proof.dir.join("details.json"),
+        &serde_json::to_vec_pretty(details)?,
+    )
 }
 
 /// Evidence that a verified backup of `target` exists. Can only be created
@@ -309,9 +320,13 @@ pub fn list(backups_root: &Path) -> Result<Vec<BackupInfo>> {
             if let Ok(bytes) = fs::read(&manifest_path)
                 && let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes)
             {
+                let details = fs::read(backup.path().join("details.json"))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice(&b).ok());
                 out.push(BackupInfo {
                     dir: backup.path(),
                     manifest,
+                    details,
                 });
             }
         }
@@ -374,6 +389,7 @@ pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<BackupInfo> {
     Ok(BackupInfo {
         manifest: serde_json::from_slice(&manifest_bytes)?,
         dir: safety.dir,
+        details: None,
     })
 }
 

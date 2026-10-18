@@ -38,7 +38,13 @@ pub fn database_path(library_dir: &Path) -> PathBuf {
 
 /// Read an Engine Library folder.
 pub fn parse(library_dir: &Path) -> Result<ParsedLibrary> {
-    let db_path = database_path(library_dir);
+    parse_database(&database_path(library_dir), library_dir)
+}
+
+/// Read an Engine `m.db` at `db_path`, resolving its relative track paths
+/// against `library_dir` (they differ for backup copies).
+pub fn parse_database(db_path: &Path, library_dir: &Path) -> Result<ParsedLibrary> {
+    let db_path = db_path.to_path_buf();
     if !db_path.is_file() {
         return Err(Error::NotFound(db_path));
     }

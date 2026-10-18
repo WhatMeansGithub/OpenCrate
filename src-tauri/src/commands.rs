@@ -68,7 +68,7 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
             .unwrap_or_else(|| path.clone());
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
-        Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed)?)
+        Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed, None)?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
@@ -100,11 +100,20 @@ pub async fn import_engine_dj(app: AppHandle, path: Option<String>) -> CmdResult
                 CommandError("No Engine DJ library found on this computer".into())
             })?,
         };
+        // Fingerprint before parsing: if Engine writes in between, the next
+        // refresh sees a change and re-imports.
+        let fingerprint = parsers::fingerprint(SourceKind::EngineDj, &dir);
         let parsed = engine_dj::parse(&dir)?;
         let path = dir.to_string_lossy().into_owned();
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
-        Ok(lib.import(SourceKind::EngineDj, &path, "Engine DJ", &parsed)?)
+        Ok(lib.import(
+            SourceKind::EngineDj,
+            &path,
+            "Engine DJ",
+            &parsed,
+            fingerprint.as_deref(),
+        )?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
@@ -122,14 +131,60 @@ pub async fn import_rekordbox_db(app: AppHandle, path: Option<String>) -> CmdRes
                 CommandError("No Rekordbox library found on this computer".into())
             })?,
         };
+        let fingerprint = parsers::fingerprint(SourceKind::RekordboxDb, &location.db_path);
         let parsed = rekordbox_db::parse(&location)?;
         let path = location.db_path.to_string_lossy().into_owned();
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
-        Ok(lib.import(SourceKind::RekordboxDb, &path, "Rekordbox", &parsed)?)
+        Ok(lib.import(
+            SourceKind::RekordboxDb,
+            &path,
+            "Rekordbox",
+            &parsed,
+            fingerprint.as_deref(),
+        )?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// Re-import every database library (Rekordbox, Engine DJ) whose files
+/// changed since Krate last imported it. XML imports are left alone.
+/// Returns the libraries that were refreshed.
+#[tauri::command]
+pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let sources = locked(&state)?.sources()?;
+        let mut refreshed = Vec::new();
+        for source in sources {
+            let path = PathBuf::from(&source.path);
+            let Some(now) = parsers::fingerprint(source.kind, &path) else {
+                continue; // XML, or the library is gone (e.g. drive unplugged)
+            };
+            if source.fingerprint.as_deref() == Some(now.as_str()) {
+                continue;
+            }
+            // Parse without holding the lock, so browsing stays responsive.
+            let parsed = match source.kind {
+                SourceKind::RekordboxDb => {
+                    rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&path))?
+                }
+                SourceKind::EngineDj => engine_dj::parse(&path)?,
+                SourceKind::RekordboxXml => continue,
+            };
+            let mut lib = locked(&state)?;
+            refreshed.push(lib.import(
+                source.kind,
+                &source.path,
+                &source.name,
+                &parsed,
+                Some(&now),
+            )?);
+        }
+        Ok(refreshed)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -250,6 +305,8 @@ pub async fn sync_apply(
         };
         let proof = backup::create(&target, &root, "before sync")?;
         let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
+        // For the backup manager; losing this note mustn't fail the sync.
+        let _ = backup::attach_details(&proof, &summary);
         // Pruning is housekeeping; a failure here mustn't fail the sync.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
         Ok(SyncResult {
@@ -264,6 +321,24 @@ pub async fn sync_apply(
 pub async fn list_backups(app: AppHandle) -> CmdResult<Vec<BackupInfo>> {
     let root = backups_root(&app)?;
     blocking(move || Ok(backup::list(&root)?)).await
+}
+
+/// What restoring a backup would revert: changes from the backup to the
+/// library as it is now.
+#[tauri::command]
+pub async fn backup_changes(
+    app: AppHandle,
+    dir: String,
+) -> CmdResult<krate_core::diff::LibraryDiff> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let info = backup::list(&root)?
+            .into_iter()
+            .find(|b| b.dir.as_os_str() == dir.as_str())
+            .ok_or_else(|| CommandError("backup not found".into()))?;
+        Ok(krate_core::diff::since_backup(&info)?)
+    })
+    .await
 }
 
 /// Restore a backup over the live library. A safety backup of the current

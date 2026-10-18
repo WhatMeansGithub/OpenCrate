@@ -13,6 +13,7 @@ pub mod apps;
 pub mod audio;
 pub mod backup;
 pub mod convert;
+pub mod diff;
 pub mod error;
 pub mod library;
 pub mod model;

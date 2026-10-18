@@ -7,6 +7,7 @@
     importRekordboxDb,
     importRekordboxXml,
     listSources,
+    refreshSources,
     removeSource,
     type DetectedLibraries,
     type ImportSummary,
@@ -28,6 +29,29 @@
   let busy = $state("");
   let notice = $state("");
   let error = $state("");
+  // Bumped after libraries are re-imported so the track list reloads.
+  let revision = $state(0);
+  let refreshing = $state(false);
+
+  /** Re-import database libraries that changed (startup, after a sync or restore). */
+  async function refreshChanged() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const refreshed = await refreshSources();
+      if (refreshed.length > 0) {
+        // Playlist ids change on re-import; go back to the library view.
+        if (refreshed.some((r) => r.source.id === selectedSource)) selectedPlaylist = null;
+        await loadSources();
+        revision += 1;
+      }
+    } catch (e) {
+      error = `Couldn't update libraries: ${e}`;
+    } finally {
+      refreshing = false;
+    }
+  }
+
   // DJ libraries found in their default locations.
   let detected: DetectedLibraries = $state({ rekordbox_db: null, engine_dj: null });
 
@@ -38,7 +62,7 @@
     return () => clearTimeout(timer);
   });
 
-  async function refreshSources() {
+  async function loadSources() {
     sources = await listSources();
     // Always show one library: an unfiltered view would list every track
     // once per library it's in.
@@ -49,7 +73,10 @@
   }
 
   onMount(() => {
-    refreshSources().catch((e) => (error = String(e)));
+    loadSources()
+      .catch((e) => (error = String(e)))
+      // After the first screen is up, bring database imports up to date.
+      .then(() => refreshChanged());
     detectLibraries()
       .then((d) => (detected = d))
       .catch(() => {});
@@ -64,7 +91,7 @@
     try {
       const summary = await task();
       notice = `Imported ${summary.tracks.toLocaleString()} tracks and ${summary.playlists} playlists from ${summary.source.name}.`;
-      await refreshSources();
+      await loadSources();
       selectedSource = summary.source.id;
       selectedPlaylist = null;
     } catch (e) {
@@ -104,7 +131,7 @@
     if (!ok) return;
     try {
       await removeSource(source.id);
-      await refreshSources();
+      await loadSources();
     } catch (e) {
       error = String(e);
     }
@@ -129,6 +156,8 @@
     <div class="actions">
       {#if busy}
         <span class="busy">{busy}</span>
+      {:else if refreshing}
+        <span class="busy">Updating libraries…</span>
       {/if}
       {#if detected.rekordbox_db}
         <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
@@ -153,9 +182,9 @@
   {/if}
 
   {#if view === "sync"}
-    <div class="full"><SyncView onshowbackups={() => (view = "backups")} /></div>
+    <div class="full"><SyncView onshowbackups={() => (view = "backups")} onsynced={refreshChanged} /></div>
   {:else if view === "backups"}
-    <div class="full"><BackupsView /></div>
+    <div class="full"><BackupsView onrestored={refreshChanged} /></div>
   {:else}
   <div class="main">
     <Sidebar
@@ -186,7 +215,7 @@
           {#if busy}<p class="hint">{busy}</p>{/if}
         </div>
       {:else}
-        <TrackTable sourceId={selectedSource} playlistId={selectedPlaylist} {search} />
+        <TrackTable sourceId={selectedSource} playlistId={selectedPlaylist} {search} {revision} />
       {/if}
     </section>
   </div>

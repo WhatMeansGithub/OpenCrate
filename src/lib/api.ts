@@ -13,6 +13,7 @@ export interface Source {
   name: string;
   imported_at: number;
   track_count: number;
+  fingerprint: string | null;
 }
 
 export interface PlaylistRow {
@@ -173,7 +174,24 @@ export interface BackupInfo {
     krate_version: string;
     files: { path: string; size: number; sha256: string }[];
   };
+  /** What the operation after the backup did (a SyncSummary for syncs). */
+  details: SyncSummary | null;
 }
+
+export interface LibraryDiff {
+  tracks_added: string[];
+  tracks_removed: string[];
+  tracks_modified: { title: string; changes: string[] }[];
+  playlists_added: string[];
+  playlists_removed: string[];
+  playlists_changed: { path: string; added: string[]; removed: string[] }[];
+}
+
+/** What restoring a backup would revert (changes since the backup). */
+export const backupChanges = (dir: string) => invoke<LibraryDiff>("backup_changes", { dir });
+
+/** Re-import database libraries whose files changed; returns those refreshed. */
+export const refreshSources = () => invoke<ImportSummary[]>("refresh_sources");
 
 export const syncSourcePlaylists = (source: SourceSpec) =>
   invoke<PlaylistOutline[]>("sync_source_playlists", { source });

@@ -28,6 +28,7 @@ pub fn run() {
             commands::detect_libraries,
             commands::import_rekordbox_db,
             commands::import_engine_dj,
+            commands::refresh_sources,
             commands::list_sources,
             commands::remove_source,
             commands::list_playlists,
@@ -40,6 +41,7 @@ pub fn run() {
             commands::sync_apply,
             commands::list_backups,
             commands::restore_backup,
+            commands::backup_changes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");

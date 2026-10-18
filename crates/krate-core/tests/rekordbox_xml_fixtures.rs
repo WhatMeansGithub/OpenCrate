@@ -34,6 +34,7 @@ fn real_exports_parse_and_import() {
                 &path.to_string_lossy(),
                 "fixture",
                 &parsed,
+                None,
             )
             .unwrap();
         let page = lib

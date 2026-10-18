@@ -25,8 +25,10 @@
 
   interface Props {
     onshowbackups: () => void;
+    /** Called after a successful sync, so imported libraries can refresh. */
+    onsynced: () => void;
   }
-  let { onshowbackups }: Props = $props();
+  let { onshowbackups, onsynced }: Props = $props();
 
   // ---- Choices ----
   let apps: AppInfo[] = $state([]);
@@ -143,6 +145,7 @@
     try {
       result = await syncApply(source, toPath, options, preview);
       preview = null;
+      onsynced();
     } catch (e) {
       error = String(e);
     } finally {

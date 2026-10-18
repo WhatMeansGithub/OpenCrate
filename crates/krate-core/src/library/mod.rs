@@ -25,6 +25,8 @@ pub struct Source {
     /// Unix seconds.
     pub imported_at: i64,
     pub track_count: i64,
+    /// State of the source files at import time; `None` for XML imports.
+    pub fingerprint: Option<String>,
 }
 
 /// One row of the track table: the columns the UI lists, not the full
@@ -165,7 +167,9 @@ impl Library {
     }
 
     /// Store a parsed library as a source. Importing the same `kind` +
-    /// `path` again replaces the previous import of it.
+    /// `path` again replaces the previous import's contents but keeps its
+    /// id, so the UI's selection survives a refresh. `fingerprint` records
+    /// the state of the source files (see `parsers::fingerprint`).
     ///
     /// All-or-nothing: everything happens in one transaction, which is
     /// rolled back if any step fails (including on early return via `?`,
@@ -176,18 +180,36 @@ impl Library {
         path: &str,
         name: &str,
         parsed: &ParsedLibrary,
+        fingerprint: Option<&str>,
     ) -> Result<ImportSummary> {
         let tx = self.conn.transaction()?;
-        // ON DELETE CASCADE removes the old tracks, playlists etc.
-        tx.execute(
-            "DELETE FROM sources WHERE kind = ?1 AND path = ?2",
-            params![kind.as_str(), path],
-        )?;
-        tx.execute(
-            "INSERT INTO sources (kind, path, name, imported_at) VALUES (?1, ?2, ?3, unixepoch())",
-            params![kind.as_str(), path, name],
-        )?;
-        let source_id = tx.last_insert_rowid();
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM sources WHERE kind = ?1 AND path = ?2",
+                params![kind.as_str(), path],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let source_id = match existing {
+            Some(id) => {
+                // ON DELETE CASCADE removes cues, loops, grids and entries.
+                tx.execute("DELETE FROM tracks WHERE source_id = ?1", [id])?;
+                tx.execute("DELETE FROM playlists WHERE source_id = ?1", [id])?;
+                tx.execute(
+                    "UPDATE sources SET name = ?1, imported_at = unixepoch(), fingerprint = ?2 WHERE id = ?3",
+                    params![name, fingerprint, id],
+                )?;
+                id
+            }
+            None => {
+                tx.execute(
+                    "INSERT INTO sources (kind, path, name, imported_at, fingerprint)
+                     VALUES (?1, ?2, ?3, unixepoch(), ?4)",
+                    params![kind.as_str(), path, name, fingerprint],
+                )?;
+                tx.last_insert_rowid()
+            }
+        };
 
         // Krate ids of the inserted tracks, by index in `parsed.tracks`.
         let mut track_ids = Vec::with_capacity(parsed.tracks.len());
@@ -418,7 +440,7 @@ impl Library {
     }
 }
 
-const SOURCE_SELECT: &str = "SELECT s.id, s.kind, s.path, s.name, s.imported_at,
+const SOURCE_SELECT: &str = "SELECT s.id, s.kind, s.path, s.name, s.imported_at, s.fingerprint,
     (SELECT COUNT(*) FROM tracks t WHERE t.source_id = s.id) FROM sources s";
 
 fn source_from_row(r: &rusqlite::Row) -> rusqlite::Result<Source> {
@@ -435,7 +457,8 @@ fn source_from_row(r: &rusqlite::Row) -> rusqlite::Result<Source> {
         path: r.get(2)?,
         name: r.get(3)?,
         imported_at: r.get(4)?,
-        track_count: r.get(5)?,
+        fingerprint: r.get(5)?,
+        track_count: r.get(6)?,
     })
 }
 
@@ -529,7 +552,7 @@ mod tests {
         let mut lib = Library::open_in_memory().unwrap();
         let parsed = rekordbox_xml::parse_str(XML).unwrap();
         let s = lib
-            .import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed)
+            .import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed, None)
             .unwrap();
         (lib, s.source.id)
     }
@@ -563,11 +586,28 @@ mod tests {
     fn reimport_replaces_instead_of_duplicating() {
         let (mut lib, _) = lib_with_sample();
         let parsed = rekordbox_xml::parse_str(XML).unwrap();
-        lib.import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed)
+        lib.import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed, None)
             .unwrap();
         let sources = lib.sources().unwrap();
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].track_count, 3);
+    }
+
+    #[test]
+    fn reimport_keeps_source_id_and_stores_fingerprint() {
+        let (mut lib, sid) = lib_with_sample();
+        let parsed = rekordbox_xml::parse_str(XML).unwrap();
+        let again = lib
+            .import(
+                SourceKind::RekordboxXml,
+                "/x.xml",
+                "x.xml",
+                &parsed,
+                Some("fp"),
+            )
+            .unwrap();
+        assert_eq!(again.source.id, sid);
+        assert_eq!(again.source.fingerprint.as_deref(), Some("fp"));
     }
 
     #[test]

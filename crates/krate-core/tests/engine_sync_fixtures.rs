@@ -231,6 +231,25 @@ fn merge_sync_into_engine_copy() {
     );
     check_engine_invariants(&db);
 
+    // The backup manager's view: restoring would revert exactly this sync.
+    let info = backup::list(&backups)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.dir == proof.dir())
+        .unwrap();
+    let since = krate_core::diff::since_backup(&info).unwrap();
+    eprintln!(
+        "since backup: +{} tracks, -{}, {} modified, +{} playlists, {} changed",
+        since.tracks_added.len(),
+        since.tracks_removed.len(),
+        since.tracks_modified.len(),
+        since.playlists_added.len(),
+        since.playlists_changed.len()
+    );
+    assert_eq!(since.tracks_added.len(), summary.tracks_added.len());
+    assert!(since.tracks_removed.is_empty());
+    assert_eq!(since.playlists_added.len(), summary.playlists_created.len());
+
     // Idempotent: syncing again changes nothing.
     let again = writer::plan(&source, &lib, &options).unwrap();
     assert!(again.is_empty(), "second sync not empty: {again:#?}");
