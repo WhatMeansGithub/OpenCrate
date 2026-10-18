@@ -22,6 +22,18 @@
   let notice = $state("");
 
   const selected = $derived(backups.find((b) => b.dir === selectedDir) ?? null);
+  /** True if no tracks or playlists differ. */
+  function isEmptyDiff(d: LibraryDiff): boolean {
+    return [
+      d.tracks_added,
+      d.tracks_removed,
+      d.tracks_modified,
+      d.playlists_added,
+      d.playlists_removed,
+      d.playlists_changed,
+    ].every((list) => list.length === 0);
+  }
+  const noContentChanges = $derived(changes !== null && isEmptyDiff(changes));
 
   async function refresh() {
     try {
@@ -35,13 +47,16 @@
   }
   onMount(refresh);
 
-  // Compare the selected backup with the current library.
+  // Compare the selected backup with the current library (not needed when
+  // it's byte-for-byte the current state).
   let request = 0;
   $effect(() => {
     const dir = selectedDir;
+    const current = selected?.is_current ?? false;
     changes = null;
     changesError = "";
-    if (!dir) return;
+    loadingChanges = false;
+    if (!dir || current) return;
     const mine = ++request;
     loadingChanges = true;
     backupChanges(dir)
@@ -112,7 +127,10 @@
       {#each backups as b (b.dir)}
         <li>
           <button class:on={b.dir === selectedDir} onclick={() => (selectedDir = b.dir)}>
-            <span class="top"><span class="app">{appName(b)}</span><span class="date">{when(b)}</span></span>
+            <span class="top">
+              <span class="app">{appName(b)}{#if b.is_current}<span class="badge">Current</span>{/if}</span>
+              <span class="date">{when(b)}</span>
+            </span>
             <span class="line">{syncLine(b) || b.manifest.reason}</span>
           </button>
         </li>
@@ -135,10 +153,19 @@
             <dt>Stored in</dt><dd class="path" title={selected.dir}>{selected.dir}</dd>
           </dl>
         </div>
-        <button class="danger" onclick={restore} disabled={busy || !changes || changes === null}>
-          {busy ? "Restoring…" : "Restore this backup"}
-        </button>
+        {#if !selected.is_current}
+          <button class="danger" onclick={restore} disabled={busy || changes === null}>
+            {busy ? "Restoring…" : "Restore this backup"}
+          </button>
+        {/if}
       </header>
+
+      {#if selected.is_current}
+        <div class="banner current">
+          <strong>This is your current {appName(selected)} library.</strong>
+          The backup is identical to the library as it is now, so there's nothing to restore.
+        </div>
+      {/if}
 
       {#if selected.details}
         {@const d = selected.details}
@@ -149,15 +176,23 @@
         </p>
       {/if}
 
+      {#if !selected.is_current}
       <h3>Restoring would undo these changes</h3>
       <p class="hint">Everything that changed in {appName(selected)} since this backup, by Krate or anything else.</p>
-      {#if loadingChanges}
+      {/if}
+      {#if selected.is_current}
+        <!-- Nothing to compare. -->
+      {:else if loadingChanges}
         <p class="muted">Comparing the backup with the current library…</p>
       {:else if changesError}
         <p class="banner error">{changesError}</p>
       {:else if changes}
-        {#if Object.values(changes).every((v) => v.length === 0)}
-          <p class="muted">Nothing has changed since this backup; restoring would make no difference.</p>
+        {#if noContentChanges}
+          <div class="banner info">
+            <strong>Tracks, playlists, cues and beatgrids are unchanged since this backup.</strong>
+            Other data differs (for example play history or {appName(selected)}'s internal databases); restoring would
+            only put that back.
+          </div>
         {:else}
           <ul class="stats">
             <li><b>{changes.tracks_added.length}</b> tracks added</li>
@@ -322,6 +357,33 @@
   }
   .ok {
     background: #1d3324;
+  }
+  .banner.current,
+  .banner.info {
+    margin: 14px 0 4px;
+    line-height: 1.5;
+  }
+  .banner.current {
+    background: #173a26;
+    border: 1px solid #2f7a4d;
+    color: #c8f2d8;
+  }
+  .banner.info {
+    background: #3a3117;
+    border: 1px solid #7a6530;
+    color: #f5e6b8;
+  }
+  .badge {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 9px;
+    background: #2f7a4d;
+    color: #e7fff0;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    vertical-align: 1px;
   }
   .danger {
     flex: none;

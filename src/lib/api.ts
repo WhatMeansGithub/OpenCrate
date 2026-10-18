@@ -176,6 +176,8 @@ export interface BackupInfo {
   };
   /** What the operation after the backup did (a SyncSummary for syncs). */
   details: SyncSummary | null;
+  /** Byte-for-byte identical to the library's current state (list only). */
+  is_current?: boolean;
 }
 
 export interface LibraryDiff {

@@ -272,6 +272,44 @@ fn copy_and_verify(target: &Target, files: &[PathBuf], dir: &Path) -> Result<Vec
     Ok(recorded)
 }
 
+/// A library's state files with their checksums, sorted by path.
+pub type State = Vec<(PathBuf, String)>;
+
+/// Checksums of a library's current state files, for comparing with backups.
+pub fn current_state(target: &Target) -> Result<State> {
+    let root = target.root();
+    let mut state = Vec::new();
+    for rel in target.files()? {
+        let hash = hash_file(&root.join(&rel))?;
+        state.push((rel, hash));
+    }
+    state.sort();
+    Ok(state)
+}
+
+/// True if `backup` holds exactly `state` (from [`current_state`]).
+pub fn holds_state(backup: &BackupInfo, state: &[(PathBuf, String)]) -> bool {
+    state_files(backup) == state
+}
+
+/// A backup's state files with checksums, sorted. Older backups recorded
+/// empty side files; they aren't state (see `Target::files`), so they're
+/// left out.
+fn state_files(b: &BackupInfo) -> Vec<(PathBuf, String)> {
+    let mut v: Vec<(PathBuf, String)> = b
+        .manifest
+        .files
+        .iter()
+        .filter(|f| {
+            let name = f.path.to_string_lossy();
+            f.size > 0 || !(name.ends_with("-wal") || name.ends_with("-journal"))
+        })
+        .map(|f| (f.path.clone(), f.sha256.clone()))
+        .collect();
+    v.sort();
+    v
+}
+
 /// The newest backup of `target` whose files exactly match the library's
 /// current `files`, after checking that backup's own files are intact.
 fn find_identical(
@@ -279,22 +317,6 @@ fn find_identical(
     files: &[PathBuf],
     backups_root: &Path,
 ) -> Result<Option<PathBuf>> {
-    // Older backups recorded empty side files; they aren't state (see
-    // `Target::files`), so leave them out of the comparison.
-    let state_files = |b: &BackupInfo| -> Vec<(PathBuf, String)> {
-        let mut v: Vec<(PathBuf, String)> = b
-            .manifest
-            .files
-            .iter()
-            .filter(|f| {
-                let name = f.path.to_string_lossy();
-                f.size > 0 || !(name.ends_with("-wal") || name.ends_with("-journal"))
-            })
-            .map(|f| (f.path.clone(), f.sha256.clone()))
-            .collect();
-        v.sort();
-        v
-    };
     let candidates: Vec<BackupInfo> = list(backups_root)?
         .into_iter()
         .filter(|b| &b.manifest.target == target && state_files(b).len() == files.len())
@@ -440,6 +462,11 @@ pub struct Restored {
 /// anything is overwritten.
 pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<Restored> {
     let target = &backup.manifest.target;
+    if holds_state(backup, &current_state(target)?) {
+        return Err(Error::Unsupported(
+            "this backup is identical to the current library; there's nothing to restore".into(),
+        ));
+    }
     for f in &backup.manifest.files {
         if hash_file(&backup.dir.join(&f.path))? != f.sha256 {
             return Err(Error::BackupVerification(format!(
@@ -601,11 +628,30 @@ mod tests {
         let target = engine_library(tmp.path());
         let root = tmp.path().join("backups");
         let proof = create(&target, &root, "x").unwrap();
+        // Change the library so the backup isn't the current state.
+        Connection::open(tmp.path().join("Engine Library/Database2/m.db"))
+            .unwrap()
+            .execute("INSERT INTO t VALUES (2)", [])
+            .unwrap();
         fs::write(proof.dir().join("Database2/m.db"), "garbage").unwrap();
         let backup = list(&root).unwrap().pop().unwrap();
         assert!(matches!(
             restore(&backup, &root),
             Err(Error::BackupVerification(_))
+        ));
+    }
+
+    #[test]
+    fn restoring_the_current_state_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = engine_library(tmp.path());
+        let root = tmp.path().join("backups");
+        create(&target, &root, "x").unwrap();
+        let backup = list(&root).unwrap().pop().unwrap();
+        assert!(holds_state(&backup, &current_state(&target).unwrap()));
+        assert!(matches!(
+            restore(&backup, &root),
+            Err(Error::Unsupported(_))
         ));
     }
 

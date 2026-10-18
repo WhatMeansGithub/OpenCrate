@@ -317,10 +317,39 @@ pub async fn sync_apply(
     .await
 }
 
+#[derive(Debug, Serialize)]
+pub struct BackupEntry {
+    #[serde(flatten)]
+    pub info: BackupInfo,
+    /// The backup is byte-for-byte the library's current state.
+    pub is_current: bool,
+}
+
 #[tauri::command]
-pub async fn list_backups(app: AppHandle) -> CmdResult<Vec<BackupInfo>> {
+pub async fn list_backups(app: AppHandle) -> CmdResult<Vec<BackupEntry>> {
     let root = backups_root(&app)?;
-    blocking(move || Ok(backup::list(&root)?)).await
+    blocking(move || {
+        let backups = backup::list(&root)?;
+        // Hash each library's current files once, not once per backup.
+        let mut states: Vec<(Target, Option<backup::State>)> = Vec::new();
+        let mut out = Vec::with_capacity(backups.len());
+        for info in backups {
+            let target = info.manifest.target.clone();
+            let state = match states.iter().find(|(t, _)| *t == target) {
+                Some((_, s)) => s.clone(),
+                None => {
+                    // A library that's gone (e.g. unplugged drive) matches nothing.
+                    let s = backup::current_state(&target).ok();
+                    states.push((target, s.clone()));
+                    s
+                }
+            };
+            let is_current = state.is_some_and(|s| backup::holds_state(&info, &s));
+            out.push(BackupEntry { info, is_current });
+        }
+        Ok(out)
+    })
+    .await
 }
 
 /// What restoring a backup would revert: changes from the backup to the
