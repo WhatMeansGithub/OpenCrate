@@ -23,7 +23,11 @@ open-source; GPL-3.0 (required by `rbox`) is acceptable.
 6. Audio file conversion via bundled FFmpeg, updating library paths afterwards
 
 Additions agreed after scaffolding: scheduled backups with restore, Engine DJ
-USB drives as sync targets, and (later) Rekordbox USB export via `rbox`.
+USB drives as sync targets, (later) Rekordbox USB export via `rbox`, and
+**library sanitization**: find and fix tracks/playlists that break imports on
+other gear (e.g. a Denon player's direct Rekordbox USB import dies silently at
+one track on an HFS+ stick) - bad characters, Unicode normalisation, path
+lengths, missing/corrupt files, oversized artwork, unsupported formats.
 
 ## Sync design (agreed)
 
