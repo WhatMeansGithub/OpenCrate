@@ -5,9 +5,13 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use krate_core::backup::{self, BackupInfo, Target};
+use krate_core::convert::{self, SyncOptions, SyncSummary};
 use krate_core::library::{ImportSummary, Library, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
-use krate_core::parsers::{engine_dj, rekordbox_db, rekordbox_xml};
+use krate_core::parsers::{
+    self, PlaylistOutline, SourceSpec, engine_dj, rekordbox_db, rekordbox_xml,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -147,4 +151,132 @@ pub fn list_playlists(state: State<'_, AppState>, source_id: i64) -> CmdResult<V
 #[tauri::command]
 pub fn query_tracks(state: State<'_, AppState>, query: TrackQuery) -> CmdResult<TrackPage> {
     Ok(locked(&state)?.query_tracks(&query)?)
+}
+
+// ---------------------------------------------------------------------------
+// Sync and backups
+// ---------------------------------------------------------------------------
+
+/// How many backups to keep per library; older ones are pruned after a sync.
+const BACKUPS_TO_KEEP: usize = 20;
+
+fn backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join("backups"))
+        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+}
+
+fn engine_target(path: Option<String>) -> CmdResult<PathBuf> {
+    match path {
+        Some(p) => Ok(PathBuf::from(p)),
+        None => engine_dj::detect()
+            .ok_or_else(|| CommandError("No Engine DJ library found on this computer".into())),
+    }
+}
+
+/// Runs blocking work off the main thread (see `import_rekordbox_xml`).
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| CommandError(format!("background task failed: {e}")))?
+}
+
+/// The source library's playlists, for choosing what to sync.
+#[tauri::command]
+pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<PlaylistOutline>> {
+    blocking(move || Ok(parsers::outline(&parsers::load(&source)?.playlists))).await
+}
+
+#[tauri::command]
+pub fn engine_running() -> bool {
+    convert::engine_dj::is_engine_running()
+}
+
+/// What a sync would change. Reads both libraries; writes nothing.
+#[tauri::command]
+pub async fn sync_preview(
+    source: SourceSpec,
+    target: Option<String>,
+    options: SyncOptions,
+) -> CmdResult<SyncSummary> {
+    blocking(move || {
+        let parsed = parsers::load(&source)?;
+        let dir = engine_target(target)?;
+        Ok(convert::engine_dj::plan(&parsed, &dir, &options)?)
+    })
+    .await
+}
+
+#[derive(Debug, Serialize)]
+pub struct SyncResult {
+    pub summary: SyncSummary,
+    pub backup_dir: String,
+}
+
+/// Back up the target, then apply the sync the user previewed as
+/// `expected`. Fails without writing if anything changed since.
+#[tauri::command]
+pub async fn sync_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    target: Option<String>,
+    options: SyncOptions,
+    expected: SyncSummary,
+) -> CmdResult<SyncResult> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let parsed = parsers::load(&source)?;
+        let dir = engine_target(target)?;
+        let target = Target::EngineDj {
+            library_dir: dir.clone(),
+        };
+        let proof = backup::create(&target, &root, "before sync")?;
+        let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
+        // Pruning is housekeeping; a failure here mustn't fail the sync.
+        let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+        Ok(SyncResult {
+            summary,
+            backup_dir: proof.dir().to_string_lossy().into_owned(),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_backups(app: AppHandle) -> CmdResult<Vec<BackupInfo>> {
+    let root = backups_root(&app)?;
+    blocking(move || Ok(backup::list(&root)?)).await
+}
+
+/// Restore a backup over the live library. A safety backup of the current
+/// state is taken first, so this can be undone.
+#[tauri::command]
+pub async fn restore_backup(app: AppHandle, dir: String) -> CmdResult<BackupInfo> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let info = backup::list(&root)?
+            .into_iter()
+            .find(|b| b.dir.as_os_str() == dir.as_str())
+            .ok_or_else(|| CommandError("backup not found".into()))?;
+        let running = match &info.manifest.target {
+            Target::EngineDj { .. } => {
+                convert::engine_dj::is_engine_running().then_some("Engine DJ")
+            }
+            Target::RekordboxDb { .. } => rbox_running().then_some("Rekordbox"),
+        };
+        if let Some(app_name) = running {
+            return Err(CommandError(format!(
+                "{app_name} is running; close it before restoring"
+            )));
+        }
+        Ok(backup::restore(&info, &root)?)
+    })
+    .await
+}
+
+fn rbox_running() -> bool {
+    krate_core::parsers::rekordbox_db::is_rekordbox_running()
 }

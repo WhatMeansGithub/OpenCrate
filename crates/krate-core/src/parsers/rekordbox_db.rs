@@ -22,6 +22,11 @@ use rbox::{MasterDb, RekordboxOptions};
 use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
 use crate::{Error, Result};
 
+/// True if Rekordbox is running on this computer.
+pub fn is_rekordbox_running() -> bool {
+    rbox::is_rekordbox_running()
+}
+
 /// Where Rekordbox keeps its library on this computer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Location {

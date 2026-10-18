@@ -52,7 +52,7 @@ pub struct SyncOptions {
 }
 
 /// What a sync will do (or did), for the preview and the result screen.
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SyncSummary {
     pub tracks_added: Vec<String>,
     pub tracks_updated: Vec<TrackChange>,
@@ -74,7 +74,7 @@ impl SyncSummary {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackChange {
     pub title: String,
     pub cues_added: usize,
@@ -82,7 +82,7 @@ pub struct TrackChange {
     pub beatgrid: GridChange,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GridChange {
     Unchanged,
@@ -90,14 +90,14 @@ pub enum GridChange {
     Replaced,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaylistChange {
     pub path: String,
     pub added: usize,
     pub removed: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Skipped {
     pub title: String,
     pub reason: String,

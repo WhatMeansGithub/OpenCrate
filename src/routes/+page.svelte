@@ -12,8 +12,13 @@
     type ImportSummary,
     type Source,
   } from "$lib/api";
+  import BackupsView from "$lib/BackupsView.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
+  import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
+
+  type View = "library" | "sync" | "backups";
+  let view: View = $state("library");
 
   let sources: Source[] = $state([]);
   let selectedSource: number | null = $state(null);
@@ -109,6 +114,12 @@
 <div class="app">
   <header>
     <h1>Krate</h1>
+    <nav class="tabs">
+      <button class:on={view === "library"} onclick={() => (view = "library")}>Library</button>
+      <button class:on={view === "sync"} onclick={() => (view = "sync")}>Sync</button>
+      <button class:on={view === "backups"} onclick={() => (view = "backups")}>Backups</button>
+    </nav>
+    {#if view === "library"}
     <input
       class="search"
       type="search"
@@ -131,6 +142,7 @@
       {/if}
       {@render otherImports("Other…")}
     </div>
+    {/if}
   </header>
 
   {#if error || notice}
@@ -140,6 +152,11 @@
     </div>
   {/if}
 
+  {#if view === "sync"}
+    <div class="full"><SyncView {detected} onshowbackups={() => (view = "backups")} /></div>
+  {:else if view === "backups"}
+    <div class="full"><BackupsView /></div>
+  {:else}
   <div class="main">
     <Sidebar
       {sources}
@@ -173,6 +190,7 @@
       {/if}
     </section>
   </div>
+  {/if}
 </div>
 
 {#snippet otherImports(label: string)}
@@ -218,6 +236,32 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
+  }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+  }
+  .tabs button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .tabs button.on {
+    background: var(--accent-bg);
+    color: var(--text);
+  }
+  .full {
+    flex: 1;
+    min-height: 0;
   }
   h1 {
     font-size: 16px;

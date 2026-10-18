@@ -32,6 +32,12 @@ pub fn run() {
             commands::remove_source,
             commands::list_playlists,
             commands::query_tracks,
+            commands::sync_source_playlists,
+            commands::engine_running,
+            commands::sync_preview,
+            commands::sync_apply,
+            commands::list_backups,
+            commands::restore_backup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");

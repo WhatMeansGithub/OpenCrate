@@ -110,3 +110,86 @@ export const listPlaylists = (sourceId: number) =>
 
 export const queryTracks = (query: TrackQuery) =>
   invoke<TrackPage>("query_tracks", { query });
+
+// ---- Sync and backups ----
+
+export type SourceSpec =
+  | { kind: "rekordbox_db"; path: string | null }
+  | { kind: "rekordbox_xml"; path: string }
+  | { kind: "engine_dj"; path: string | null };
+
+export interface PlaylistOutline {
+  name: string;
+  is_folder: boolean;
+  track_count: number;
+  children: PlaylistOutline[];
+}
+
+export type SyncMode = "merge" | "rewrite";
+export type CueSelection = "hot_only" | "memory_only" | "both";
+
+export interface SyncOptions {
+  mode: SyncMode;
+  cues: CueSelection;
+  keep_duplicate_cues: boolean;
+  overwrite_performance: boolean;
+  lock_beatgrids: boolean;
+  /** Playlist paths (folders then name); empty = whole library. */
+  playlists: string[][];
+}
+
+export interface TrackChange {
+  title: string;
+  cues_added: number;
+  loops_added: number;
+  beatgrid: "unchanged" | "added" | "replaced";
+}
+
+export interface SyncSummary {
+  tracks_added: string[];
+  tracks_updated: TrackChange[];
+  playlists_created: string[];
+  playlists_changed: { path: string; added: number; removed: number }[];
+  playlists_removed: string[];
+  skipped: { title: string; reason: string }[];
+  mp3_offsets_estimated: number;
+}
+
+export interface SyncResult {
+  summary: SyncSummary;
+  backup_dir: string;
+}
+
+export type BackupTarget =
+  | { kind: "engine_dj"; library_dir: string }
+  | { kind: "rekordbox_db"; db_path: string };
+
+export interface BackupInfo {
+  dir: string;
+  manifest: {
+    target: BackupTarget;
+    created_at: number;
+    reason: string;
+    krate_version: string;
+    files: { path: string; size: number; sha256: string }[];
+  };
+}
+
+export const syncSourcePlaylists = (source: SourceSpec) =>
+  invoke<PlaylistOutline[]>("sync_source_playlists", { source });
+
+export const engineRunning = () => invoke<boolean>("engine_running");
+
+export const syncPreview = (source: SourceSpec, target: string | null, options: SyncOptions) =>
+  invoke<SyncSummary>("sync_preview", { source, target, options });
+
+export const syncApply = (
+  source: SourceSpec,
+  target: string | null,
+  options: SyncOptions,
+  expected: SyncSummary,
+) => invoke<SyncResult>("sync_apply", { source, target, options, expected });
+
+export const listBackups = () => invoke<BackupInfo[]>("list_backups");
+
+export const restoreBackup = (dir: string) => invoke<BackupInfo>("restore_backup", { dir });
