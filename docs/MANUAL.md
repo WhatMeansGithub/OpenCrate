@@ -46,7 +46,9 @@ These builds aren't signed yet, so the first launch needs one extra step:
 - **macOS:** open the `.dmg` and drag **Krate** into **Applications**. If
   macOS says Krate can't be opened, go to **System Settings → Privacy &
   Security**, scroll down and click **Open Anyway**. (Or right-click Krate
-  in Applications → **Open**.)
+  in Applications → **Open**.) If macOS instead says Krate "is damaged",
+  open **Terminal** and run `xattr -cr /Applications/Krate.app`, then open
+  Krate again.
 - **Windows:** run the installer. If SmartScreen warns about an unknown
   app, click **More info → Run anyway**.
 
