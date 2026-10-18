@@ -83,21 +83,75 @@ pub struct TrackFix {
     pub changes: Vec<FieldChange>,
 }
 
-/// Run one Smart Fix over a library and return the tracks it would change.
+/// Run one fix over a library and return the tracks it would change.
 pub fn scan(fix: &Fix, library: &ParsedLibrary) -> Vec<TrackFix> {
+    scan_all(std::slice::from_ref(fix), library)
+}
+
+/// Run several fixes over a library. They're applied one after another to
+/// each track (in a fixed order that makes sense, e.g. repair garbage
+/// before fixing casing), and each change shows the original value and the
+/// final result.
+pub fn scan_all(fixes: &[Fix], library: &ParsedLibrary) -> Vec<TrackFix> {
+    let mut ordered: Vec<&Fix> = fixes.iter().collect();
+    ordered.sort_by_key(|f| order(f));
     let mut out = Vec::new();
-    for (_, track) in &library.tracks {
-        let changes = fix_track(fix, track);
+    for (_, original) in &library.tracks {
+        let mut working = original.clone();
+        for fix in &ordered {
+            for change in fix_track(fix, &working) {
+                set_field(&mut working, change.field, change.after);
+            }
+        }
+        let changes: Vec<FieldChange> = Field::ALL
+            .iter()
+            .filter(|f| f.get(original) != f.get(&working))
+            .map(|&field| FieldChange {
+                field,
+                before: field.get(original).to_string(),
+                after: field.get(&working).to_string(),
+            })
+            .collect();
         if !changes.is_empty() {
             out.push(TrackFix {
-                location: track.location.clone(),
-                display: display(track),
+                location: original.location.clone(),
+                display: display(original),
                 changes,
             });
         }
     }
     out.sort_by_key(|f| f.display.to_lowercase());
     out
+}
+
+/// Position of a fix in the combined run: repair text first, then remove
+/// junk, then restructure, then cosmetics.
+fn order(fix: &Fix) -> u8 {
+    match fix {
+        Fix::RemoveGarbage => 0,
+        Fix::FixEncoded => 1,
+        Fix::RemovePromo => 2,
+        Fix::RemoveUrls => 3,
+        Fix::ReplaceWithSpace { .. } => 4,
+        Fix::RemoveNumberPrefix => 5,
+        Fix::ExtractArtist => 6,
+        Fix::AddMixParentheses => 7,
+        Fix::ExtractRemixer => 8,
+        Fix::FixCasing => 9,
+        Fix::TidySpacing => 10,
+    }
+}
+
+fn set_field(t: &mut Track, field: Field, value: String) {
+    match field {
+        Field::Title => t.title = value,
+        Field::Artist => t.artist = value,
+        Field::Album => t.album = value,
+        Field::Genre => t.genre = value,
+        Field::Label => t.label = value,
+        Field::Remixer => t.remixer = value,
+        Field::Comment => t.comment = value,
+    }
 }
 
 fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
@@ -263,17 +317,60 @@ mod tests {
             fixes[0].changes,
             vec![
                 FieldChange {
-                    field: Field::Artist,
-                    before: "".into(),
-                    after: "Caniche".into()
-                },
-                FieldChange {
                     field: Field::Title,
                     before: "Caniche - Moaning Slow".into(),
                     after: "Moaning Slow".into()
                 },
+                FieldChange {
+                    field: Field::Artist,
+                    before: "".into(),
+                    after: "Caniche".into()
+                },
             ]
         );
+    }
+
+    #[test]
+    fn combined_fixes_chain_in_a_sensible_order() {
+        // Garbage repair must run before casing, and number removal before
+        // artist extraction.
+        let l = lib(&[
+            ("", "01 - CANICHE - MOANING SLOW", ""),
+            ("", "cafÃ© del mar", ""),
+        ]);
+        let fixes = scan_all(
+            &[
+                Fix::FixCasing,
+                Fix::ExtractArtist,
+                Fix::RemoveGarbage,
+                Fix::RemoveNumberPrefix,
+            ],
+            &l,
+        );
+        let by_title: std::collections::HashMap<&str, &TrackFix> = fixes
+            .iter()
+            .map(|f| {
+                (
+                    f.changes
+                        .iter()
+                        .find(|c| c.field == Field::Title)
+                        .unwrap()
+                        .before
+                        .as_str(),
+                    f,
+                )
+            })
+            .collect();
+        let a = by_title["01 - CANICHE - MOANING SLOW"];
+        assert_eq!(
+            a.changes
+                .iter()
+                .map(|c| (c.field, c.after.as_str()))
+                .collect::<Vec<_>>(),
+            [(Field::Title, "Moaning Slow"), (Field::Artist, "Caniche")]
+        );
+        let b = by_title["cafÃ© del mar"];
+        assert_eq!(b.changes[0].after, "Café del Mar");
     }
 
     #[test]

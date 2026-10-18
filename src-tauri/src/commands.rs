@@ -428,16 +428,17 @@ fn load_cached(app: &AppHandle, source: &SourceSpec) -> CmdResult<Arc<ParsedLibr
     Ok(lib)
 }
 
-/// Tracks a Smart Fix would change, with the proposed changes. Read-only.
+/// Tracks the given fixes would change (applied in combination), with the
+/// proposed changes. Read-only.
 #[tauri::command]
 pub async fn cleanup_scan(
     app: AppHandle,
     source: SourceSpec,
-    fix: Fix,
+    fixes: Vec<Fix>,
 ) -> CmdResult<Vec<TrackFix>> {
     blocking(move || {
         let lib = load_cached(&app, &source)?;
-        Ok(cleanup::scan(&fix, &lib))
+        Ok(cleanup::scan_all(&fixes, &lib))
     })
     .await
 }

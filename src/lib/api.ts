@@ -288,7 +288,9 @@ export interface HealthReport {
   counts: Record<string, number>;
 }
 
-export const cleanupScan = (source: SourceSpec, fix: Fix) => invoke<TrackFix[]>("cleanup_scan", { source, fix });
+/** Changes the given fixes would make, applied in combination. */
+export const cleanupScan = (source: SourceSpec, fixes: Fix[]) =>
+  invoke<TrackFix[]>("cleanup_scan", { source, fixes });
 
 export const cleanupValues = (source: SourceSpec, field: Field) =>
   invoke<ValueCount[]>("cleanup_values", { source, field });

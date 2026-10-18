@@ -145,7 +145,7 @@
     <nav class="tabs">
       <button class:on={view === "library"} onclick={() => (view = "library")}>Library</button>
       <button class:on={view === "sync"} onclick={() => (view = "sync")}>Sync</button>
-      <button class:on={view === "cleanup"} onclick={() => (view = "cleanup")}>Cleanup</button>
+      <button class:on={view === "cleanup"} onclick={() => (view = "cleanup")}>Tidy</button>
       <button class:on={view === "backups"} onclick={() => (view = "backups")}>Backups</button>
     </nav>
     {#if view === "library"}

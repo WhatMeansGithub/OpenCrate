@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Health: run the file-level checks, then browse issues by type.
+  // Files: check every audio file (read-only), then browse issues by type.
   import { onDestroy } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { healthCheck, type HealthReport, type Severity, type SourceSpec } from "$lib/api";
@@ -78,7 +78,7 @@
 
 <div class="health">
   <div class="top">
-    <button class="primary" onclick={run} disabled={running}>{report ? "Check again" : "Check library health"}</button>
+    <button class="primary" onclick={run} disabled={running}>{report ? "Check again" : "Check all files"}</button>
     {#if running}
       <span class="muted">Checking {progress.done.toLocaleString()} / {progress.total.toLocaleString()} files…</span>
     {:else if report}

@@ -62,7 +62,8 @@ pub fn is_single_case(s: &str) -> bool {
 pub fn title_case(s: &str) -> String {
     const SMALL: &[&str] = &[
         "a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "or", "the", "to", "vs",
-        "vs.", "x", "feat.", "ft.", "feat", "ft", "with", "de", "la", "le", "von", "van",
+        "vs.", "x", "feat.", "ft.", "feat", "ft", "with", "de", "del", "da", "di", "du", "des",
+        "la", "le", "y", "et", "und", "von", "van",
     ];
     const KEEP_UPPER: &[&str] = &[
         "dj", "mc", "uk", "us", "usa", "ep", "lp", "vip", "ii", "iii", "iv", "vi", "vii", "viii",
