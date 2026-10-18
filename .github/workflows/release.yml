@@ -1,15 +1,16 @@
 # Builds Krate for macOS (Apple Silicon + Intel .dmg) and Windows (.exe
 # installer).
 #
-# - Pushing a tag like `v0.2.0-alpha` builds all three and publishes them as
-#   a release in the PUBLIC downloads repo (no source code there), so
-#   friends can download without access to this private repo.
+# - Pushing a tag like `v0.2.0-alpha` creates a hidden draft release in the
+#   PUBLIC downloads repo (no source code there), builds all three
+#   installers into it, and only when every build succeeded copies
+#   docs/MANUAL.md to that repo's README and makes the release public.
 # - "Run workflow" on the Actions tab makes a test build: the installers are
 #   attached to the run as artifacts, nothing is published.
 #
-# Setup (once): create the public repo below with at least one commit, and
-# add a fine-grained token with "Contents: read and write" on that repo as
-# the secret RELEASES_TOKEN in this repo.
+# Setup (once): the public repo below must exist with at least one commit,
+# and this repo needs the secret RELEASES_TOKEN: a fine-grained token with
+# "Contents: read and write" on that repo.
 
 name: Release
 
@@ -19,11 +20,58 @@ on:
   workflow_dispatch:
 
 env:
-  RELEASES_OWNER: WhatMeansGithub
-  RELEASES_REPO: krate-releases
+  RELEASES_REPO: WhatMeansGithub/krate-releases
 
 jobs:
+  create-release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installer file names use the app version, so the tag must match it:
+      # app version 0.2.0 → tag v0.2.0 or v0.2.0-alpha.
+      - name: Check the tag matches the app version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          case "$TAG" in
+            "v$version"|"v$version"-*) echo "tag $TAG matches version $version" ;;
+            *) echo "::error::Tag $TAG doesn't match the app version $version in src-tauri/tauri.conf.json. Bump the version (tauri.conf.json, Cargo.toml, package.json) first."; exit 1 ;;
+          esac
+
+      - id: create
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'NOTES'
+          **Download:** `Krate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer), `Krate_…_x64.dmg` for Intel Macs, `Krate_…_x64-setup.exe` for Windows.
+
+          These builds aren't signed yet, so the first launch needs one extra step:
+          - **macOS:** open the .dmg and drag Krate to Applications. If macOS says it can't be opened, go to System Settings → Privacy & Security and click **Open Anyway** (or right-click Krate → Open).
+          - **Windows:** if SmartScreen warns, click **More info → Run anyway**.
+
+          What Krate does and how to use it: see the [user manual](https://github.com/WhatMeansGithub/krate-releases#readme).
+
+          Krate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
+          NOTES
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" --repo "$RELEASES_REPO" --draft $prerelease \
+            --title "Krate $TAG" --notes-file notes.md --target main
+          # Drafts can't be looked up by tag, so find its id in the list.
+          id=$(gh api "repos/$RELEASES_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          test -n "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: create-release
+    # Also run when create-release was skipped (manual test builds).
+    if: ${{ !cancelled() && needs.create-release.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -69,27 +117,14 @@ jobs:
       - run: npm ci
 
       - uses: tauri-apps/tauri-action@v0
-        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         with:
           args: ${{ matrix.args }}
-          # Only tag pushes publish; manual runs just build.
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: Krate ${{ github.ref_name }}
-          owner: ${{ env.RELEASES_OWNER }}
-          repo: ${{ env.RELEASES_REPO }}
-          releaseCommitish: main
-          releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          releaseBody: |
-            **Download:** `Krate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer), `Krate_…_x64.dmg` for Intel Macs, `Krate_…_x64-setup.exe` for Windows.
-
-            These builds aren't signed yet, so the first launch needs one extra step:
-            - **macOS:** open the .dmg and drag Krate to Applications. If macOS says it can't be opened, go to System Settings → Privacy & Security and click **Open Anyway** (or right-click Krate → Open).
-            - **Windows:** if SmartScreen warns, click **More info → Run anyway**.
-
-            Krate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
+          # Upload into the draft release (tag runs only); empty = just build.
+          releaseId: ${{ needs.create-release.outputs.id }}
+          owner: WhatMeansGithub
+          repo: krate-releases
 
       - if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v7
@@ -99,3 +134,35 @@ jobs:
             target/**/bundle/dmg/*.dmg
             target/**/bundle/nsis/*.exe
           if-no-files-found: error
+
+  publish:
+    # Only when every build succeeded; otherwise the draft stays hidden.
+    needs: [create-release, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: krate
+
+      - name: Put the user manual on the downloads page
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          path: releases
+
+      - run: |
+          cp krate/docs/MANUAL.md releases/README.md
+          cd releases
+          git add README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "Krate release"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -m "Update user manual for ${{ github.ref_name }}"
+          git push
+
+      - name: Make the release public
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: gh api -X PATCH "repos/$RELEASES_REPO/releases/${{ needs.create-release.outputs.id }}" -F draft=false
