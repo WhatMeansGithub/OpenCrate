@@ -10,6 +10,8 @@
 //!
 //! Layout: `<backups root>/<target id>/<YYYYMMDD-HHMMSS>/{files..., manifest.json}`
 
+pub mod files;
+
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
