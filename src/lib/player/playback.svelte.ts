@@ -13,17 +13,27 @@ import {
   deckSetVolume,
   decksState,
   type BeatMarker,
-  type DeckLoaded,
+  type PlaybackTrack,
   type PlayerLayout,
   type WaveformStyle,
 } from "$lib/api";
 
-export const DETAIL_PER_SECOND = 150;
+import { DETAIL_PER_SECOND, type WaveData } from "./render";
+
+export { DETAIL_PER_SECOND };
+
+/** Per deck: the heavy drawing data, kept out of reactive state (see
+ * render.ts). `DeckView.version` changes whenever this does. */
+export const waveData: (WaveData | null)[] = [null, null];
 
 export interface DeckView {
   loading: boolean;
   error: string;
-  loaded: DeckLoaded | null;
+  loaded: { track: PlaybackTrack; duration_ms: number } | null;
+  /** Bumped on every load, so views know `waveData` changed. */
+  version: number;
+  /** Seconds visible on each side of the playhead. */
+  zoom: number;
   playing: boolean;
   /** Last position reported by the engine, and when (performance.now()). */
   positionMs: number;
@@ -44,6 +54,8 @@ function emptyDeck(): DeckView {
     loading: false,
     error: "",
     loaded: null,
+    version: 0,
+    zoom: 4,
     playing: false,
     positionMs: 0,
     polledAt: 0,
@@ -106,9 +118,11 @@ function stopPolling() {
 
 /** Where the sound starts (CDJ/Rekordbox "auto cue"): the first moment the
  * level rises above roughly -36 dB of the track's peak. */
-export function autoCueMs(detail: number[]): number {
+export function autoCueMs(detail: ArrayLike<number>): number {
   const threshold = 4; // of 255
-  const i = detail.findIndex((v) => v >= threshold);
+  let i = 0;
+  while (i < detail.length && detail[i] < threshold) i++;
+  if (i === detail.length) i = 0;
   return i <= 0 ? 0 : ((i - 1) / DETAIL_PER_SECOND) * 1000;
 }
 
@@ -138,7 +152,16 @@ export async function load(deck: number, trackId: number) {
   try {
     const loaded = await deckLoad(deck, trackId);
     const firstMemory = loaded.track.cues.find((c) => c.slot === null);
-    d.loaded = loaded;
+    waveData[deck] = {
+      durationMs: loaded.duration_ms,
+      detail: Uint8Array.from(loaded.detail),
+      bands: [Uint8Array.from(loaded.bands[0]), Uint8Array.from(loaded.bands[1]), Uint8Array.from(loaded.bands[2])],
+      cues: loaded.track.cues,
+      loops: loaded.track.loops,
+      beatgrid: loaded.track.beatgrid,
+    };
+    d.loaded = { track: loaded.track, duration_ms: loaded.duration_ms };
+    d.version += 1;
     d.playing = false;
     d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
     d.positionMs = d.cueMs;

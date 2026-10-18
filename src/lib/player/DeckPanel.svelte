@@ -1,0 +1,283 @@
+<script lang="ts">
+  // A deck's controls: track info, the whole-track overview (click to jump)
+  // and transport: CUE, play, hot cues, volume.
+  import { onDestroy, onMount } from "svelte";
+  import type { Rgb } from "$lib/api";
+  import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, togglePlay, view, waveData } from "./playback.svelte";
+  import { OverviewRenderer, prepareCanvas } from "./render";
+
+  interface Props {
+    deck: number;
+    /** Show "Load selected" (two-deck mode). */
+    loadButton?: boolean;
+    /** Leave out the hot cue pads (simple player). */
+    compact?: boolean;
+  }
+  let { deck, loadButton = false, compact = false }: Props = $props();
+  const d = $derived(decks[deck]);
+  const track = $derived(d.loaded?.track ?? null);
+  const hotCues = $derived(Array.from({ length: 8 }, (_, slot) => track?.cues.find((c) => c.slot === slot) ?? null));
+  const css = (c: Rgb | null) => (c ? `rgb(${c.r},${c.g},${c.b})` : "#3ddc84");
+  const letter = (slot: number) => String.fromCharCode(65 + slot);
+
+  function fmt(ms: number) {
+    const s = Math.max(0, ms / 1000);
+    return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+  }
+
+  // Overview and time display update outside Svelte's rendering, and only
+  // when they changed.
+  let overview: HTMLCanvasElement | undefined = $state();
+  let elapsed: HTMLSpanElement | undefined = $state();
+  let remaining: HTMLSpanElement | undefined = $state();
+  let renderer: OverviewRenderer | null = null;
+  let rendererVersion = -1;
+  let lastKey = "";
+  let lastTime = "";
+  let frame = 0;
+  function draw() {
+    frame = requestAnimationFrame(draw);
+    const pos = livePosition(d);
+    const duration = d.loaded?.duration_ms ?? 0;
+    const time = `${fmt(pos)}|-${fmt(duration - pos)}`;
+    if (time !== lastTime && elapsed && remaining) {
+      lastTime = time;
+      elapsed.textContent = fmt(pos);
+      remaining.textContent = `-${fmt(duration - pos)}`;
+    }
+    if (!overview) return;
+    if (d.version !== rendererVersion) {
+      const data = waveData[deck];
+      renderer = data ? new OverviewRenderer(data) : null;
+      rendererVersion = d.version;
+      lastKey = "";
+    }
+    // The playhead moves about one pixel per second; redraw only then.
+    const px = duration ? Math.round((pos / duration) * overview.clientWidth) : 0;
+    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${document.documentElement.dataset.theme}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    const { ctx, w, h, ratio } = prepareCanvas(overview);
+    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle);
+  }
+  onMount(() => (frame = requestAnimationFrame(draw)));
+  onDestroy(() => cancelAnimationFrame(frame));
+
+  function clickOverview(e: MouseEvent) {
+    if (!d.loaded || !overview) return;
+    const rect = overview.getBoundingClientRect();
+    seek(deck, ((e.clientX - rect.left) / rect.width) * d.loaded.duration_ms);
+  }
+</script>
+
+<div class="panel" class:compact>
+  <div class="info">
+    <span class="letter">{letter(deck)}</span>
+    <div class="title">
+      {#if d.loading}
+        <span class="muted">Loading…</span>
+      {:else if d.error}
+        <span class="err" title={d.error}>{d.error}</span>
+      {:else if track}
+        <b title={track.location}>{track.title}</b>
+        <span class="muted">{track.artist}</span>
+      {:else}
+        <span class="muted">Double-click a track to load it</span>
+      {/if}
+    </div>
+    {#if track}
+      <span class="stat" title="Tempo"><b>{track.bpm ? track.bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span></span>
+      {#if track.musical_key}<span class="stat" title="Key">{track.musical_key}</span>{/if}
+    {/if}
+    <span class="time" title="Elapsed / remaining">
+      <span bind:this={elapsed}>0:00.0</span>
+      <span class="muted" bind:this={remaining}>-0:00.0</span>
+    </span>
+    {#if loadButton}
+      <button
+        class="load"
+        disabled={view.selectedTrackId === null || d.playing}
+        onclick={() => view.selectedTrackId !== null && load(deck, view.selectedTrackId)}
+        title={d.playing ? "Stop this deck to load another track" : "Load the track selected in the list into this deck"}
+      >
+        Load selected
+      </button>
+    {/if}
+  </div>
+
+  <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>
+
+  <div class="controls">
+    <button
+      class="cue"
+      onpointerdown={() => cueDown(deck)}
+      onpointerup={() => cueUp(deck)}
+      onpointerleave={() => cueUp(deck)}
+      disabled={!d.loaded}
+      title="CUE: while playing, back to the cue point. At the cue point, hold to play."
+    >
+      CUE
+    </button>
+    <button class="play" class:on={d.playing} onclick={() => togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
+      {d.playing ? "❚❚" : "▶"}
+    </button>
+    {#if !compact}
+      <div class="pads" role="group" aria-label="Hot cues">
+        {#each hotCues as hc, slot (slot)}
+          <button
+            class="pad"
+            disabled={!hc}
+            style={hc ? `--pad: ${css(hc.color)}` : ""}
+            onclick={() => hc && hotCue(deck, hc.position_ms)}
+            title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)})` : `Hot cue ${letter(slot)}: not set`}
+          >
+            {letter(slot)}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    <label class="vol" title="Deck volume">
+      <span class="muted">Volume</span>
+      <input type="range" min="0" max="1" step="0.01" value={d.volume} oninput={(e) => setVolume(deck, +e.currentTarget.value)} />
+      <span class="pct">{Math.round(d.volume * 100)}%</span>
+    </label>
+  </div>
+</div>
+
+<style>
+  .panel {
+    display: grid;
+    grid-template-rows: auto 24px auto;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    height: 22px;
+  }
+  .letter {
+    flex: none;
+    background: var(--accent);
+    color: var(--accent-text);
+    border-radius: 4px;
+    padding: 0 6px;
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .title b {
+    margin-right: 6px;
+  }
+  .stat,
+  .time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .time {
+    display: flex;
+    gap: 6px;
+    min-width: 118px;
+    justify-content: flex-end;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .err {
+    color: var(--danger);
+  }
+  .overview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  button {
+    font: inherit;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .cue,
+  .play {
+    width: 50px;
+    height: 32px;
+    font-weight: 700;
+    flex: none;
+  }
+  .cue {
+    color: #ffb454;
+    border-color: #ffb454;
+  }
+  .play {
+    color: var(--ok);
+    border-color: var(--ok);
+    font-size: 14px;
+  }
+  .play.on {
+    background: var(--ok-bg);
+  }
+  .pads {
+    display: flex;
+    gap: 3px;
+    margin-left: 6px;
+    min-width: 0;
+  }
+  .pad {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+    font-weight: 700;
+    flex: none;
+  }
+  .pad:not(:disabled) {
+    background: var(--pad);
+    color: #000;
+    border-color: transparent;
+  }
+  .vol {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    font-size: 12px;
+  }
+  .vol input {
+    width: 90px;
+  }
+  .pct {
+    width: 34px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .load {
+    flex: none;
+    font-size: 12px;
+    padding: 2px 10px;
+    background: none;
+  }
+</style>

@@ -1,9 +1,11 @@
 <script lang="ts">
-  // The player area at the bottom of the window: one compact deck, one
-  // full deck, or two full decks. The choice is saved in Settings.
+  // The player area at the bottom of the window. Simple: one compact deck.
+  // 1 deck: waveform + controls. 2 decks: both waveforms stacked full-width
+  // (like Rekordbox), the two decks' controls side by side below.
   import { onMount } from "svelte";
   import { getSettings, setSettings, type PlayerLayout } from "$lib/api";
-  import Deck from "./Deck.svelte";
+  import DeckPanel from "./DeckPanel.svelte";
+  import DeckWave from "./DeckWave.svelte";
   import { view } from "./playback.svelte";
 
   onMount(() => {
@@ -24,38 +26,57 @@
   const layouts: [PlayerLayout, string, string][] = [
     ["simple", "Simple", "A compact player: play, cue and the track overview"],
     ["single", "1 deck", "One deck with the full waveform, hot cues and scratching"],
-    ["double", "2 decks", "Two decks for mixing"],
+    ["double", "2 decks", "Two decks with their waveforms stacked, for mixing"],
   ];
 </script>
 
-<div class="player">
-  <div class="bar">
+<section class="player" aria-label="Player">
+  <header>
+    <span class="name">Player</span>
     <div class="segmented" role="group" aria-label="Player layout">
       {#each layouts as [id, name, hint] (id)}
         <button class:on={view.layout === id} onclick={() => setLayout(id)} title={hint}>{name}</button>
       {/each}
     </div>
-  </div>
+  </header>
+
   {#if view.layout === "simple"}
-    <Deck deck={0} variant="simple" />
+    <DeckPanel deck={0} compact />
   {:else if view.layout === "single"}
-    <Deck deck={0} />
+    <div class="waves one"><DeckWave deck={0} /></div>
+    <DeckPanel deck={0} />
   {:else}
-    <Deck deck={0} loadButton half />
-    <Deck deck={1} loadButton half />
+    <div class="waves two">
+      <DeckWave deck={0} />
+      <DeckWave deck={1} />
+    </div>
+    <div class="panels">
+      <DeckPanel deck={0} loadButton />
+      <DeckPanel deck={1} loadButton />
+    </div>
   {/if}
-</div>
+</section>
 
 <style>
   .player {
     flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 12px 10px;
     border-top: 1px solid var(--border);
     background: var(--panel);
   }
-  .bar {
+  header {
     display: flex;
-    justify-content: flex-end;
-    padding: 4px 12px 0;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .name {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
   }
   .segmented {
     display: flex;
@@ -71,12 +92,31 @@
     color: var(--muted);
     font: inherit;
     font-size: 11px;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 4px;
     cursor: pointer;
   }
   .segmented button.on {
     background: var(--accent-bg);
     color: var(--text);
+  }
+  .waves {
+    display: grid;
+    gap: 3px;
+  }
+  .waves.one {
+    height: 96px;
+  }
+  .waves.two {
+    grid-template-rows: 72px 72px;
+  }
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .panels > :global(:last-child) {
+    border-left: 1px solid var(--border);
+    padding-left: 20px;
   }
 </style>

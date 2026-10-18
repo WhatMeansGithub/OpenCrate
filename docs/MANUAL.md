@@ -124,17 +124,20 @@ window. Playback keeps going while you switch tabs.
 Choose the player at the top right of the player area:
 
 - **Simple:** one compact player with play, cue and the track overview.
-- **1 deck:** the full deck with the big waveform, hot cues and scratching.
-- **2 decks:** two full decks. Double-click loads into deck A, or into
-  deck B while A is playing; **Load selected** loads the track selected in
-  the list into that deck.
+- **1 deck:** the big waveform with the deck's controls below.
+- **2 decks:** both decks' waveforms stacked on top of each other (A above
+  B, like Rekordbox), with the two decks' controls side by side below.
+  Double-click loads into deck A, or into deck B while A is playing;
+  **Load selected** loads the track selected in the list into that deck.
 
 On a deck:
 
 - **Waveform:** scrolls past the white playhead in the middle. Bar lines
   are bright, beats are short ticks. Hot cues show as coloured flags with
   their letter, memory cues as red triangles at the bottom, saved loops as
-  shaded areas, the cue point as an orange triangle. **+ / −** zoom.
+  shaded areas, the cue point as an orange triangle. The zoom control in
+  its top right corner shows how many seconds are on screen; **+** zooms
+  in, **−** zooms out.
 - **Scratching:** hold the waveform and drag. The track follows your hand
   like a record, forwards and backwards; let go and it plays on (if it was
   playing). A click without dragging jumps to that spot.
@@ -147,7 +150,7 @@ On a deck:
   nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
 - **A–H:** hot cues: jump there and play.
-- **Vol:** deck volume.
+- **Volume:** the deck's volume, in percent.
 
 Cue points and beatgrids come from the library the track belongs to, and
 line up with the audio for both Rekordbox and Engine DJ libraries.
