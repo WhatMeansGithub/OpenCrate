@@ -173,6 +173,25 @@ cargo fmt --all            # Rust formatting
 
 **Git**
 - Small, focused commits with imperative messages ("Add Rekordbox XML parser").
+- One branch per piece of work off `main`, merged back (`--no-ff`) when it
+  works; milestones get a tag.
+
+**User manual**
+- `docs/MANUAL.md` is the user manual, written for DJs trying Krate (not
+  developers). Every change that adds, removes or changes something a user
+  sees must update it in the same branch. Describe only what's actually
+  implemented; planned features go under "Not in Krate yet".
+
+**Releases**
+- `.github/workflows/release.yml`: a `v*` tag builds macOS (.dmg, Apple
+  Silicon + Intel) and Windows (NSIS .exe) installers into a draft release
+  in the public `WhatMeansGithub/krate-releases` repo; when all builds pass
+  it copies `docs/MANUAL.md` to that repo's README and publishes. "Run
+  workflow" makes test builds (artifacts only).
+- To release: bump the version in `src-tauri/tauri.conf.json`, `Cargo.toml`
+  (workspace) and `package.json` (numeric, e.g. `0.2.0`), merge to `main`,
+  then tag `v0.2.0` or `v0.2.0-alpha`. The workflow refuses a tag that
+  doesn't match the version.
 
 ## Open decisions
 
