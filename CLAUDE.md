@@ -173,8 +173,12 @@ cargo fmt --all            # Rust formatting
 
 **Git**
 - Small, focused commits with imperative messages ("Add Rekordbox XML parser").
-- One branch per piece of work off `main`, merged back (`--no-ff`) when it
-  works; milestones get a tag.
+- **`main` only changes when the developer explicitly approves it.** Every
+  feature or fix gets its own branch off `main` (e.g. `metadata-lookup`),
+  pushed to GitHub. Never merge into `main`, push to `main` or tag a
+  release without an explicit go; ask when the work is ready. Merge with
+  `--no-ff`. Test builds of a branch: Actions → Release → Run workflow,
+  pick the branch.
 
 **User manual**
 - `docs/MANUAL.md` is the user manual, written for DJs trying Krate (not
