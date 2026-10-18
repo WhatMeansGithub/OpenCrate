@@ -64,12 +64,23 @@ jobs:
 
           Krate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
           NOTES
-          prerelease=""
-          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" --repo "$RELEASES_REPO" --draft $prerelease \
-            --title "Krate $TAG" --notes-file notes.md --target main
-          # Drafts can't be looked up by tag, so find its id in the list.
-          id=$(gh api "repos/$RELEASES_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The secret RELEASES_TOKEN is missing in this repo (Settings → Secrets and variables → Actions)."; exit 1
+          fi
+          if ! can_push=$(gh api "repos/$RELEASES_REPO" --jq .permissions.push 2>err.txt); then
+            echo "::error::RELEASES_TOKEN can't access $RELEASES_REPO: $(cat err.txt). Give the token access to that repository."; exit 1
+          fi
+          if [ "$can_push" != "true" ]; then
+            echo "::error::RELEASES_TOKEN can read but not write $RELEASES_REPO. Give it 'Contents: Read and write'."; exit 1
+          fi
+          prerelease=false
+          case "$TAG" in *-*) prerelease=true ;; esac
+          # Reuse a draft left by an earlier attempt for the same tag.
+          id=$(gh api "repos/$RELEASES_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n1)
+          if [ -z "$id" ] && ! id=$(gh api "repos/$RELEASES_REPO/releases" -f tag_name="$TAG" -f target_commitish=main \
+              -f name="Krate $TAG" -F body=@notes.md -F draft=true -F prerelease=$prerelease --jq .id 2>err.txt); then
+            echo "::error::Couldn't create the release in $RELEASES_REPO: $(cat err.txt)"; exit 1
+          fi
           test -n "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
