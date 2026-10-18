@@ -177,13 +177,13 @@
     font-size: 12px;
   }
   .before {
-    color: #ff9b9b;
+    color: var(--before);
     text-decoration: line-through;
-    text-decoration-color: rgba(255, 155, 155, 0.5);
+    text-decoration-color: var(--before-line);
     word-break: break-word;
   }
   .after {
-    color: #8fe3a9;
+    color: var(--ok);
     word-break: break-word;
   }
   .arrow {

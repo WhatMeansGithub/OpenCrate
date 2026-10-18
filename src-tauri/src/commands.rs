@@ -3,6 +3,7 @@
 //! the result into something serialisable.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use krate_core::backup::{self, BackupInfo, Target};
@@ -26,7 +27,14 @@ pub struct AppState {
     /// The most recently parsed DJ library, so cleanup screens don't
     /// re-read it for every action. Keyed by source and file fingerprint.
     pub parsed: Mutex<Option<(SourceSpec, String, Arc<ParsedLibrary>)>>,
+    /// Set while a Tidy apply runs: 0 = keep going, 1 = stop, 2 = stop and
+    /// undo. Atomics can be shared between threads without a lock.
+    pub apply_stop: Arc<AtomicU8>,
 }
+
+const KEEP_GOING: u8 = 0;
+const STOP: u8 = 1;
+const STOP_AND_UNDO: u8 = 2;
 
 /// Errors as the frontend sees them: a plain message. Tauri requires a
 /// command's error type to be `Serialize`.
@@ -468,6 +476,35 @@ pub async fn export_pending_playlist(
     .await
 }
 
+/// Write the changes waiting for "Reload Tag" straight into Rekordbox's
+/// database (after a backup).
+#[tauri::command]
+pub async fn push_pending_to_rekordbox(
+    app: AppHandle,
+    source: SourceSpec,
+) -> CmdResult<krate_core::cleanup::apply::EngineOutcome> {
+    let backups = backups_root(&app)?;
+    let root = tag_backups_root(&app)?;
+    blocking(move || {
+        let db = rekordbox_for(&source)
+            .ok_or_else(|| CommandError("no Rekordbox library found on this computer".into()))?;
+        if rbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Close it so Krate can write the changes into it.".into(),
+            ));
+        }
+        let (_, pending) = load_for_tidy(&app, &source)?;
+        let target = krate_core::cleanup::apply::RekordboxTarget {
+            db_path: &db,
+            backups_root: &backups,
+        };
+        Ok(krate_core::cleanup::apply::push_pending_to_rekordbox(
+            &root, &pending, &target,
+        )?)
+    })
+    .await
+}
+
 /// Tracks the given fixes would change (applied in combination), with the
 /// proposed changes. Read-only.
 #[tauri::command]
@@ -545,9 +582,20 @@ pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<Healt
 pub struct Settings {
     /// How audio files are backed up before Krate changes their tags.
     pub file_backup_mode: krate_core::backup::files::Mode,
+    /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
+    pub theme: String,
+    /// Write Tidy's changes straight into Rekordbox's database (with a
+    /// backup), instead of leaving them for Rekordbox's "Reload Tag".
+    pub write_rekordbox_db: bool,
+    /// Keep Engine DJ's library in step with Tidy's changes.
+    pub write_engine_db: bool,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
+const THEME: &str = "theme";
+const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
+const WRITE_ENGINE_DB: &str = "write_engine_db";
+const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
@@ -556,8 +604,18 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         Some("full") => krate_core::backup::files::Mode::Full,
         _ => krate_core::backup::files::Mode::Tags,
     };
+    let theme = lib
+        .setting(THEME)?
+        .filter(|t| THEMES.contains(&t.as_str()))
+        .unwrap_or_else(|| "dark".to_string());
+    // On unless turned off.
+    let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
+    let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
     Ok(Settings {
         file_backup_mode: mode,
+        theme,
+        write_rekordbox_db,
+        write_engine_db,
     })
 }
 
@@ -567,7 +625,15 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
     };
-    Ok(locked(&state)?.set_setting(FILE_BACKUP_MODE, value)?)
+    if !THEMES.contains(&settings.theme.as_str()) {
+        return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
+    }
+    let mut lib = locked(&state)?;
+    lib.set_setting(FILE_BACKUP_MODE, value)?;
+    let flag = |on: bool| if on { "1" } else { "0" };
+    lib.set_setting(WRITE_REKORDBOX_DB, flag(settings.write_rekordbox_db))?;
+    lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
+    Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 
 fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
@@ -586,8 +652,18 @@ fn engine_for(source: &SourceSpec) -> Option<PathBuf> {
     }
 }
 
+/// The Rekordbox database to write tag changes into: the one being tidied
+/// if it's a Rekordbox library, else this computer's default one.
+fn rekordbox_for(source: &SourceSpec) -> Option<PathBuf> {
+    match source {
+        SourceSpec::RekordboxDb { path: Some(p) } => Some(PathBuf::from(p)),
+        _ => krate_core::parsers::rekordbox_db::detect().map(|l| l.db_path),
+    }
+}
+
 /// Write the given changes (already filtered to what the user selected)
-/// into the audio files and Engine DJ. Emits `apply-progress`.
+/// into the audio files, Engine DJ and (if enabled) Rekordbox. Emits
+/// `apply-progress`.
 #[tauri::command]
 pub async fn cleanup_apply(
     app: AppHandle,
@@ -602,7 +678,12 @@ pub async fn cleanup_apply(
     }
     let root = tag_backups_root(&app)?;
     let backups = backups_root(&app)?;
-    let mode = get_settings(app.state::<AppState>())?.file_backup_mode;
+    let settings = get_settings(app.state::<AppState>())?;
+    let mode = settings.file_backup_mode;
+    let write_rekordbox = settings.write_rekordbox_db;
+    let write_engine = settings.write_engine_db;
+    let stop = app.state::<AppState>().apply_stop.clone();
+    stop.store(KEEP_GOING, Ordering::SeqCst);
     blocking(move || {
         // Never touch library files on external drives (USB sticks).
         if let Some(f) = fixes.iter().find(|f| f.location.starts_with("/Volumes/")) {
@@ -611,7 +692,11 @@ pub async fn cleanup_apply(
                 f.location
             )));
         }
-        let engine_dir = engine_for(&source);
+        let engine_dir = if write_engine {
+            engine_for(&source)
+        } else {
+            None
+        };
         // Refuse before changing any file if Engine has these tracks but is
         // open: files and Engine must not end up out of step.
         if let Some(dir) = &engine_dir {
@@ -625,29 +710,79 @@ pub async fn cleanup_apply(
                 ));
             }
         }
-        let engine = engine_dir
-            .as_deref()
-            .map(|dir| krate_core::cleanup::apply::EngineTarget {
-                library_dir: dir,
-                backups_root: &backups,
-            });
+        let rekordbox_db = if write_rekordbox {
+            rekordbox_for(&source)
+        } else {
+            None
+        };
+        if let Some(db) = &rekordbox_db {
+            let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
+            if convert::rekordbox_db::count_tracks(db, &locations).unwrap_or(0) > 0
+                && rbox_running()
+            {
+                return Err(CommandError(
+                    "Rekordbox is open. Close it so Krate can update it too, then apply again. \
+                     (Or turn off writing to Rekordbox in Settings and use Reload Tag.)"
+                        .into(),
+                ));
+            }
+        }
+        let targets = || krate_core::cleanup::apply::Targets {
+            engine: engine_dir
+                .as_deref()
+                .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                    library_dir: dir,
+                    backups_root: &backups,
+                }),
+            rekordbox: rekordbox_db.as_deref().map(|db| {
+                krate_core::cleanup::apply::RekordboxTarget {
+                    db_path: db,
+                    backups_root: &backups,
+                }
+            }),
+        };
         let mut last = std::time::Instant::now();
         let set = krate_core::cleanup::apply::apply(
             &fixes,
             &label,
             mode,
             &root,
-            engine,
+            targets(),
             |done, total| {
                 if done == total || last.elapsed().as_millis() >= 100 {
                     last = std::time::Instant::now();
                     let _ = app.emit("apply-progress", Progress { done, total });
                 }
             },
+            || stop.load(Ordering::SeqCst) != KEEP_GOING,
         )?;
+        if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
+            krate_core::cleanup::apply::undo(&set, targets())?;
+            // Re-read it, now marked as undone.
+            let undone = krate_core::cleanup::apply::list(&root)?
+                .into_iter()
+                .find(|s| s.dir == set.dir)
+                .unwrap_or(set);
+            return Ok(undone);
+        }
         Ok(set)
     })
     .await
+}
+
+/// Which DJ apps are open right now (for the status bar).
+#[tauri::command]
+pub async fn running_apps() -> CmdResult<krate_core::apps::Running> {
+    blocking(|| Ok(krate_core::apps::running())).await
+}
+
+/// Ask a running Tidy apply to stop after the current file; with `undo`,
+/// also restore the files it already changed.
+#[tauri::command]
+pub fn stop_apply(state: State<'_, AppState>, undo: bool) {
+    state
+        .apply_stop
+        .store(if undo { STOP_AND_UNDO } else { STOP }, Ordering::SeqCst);
 }
 
 /// All change sets (each Apply), newest first.
@@ -679,13 +814,89 @@ pub async fn undo_change_set(
                 "Engine DJ is open. Close it so Krate can undo its changes too.".into(),
             ));
         }
-        let engine = engine_dir
-            .as_deref()
-            .map(|dir| krate_core::cleanup::apply::EngineTarget {
-                library_dir: dir,
-                backups_root: &backups,
-            });
-        Ok(krate_core::cleanup::apply::undo(&set, engine)?)
+        let rekordbox_db = set
+            .rekordbox
+            .as_ref()
+            .filter(|r| r.tracks_updated > 0)
+            .map(|r| r.library_dir.clone());
+        if rekordbox_db.is_some() && rbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Close it so Krate can undo its changes there too.".into(),
+            ));
+        }
+        let targets = krate_core::cleanup::apply::Targets {
+            engine: engine_dir
+                .as_deref()
+                .map(|dir| krate_core::cleanup::apply::EngineTarget {
+                    library_dir: dir,
+                    backups_root: &backups,
+                }),
+            rekordbox: rekordbox_db.as_deref().map(|db| {
+                krate_core::cleanup::apply::RekordboxTarget {
+                    db_path: db,
+                    backups_root: &backups,
+                }
+            }),
+        };
+        Ok(krate_core::cleanup::apply::undo(&set, targets)?)
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// USB sticks
+// ---------------------------------------------------------------------------
+
+/// Mounted drives with a Rekordbox export or Engine DJ library.
+#[tauri::command]
+pub async fn usb_sticks() -> CmdResult<Vec<krate_core::usb::Stick>> {
+    blocking(|| Ok(krate_core::usb::detect())).await
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UsbProgress {
+    stage: String,
+    done: usize,
+    total: usize,
+}
+
+/// Check a stick (read-only). Emits `usb-progress`.
+#[tauri::command]
+pub async fn usb_check(app: AppHandle, root: String) -> CmdResult<krate_core::usb::UsbReport> {
+    blocking(move || {
+        let mut last = std::time::Instant::now();
+        Ok(krate_core::usb::check(
+            Path::new(&root),
+            |stage, done, total| {
+                if done == total || last.elapsed().as_millis() >= 100 {
+                    last = std::time::Instant::now();
+                    let _ = app.emit(
+                        "usb-progress",
+                        UsbProgress {
+                            stage: stage.to_string(),
+                            done,
+                            total,
+                        },
+                    );
+                }
+            },
+        )?)
+    })
+    .await
+}
+
+/// Delete the chosen kinds of junk from a stick.
+#[tauri::command]
+pub async fn usb_remove_junk(
+    root: String,
+    kinds: Vec<krate_core::usb::JunkKind>,
+) -> CmdResult<krate_core::usb::Removed> {
+    blocking(move || {
+        Ok(krate_core::usb::remove_junk(
+            Path::new(&root),
+            &kinds,
+            rbox_running(),
+        )?)
     })
     .await
 }

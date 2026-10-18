@@ -410,7 +410,7 @@ fn metadata_update_on_engine_copy() {
 #[test]
 fn tidy_apply_and_undo_end_to_end() {
     use krate_core::backup::files::Mode;
-    use krate_core::cleanup::apply::{self, EngineTarget};
+    use krate_core::cleanup::apply::{self, EngineTarget, Targets};
     use krate_core::cleanup::{Field, FieldChange, TrackFix};
 
     let Some((_, engine)) = fixtures() else {
@@ -471,11 +471,15 @@ fn tidy_apply_and_undo_end_to_end() {
         "test",
         Mode::Tags,
         &root,
-        Some(EngineTarget {
-            library_dir: &lib,
-            backups_root: &backups,
-        }),
+        Targets {
+            engine: Some(EngineTarget {
+                library_dir: &lib,
+                backups_root: &backups,
+            }),
+            rekordbox: None,
+        },
         |_, _| {},
+        || false,
     )
     .unwrap();
     assert_eq!(
@@ -524,10 +528,13 @@ fn tidy_apply_and_undo_end_to_end() {
     // Undo: files byte-identical, Engine titles back.
     let undone = apply::undo(
         &apply::list(&root).unwrap()[0],
-        Some(EngineTarget {
-            library_dir: &lib,
-            backups_root: &backups,
-        }),
+        Targets {
+            engine: Some(EngineTarget {
+                library_dir: &lib,
+                backups_root: &backups,
+            }),
+            rekordbox: None,
+        },
     )
     .unwrap();
     assert_eq!(undone.files_restored, 2);
@@ -550,5 +557,26 @@ fn tidy_apply_and_undo_end_to_end() {
     assert!(apply::list(&root).unwrap()[0].undone_at.is_some());
     // Undone changes are no longer pending anywhere.
     assert!(apply::pending(&root, &stale).unwrap().is_empty());
+
+    // Stopping after the first file: one file changed, the run marked stopped.
+    let calls = std::cell::Cell::new(0);
+    let stopped = apply::apply(
+        &fixes,
+        "stop test",
+        Mode::Tags,
+        &root,
+        Targets::default(),
+        |_, _| {},
+        || {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        },
+    )
+    .unwrap();
+    assert!(stopped.stopped);
+    assert_eq!(stopped.entries.len(), 1);
+    assert_eq!(stopped.applied_count(), 1);
+    apply::undo(&stopped, Targets::default()).unwrap();
+    assert_eq!(&std::fs::read(&picked[0].0).unwrap(), &originals[0]);
     check_engine_invariants(&engine_dj::database_path(&lib));
 }

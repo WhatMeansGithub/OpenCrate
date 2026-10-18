@@ -1,7 +1,8 @@
 <script lang="ts">
   // App settings.
   import { onMount } from "svelte";
-  import { getSettings, setSettings, type FileBackupMode, type Settings } from "$lib/api";
+  import { getSettings, setSettings, type FileBackupMode, type Settings, type Theme } from "$lib/api";
+  import { applyTheme } from "$lib/theme";
 
   let settings: Settings | null = $state(null);
   let error = $state("");
@@ -15,23 +16,57 @@
     }
   });
 
-  async function setMode(mode: FileBackupMode) {
-    if (!settings) return;
-    settings = { ...settings, file_backup_mode: mode };
+  async function save(next: Settings) {
+    settings = next;
     saved = false;
     try {
-      await setSettings(settings);
+      await setSettings(next);
       saved = true;
     } catch (e) {
       error = String(e);
     }
   }
+  const setMode = (mode: FileBackupMode) => settings && save({ ...settings, file_backup_mode: mode });
+  const setWriteRekordbox = (on: boolean) => settings && save({ ...settings, write_rekordbox_db: on });
+  const setWriteEngine = (on: boolean) => settings && save({ ...settings, write_engine_db: on });
+  function setTheme(theme: Theme) {
+    if (!settings) return;
+    applyTheme(theme);
+    save({ ...settings, theme });
+  }
+
+  // Each theme's name and preview colours: background, panel, accent, text.
+  const themes: { id: Theme; name: string; colors: [string, string, string, string] }[] = [
+    { id: "dark", name: "Dark", colors: ["#0f0f12", "#1c1c21", "#4f8cff", "#ececf0"] },
+    { id: "light", name: "Light", colors: ["#f1f1f4", "#ffffff", "#2f6fe4", "#18181b"] },
+    { id: "gray", name: "Gray", colors: ["#34363a", "#26282b", "#7aa7ff", "#eceef1"] },
+    { id: "contrast", name: "High contrast", colors: ["#000000", "#000000", "#ffd400", "#ffffff"] },
+    { id: "winamp", name: "Classic Winamp", colors: ["#000000", "#292937", "#d8b048", "#00ff00"] },
+  ];
 </script>
 
 <div class="settings">
   <h2>Settings</h2>
   {#if error}<p class="banner error">{error}</p>{/if}
   {#if settings}
+    <section>
+      <h3>Theme</h3>
+      <div class="themes">
+        {#each themes as t (t.id)}
+          <button class="theme" class:on={settings.theme === t.id} onclick={() => setTheme(t.id)} aria-pressed={settings.theme === t.id}>
+            <span class="swatch" style="background: {t.colors[0]}; border-color: {t.colors[2]}">
+              <span class="side" style="background: {t.colors[1]}"></span>
+              <span class="lines">
+                <span style="background: {t.colors[3]}"></span>
+                <span style="background: {t.colors[3]}; opacity: 0.6"></span>
+                <span style="background: {t.colors[2]}"></span>
+              </span>
+            </span>
+            <span class="tname">{t.name}</span>
+          </button>
+        {/each}
+      </div>
+    </section>
     <section>
       <h3>Before changing audio files, back up…</h3>
       <label class="option">
@@ -50,6 +85,28 @@
         <span>
           <b>The entire file</b>
           <span class="desc">A complete copy of every file before it's changed. Uses as much space as the files themselves (often 10–70 MB each).</span>
+        </span>
+      </label>
+    </section>
+    <section>
+      <h3>Where Tidy writes its changes</h3>
+      <p class="desc">Audio files are always changed (each backed up first). Also update:</p>
+      <label class="option">
+        <input type="checkbox" checked={settings.write_rekordbox_db} onchange={(e) => setWriteRekordbox(e.currentTarget.checked)} />
+        <span>
+          <b>Write Tidy's changes into Rekordbox's library</b>
+          <span class="desc">
+            Changes appear in Rekordbox straight away, without “Reload Tag”. Krate backs up Rekordbox's database first
+            (restore it from Backups at any time), and Rekordbox must be closed while applying. Turn this off to only
+            change the audio files and use Rekordbox's “Reload Tag” yourself.
+          </span>
+        </span>
+      </label>
+      <label class="option">
+        <input type="checkbox" checked={settings.write_engine_db} onchange={(e) => setWriteEngine(e.currentTarget.checked)} />
+        <span>
+          <b>Keep Engine DJ's library in step</b>
+          <span class="desc">Engine DJ doesn't re-read tags by itself, so Krate updates its library too (backed up first). Engine DJ must be closed while applying.</span>
         </span>
       </label>
       {#if saved}<p class="saved">Saved.</p>{/if}
@@ -75,6 +132,61 @@
     letter-spacing: 0.06em;
     color: var(--muted);
     margin: 0 0 10px;
+  }
+  section + section {
+    margin-top: 14px;
+  }
+  .themes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .theme {
+    background: none;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    padding: 6px;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .theme.on {
+    border-color: var(--accent);
+  }
+  .swatch {
+    display: flex;
+    width: 104px;
+    height: 64px;
+    border-radius: 5px;
+    border: 1px solid;
+    overflow: hidden;
+  }
+  .side {
+    width: 30%;
+  }
+  .lines {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 8px;
+  }
+  .lines span {
+    height: 5px;
+    border-radius: 2px;
+  }
+  .lines span:nth-child(2) {
+    width: 70%;
+  }
+  .lines span:nth-child(3) {
+    width: 45%;
+  }
+  .tname {
+    font-size: 12px;
   }
   section {
     background: var(--panel);
@@ -103,14 +215,14 @@
     font-size: 11px;
   }
   .saved {
-    color: #8fe3a9;
+    color: var(--ok);
     margin: 6px 0 0;
   }
   .muted {
     color: var(--muted);
   }
   .banner.error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
     padding: 8px 12px;
     border-radius: 6px;

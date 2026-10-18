@@ -20,6 +20,7 @@ use crate::audio::tags;
 use crate::backup::files::{self, FileSnapshot, Mode};
 use crate::backup::{self, Target, write_atomically};
 use crate::convert::engine_dj::{self, MetadataUpdate};
+use crate::convert::rekordbox_db;
 use crate::model::ParsedLibrary;
 use crate::util::{now_unix, utc_from_unix};
 use crate::{Error, Result};
@@ -44,7 +45,9 @@ impl Entry {
     }
 }
 
-/// What happened in Engine DJ for a change set.
+/// What happened in a DJ app's database (Engine DJ or Rekordbox) for a
+/// change set. `library_dir` is the Engine Library folder, or Rekordbox's
+/// `master.db`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineOutcome {
     pub library_dir: PathBuf,
@@ -62,7 +65,13 @@ pub struct ChangeSet {
     pub label: String,
     pub entries: Vec<Entry>,
     pub engine: Option<EngineOutcome>,
+    /// Rekordbox's database, if Krate wrote the changes into it too.
+    #[serde(default)]
+    pub rekordbox: Option<EngineOutcome>,
     pub undone_at: Option<i64>,
+    /// The user stopped the run before every file was done.
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 impl ChangeSet {
@@ -84,15 +93,33 @@ pub struct EngineTarget<'a> {
     pub backups_root: &'a Path,
 }
 
+/// Rekordbox's `master.db`, if changes should be written into it too.
+pub struct RekordboxTarget<'a> {
+    pub db_path: &'a Path,
+    /// Where library backups go.
+    pub backups_root: &'a Path,
+}
+
+/// The DJ app databases to keep in step with the files.
+#[derive(Default)]
+pub struct Targets<'a> {
+    pub engine: Option<EngineTarget<'a>>,
+    pub rekordbox: Option<RekordboxTarget<'a>>,
+}
+
 /// Write `fixes` into the audio files (backing each up first) and, if
-/// given, into Engine DJ. `progress(done, total)` is called per file.
+/// given, into Engine DJ and Rekordbox. `progress(done, total)` is called per file;
+/// `should_stop()` is asked before each file, and when it says yes the run
+/// ends there (files already changed stay changed, and Engine is still
+/// updated for them so the two stay in step).
 pub fn apply(
     fixes: &[TrackFix],
     label: &str,
     mode: Mode,
     root: &Path,
-    engine: Option<EngineTarget<'_>>,
+    targets: Targets<'_>,
     mut progress: impl FnMut(usize, usize),
+    should_stop: impl Fn() -> bool,
 ) -> Result<ChangeSet> {
     let created_at = now_unix();
     let (y, mo, d, h, mi, s) = utc_from_unix(created_at);
@@ -110,10 +137,17 @@ pub fn apply(
         label: label.to_string(),
         entries: Vec::new(),
         engine: None,
+        rekordbox: None,
         undone_at: None,
+        stopped: false,
     };
 
     for (i, fix) in fixes.iter().enumerate() {
+        if should_stop() {
+            set.stopped = true;
+            set.save()?;
+            break;
+        }
         let path = Path::new(&fix.location);
         let mut entry = Entry {
             location: fix.location.clone(),
@@ -149,25 +183,60 @@ pub fn apply(
         progress(i + 1, fixes.len());
     }
 
-    if let Some(engine) = engine {
-        let updates: Vec<MetadataUpdate> = set
-            .entries
-            .iter()
-            .filter(|e| e.applied())
-            .map(|e| MetadataUpdate {
-                location: e.location.clone(),
-                fields: e
-                    .changes
-                    .iter()
-                    .map(|c| (c.field, c.after.clone()))
-                    .collect(),
-                file_bytes: e.new_size,
-            })
-            .collect();
-        set.engine = Some(update_engine(&engine, &updates, "before tidy"));
+    let updates: Vec<MetadataUpdate> = set
+        .entries
+        .iter()
+        .filter(|e| e.applied())
+        .map(|e| MetadataUpdate {
+            location: e.location.clone(),
+            fields: e
+                .changes
+                .iter()
+                .map(|c| (c.field, c.after.clone()))
+                .collect(),
+            file_bytes: e.new_size,
+        })
+        .collect();
+    if let Some(engine) = &targets.engine {
+        set.engine = Some(update_engine(engine, &updates, "before tidy"));
+        set.save()?;
+    }
+    if let Some(rekordbox) = &targets.rekordbox {
+        set.rekordbox = Some(update_rekordbox(rekordbox, &updates, "before tidy"));
         set.save()?;
     }
     Ok(set)
+}
+
+fn update_rekordbox(
+    target: &RekordboxTarget<'_>,
+    updates: &[MetadataUpdate],
+    reason: &str,
+) -> EngineOutcome {
+    let mut outcome = EngineOutcome {
+        library_dir: target.db_path.to_path_buf(),
+        tracks_updated: 0,
+        backup_dir: None,
+        error: None,
+    };
+    let locations: Vec<String> = updates.iter().map(|u| u.location.clone()).collect();
+    let result = (|| -> Result<()> {
+        if updates.is_empty() || rekordbox_db::count_tracks(target.db_path, &locations)? == 0 {
+            return Ok(());
+        }
+        let library = Target::RekordboxDb {
+            db_path: target.db_path.to_path_buf(),
+        };
+        let proof = backup::create(&library, target.backups_root, reason)?;
+        outcome.backup_dir = Some(proof.dir().to_path_buf());
+        outcome.tracks_updated =
+            rekordbox_db::update_metadata(target.db_path, updates, &proof, target.backups_root)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        outcome.error = Some(e.to_string());
+    }
+    outcome
 }
 
 fn update_engine(
@@ -228,11 +297,12 @@ pub struct Undone {
     /// changed since).
     pub failed: Vec<(String, String)>,
     pub engine: Option<EngineOutcome>,
+    pub rekordbox: Option<EngineOutcome>,
 }
 
 /// Restore every file in the change set byte-for-byte and put the old
 /// values back into Engine DJ.
-pub fn undo(set: &ChangeSet, engine: Option<EngineTarget<'_>>) -> Result<Undone> {
+pub fn undo(set: &ChangeSet, targets: Targets<'_>) -> Result<Undone> {
     if set.undone_at.is_some() {
         return Err(Error::Unsupported(
             "this change set was already undone".into(),
@@ -242,6 +312,7 @@ pub fn undo(set: &ChangeSet, engine: Option<EngineTarget<'_>>) -> Result<Undone>
         files_restored: 0,
         failed: Vec::new(),
         engine: None,
+        rekordbox: None,
     };
     let mut restored = Vec::new();
     for entry in &set.entries {
@@ -260,21 +331,28 @@ pub fn undo(set: &ChangeSet, engine: Option<EngineTarget<'_>>) -> Result<Undone>
             Err(e) => result.failed.push((entry.display.clone(), e.to_string())),
         }
     }
-    if let (Some(engine), Some(_)) = (engine, set.engine.as_ref().filter(|e| e.tracks_updated > 0))
+    let updates: Vec<MetadataUpdate> = restored
+        .iter()
+        .map(|e| MetadataUpdate {
+            location: e.location.clone(),
+            fields: e
+                .changes
+                .iter()
+                .map(|c| (c.field, c.before.clone()))
+                .collect(),
+            file_bytes: e.snapshot.as_ref().map(|s| s.original_size),
+        })
+        .collect();
+    let touched = |o: &Option<EngineOutcome>| o.as_ref().is_some_and(|o| o.tracks_updated > 0);
+    if let Some(engine) = &targets.engine
+        && touched(&set.engine)
     {
-        let updates: Vec<MetadataUpdate> = restored
-            .iter()
-            .map(|e| MetadataUpdate {
-                location: e.location.clone(),
-                fields: e
-                    .changes
-                    .iter()
-                    .map(|c| (c.field, c.before.clone()))
-                    .collect(),
-                file_bytes: e.snapshot.as_ref().map(|s| s.original_size),
-            })
-            .collect();
-        result.engine = Some(update_engine(&engine, &updates, "before undoing tidy"));
+        result.engine = Some(update_engine(engine, &updates, "before undoing tidy"));
+    }
+    if let Some(rekordbox) = &targets.rekordbox
+        && touched(&set.rekordbox)
+    {
+        result.rekordbox = Some(update_rekordbox(rekordbox, &updates, "before undoing tidy"));
     }
     let mut marked = set.clone();
     marked.undone_at = Some(now_unix());
@@ -384,4 +462,53 @@ pub fn write_m3u8(dest: &Path, name: &str, locations: &[String]) -> Result<()> {
         text.push('\n');
     }
     write_atomically(dest, text.as_bytes())
+}
+
+/// Write the `pending` changes (in files, not yet in Rekordbox) into
+/// Rekordbox's database, after a backup. Each change set they came from
+/// then records Rekordbox as updated, so undoing it puts the old values
+/// back in Rekordbox too.
+pub fn push_pending_to_rekordbox(
+    root: &Path,
+    pending: &[PendingTrack],
+    target: &RekordboxTarget<'_>,
+) -> Result<EngineOutcome> {
+    let updates: Vec<MetadataUpdate> = pending
+        .iter()
+        .map(|p| MetadataUpdate {
+            location: p.location.clone(),
+            fields: p
+                .changes
+                .iter()
+                .map(|c| (c.field, c.after.clone()))
+                .collect(),
+            file_bytes: None,
+        })
+        .collect();
+    let outcome = update_rekordbox(target, &updates, "before writing tidy changes");
+    if outcome.error.is_some() || outcome.tracks_updated == 0 {
+        return Ok(outcome);
+    }
+    let pushed: std::collections::HashSet<&str> =
+        pending.iter().map(|p| p.location.as_str()).collect();
+    for mut set in list(root)? {
+        if set.undone_at.is_some() || set.rekordbox.as_ref().is_some_and(|r| r.tracks_updated > 0) {
+            continue;
+        }
+        let n = set
+            .entries
+            .iter()
+            .filter(|e| e.applied() && pushed.contains(e.location.as_str()))
+            .count();
+        if n > 0 {
+            set.rekordbox = Some(EngineOutcome {
+                library_dir: target.db_path.to_path_buf(),
+                tracks_updated: n,
+                backup_dir: outcome.backup_dir.clone(),
+                error: None,
+            });
+            set.save()?;
+        }
+    }
+    Ok(outcome)
 }

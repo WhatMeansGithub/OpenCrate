@@ -1,6 +1,7 @@
 <script lang="ts">
   // History of tag changes Krate wrote into audio files (one entry per
   // Apply), with undo. Each file was backed up before it was changed.
+  import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { appliedEntries, listChangeSets, undoChangeSet, type ChangeSet, type Field } from "$lib/api";
@@ -55,7 +56,7 @@
     if (!s) return;
     const n = appliedEntries(s).length;
     const ok = await ask(
-      `The ${n} file${n === 1 ? "" : "s"} changed on ${when(s)} will be restored exactly as they were${s.engine?.tracks_updated ? ", and Engine DJ gets the old values back" : ""}. Files changed again since then can't be restored and will be listed.`,
+      `The ${n} file${n === 1 ? "" : "s"} changed on ${when(s)} will be restored exactly as they were${[s.rekordbox?.tracks_updated && "Rekordbox", s.engine?.tracks_updated && "Engine DJ"].filter(Boolean).length ? `, and ${[s.rekordbox?.tracks_updated && "Rekordbox", s.engine?.tracks_updated && "Engine DJ"].filter(Boolean).join(" and ")} get the old values back` : ""}. Files changed again since then can't be restored and will be listed.`,
       { title: "Undo these tag changes?", kind: "warning", okLabel: "Undo" },
     );
     if (!ok) return;
@@ -63,8 +64,11 @@
     error = "";
     notice = "";
     try {
-      const r = await undoChangeSet(s.dir);
-      notice = `Restored ${r.files_restored} file${r.files_restored === 1 ? "" : "s"}. If Rekordbox has these tracks, select them there and choose Reload Tag.`;
+      const r = await track("Undoing tag changes…", undoChangeSet(s.dir));
+      notice = `Restored ${r.files_restored} file${r.files_restored === 1 ? "" : "s"}.`;
+      if (r.rekordbox?.error) notice += ` Rekordbox couldn't be updated (${r.rekordbox.error}); select the tracks there and choose Reload Tag.`;
+      else if (r.rekordbox?.tracks_updated) notice += ` Rekordbox updated for ${r.rekordbox.tracks_updated} tracks.`;
+      else if (!s.rekordbox) notice += " If Rekordbox has these tracks, select them there and choose Reload Tag.";
       if (r.engine?.error) notice += ` Engine DJ couldn't be updated: ${r.engine.error}`;
       else if (r.engine?.tracks_updated) notice += ` Engine DJ updated for ${r.engine.tracks_updated} tracks.`;
       if (r.failed.length) error = `Couldn't restore: ${r.failed.map(([t, why]) => `${t} (${why})`).join("; ")}`;
@@ -92,7 +96,7 @@
           <button class:on={s.dir === selectedDir} onclick={() => (selectedDir = s.dir)}>
             <span class="top">
               <span class="name">{s.label}</span>
-              {#if s.undone_at}<span class="badge undone">Undone</span>{/if}
+              {#if s.undone_at}<span class="badge undone">Undone</span>{:else if s.stopped}<span class="badge undone">Stopped early</span>{/if}
             </span>
             <span class="line">{when(s)} · {appliedEntries(s).length} files</span>
           </button>
@@ -112,6 +116,10 @@
             <dt>When</dt><dd>{when(selected)}</dd>
             <dt>Files</dt><dd>{appliedEntries(selected).length} changed{selected.entries.length > appliedEntries(selected).length ? `, ${selected.entries.length - appliedEntries(selected).length} failed` : ""}</dd>
             <dt>Backups</dt><dd>{selected.mode === "full" ? "full copies of each file" : "tags and artwork of each file (restores the exact original)"}</dd>
+            <dt>Rekordbox</dt>
+            <dd>
+              {#if !selected.rekordbox}not written (use Reload Tag){:else if selected.rekordbox.error}not updated: {selected.rekordbox.error}{:else}{selected.rekordbox.tracks_updated} tracks updated{/if}
+            </dd>
             <dt>Engine DJ</dt>
             <dd>
               {#if !selected.engine}not involved{:else if selected.engine.error}not updated: {selected.engine.error}{:else}{selected.engine.tracks_updated} tracks updated{/if}
@@ -251,17 +259,17 @@
     border-radius: 6px;
   }
   .error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .ok {
-    background: #1d3324;
+    background: var(--ok-bg);
   }
   .danger {
     flex: none;
-    background: #5a2323;
-    color: #ffd6d6;
-    border: 1px solid #7a3030;
+    background: var(--danger-btn-bg);
+    color: var(--danger-btn-text);
+    border: 1px solid var(--danger-btn-border);
     border-radius: 6px;
     padding: 8px 14px;
     font: inherit;
@@ -311,13 +319,13 @@
     font-size: 12px;
   }
   .before {
-    color: #ff9b9b;
+    color: var(--before);
     text-decoration: line-through;
-    text-decoration-color: rgba(255, 155, 155, 0.5);
+    text-decoration-color: var(--before-line);
     word-break: break-word;
   }
   .after {
-    color: #8fe3a9;
+    color: var(--ok);
     word-break: break-word;
   }
   .arrow {

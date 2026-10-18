@@ -54,14 +54,21 @@ impl Field {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Fix {
     FixCasing,
-    ReplaceWithSpace { chars: Vec<char> },
+    ReplaceWithSpace {
+        chars: Vec<char>,
+    },
     FixEncoded,
     ExtractArtist,
     ExtractRemixer,
     RemoveGarbage,
     RemovePromo,
     RemoveNumberPrefix,
-    RemoveUrls,
+    /// `whole_comment`: a comment containing a URL is cleared entirely
+    /// (such comments are nearly always ads), not just the URL removed.
+    RemoveUrls {
+        #[serde(default)]
+        whole_comment: bool,
+    },
     AddMixParentheses,
     TidySpacing,
 }
@@ -146,7 +153,7 @@ impl Fix {
             Fix::RemoveGarbage => "remove_garbage",
             Fix::RemovePromo => "remove_promo",
             Fix::RemoveNumberPrefix => "remove_number_prefix",
-            Fix::RemoveUrls => "remove_urls",
+            Fix::RemoveUrls { .. } => "remove_urls",
             Fix::AddMixParentheses => "add_mix_parentheses",
             Fix::TidySpacing => "tidy_spacing",
         }
@@ -160,7 +167,7 @@ fn order(fix: &Fix) -> u8 {
         Fix::RemoveGarbage => 0,
         Fix::FixEncoded => 1,
         Fix::RemovePromo => 2,
-        Fix::RemoveUrls => 3,
+        Fix::RemoveUrls { .. } => 3,
         Fix::ReplaceWithSpace { .. } => 4,
         Fix::RemoveNumberPrefix => 5,
         Fix::ExtractArtist => 6,
@@ -220,7 +227,17 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
         Fix::FixEncoded => each(&Field::ALL, &text::decode_entities),
         Fix::RemoveGarbage => each(&Field::ALL, &text::fix_garbage),
         Fix::RemovePromo => each(&Field::ALL, &text::remove_promo),
-        Fix::RemoveUrls => each(&Field::ALL, &text::remove_urls),
+        Fix::RemoveUrls { whole_comment } => {
+            each(
+                &[Title, Artist, Album, Genre, Label, Remixer],
+                &text::remove_urls,
+            );
+            if *whole_comment && text::has_url(&t.comment) {
+                set(Comment, String::new());
+            } else {
+                each(&[Comment], &text::remove_urls);
+            }
+        }
         Fix::TidySpacing => each(&Field::ALL, &text::tidy),
         Fix::RemoveNumberPrefix => each(&[Title], &|v| text::remove_number_prefix(v, None)),
         // Only when the artist has its own field: in "Artist - Title Remix"
@@ -431,5 +448,23 @@ mod tests {
         assert!(merge.iter().all(|f| f.changes[0].after == "Electronic"));
         let clear = rename(Field::Genre, &["House".into()], "", &l);
         assert_eq!(clear[0].changes[0].after, "");
+    }
+
+    #[test]
+    fn url_fix_clears_whole_comment_only_when_asked() {
+        let mut library = lib(&[("A", "Song", "")]);
+        library.tracks[0].1.comment = "Ripped with fre:ac, visit freac.org for more!".into();
+        let comment_after = |whole_comment| {
+            let fixes = scan(&Fix::RemoveUrls { whole_comment }, &library);
+            fixes[0]
+                .changes
+                .iter()
+                .find(|c| c.field == Field::Comment)
+                .unwrap()
+                .after
+                .clone()
+        };
+        assert_eq!(comment_after(true), "");
+        assert_eq!(comment_after(false), "Ripped with fre:ac, visit for more!");
     }
 }

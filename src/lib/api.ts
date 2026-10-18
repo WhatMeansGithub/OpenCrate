@@ -253,7 +253,7 @@ export type Fix =
   | { kind: "remove_garbage" }
   | { kind: "remove_promo" }
   | { kind: "remove_number_prefix" }
-  | { kind: "remove_urls" }
+  | { kind: "remove_urls"; whole_comment: boolean }
   | { kind: "add_mix_parentheses" }
   | { kind: "tidy_spacing" };
 
@@ -308,6 +308,10 @@ export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_
 export const exportPendingPlaylist = (source: SourceSpec, dest: string) =>
   invoke<number>("export_pending_playlist", { source, dest });
 
+/** Write the changes waiting for Reload Tag straight into Rekordbox. */
+export const pushPendingToRekordbox = (source: SourceSpec) =>
+  invoke<EngineOutcome>("push_pending_to_rekordbox", { source });
+
 export const cleanupValues = (source: SourceSpec, field: Field) =>
   invoke<ValueCount[]>("cleanup_values", { source, field });
 
@@ -320,8 +324,15 @@ export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_
 
 export type FileBackupMode = "tags" | "full";
 
+export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
+
 export interface Settings {
   file_backup_mode: FileBackupMode;
+  theme: Theme;
+  /** Write Tidy's changes straight into Rekordbox's database. */
+  write_rekordbox_db: boolean;
+  /** Keep Engine DJ's library in step with Tidy's changes. */
+  write_engine_db: boolean;
 }
 
 export interface ChangeEntry {
@@ -347,13 +358,18 @@ export interface ChangeSet {
   label: string;
   entries: ChangeEntry[];
   engine: EngineOutcome | null;
+  /** Rekordbox's database, if Krate wrote the changes into it too. */
+  rekordbox: EngineOutcome | null;
   undone_at: number | null;
+  /** The user stopped the run before every file was done. */
+  stopped: boolean;
 }
 
 export interface Undone {
   files_restored: number;
   failed: [string, string][];
   engine: EngineOutcome | null;
+  rekordbox: EngineOutcome | null;
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -363,8 +379,61 @@ export const setSettings = (settings: Settings) => invoke<void>("set_settings", 
 export const cleanupApply = (source: SourceSpec, fixes: TrackFix[], label: string) =>
   invoke<ChangeSet>("cleanup_apply", { source, fixes, label });
 
+/** Stop a running apply after the current file; `undo` also restores the
+ * files it already changed. The `cleanupApply` call then resolves. */
+export const stopApply = (undo: boolean) => invoke<void>("stop_apply", { undo });
+
 export const listChangeSets = () => invoke<ChangeSet[]>("list_change_sets");
 export const undoChangeSet = (dir: string) => invoke<Undone>("undo_change_set", { dir });
 
 /** Changes in a change set that were actually written. */
 export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);
+
+// ---------------------------------------------------------------------------
+// USB sticks
+// ---------------------------------------------------------------------------
+
+export interface Stick {
+  root: string;
+  name: string;
+  rekordbox: boolean;
+  engine: boolean;
+}
+
+export type JunkKind = "apple_double" | "ds_store" | "export_lock";
+
+export interface ExportCheck {
+  tracks: number;
+  playlists: number;
+  error: string | null;
+  health: HealthReport | null;
+}
+
+export interface UsbReport {
+  root: string;
+  name: string;
+  filesystem: string | null;
+  filesystem_note: string | null;
+  rekordbox: ExportCheck | null;
+  rekordbox_has_pdb: boolean;
+  engine: ExportCheck | null;
+  junk: Partial<Record<JunkKind, { files: number; bytes: number }>>;
+}
+
+export interface Removed {
+  files: number;
+  bytes: number;
+  failed: [string, string][];
+}
+
+export const usbSticks = () => invoke<Stick[]>("usb_sticks");
+/** Read-only check of a stick. Emits `usb-progress` ({stage, done, total}). */
+export const usbCheck = (root: string) => invoke<UsbReport>("usb_check", { root });
+export const usbRemoveJunk = (root: string, kinds: JunkKind[]) => invoke<Removed>("usb_remove_junk", { root, kinds });
+
+/** Which DJ apps are open right now. */
+export interface RunningApps {
+  rekordbox: boolean;
+  engine: boolean;
+}
+export const runningApps = () => invoke<RunningApps>("running_apps");

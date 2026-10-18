@@ -20,6 +20,7 @@ pub fn run() {
             app.manage(commands::AppState {
                 library: Mutex::new(library),
                 parsed: Mutex::new(None),
+                apply_stop: Default::default(),
             });
             Ok(())
         })
@@ -45,7 +46,13 @@ pub fn run() {
             commands::backup_changes,
             commands::cleanup_scan,
             commands::tidy_pending,
+            commands::push_pending_to_rekordbox,
             commands::export_pending_playlist,
+            commands::stop_apply,
+            commands::running_apps,
+            commands::usb_sticks,
+            commands::usb_check,
+            commands::usb_remove_junk,
             commands::cleanup_values,
             commands::cleanup_rename,
             commands::health_check,

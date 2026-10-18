@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { track } from "$lib/status.svelte";
+  import "$lib/themes.css";
   import { onMount } from "svelte";
+  import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import {
     detectLibraries,
+    getSettings,
     importEngineDj,
     importRekordboxDb,
     importRekordboxXml,
@@ -18,6 +22,7 @@
   import SettingsView from "$lib/SettingsView.svelte";
   import TagChanges from "$lib/TagChanges.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
+  import StatusBar from "$lib/StatusBar.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
 
@@ -42,7 +47,7 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const refreshed = await refreshSources();
+      const refreshed = await track("Checking libraries for changes…", refreshSources());
       if (refreshed.length > 0) {
         // Playlist ids change on re-import; go back to the library view.
         if (refreshed.some((r) => r.source.id === selectedSource)) selectedPlaylist = null;
@@ -76,6 +81,11 @@
     }
   }
 
+  applyCachedTheme();
+  getSettings()
+    .then((s) => applyTheme(s.theme))
+    .catch(() => {});
+
   onMount(() => {
     loadSources()
       .catch((e) => (error = String(e)))
@@ -93,7 +103,7 @@
     notice = "";
     busy = "Importing…";
     try {
-      const summary = await task();
+      const summary = await track("Importing library…", task());
       notice = `Imported ${summary.tracks.toLocaleString()} tracks and ${summary.playlists} playlists from ${summary.source.name}.`;
       await loadSources();
       selectedSource = summary.source.id;
@@ -244,6 +254,7 @@
     </section>
   </div>
   {/if}
+  <StatusBar />
 </div>
 
 {#snippet otherImports(label: string)}
@@ -257,22 +268,9 @@
 {/snippet}
 
 <style>
-  :global(:root) {
-    --bg: #141416;
-    --panel: #1b1b1e;
-    --border: #2a2a2e;
-    --text: #e4e4e7;
-    --muted: #8b8b93;
-    --stripe: #18181b;
-    --hover: #26262a;
-    --accent: #4f8cff;
-    --accent-bg: #23365c;
-    --danger: #ff6b6b;
-    color-scheme: dark;
-  }
   :global(body) {
     margin: 0;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-family: var(--font);
     background: var(--bg);
     color: var(--text);
     overflow: hidden;
@@ -288,7 +286,7 @@
     gap: 12px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
-    background: var(--panel);
+    background: var(--header-bg);
   }
   .tabs {
     display: flex;
@@ -408,7 +406,7 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 4px;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    box-shadow: 0 8px 24px var(--shadow);
     text-align: left;
   }
   .menu-items button {
@@ -429,7 +427,7 @@
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 7px 14px;
@@ -447,11 +445,11 @@
     align-items: center;
     padding: 6px 12px;
     font-size: 13px;
-    background: #1d3324;
+    background: var(--ok-bg);
     border-bottom: 1px solid var(--border);
   }
   .banner.error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .banner button {

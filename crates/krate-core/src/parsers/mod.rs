@@ -2,6 +2,7 @@
 
 pub mod engine_dj;
 pub mod rekordbox_db;
+pub mod rekordbox_usb;
 pub mod rekordbox_xml;
 
 use std::path::{Path, PathBuf};

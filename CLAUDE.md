@@ -47,8 +47,14 @@ unusual formats, oversized/odd artwork). Every fix previews first.
   deleting `._` junk).
 
 - Applying writes **audio file tags** (via a tag library; audio data is never
-  re-encoded) **and Engine DJ's database** (with its verified backup).
-  Rekordbox picks changes up via its own "Reload Tag".
+  re-encoded), **Engine DJ's database** and (setting, on by default)
+  **Rekordbox's `master.db`**, each with a verified backup. The master.db
+  writer (`convert::rekordbox_db`) mimics Rekordbox's own tag edits: only
+  changed columns, lookup rows reused/created, `rb_local_usn` from
+  `agentRegistry.localUpdateCount`, `TrackInfoUpdated` + 1, `updated_at`.
+  Rekordbox must be closed. With the setting off, Rekordbox picks changes up
+  via its own "Reload Tag". Re-verify against a real library whenever
+  Rekordbox updates (`tests/rekordbox_write_fixtures.rs`, `KRATE_MASTER_DB`).
 - Before changing an audio file, back up its **tags + artwork** (default) or the
   **whole file** (setting), so every change can be undone.
 - Online lookup: AcoustID (audio fingerprint) + MusicBrainz + Cover Art

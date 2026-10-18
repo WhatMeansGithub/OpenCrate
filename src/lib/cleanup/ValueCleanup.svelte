@@ -1,6 +1,7 @@
 <script lang="ts">
   // Genre / Artist cleanup: every value with its track count. Select one or
   // more, type the new name (empty = remove), preview, apply.
+  import { track } from "$lib/status.svelte";
   import { cleanupRename, cleanupValues, type Field, type SourceSpec, type TrackFix, type ValueCount } from "$lib/api";
   import ChangePreview from "./ChangePreview.svelte";
 
@@ -28,7 +29,7 @@
     loading = true;
     error = "";
     try {
-      values = await cleanupValues(source, field);
+      values = await track("Reading library…", cleanupValues(source, field));
     } catch (e) {
       error = String(e);
     } finally {
@@ -242,7 +243,7 @@
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 7px 14px;
@@ -262,7 +263,7 @@
     cursor: pointer;
   }
   .banner.error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
     padding: 8px 12px;
     border-radius: 6px;

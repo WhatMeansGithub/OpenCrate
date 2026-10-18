@@ -11,6 +11,7 @@
 
 pub mod engine_dj;
 pub mod keys;
+pub mod rekordbox_db;
 
 use serde::{Deserialize, Serialize};
 

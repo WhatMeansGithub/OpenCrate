@@ -117,7 +117,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: 56px 1fr;
+    grid-template-columns: 56px minmax(0, 1fr);
     align-items: center;
     gap: 10px;
   }
@@ -125,6 +125,8 @@
     color: var(--muted);
   }
   select {
+    width: 100%;
+    min-width: 0;
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
@@ -143,7 +145,7 @@
     min-width: 0;
   }
   .ok {
-    color: #5fd38d;
+    color: var(--ok);
   }
   .path {
     overflow: hidden;
@@ -167,7 +169,7 @@
   }
   .missing {
     margin: 0 0 4px;
-    color: #ffb454;
+    color: var(--warn);
   }
   .hint {
     margin: 0 0 6px;

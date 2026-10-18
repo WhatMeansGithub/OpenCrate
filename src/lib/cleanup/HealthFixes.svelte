@@ -2,6 +2,7 @@
   // Health: tick the fixes you want, scan once, review the combined result,
   // choose which changes to keep. After a scan, click a fix to show only
   // its changes. Both columns scroll independently.
+  import { track } from "$lib/status.svelte";
   import { untrack } from "svelte";
   import { cleanupScan, type Fix, type SourceSpec, type TrackFix } from "$lib/api";
   import ChangePreview from "./ChangePreview.svelte";
@@ -24,7 +25,7 @@
     { id: "remove_garbage", title: "Repair broken characters", description: "'CafÃ©' → 'Café', and remove invisible characters such as hidden direction marks." },
     { id: "fix_encoded", title: "Decode web characters", description: "&amp; → & and &#39; → an apostrophe, and similar web encodings." },
     { id: "remove_promo", title: "Remove promotional text", description: "'Free Download', 'OUT NOW', 'Buy Now', '[Promo]' and similar, in any field." },
-    { id: "remove_urls", title: "Remove web addresses", description: "URLs, domains and e-mail addresses, including leftover 'Visit …' text." },
+    { id: "remove_urls", title: "Remove web addresses", description: "URLs, domains and e-mail addresses, including leftover 'Visit …' text and empty brackets." },
     { id: "replace_with_space", title: "Replace characters with spaces", description: "Turn the characters you pick below into spaces, e.g. 'Ket_Robinson_Body_Spell' → 'Ket Robinson Body Spell'." },
     { id: "remove_number_prefix", title: "Remove track numbers from titles", description: "'01 - Title' or '1-03 Title' → 'Title'. Titles that really start with a number (e.g. '5 Minutes Late') are left alone." },
     { id: "extract_artist", title: "Split artist out of the title", description: "For tracks without an artist: 'Artist - Title' becomes artist + title." },
@@ -45,6 +46,10 @@
   let spaceChars = $state(new Set(["_"]));
   let extraChars = $state("");
   const allSpaceChars = $derived([...new Set([...spaceChars, ...[...extraChars].filter((c) => c.trim())])]);
+
+  // Comments with a web address are nearly always ads for a site, a
+  // converter or a shop, so by default the whole comment goes.
+  let wholeComment = $state(true);
 
   let enabled = $state(new Set<Fix["kind"]>(fixList.map((f) => f.id)));
   let fixes: TrackFix[] | null = $state(null);
@@ -69,7 +74,7 @@
   // so results can't simply be hidden), keeping what the user unticked.
   let rescanTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    void [enabled, allSpaceChars];
+    void [enabled, allSpaceChars, wholeComment];
     untrack(() => {
       if (fixes === null) return;
       if (filterFix && !enabled.has(filterFix)) filterFix = null;
@@ -129,7 +134,13 @@
   function chosenFixes(): Fix[] {
     return fixList
       .filter((f) => enabled.has(f.id))
-      .map((f) => (f.id === "replace_with_space" ? { kind: f.id, chars: allSpaceChars } : { kind: f.id })) as Fix[];
+      .map((f) =>
+        f.id === "replace_with_space"
+          ? { kind: f.id, chars: allSpaceChars }
+          : f.id === "remove_urls"
+            ? { kind: f.id, whole_comment: wholeComment }
+            : { kind: f.id },
+      ) as Fix[];
   }
 
   const keysOf = (list: TrackFix[]) => list.flatMap((f) => f.changes.map((c) => `${f.location}\u0000${c.field}`));
@@ -147,7 +158,7 @@
     }
     error = "";
     try {
-      const result = await cleanupScan(source, chosenFixes());
+      const result = await track("Scanning library…", cleanupScan(source, chosenFixes()));
       if (id !== scanId) return; // a newer scan has started
       const skip = new Set(unticked);
       fixes = result;
@@ -190,7 +201,9 @@
         {@const count = perFix.get(info.id) ?? 0}
         <li class:filtered={filterFix === info.id} class:off={!enabled.has(info.id)}>
           <div class="fix">
-            <input type="checkbox" checked={enabled.has(info.id)} onchange={() => toggleFix(info.id)} aria-label="Use {info.title}" />
+            <label class="tick" title="Use this fix">
+              <input type="checkbox" checked={enabled.has(info.id)} onchange={() => toggleFix(info.id)} aria-label="Use {info.title}" />
+            </label>
             <button class="fix-body" onclick={() => clickFix(info.id)}>
               <span class="title-row">
                 <span class="title">{info.title}</span>
@@ -201,6 +214,13 @@
               <span class="desc">{info.description}</span>
             </button>
           </div>
+          {#if info.id === "remove_urls" && enabled.has(info.id)}
+            <div class="choice">
+              <span class="muted">In comments:</span>
+              <label><input type="radio" name="url-comment" checked={wholeComment} onchange={() => (wholeComment = true)} /> clear the whole comment</label>
+              <label><input type="radio" name="url-comment" checked={!wholeComment} onchange={() => (wholeComment = false)} /> remove only the address</label>
+            </div>
+          {/if}
           {#if info.id === "replace_with_space" && enabled.has(info.id)}
             <div class="chars">
               {#each commonChars as [c, name] (c)}
@@ -276,6 +296,10 @@
   .list {
     display: flex;
     flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 10px 0;
   }
   .list-head {
     display: flex;
@@ -308,12 +332,28 @@
   }
   .fix {
     display: grid;
-    grid-template-columns: 20px 1fr;
-    gap: 6px;
+    grid-template-columns: 30px 1fr;
+    gap: 4px;
     align-items: start;
   }
-  .fix input {
-    margin-top: 3px;
+  /* A generous click area around a larger checkbox. */
+  .tick {
+    display: flex;
+    justify-content: center;
+    padding: 2px 0 8px;
+    margin: -2px 0 -8px;
+    cursor: pointer;
+    border-radius: 5px;
+  }
+  .tick:hover {
+    background: var(--hover);
+  }
+  .tick input {
+    width: 18px;
+    height: 18px;
+    margin: 1px 0 0;
+    cursor: pointer;
+    accent-color: var(--accent);
   }
   .fix-body {
     background: none;
@@ -335,7 +375,7 @@
   .badge {
     margin-left: auto;
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border-radius: 9px;
     padding: 0 7px;
     font-size: 11px;
@@ -351,10 +391,20 @@
     font-size: 12px;
     margin-top: 1px;
   }
+  .choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 6px 0 0 34px;
+    font-size: 12px;
+  }
+  .choice label {
+    cursor: pointer;
+  }
   .chars {
     display: flex;
     gap: 4px;
-    margin: 6px 0 0 26px;
+    margin: 6px 0 0 34px;
     align-items: center;
   }
   .char {
@@ -395,8 +445,8 @@
   .scan-wrap {
     position: sticky;
     bottom: 0;
-    background: var(--bg);
-    padding: 8px 0 2px;
+    background: var(--panel);
+    padding: 8px 0 10px;
     margin-top: auto;
   }
   .scan {
@@ -404,7 +454,7 @@
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 8px 14px;
@@ -472,11 +522,11 @@
     border-radius: 6px;
   }
   .error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .ok {
-    background: #173a26;
-    border: 1px solid #2f7a4d;
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
   }
 </style>
