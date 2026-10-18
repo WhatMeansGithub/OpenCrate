@@ -128,7 +128,8 @@ window. Playback keeps going while you switch tabs.
 - **Overview:** the whole track below; click to jump.
 - **CUE:** while playing, jumps back to the cue point and stops. While
   stopped somewhere else, sets the cue point there. A loaded track starts
-  at its first memory cue.
+  at its first memory cue; if it has none, at the point where the sound
+  starts (snapped to the nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
 - **A–H:** jump to the track's hot cues (playback continues if playing).
 - **Vol:** deck volume.
@@ -305,6 +306,9 @@ Settings are grouped in a sidebar:
     again** brings it back.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
+- **Appearance → Deck waveforms:** **Blue** (one colour), **Tri-band**
+  (bass, mids and highs layered in blue, orange and white) or **RGB**
+  (red = bass, green = mids, blue = highs).
 - **Tidy & backups:**
   - **Where Tidy writes its changes:** write into Rekordbox's library, and
     keep Engine DJ's library in step (both on by default). The same switches

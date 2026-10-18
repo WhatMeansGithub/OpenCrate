@@ -13,6 +13,11 @@ version = "0.1.1"
 [profile.dev.package."*"]
 opt-level = 3
 
+# Krate's core does per-sample audio work (decoding, waveform bands) that is
+# ~4x slower unoptimised; light optimisation keeps rebuilds quick.
+[profile.dev.package.krate-core]
+opt-level = 1
+
 # Profiles must live in the workspace root (they're ignored in member crates).
 # See https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

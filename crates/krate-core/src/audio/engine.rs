@@ -352,6 +352,7 @@ mod tests {
                 .flat_map(|i| [(i % 1000) as i16, -((i % 1000) as i16)])
                 .collect(),
             detail: Vec::new(),
+            bands: Default::default(),
         }
     }
 

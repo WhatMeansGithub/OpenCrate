@@ -339,7 +339,11 @@ export interface Settings {
   update_mode: UpdateMode;
   /** An update version the user chose to skip ("" = none). */
   skipped_update: string;
+  /** Deck waveform colours. */
+  waveform_style: WaveformStyle;
 }
+
+export type WaveformStyle = "blue" | "triband" | "rgb";
 
 export type UpdateMode = "auto" | "notify" | "off";
 
@@ -492,6 +496,8 @@ export interface DeckLoaded {
   duration_ms: number;
   /** Peak level per 1/150 s (0-255). */
   detail: number[];
+  /** The same for bass, mids and highs, each scaled to its own peak. */
+  bands: [number[], number[], number[]];
 }
 export interface DeckState {
   loaded: boolean;

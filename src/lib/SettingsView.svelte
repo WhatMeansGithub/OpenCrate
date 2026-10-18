@@ -6,6 +6,8 @@
   import { applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
+  import { view } from "$lib/player/player.svelte";
+  import type { WaveformStyle } from "$lib/api";
   import type { UpdateMode } from "$lib/api";
 
   let version = $state("");
@@ -18,7 +20,7 @@
   type Page = "general" | "appearance" | "tidy" | "about";
   const categories: { id: Page; name: string; hint: string }[] = [
     { id: "general", name: "General", hint: "Updates" },
-    { id: "appearance", name: "Appearance", hint: "Theme" },
+    { id: "appearance", name: "Appearance", hint: "Theme, waveforms" },
     { id: "tidy", name: "Tidy & backups", hint: "Where changes go, file backups" },
     { id: "about", name: "About", hint: "Version, licence" },
   ];
@@ -73,6 +75,17 @@
     ["notify", "Tell me about updates", "Shows a banner when a new version is out; you decide when to install it."],
     ["off", "Don't check for updates", "Krate never looks for new versions. Use Check now to look yourself."],
   ];
+  function setWaveformStyle(style: WaveformStyle) {
+    if (!settings) return;
+    view.waveformStyle = style;
+    save({ ...settings, waveform_style: style });
+  }
+  const waveformStyles: [WaveformStyle, string, string][] = [
+    ["blue", "Blue", "One colour, like Rekordbox's default."],
+    ["triband", "Tri-band", "Bass (blue), mids (orange) and highs (white) layered, like Rekordbox's 3-band view."],
+    ["rgb", "RGB", "Each moment coloured by its sound: red = bass, green = mids, blue = highs."],
+  ];
+
   function setTheme(theme: Theme) {
     if (!settings) return;
     applyTheme(theme);
@@ -143,6 +156,15 @@
             </button>
           {/each}
         </div>
+      </section>
+      <h3>Deck waveforms</h3>
+      <section>
+        {#each waveformStyles as [style, title, desc] (style)}
+          <label class="option">
+            <input type="radio" name="waveform-style" checked={settings.waveform_style === style} onchange={() => setWaveformStyle(style)} />
+            <span><b>{title}</b><span class="desc">{desc}</span></span>
+          </label>
+        {/each}
       </section>
     {:else if page === "tidy"}
       <h3>Where Tidy writes its changes</h3>

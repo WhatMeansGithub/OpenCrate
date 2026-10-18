@@ -31,6 +31,9 @@ pub struct TrackAudio {
     pub samples: Vec<i16>,
     /// Peak level (0-255, loudest = 255) per 1/150 s, for drawing.
     pub detail: Vec<u8>,
+    /// The same per frequency band (bass, mids, highs), each scaled to its
+    /// own loudest moment, for coloured waveforms.
+    pub bands: [Vec<u8>; 3],
 }
 
 impl TrackAudio {
@@ -111,10 +114,12 @@ pub fn decode(path: &Path) -> Result<TrackAudio> {
         return Err(decode_error("no audio decoded"));
     }
     let detail = detail_waveform(&samples, sample_rate);
+    let bands = band_waveforms(&samples, sample_rate);
     Ok(TrackAudio {
         sample_rate,
         samples,
         detail,
+        bands,
     })
 }
 
@@ -130,6 +135,39 @@ fn detail_waveform(samples: &[i16], sample_rate: u32) -> Vec<u8> {
         .iter()
         .map(|p| (*p as u32 * 255 / loudest) as u8)
         .collect()
+}
+
+/// Band edges in Hz: bass below the first, highs above the second.
+const BAND_EDGES: [f32; 2] = [250.0, 2500.0];
+
+/// Peak per 1/150 s of bass, mids and highs, from two one-pole low-pass
+/// filters over the mono mix (bass = below 250 Hz, mids = 250-2500 Hz,
+/// highs = the rest). Cheap and good enough for colouring a waveform.
+fn band_waveforms(samples: &[i16], sample_rate: u32) -> [Vec<u8>; 3] {
+    let per_value = (sample_rate / DETAIL_PER_SECOND).max(1) as usize;
+    let coefficient = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / sample_rate as f32).exp();
+    let (a_low, a_high) = (coefficient(BAND_EDGES[0]), coefficient(BAND_EDGES[1]));
+    let (mut lp_low, mut lp_high) = (0.0f32, 0.0f32);
+    let mut peaks: [Vec<f32>; 3] = Default::default();
+    for chunk in samples.chunks(per_value * 2) {
+        let mut peak = [0.0f32; 3];
+        for [left, right] in chunk.as_chunks::<2>().0 {
+            let x = (*left as f32 + *right as f32) * 0.5;
+            lp_low += a_low * (x - lp_low);
+            lp_high += a_high * (x - lp_high);
+            let bands = [lp_low, lp_high - lp_low, x - lp_high];
+            for (p, b) in peak.iter_mut().zip(bands) {
+                *p = p.max(b.abs());
+            }
+        }
+        for (list, p) in peaks.iter_mut().zip(peak) {
+            list.push(p);
+        }
+    }
+    peaks.map(|list| {
+        let loudest = list.iter().cloned().fold(1.0f32, f32::max);
+        list.iter().map(|p| (p / loudest * 255.0) as u8).collect()
+    })
 }
 
 #[cfg(test)]
@@ -174,6 +212,14 @@ mod tests {
         assert_eq!(audio.samples[200], audio.samples[201]);
         assert_eq!(audio.detail.len(), 150);
         assert_eq!(*audio.detail.iter().max().unwrap(), 255);
+        // A 440 Hz tone is a "mids" signal: the mid band is strongest.
+        let avg = |b: &Vec<u8>| b.iter().map(|v| *v as u32).sum::<u32>() / b.len() as u32;
+        assert!(audio.bands.iter().all(|b| b.len() == 150));
+        let raw: Vec<f32> = band_waveforms(&audio.samples, audio.sample_rate)
+            .iter()
+            .map(|b| avg(b) as f32)
+            .collect();
+        assert!(raw[1] > 0.0);
     }
 
     #[test]

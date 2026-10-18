@@ -2,8 +2,8 @@
   // One deck: track info, a scrolling waveform with beatgrid and cues, a
   // full-track overview to click-seek, and transport controls.
   import { onDestroy, onMount } from "svelte";
-  import type { Cue, Rgb } from "$lib/api";
-  import { DETAIL_PER_SECOND, cue, decks, hotCue, livePosition, seek, setVolume, togglePlay } from "./player.svelte";
+  import { getSettings, type Cue, type Rgb, type WaveformStyle } from "$lib/api";
+  import { DETAIL_PER_SECOND, cue, decks, hotCue, livePosition, seek, setVolume, togglePlay, view } from "./player.svelte";
 
   interface Props {
     deck: number;
@@ -74,7 +74,6 @@
     if (wave) {
       const { ctx, w, h } = prepare(wave);
       if (loaded) {
-        const detail = loaded.detail;
         const msPerPx = (zoom * 2000) / w;
         const mid = h / 2;
         // Waveform: peak of the detail values under each pixel column.
@@ -82,13 +81,7 @@
           const t0 = pos + (x - w / 2) * msPerPx;
           const i0 = Math.floor((t0 / 1000) * DETAIL_PER_SECOND);
           const i1 = Math.max(i0 + 1, Math.floor(((t0 + msPerPx) / 1000) * DETAIL_PER_SECOND));
-          let v = 0;
-          for (let i = Math.max(0, i0); i < Math.min(detail.length, i1); i++) v = Math.max(v, detail[i]);
-          if (v === 0) continue;
-          const half = (v / 255) * (mid - 4);
-          ctx.fillStyle = accent;
-          ctx.globalAlpha = x < w / 2 ? 0.45 : 0.9;
-          ctx.fillRect(x, mid - half, 1, half * 2);
+          column(ctx, loaded, i0, i1, x, mid, mid - 4, x < w / 2 ? 0.5 : 1);
         }
         ctx.globalAlpha = 1;
         // Loops.
@@ -142,12 +135,7 @@
         const per = detail.length / w;
         const played = (pos / loaded.duration_ms) * w;
         for (let x = 0; x < w; x++) {
-          let v = 0;
-          for (let i = Math.floor(x * per); i < Math.floor((x + 1) * per); i++) v = Math.max(v, detail[i] ?? 0);
-          const bar = (v / 255) * (h - 2);
-          ctx.fillStyle = accent;
-          ctx.globalAlpha = x < played ? 0.35 : 0.75;
-          ctx.fillRect(x, (h - bar) / 2, 1, bar);
+          column(ctx, loaded, Math.floor(x * per), Math.max(Math.floor(x * per) + 1, Math.floor((x + 1) * per)), x, h / 2, h / 2 - 1, x < played ? 0.45 : 0.9);
         }
         ctx.globalAlpha = 1;
         for (const c of loaded.track.cues) {
@@ -160,6 +148,57 @@
       }
     }
     frame = requestAnimationFrame(draw);
+  }
+
+  // Waveform colours per style.
+  const BLUE = "#2f8fff";
+  const TRI = ["#1f5fe0", "#ff9a1f", "#f2f2f2"]; // bass, mids, highs
+  const TRI_SCALE = [1, 0.75, 0.5];
+
+  /** Draw one waveform column from detail/band values [i0, i1), mirrored
+   * around `mid` with up to `half` pixels each way. */
+  function column(
+    ctx: CanvasRenderingContext2D,
+    loaded: NonNullable<typeof d.loaded>,
+    i0: number,
+    i1: number,
+    x: number,
+    mid: number,
+    half: number,
+    alpha: number,
+  ) {
+    const from = Math.max(0, i0);
+    const to = Math.min(loaded.detail.length, i1);
+    if (from >= to) return;
+    let v = 0;
+    const band = [0, 0, 0];
+    for (let i = from; i < to; i++) {
+      v = Math.max(v, loaded.detail[i]);
+      for (let b = 0; b < 3; b++) band[b] = Math.max(band[b], loaded.bands[b][i] ?? 0);
+    }
+    if (v === 0) return;
+    ctx.globalAlpha = alpha;
+    const style: WaveformStyle = view.waveformStyle;
+    if (style === "triband") {
+      // Layered like Rekordbox's 3-band view: bass behind, highs in front.
+      for (let b = 0; b < 3; b++) {
+        const hgt = (band[b] / 255) * TRI_SCALE[b] * half;
+        if (hgt <= 0) continue;
+        ctx.fillStyle = TRI[b];
+        ctx.fillRect(x, mid - hgt, 1, hgt * 2);
+      }
+    } else {
+      if (style === "rgb") {
+        // Red = bass, green = mids, blue = highs, brightened to full.
+        const m = Math.max(band[0], band[1], band[2], 1);
+        ctx.fillStyle = `rgb(${(band[0] / m) * 255},${(band[1] / m) * 255},${(band[2] / m) * 255})`;
+      } else {
+        ctx.fillStyle = BLUE;
+      }
+      const hgt = (v / 255) * half;
+      ctx.fillRect(x, mid - hgt, 1, hgt * 2);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawCue(ctx: CanvasRenderingContext2D, c: Cue, x: number, h: number) {
@@ -183,6 +222,9 @@
 
   onMount(() => {
     frame = requestAnimationFrame(draw);
+    getSettings()
+      .then((s) => (view.waveformStyle = s.waveform_style))
+      .catch(() => {});
   });
   onDestroy(() => cancelAnimationFrame(frame));
 

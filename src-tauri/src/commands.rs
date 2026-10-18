@@ -595,6 +595,8 @@ pub struct Settings {
     pub update_mode: String,
     /// An update version the user chose to skip ("" = none).
     pub skipped_update: String,
+    /// Deck waveform colours: "blue", "triband" or "rgb".
+    pub waveform_style: String,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -604,6 +606,8 @@ const WRITE_ENGINE_DB: &str = "write_engine_db";
 const UPDATE_MODE: &str = "update_mode";
 const UPDATE_MODES: &[&str] = &["auto", "notify", "off"];
 const SKIPPED_UPDATE: &str = "skipped_update";
+const WAVEFORM_STYLE: &str = "waveform_style";
+const WAVEFORM_STYLES: &[&str] = &["blue", "triband", "rgb"];
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -625,6 +629,10 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .filter(|m| UPDATE_MODES.contains(&m.as_str()))
         .unwrap_or_else(|| "notify".to_string());
     let skipped_update = lib.setting(SKIPPED_UPDATE)?.unwrap_or_default();
+    let waveform_style = lib
+        .setting(WAVEFORM_STYLE)?
+        .filter(|s| WAVEFORM_STYLES.contains(&s.as_str()))
+        .unwrap_or_else(|| "blue".to_string());
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -632,6 +640,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         write_engine_db,
         update_mode,
         skipped_update,
+        waveform_style,
     })
 }
 
@@ -641,6 +650,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
     };
+    if !WAVEFORM_STYLES.contains(&settings.waveform_style.as_str()) {
+        return Err(CommandError(format!(
+            "unknown waveform style {:?}",
+            settings.waveform_style
+        )));
+    }
     if !UPDATE_MODES.contains(&settings.update_mode.as_str()) {
         return Err(CommandError(format!(
             "unknown update mode {:?}",
@@ -657,6 +672,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
     lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
     lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
+    lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;
     Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 
@@ -937,6 +953,8 @@ pub struct DeckLoaded {
     pub duration_ms: f64,
     /// Peak level per 1/150 s (0-255).
     pub detail: Vec<u8>,
+    /// The same for bass, mids and highs (each scaled to its own peak).
+    pub bands: [Vec<u8>; 3],
 }
 
 fn with_engine<T>(
@@ -982,11 +1000,13 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
         }
         let duration_ms = audio.duration_ms();
         let detail = audio.detail.clone();
+        let bands = audio.bands.clone();
         with_engine(&state, |e| e.load(deck, Arc::new(audio)))?;
         Ok(DeckLoaded {
             track,
             duration_ms,
             detail,
+            bands,
         })
     })
     .await

@@ -9,7 +9,9 @@ import {
   deckSeek,
   deckSetVolume,
   decksState,
+  type BeatMarker,
   type DeckLoaded,
+  type WaveformStyle,
 } from "$lib/api";
 
 export const DETAIL_PER_SECOND = 150;
@@ -32,6 +34,9 @@ function emptyDeck(): DeckView {
 }
 
 export const decks = $state<DeckView[]>([emptyDeck(), emptyDeck()]);
+
+/** Display options shared by all decks (from Settings). */
+export const view = $state({ waveformStyle: "blue" as WaveformStyle });
 
 /** The deck's position right now, extrapolated since the last poll. */
 export function livePosition(d: DeckView, now = performance.now()): number {
@@ -66,7 +71,33 @@ function stopPolling() {
   polling = undefined;
 }
 
-/** Load a track into a deck, cued at its first memory cue (or the start). */
+/** Where the sound starts (CDJ/Rekordbox "auto cue"): the first moment the
+ * level rises above roughly -36 dB of the track's peak. */
+export function autoCueMs(detail: number[]): number {
+  const threshold = 4; // of 255
+  const i = detail.findIndex((v) => v >= threshold);
+  return i <= 0 ? 0 : ((i - 1) / DETAIL_PER_SECOND) * 1000;
+}
+
+/** The beat nearest to `ms` if one is within `maxMs`, else `ms`. */
+export function snapToBeat(grid: BeatMarker[], ms: number, maxMs = 120): number {
+  let best = ms;
+  let bestDist = maxMs;
+  grid.forEach((m, k) => {
+    const step = 60000 / m.bpm;
+    const end = k + 1 < grid.length ? grid[k + 1].position_ms : Infinity;
+    const n = Math.round((ms - m.position_ms) / step);
+    const t = m.position_ms + n * step;
+    if (t >= m.position_ms && t < end && Math.abs(t - ms) <= bestDist) {
+      best = t;
+      bestDist = Math.abs(t - ms);
+    }
+  });
+  return best;
+}
+
+/** Load a track into a deck, cued at its first memory cue, or where the
+ * sound starts (snapped to a nearby beat) if it has none. */
 export async function load(deck: number, trackId: number) {
   const d = decks[deck];
   d.loading = true;
@@ -76,7 +107,7 @@ export async function load(deck: number, trackId: number) {
     const firstMemory = loaded.track.cues.find((c) => c.slot === null);
     d.loaded = loaded;
     d.playing = false;
-    d.cueMs = firstMemory?.position_ms ?? 0;
+    d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
     d.positionMs = d.cueMs;
     d.polledAt = performance.now();
     await deckSeek(deck, d.cueMs);
