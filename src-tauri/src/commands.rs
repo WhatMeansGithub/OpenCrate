@@ -553,9 +553,13 @@ pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<Healt
 pub struct Settings {
     /// How audio files are backed up before Krate changes their tags.
     pub file_backup_mode: krate_core::backup::files::Mode,
+    /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
+    pub theme: String,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
+const THEME: &str = "theme";
+const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
@@ -564,8 +568,13 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         Some("full") => krate_core::backup::files::Mode::Full,
         _ => krate_core::backup::files::Mode::Tags,
     };
+    let theme = lib
+        .setting(THEME)?
+        .filter(|t| THEMES.contains(&t.as_str()))
+        .unwrap_or_else(|| "dark".to_string());
     Ok(Settings {
         file_backup_mode: mode,
+        theme,
     })
 }
 
@@ -575,7 +584,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
     };
-    Ok(locked(&state)?.set_setting(FILE_BACKUP_MODE, value)?)
+    if !THEMES.contains(&settings.theme.as_str()) {
+        return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
+    }
+    let mut lib = locked(&state)?;
+    lib.set_setting(FILE_BACKUP_MODE, value)?;
+    Ok(lib.set_setting(THEME, &settings.theme)?)
 }
 
 fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {

@@ -251,17 +251,17 @@
     border-radius: 6px;
   }
   .error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .ok {
-    background: #1d3324;
+    background: var(--ok-bg);
   }
   .danger {
     flex: none;
-    background: #5a2323;
-    color: #ffd6d6;
-    border: 1px solid #7a3030;
+    background: var(--danger-btn-bg);
+    color: var(--danger-btn-text);
+    border: 1px solid var(--danger-btn-border);
     border-radius: 6px;
     padding: 8px 14px;
     font: inherit;
@@ -311,13 +311,13 @@
     font-size: 12px;
   }
   .before {
-    color: #ff9b9b;
+    color: var(--before);
     text-decoration: line-through;
-    text-decoration-color: rgba(255, 155, 155, 0.5);
+    text-decoration-color: var(--before-line);
     word-break: break-word;
   }
   .after {
-    color: #8fe3a9;
+    color: var(--ok);
     word-break: break-word;
   }
   .arrow {

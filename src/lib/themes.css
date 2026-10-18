@@ -1,0 +1,146 @@
+/* Colour themes. Components only use these variables, never fixed colours.
+   The theme is chosen in Settings and set as <html data-theme="...">. */
+
+/* Dark (default) */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg: #0f0f12;
+  --panel: #1c1c21;
+  --header-bg: var(--panel);
+  --border: #393940;
+  --text: #ececf0;
+  --muted: #9a9aa5;
+  --stripe: #16161a;
+  --hover: #2b2b32;
+  --accent: #4f8cff;
+  --accent-bg: #233a63;
+  --accent-text: #ffffff;
+  --danger: #ff6b6b;
+  --danger-bg: #3a1d1d;
+  --danger-btn-bg: #5a2323;
+  --danger-btn-border: #7a3030;
+  --danger-btn-text: #ffd6d6;
+  --ok: #8fe3a9;
+  --ok-bg: #173a26;
+  --ok-border: #2f7a4d;
+  --ok-text: #d4f5e0;
+  --warn: #ffb454;
+  --warn-bg: #3a3117;
+  --warn-border: #7a6530;
+  --warn-text: #f5e6b8;
+  --before: #ff9b9b;
+  --before-line: rgba(255, 155, 155, 0.5);
+  --shadow: rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f1f1f4;
+  --panel: #ffffff;
+  --border: #cfcfd8;
+  --text: #18181b;
+  --muted: #5f5f69;
+  --stripe: #f7f7f9;
+  --hover: #e8e8ee;
+  --accent: #2f6fe4;
+  --accent-bg: #d6e3fb;
+  --accent-text: #ffffff;
+  --danger: #c62828;
+  --danger-bg: #fde8e8;
+  --danger-btn-bg: #fbe0e0;
+  --danger-btn-border: #e3a5a5;
+  --danger-btn-text: #8a1f1f;
+  --ok: #1e7a3e;
+  --ok-bg: #e2f4e8;
+  --ok-border: #8cc9a0;
+  --ok-text: #134d27;
+  --warn: #a65f00;
+  --warn-bg: #fff3d9;
+  --warn-border: #e0b860;
+  --warn-text: #5c4300;
+  --before: #c62828;
+  --before-line: rgba(198, 40, 40, 0.4);
+  --shadow: rgb(0 0 0 / 0.15);
+  color-scheme: light;
+}
+
+:root[data-theme="gray"] {
+  --bg: #34363a;
+  --panel: #26282b;
+  --border: #575a61;
+  --text: #eceef1;
+  --muted: #b2b5bb;
+  --stripe: #303236;
+  --hover: #45484e;
+  --accent: #7aa7ff;
+  --accent-bg: #3e5277;
+  --accent-text: #0e1626;
+  --ok-bg: #234531;
+  --warn-bg: #4a4020;
+  --danger-bg: #4a2626;
+  color-scheme: dark;
+}
+
+:root[data-theme="contrast"] {
+  --bg: #000000;
+  --panel: #000000;
+  --border: #ffffff;
+  --text: #ffffff;
+  --muted: #e6e6e6;
+  --stripe: #141414;
+  --hover: #333333;
+  --accent: #ffd400;
+  --accent-bg: #4d4000;
+  --accent-text: #000000;
+  --danger: #ff5c5c;
+  --danger-bg: #380000;
+  --danger-btn-bg: #000000;
+  --danger-btn-border: #ff5c5c;
+  --danger-btn-text: #ff5c5c;
+  --ok: #4dff88;
+  --ok-bg: #002b12;
+  --ok-border: #4dff88;
+  --ok-text: #ffffff;
+  --warn: #ffd400;
+  --warn-bg: #2b2400;
+  --warn-border: #ffd400;
+  --warn-text: #ffffff;
+  --before: #ff8080;
+  --before-line: #ff8080;
+  --shadow: rgb(255 255 255 / 0.25);
+  color-scheme: dark;
+}
+
+/* Winamp 2.x: charcoal panels with a blue title-bar gradient, black lists
+   with green "LCD" text, blue selection. */
+:root[data-theme="winamp"] {
+  --font: Tahoma, Verdana, "Segoe UI", sans-serif;
+  --bg: #000000;
+  --panel: #292937;
+  --header-bg: linear-gradient(180deg, #4a4a66 0%, #2a2a3c 55%, #1c1c28 100%);
+  --border: #5c5c78;
+  --text: #00ff00;
+  --muted: #8ad08a;
+  --stripe: #070707;
+  --hover: #101040;
+  --accent: #d8b048;
+  --accent-bg: #0000c6;
+  --accent-text: #000000;
+  --danger: #ff4040;
+  --danger-bg: #2a0000;
+  --danger-btn-bg: #3a0000;
+  --danger-btn-border: #ff4040;
+  --danger-btn-text: #ffb0b0;
+  --ok: #00ff00;
+  --ok-bg: #002a00;
+  --ok-border: #00a000;
+  --ok-text: #c8ffc8;
+  --warn: #ffd000;
+  --warn-bg: #2a2400;
+  --warn-border: #a08000;
+  --warn-text: #fff0b0;
+  --before: #ff7070;
+  --before-line: rgba(255, 112, 112, 0.5);
+  --shadow: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}

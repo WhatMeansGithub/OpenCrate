@@ -293,6 +293,10 @@
   .list {
     display: flex;
     flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 10px 0;
   }
   .list-head {
     display: flex;
@@ -352,7 +356,7 @@
   .badge {
     margin-left: auto;
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border-radius: 9px;
     padding: 0 7px;
     font-size: 11px;
@@ -422,8 +426,8 @@
   .scan-wrap {
     position: sticky;
     bottom: 0;
-    background: var(--bg);
-    padding: 8px 0 2px;
+    background: var(--panel);
+    padding: 8px 0 10px;
     margin-top: auto;
   }
   .scan {
@@ -431,7 +435,7 @@
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 8px 14px;
@@ -499,11 +503,11 @@
     border-radius: 6px;
   }
   .error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .ok {
-    background: #173a26;
-    border: 1px solid #2f7a4d;
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
   }
 </style>

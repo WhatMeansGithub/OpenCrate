@@ -218,7 +218,7 @@
     margin: 0;
   }
   .good {
-    color: #8fe3a9;
+    color: var(--ok);
   }
   .junk {
     background: var(--panel);
@@ -254,7 +254,7 @@
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 7px 14px;
@@ -278,16 +278,16 @@
     border-radius: 6px;
   }
   .banner.error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .banner.ok {
-    background: #173a26;
+    background: var(--ok-bg);
   }
   .banner.warn {
-    background: #3a3117;
-    border: 1px solid #7a6530;
-    color: #f5e6b8;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
     margin: 10px 0 0;
   }
 </style>

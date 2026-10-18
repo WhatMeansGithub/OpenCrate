@@ -143,7 +143,7 @@
     min-width: 0;
   }
   .ok {
-    color: #5fd38d;
+    color: var(--ok);
   }
   .path {
     overflow: hidden;
@@ -167,7 +167,7 @@
   }
   .missing {
     margin: 0 0 4px;
-    color: #ffb454;
+    color: var(--warn);
   }
   .hint {
     margin: 0 0 6px;

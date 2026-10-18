@@ -352,11 +352,11 @@
     border-radius: 6px;
   }
   .error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .ok {
-    background: #1d3324;
+    background: var(--ok-bg);
   }
   .banner.current,
   .banner.info {
@@ -364,21 +364,21 @@
     line-height: 1.5;
   }
   .banner.current {
-    background: #173a26;
-    border: 1px solid #2f7a4d;
-    color: #c8f2d8;
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    color: var(--ok-text);
   }
   .banner.info {
-    background: #3a3117;
-    border: 1px solid #7a6530;
-    color: #f5e6b8;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
   }
   .badge {
     margin-left: 8px;
     padding: 1px 7px;
     border-radius: 9px;
-    background: #2f7a4d;
-    color: #e7fff0;
+    background: var(--ok-border);
+    color: var(--ok-text);
     font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
@@ -387,9 +387,9 @@
   }
   .danger {
     flex: none;
-    background: #5a2323;
-    color: #ffd6d6;
-    border: 1px solid #7a3030;
+    background: var(--danger-btn-bg);
+    color: var(--danger-btn-text);
+    border: 1px solid var(--danger-btn-border);
     border-radius: 6px;
     padding: 8px 14px;
     font: inherit;
@@ -435,7 +435,7 @@
     padding-left: 8px;
   }
   .plus {
-    color: #5fd38d;
+    color: var(--ok);
   }
   .minus {
     color: var(--danger);

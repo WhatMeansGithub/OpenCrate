@@ -320,8 +320,11 @@ export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_
 
 export type FileBackupMode = "tags" | "full";
 
+export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
+
 export interface Settings {
   file_backup_mode: FileBackupMode;
+  theme: Theme;
 }
 
 export interface ChangeEntry {

@@ -88,7 +88,7 @@
     color: var(--danger);
   }
   h3.warning {
-    color: #ffb454;
+    color: var(--warn);
   }
   h3.info {
     color: var(--muted);
@@ -122,7 +122,7 @@
     background: var(--danger);
   }
   .dot.warning {
-    background: #ffb454;
+    background: var(--warn);
   }
   .dot.info {
     background: var(--muted);

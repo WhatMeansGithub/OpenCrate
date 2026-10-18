@@ -344,7 +344,7 @@
     gap: 12px;
     padding: 8px 20px;
     font-size: 13px;
-    background: #173a26;
+    background: var(--ok-bg);
     border-bottom: 1px solid var(--border);
     line-height: 1.5;
   }
@@ -370,10 +370,10 @@
     transition: width 0.2s;
   }
   .status.warnbg {
-    background: #3a3117;
+    background: var(--warn-bg);
   }
   .status.error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
   }
   .status ul {
@@ -383,7 +383,7 @@
     overflow-y: auto;
   }
   .where {
-    color: #e8d79a;
+    color: var(--warn-text);
     font-size: 12px;
   }
   .actions {
@@ -394,7 +394,7 @@
   }
   .secondary {
     background: none;
-    border: 1px solid #7a6530;
+    border: 1px solid var(--warn-border);
     color: inherit;
     border-radius: 6px;
     padding: 3px 10px;
@@ -427,9 +427,9 @@
     margin-left: 6px;
   }
   .banner.warn {
-    background: #3a3117;
-    border: 1px solid #7a6530;
-    color: #f5e6b8;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
     padding: 10px 14px;
     border-radius: 8px;
     font-size: 13px;

@@ -242,7 +242,7 @@
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 7px 14px;
@@ -262,7 +262,7 @@
     cursor: pointer;
   }
   .banner.error {
-    background: #3a1d1d;
+    background: var(--danger-bg);
     color: var(--danger);
     padding: 8px 12px;
     border-radius: 6px;

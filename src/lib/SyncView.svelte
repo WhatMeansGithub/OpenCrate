@@ -432,14 +432,14 @@
     margin: 0 0 10px;
   }
   .warn {
-    color: #ffb454;
+    color: var(--warn);
   }
   .actions {
     margin: 18px 0 10px;
   }
   .primary {
     background: var(--accent);
-    color: white;
+    color: var(--accent-text);
     border: none;
     border-radius: 6px;
     padding: 8px 16px;
@@ -468,7 +468,7 @@
   .banner {
     padding: 8px 12px;
     border-radius: 6px;
-    background: #3a1d1d;
+    background: var(--danger-bg);
   }
   .stats {
     list-style: none;
