@@ -12,6 +12,7 @@
 pub mod apps;
 pub mod audio;
 pub mod backup;
+pub mod cleanup;
 pub mod convert;
 pub mod diff;
 pub mod error;

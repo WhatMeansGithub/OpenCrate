@@ -1888,6 +1888,7 @@ dependencies = [
  "percent-encoding",
  "quick-xml 0.42.0",
  "rbox",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

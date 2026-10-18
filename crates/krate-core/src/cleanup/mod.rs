@@ -1,0 +1,305 @@
+//! Library cleanup: Smart Fixes, Genre/Artist cleanup. This module only
+//! *computes* proposed changes (read-only); applying them is a separate
+//! step that writes audio file tags and the Engine DJ database.
+
+pub mod text;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ParsedLibrary, Track};
+
+/// A text field of a track that cleanup can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Field {
+    Title,
+    Artist,
+    Album,
+    Genre,
+    Label,
+    Remixer,
+    Comment,
+}
+
+impl Field {
+    pub const ALL: [Field; 7] = [
+        Field::Title,
+        Field::Artist,
+        Field::Album,
+        Field::Genre,
+        Field::Label,
+        Field::Remixer,
+        Field::Comment,
+    ];
+
+    pub fn get(self, t: &Track) -> &str {
+        match self {
+            Field::Title => &t.title,
+            Field::Artist => &t.artist,
+            Field::Album => &t.album,
+            Field::Genre => &t.genre,
+            Field::Label => &t.label,
+            Field::Remixer => &t.remixer,
+            Field::Comment => &t.comment,
+        }
+    }
+}
+
+/// The Smart Fixes, as shown in the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Fix {
+    FixCasing,
+    ReplaceWithSpace { chars: Vec<char> },
+    FixEncoded,
+    ExtractArtist,
+    ExtractRemixer,
+    RemoveGarbage,
+    RemovePromo,
+    RemoveNumberPrefix,
+    RemoveUrls,
+    AddMixParentheses,
+    TidySpacing,
+}
+
+/// One field change on one track.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldChange {
+    pub field: Field,
+    pub before: String,
+    pub after: String,
+}
+
+/// All proposed changes for one track.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackFix {
+    /// The audio file; identifies the track across apps.
+    pub location: String,
+    /// "Artist - Title" as it is now, for display.
+    pub display: String,
+    pub changes: Vec<FieldChange>,
+}
+
+/// Run one Smart Fix over a library and return the tracks it would change.
+pub fn scan(fix: &Fix, library: &ParsedLibrary) -> Vec<TrackFix> {
+    let mut out = Vec::new();
+    for (_, track) in &library.tracks {
+        let changes = fix_track(fix, track);
+        if !changes.is_empty() {
+            out.push(TrackFix {
+                location: track.location.clone(),
+                display: display(track),
+                changes,
+            });
+        }
+    }
+    out.sort_by_key(|f| f.display.to_lowercase());
+    out
+}
+
+fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
+    use Field::*;
+    let mut changes = Vec::new();
+    let mut set = |field: Field, after: String| {
+        let before = field.get(t);
+        if after != before {
+            changes.push(FieldChange {
+                field,
+                before: before.to_string(),
+                after,
+            });
+        }
+    };
+    // Apply a text function to the listed fields (skipping empty ones).
+    let mut each = |fields: &[Field], f: &dyn Fn(&str) -> String| {
+        for &field in fields {
+            let value = field.get(t);
+            if !value.is_empty() {
+                set(field, f(value));
+            }
+        }
+    };
+    match fix {
+        Fix::FixCasing => each(&[Title, Artist, Album, Remixer, Label], &|v| {
+            if text::is_single_case(v) {
+                text::title_case(v)
+            } else {
+                v.to_string()
+            }
+        }),
+        Fix::ReplaceWithSpace { chars } => each(&[Title, Artist, Album], &|v| {
+            text::replace_with_space(v, chars)
+        }),
+        Fix::FixEncoded => each(&Field::ALL, &text::decode_entities),
+        Fix::RemoveGarbage => each(&Field::ALL, &text::fix_garbage),
+        Fix::RemovePromo => each(&Field::ALL, &text::remove_promo),
+        Fix::RemoveUrls => each(&Field::ALL, &text::remove_urls),
+        Fix::TidySpacing => each(&Field::ALL, &text::tidy),
+        Fix::RemoveNumberPrefix => each(&[Title], &|v| text::remove_number_prefix(v, None)),
+        // Only when the artist has its own field: in "Artist - Title Remix"
+        // the dash separates the artist, not the mix name.
+        Fix::AddMixParentheses => {
+            if !t.artist.trim().is_empty() {
+                each(&[Title], &text::add_mix_parentheses)
+            }
+        }
+        Fix::ExtractArtist => {
+            if t.artist.trim().is_empty()
+                && let Some((artist, title)) = text::split_artist_title(&t.title)
+            {
+                set(Artist, artist);
+                set(Title, title);
+            }
+        }
+        Fix::ExtractRemixer => {
+            if t.remixer.trim().is_empty()
+                && let Some(remixer) = text::remixer_from_title(&t.title)
+            {
+                set(Remixer, remixer);
+            }
+        }
+    }
+    changes
+}
+
+/// A distinct value of a field (e.g. a genre) and how many tracks use it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ValueCount {
+    pub value: String,
+    pub count: usize,
+}
+
+/// Every distinct non-empty value of `field`, with counts, sorted by value.
+pub fn values(field: Field, library: &ParsedLibrary) -> Vec<ValueCount> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, t) in &library.tracks {
+        let v = field.get(t).trim();
+        if !v.is_empty() {
+            *counts.entry(v.to_string()).or_default() += 1;
+        }
+    }
+    let mut out: Vec<ValueCount> = counts
+        .into_iter()
+        .map(|(value, count)| ValueCount { value, count })
+        .collect();
+    out.sort_by_key(|v| v.value.to_lowercase());
+    out
+}
+
+/// Rename (or, with an empty `to`, clear) the given values of `field` on
+/// every track that has one of them - e.g. merge "Electro" and "Electronica"
+/// into "Electronic".
+pub fn rename(field: Field, from: &[String], to: &str, library: &ParsedLibrary) -> Vec<TrackFix> {
+    let to = to.trim();
+    let mut out = Vec::new();
+    for (_, t) in &library.tracks {
+        let current = field.get(t).trim();
+        if from.iter().any(|f| f.trim() == current) && current != to {
+            out.push(TrackFix {
+                location: t.location.clone(),
+                display: display(t),
+                changes: vec![FieldChange {
+                    field,
+                    before: field.get(t).to_string(),
+                    after: to.to_string(),
+                }],
+            });
+        }
+    }
+    out.sort_by_key(|f| f.display.to_lowercase());
+    out
+}
+
+fn display(t: &Track) -> String {
+    match (t.artist.is_empty(), t.title.is_empty()) {
+        (false, false) => format!("{} - {}", t.artist, t.title),
+        (true, false) => t.title.clone(),
+        _ => Path::new(&t.location)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lib(tracks: &[(&str, &str, &str)]) -> ParsedLibrary {
+        ParsedLibrary {
+            tracks: tracks
+                .iter()
+                .enumerate()
+                .map(|(i, (artist, title, genre))| {
+                    (
+                        i.to_string(),
+                        Track {
+                            location: format!("/m/{i}.mp3"),
+                            artist: artist.to_string(),
+                            title: title.to_string(),
+                            genre: genre.to_string(),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect(),
+            playlists: vec![],
+        }
+    }
+
+    #[test]
+    fn scan_reports_only_changed_fields() {
+        let l = lib(&[
+            ("", "Caniche - Moaning Slow", ""),
+            ("A", "Fine", ""),
+            ("", "No dash", ""),
+        ]);
+        let fixes = scan(&Fix::ExtractArtist, &l);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(
+            fixes[0].changes,
+            vec![
+                FieldChange {
+                    field: Field::Artist,
+                    before: "".into(),
+                    after: "Caniche".into()
+                },
+                FieldChange {
+                    field: Field::Title,
+                    before: "Caniche - Moaning Slow".into(),
+                    after: "Moaning Slow".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn genre_values_and_merge() {
+        let l = lib(&[
+            ("a", "1", "Electro"),
+            ("b", "2", "Electronica"),
+            ("c", "3", "House"),
+            ("d", "4", "Electro"),
+        ]);
+        let v = values(Field::Genre, &l);
+        assert_eq!(
+            v.iter()
+                .map(|v| (v.value.as_str(), v.count))
+                .collect::<Vec<_>>(),
+            [("Electro", 2), ("Electronica", 1), ("House", 1)]
+        );
+        let merge = rename(
+            Field::Genre,
+            &["Electro".into(), "Electronica".into()],
+            "Electronic",
+            &l,
+        );
+        assert_eq!(merge.len(), 3);
+        assert!(merge.iter().all(|f| f.changes[0].after == "Electronic"));
+        let clear = rename(Field::Genre, &["House".into()], "", &l);
+        assert_eq!(clear[0].changes[0].after, "");
+    }
+}
