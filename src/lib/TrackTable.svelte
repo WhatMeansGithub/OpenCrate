@@ -3,7 +3,8 @@
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
   import MiniWave from "$lib/MiniWave.svelte";
-  import { loadAuto, view } from "$lib/player/playback.svelte";
+  import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/player/playback.svelte";
+  import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import {
     queryTracks,
     type SortColumn,
@@ -142,6 +143,20 @@
     const s = Math.round(ms / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
+
+  // Right-click menu on a track.
+  let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
+  function openMenu(x: number, y: number, trackId: number) {
+    const deckItem = (deck: number): MenuItem => {
+      const name = String.fromCharCode(65 + deck);
+      return {
+        label: decks[deck].playing ? `Load to Deck ${name} (playing)` : `Load to Deck ${name}`,
+        action: () => loadInto(deck, trackId),
+        hint: deck === 1 && view.layout !== "double" ? "Switches the player to two decks" : undefined,
+      };
+    };
+    menu = { x, y, items: [deckItem(0), deckItem(1)] };
+  }
 </script>
 
 <div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate}>
@@ -188,6 +203,20 @@
           aria-selected={track !== undefined && track.id === selectedId}
           onclick={() => track && ((selectedId = track.id), (view.selectedTrackId = track.id))}
           ondblclick={() => track && loadAuto(track.id)}
+          draggable={track !== undefined}
+          ondragstart={(e) => {
+            if (!track || !e.dataTransfer) return;
+            e.dataTransfer.setData(TRACK_MIME, String(track.id));
+            e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
+            e.dataTransfer.effectAllowed = "copy";
+          }}
+          oncontextmenu={(e) => {
+            if (!track) return;
+            e.preventDefault();
+            selectedId = track.id;
+            view.selectedTrackId = track.id;
+            openMenu(e.clientX, e.clientY, track.id);
+          }}
           title={track?.location}
         >
           {#if playlistId !== null}
@@ -211,6 +240,7 @@
     </div>
   </div>
   <footer>{total.toLocaleString()} tracks</footer>
+  {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
 
 <style>

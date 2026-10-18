@@ -118,8 +118,16 @@ Tidy or restore), it re-reads any library that changed.
 
 ### Playing tracks
 
-**Double-click** a track to load it into a deck at the bottom of the
-window. Playback keeps going while you switch tabs.
+Load a track into a deck at the bottom of the window by:
+
+- **dragging** it from the track list onto a deck (its waveform or its
+  controls),
+- **right-clicking** it and choosing **Load to Deck A** or **Load to
+  Deck B** (Deck B switches the player to two decks), or
+- **double-clicking** it (deck A, or deck B while A is playing).
+
+If the deck is playing, Krate asks before replacing its track. Playback
+keeps going while you switch tabs.
 
 Choose the player at the top right of the player area:
 
@@ -127,7 +135,6 @@ Choose the player at the top right of the player area:
 - **1 deck:** the big waveform with the deck's controls below.
 - **2 decks:** both decks' waveforms stacked on top of each other (A above
   B, like Rekordbox), with the two decks' controls side by side below.
-  Double-click loads into deck A, or into deck B while A is playing;
   **Load selected** loads the track selected in the list into that deck.
 
 On a deck:

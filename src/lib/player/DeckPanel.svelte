@@ -5,6 +5,7 @@
   import type { Rgb } from "$lib/api";
   import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, togglePlay, view, waveData } from "./playback.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
+  import { deckDrop } from "./drop";
 
   interface Props {
     deck: number;
@@ -70,7 +71,7 @@
   }
 </script>
 
-<div class="panel" class:compact>
+<div class="panel" class:compact use:deckDrop={deck}>
   <div class="info">
     <span class="letter">{letter(deck)}</span>
     <div class="title">
@@ -82,7 +83,7 @@
         <b title={track.location}>{track.title}</b>
         <span class="muted">{track.artist}</span>
       {:else}
-        <span class="muted">Double-click a track to load it</span>
+        <span class="muted">Drag a track here, double-click it, or right-click → Load</span>
       {/if}
     </div>
     {#if track}
@@ -145,6 +146,11 @@
 </div>
 
 <style>
+  .panel:global(.drop-hover) {
+    outline: 2px dashed var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
   .panel {
     display: grid;
     grid-template-rows: auto 24px auto;

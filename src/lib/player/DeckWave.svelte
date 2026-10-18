@@ -4,6 +4,7 @@
   import { onDestroy, onMount } from "svelte";
   import { decks, livePosition, scratchEnd, scratchMove, scratchStart, seek, view, waveData } from "./playback.svelte";
   import { WaveRenderer, prepareCanvas } from "./render";
+  import { deckDrop } from "./drop";
 
   interface Props {
     deck: number;
@@ -81,7 +82,7 @@
   </svg>
 {/snippet}
 
-<div class="wave">
+<div class="wave" use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
   <span class="letter">{String.fromCharCode(65 + deck)}</span>
   <canvas
     bind:this={canvas}
@@ -108,6 +109,11 @@
     position: relative;
     height: 100%;
     min-height: 0;
+    border-radius: 6px;
+  }
+  .wave:global(.drop-hover) {
+    outline: 2px dashed var(--accent);
+    outline-offset: 1px;
   }
   canvas {
     display: block;

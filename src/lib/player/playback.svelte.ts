@@ -2,8 +2,11 @@
 // itself plays in the Rust engine; this mirrors each deck's state, polling
 // it while something plays and extrapolating between polls for smooth
 // drawing.
+import { ask } from "@tauri-apps/plugin-dialog";
 import {
   deckLoad,
+  getSettings,
+  setSettings,
   deckPause,
   deckPlay,
   deckScratchEnd,
@@ -77,10 +80,40 @@ export const view = $state({
   selectedTrackId: null as number | null,
 });
 
+/** Drag-and-drop type for tracks dragged from the track list. */
+export const TRACK_MIME = "application/x-krate-track";
+
+/** Switch the player layout and remember it. */
+export async function setLayout(layout: PlayerLayout) {
+  view.layout = layout;
+  try {
+    const s = await getSettings();
+    await setSettings({ ...s, player_layout: layout });
+  } catch {
+    // Still switched for this session.
+  }
+}
+
+/** Load a track the user asked for into `deck`: shows deck B if needed,
+ * and asks before replacing a track that's playing. */
+export async function loadInto(deck: number, trackId: number) {
+  if (deck === 1 && view.layout !== "double") await setLayout("double");
+  const d = decks[deck];
+  if (d.playing) {
+    const ok = await ask(`Deck ${String.fromCharCode(65 + deck)} is playing "${d.loaded?.track.title ?? ""}". Replace it?`, {
+      title: "Load into a playing deck?",
+      kind: "warning",
+      okLabel: "Load",
+    });
+    if (!ok) return;
+  }
+  return load(deck, trackId);
+}
+
 /** Load into the first deck that isn't playing (deck A in 1-deck modes). */
 export function loadAuto(trackId: number) {
   const deck = view.layout === "double" && decks[0].playing && !decks[1].playing ? 1 : 0;
-  return load(deck, trackId);
+  return loadInto(deck, trackId);
 }
 
 /** The deck's position right now, extrapolated since the last poll. */

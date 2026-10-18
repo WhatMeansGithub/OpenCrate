@@ -3,10 +3,10 @@
   // 1 deck: waveform + controls. 2 decks: both waveforms stacked full-width
   // (like Rekordbox), the two decks' controls side by side below.
   import { onMount } from "svelte";
-  import { getSettings, setSettings, type PlayerLayout } from "$lib/api";
+  import { getSettings, type PlayerLayout } from "$lib/api";
   import DeckPanel from "./DeckPanel.svelte";
   import DeckWave from "./DeckWave.svelte";
-  import { view } from "./playback.svelte";
+  import { setLayout, view } from "./playback.svelte";
 
   onMount(() => {
     getSettings()
@@ -14,15 +14,6 @@
       .catch(() => {});
   });
 
-  async function setLayout(layout: PlayerLayout) {
-    view.layout = layout;
-    try {
-      const s = await getSettings();
-      await setSettings({ ...s, player_layout: layout });
-    } catch {
-      // Still switched for this session.
-    }
-  }
   const layouts: [PlayerLayout, string, string][] = [
     ["simple", "Simple", "A compact player: play, cue and the track overview"],
     ["single", "1 deck", "One deck with the full waveform, hot cues and scratching"],
