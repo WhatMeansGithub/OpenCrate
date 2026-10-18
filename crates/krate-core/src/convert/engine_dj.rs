@@ -29,6 +29,7 @@ use super::{
 };
 use crate::audio::mp3;
 use crate::backup::{self, BackupProof, Target};
+use crate::cleanup::Field;
 use crate::model::{BeatMarker, ParsedLibrary, PlaylistNode, Rgb, Track};
 use crate::parsers::engine_dj::blobs::{self, BeatData, GridMarker, HotCue, QuickCues, SavedLoop};
 use crate::parsers::engine_dj::database_path;
@@ -109,6 +110,108 @@ pub fn apply(
         )));
     }
     Ok(plan.summary)
+}
+
+/// New metadata for one track, matched to Engine by its file location.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MetadataUpdate {
+    pub location: String,
+    pub fields: Vec<(Field, String)>,
+    /// The file's new size, if it changed (tag edits change it).
+    pub file_bytes: Option<u64>,
+}
+
+/// Write metadata changes into Engine's `Track` table. Tracks that aren't
+/// in this Engine library are skipped. Returns how many were updated.
+/// Same safety as [`apply`]: backup proof, Engine closed, one transaction,
+/// integrity check with automatic restore.
+pub fn update_metadata(
+    library_dir: &Path,
+    updates: &[MetadataUpdate],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<usize> {
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let ids = track_ids_by_path(&tx, library_dir)?;
+    let mut updated = 0;
+    for u in updates {
+        let Some(&id) = ids.get(&path_key(&u.location)) else {
+            continue;
+        };
+        for (field, value) in &u.fields {
+            // Column names are fixed strings, never user input.
+            let column = match field {
+                Field::Title => "title",
+                Field::Artist => "artist",
+                Field::Album => "album",
+                Field::Genre => "genre",
+                Field::Label => "label",
+                Field::Remixer => "remixer",
+                Field::Comment => "comment",
+            };
+            tx.execute(
+                &format!("UPDATE Track SET {column} = ?1 WHERE id = ?2"),
+                params![value, id],
+            )?;
+        }
+        if let Some(bytes) = u.file_bytes {
+            tx.execute(
+                "UPDATE Track SET fileBytes = ?1 WHERE id = ?2",
+                params![bytes as i64, id],
+            )?;
+        }
+        updated += 1;
+    }
+    tx.commit()?;
+
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after updating metadata ({check}); the backup was restored"
+        )));
+    }
+    Ok(updated)
+}
+
+/// How many of `locations` are tracks in this Engine library. Read-only.
+pub fn count_tracks(library_dir: &Path, locations: &[String]) -> Result<usize> {
+    let conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let ids = track_ids_by_path(&conn, library_dir)?;
+    Ok(locations
+        .iter()
+        .filter(|l| ids.contains_key(&path_key(l)))
+        .count())
+}
+
+fn track_ids_by_path(conn: &Connection, library_dir: &Path) -> Result<HashMap<String, i64>> {
+    let mut stmt = conn.prepare("SELECT id, path FROM Track WHERE path IS NOT NULL")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (id, rel) = row?;
+        out.insert(path_key(&resolve(library_dir, &rel)), id);
+    }
+    Ok(out)
 }
 
 /// True if an Engine DJ process is running on this computer.

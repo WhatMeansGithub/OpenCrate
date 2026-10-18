@@ -2,6 +2,7 @@
 //! *computes* proposed changes (read-only); applying them is a separate
 //! step that writes audio file tags and the Engine DJ database.
 
+pub mod apply;
 pub mod text;
 
 use std::collections::{BTreeMap, HashMap};

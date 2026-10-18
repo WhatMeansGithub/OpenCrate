@@ -350,7 +350,7 @@ fn find_identical(
 
 /// Write via a temp file in the same folder, fsync, then rename, so a crash
 /// never leaves a half-written file under the final name.
-pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(bytes)?;

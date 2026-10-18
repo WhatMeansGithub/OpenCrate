@@ -347,3 +347,191 @@ fn apply_refuses_a_stale_preview_and_a_foreign_backup() {
         before
     );
 }
+
+#[test]
+fn metadata_update_on_engine_copy() {
+    let Some((_, engine)) = fixtures() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let before = engine_dj::parse(&lib).unwrap();
+    let (_, track) = before
+        .tracks
+        .iter()
+        .find(|(_, t)| !t.title.is_empty())
+        .unwrap();
+    let location = track.location.clone();
+
+    let updates = vec![writer::MetadataUpdate {
+        location: location.clone(),
+        fields: vec![
+            (
+                krate_core::cleanup::Field::Title,
+                "Krate Fixed Title".into(),
+            ),
+            (krate_core::cleanup::Field::Remixer, "Krate Remixer".into()),
+        ],
+        file_bytes: Some(12345),
+    }];
+    assert_eq!(
+        writer::count_tracks(&lib, &[location.clone(), "/not/there.mp3".into()]).unwrap(),
+        1
+    );
+
+    let backups = tmp.path().join("backups");
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    assert_eq!(
+        writer::update_metadata(&lib, &updates, &proof, &backups).unwrap(),
+        1
+    );
+
+    let after = engine_dj::parse(&lib).unwrap();
+    let (_, t) = after
+        .tracks
+        .iter()
+        .find(|(_, t)| t.location == location)
+        .unwrap();
+    assert_eq!(t.title, "Krate Fixed Title");
+    assert_eq!(t.remixer, "Krate Remixer");
+    assert_eq!(t.file_size_bytes, Some(12345));
+    // Nothing else changed.
+    assert_eq!(after.tracks.len(), before.tracks.len());
+    check_engine_invariants(&engine_dj::database_path(&lib));
+}
+
+#[test]
+fn tidy_apply_and_undo_end_to_end() {
+    use krate_core::backup::files::Mode;
+    use krate_core::cleanup::apply::{self, EngineTarget};
+    use krate_core::cleanup::{Field, FieldChange, TrackFix};
+
+    let Some((_, engine)) = fixtures() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let parsed = engine_dj::parse(&lib).unwrap();
+
+    // Copy two real tracks (an MP3 and an AIFF) and point Engine at the copies.
+    let music = tmp.path().join("Music");
+    std::fs::create_dir_all(&music).unwrap();
+    let conn = Connection::open(engine_dj::database_path(&lib)).unwrap();
+    let mut picked = Vec::new();
+    for ext in ["mp3", "aiff"] {
+        let (id, track) = parsed
+            .tracks
+            .iter()
+            .find(|(_, t)| {
+                t.location.to_lowercase().ends_with(ext)
+                    && Path::new(&t.location).is_file()
+                    && !t.title.is_empty()
+            })
+            .unwrap();
+        let copy = music.join(format!("copy.{ext}"));
+        std::fs::copy(&track.location, &copy).unwrap();
+        conn.execute(
+            "UPDATE Track SET path = ?1 WHERE id = ?2",
+            rusqlite::params![format!("../Music/copy.{ext}"), id],
+        )
+        .unwrap();
+        picked.push((copy, track.title.clone()));
+    }
+    drop(conn);
+    let originals: Vec<Vec<u8>> = picked
+        .iter()
+        .map(|(p, _)| std::fs::read(p).unwrap())
+        .collect();
+
+    let fixes: Vec<TrackFix> = picked
+        .iter()
+        .map(|(p, title)| TrackFix {
+            location: p.to_string_lossy().into_owned(),
+            display: title.clone(),
+            changes: vec![FieldChange {
+                field: Field::Title,
+                before: title.clone(),
+                after: format!("{title} (Tidied)"),
+                by: vec![],
+            }],
+        })
+        .collect();
+
+    let root = tmp.path().join("tag-backups");
+    let backups = tmp.path().join("backups");
+    let set = apply::apply(
+        &fixes,
+        "test",
+        Mode::Tags,
+        &root,
+        Some(EngineTarget {
+            library_dir: &lib,
+            backups_root: &backups,
+        }),
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(
+        set.applied_count(),
+        2,
+        "{:#?}",
+        set.entries.iter().map(|e| &e.error).collect::<Vec<_>>()
+    );
+    let engine_outcome = set.engine.as_ref().unwrap();
+    assert_eq!(engine_outcome.tracks_updated, 2, "{engine_outcome:?}");
+
+    // Files and Engine both show the new titles.
+    let after = engine_dj::parse(&lib).unwrap();
+    for (p, title) in &picked {
+        let t = &after
+            .tracks
+            .iter()
+            .find(|(_, t)| Path::new(&t.location) == p.as_path())
+            .unwrap()
+            .1;
+        assert_eq!(t.title, format!("{title} (Tidied)"));
+        let tagged = lofty::read_from_path(p).unwrap();
+        use lofty::prelude::*;
+        assert_eq!(
+            tagged.primary_tag().unwrap().title().unwrap(),
+            format!("{title} (Tidied)")
+        );
+    }
+    assert_eq!(apply::list(&root).unwrap().len(), 1);
+
+    // Undo: files byte-identical, Engine titles back.
+    let undone = apply::undo(
+        &apply::list(&root).unwrap()[0],
+        Some(EngineTarget {
+            library_dir: &lib,
+            backups_root: &backups,
+        }),
+    )
+    .unwrap();
+    assert_eq!(undone.files_restored, 2);
+    assert!(undone.failed.is_empty(), "{:?}", undone.failed);
+    for ((p, title), original) in picked.iter().zip(&originals) {
+        assert_eq!(
+            &std::fs::read(p).unwrap(),
+            original,
+            "file not restored exactly"
+        );
+        let restored = engine_dj::parse(&lib).unwrap();
+        let t = &restored
+            .tracks
+            .iter()
+            .find(|(_, t)| Path::new(&t.location) == p.as_path())
+            .unwrap()
+            .1;
+        assert_eq!(&t.title, title);
+    }
+    assert!(apply::list(&root).unwrap()[0].undone_at.is_some());
+    check_engine_invariants(&engine_dj::database_path(&lib));
+}
