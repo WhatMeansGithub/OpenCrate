@@ -43,9 +43,9 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -61,7 +61,10 @@ jobs:
       # rbox builds SQLCipher with a vendored OpenSSL; on Windows that
       # needs NASM (Perl is preinstalled on the runner).
       - if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress -y
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - run: npm ci
 
@@ -89,7 +92,7 @@ jobs:
             Krate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
 
       - if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Krate-${{ matrix.target }}
           path: |
