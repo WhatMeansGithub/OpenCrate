@@ -3,10 +3,33 @@
 
 mod commands;
 
+use std::sync::Mutex;
+
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::core_version])
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // Krate's own database lives in the per-user app data folder,
+            // e.g. ~/Library/Application Support/app.krate.desktop on macOS.
+            // Opening it is a few milliseconds, so it's fine at startup.
+            let db_path = app.path().app_data_dir()?.join("krate.db");
+            let library = krate_core::library::Library::open(&db_path)?;
+            app.manage(commands::AppState {
+                library: Mutex::new(library),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::core_version,
+            commands::import_rekordbox_xml,
+            commands::list_sources,
+            commands::remove_source,
+            commands::list_playlists,
+            commands::query_tracks,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");
 }

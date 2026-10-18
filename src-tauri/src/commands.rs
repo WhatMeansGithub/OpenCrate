@@ -2,8 +2,91 @@
 //! Each one should do little more than call into `krate-core` and convert
 //! the result into something serialisable.
 
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use krate_core::library::{ImportSummary, Library, PlaylistRow, Source, TrackPage, TrackQuery};
+use krate_core::model::SourceKind;
+use krate_core::parsers::rekordbox_xml;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+
+/// Shared app state. `Mutex` because commands run on several threads and
+/// a SQLite connection must only be used by one at a time; `lock()` waits
+/// for exclusive access and releases it when the guard goes out of scope.
+pub struct AppState {
+    pub library: Mutex<Library>,
+}
+
+/// Errors as the frontend sees them: a plain message. Tauri requires a
+/// command's error type to be `Serialize`.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct CommandError(String);
+
+/// Lets `?` turn any core error into a `CommandError`.
+impl From<krate_core::Error> for CommandError {
+    fn from(e: krate_core::Error) -> Self {
+        CommandError(e.to_string())
+    }
+}
+
+type CmdResult<T> = Result<T, CommandError>;
+
+fn locked(state: &AppState) -> CmdResult<std::sync::MutexGuard<'_, Library>> {
+    // A poisoned mutex means a thread panicked while holding it; report it
+    // instead of panicking again.
+    state
+        .library
+        .lock()
+        .map_err(|_| CommandError("library is unavailable after an internal error".into()))
+}
+
 /// Returns the core crate version (proves the shell ↔ core wiring works).
 #[tauri::command]
 pub fn core_version() -> &'static str {
     krate_core::VERSION
+}
+
+/// Import (or re-import) a Rekordbox XML export. The file is only read.
+///
+/// `async` + `spawn_blocking` keeps parsing off the main thread so the UI
+/// stays responsive. The closure is `move`, so it takes ownership of
+/// `path` and `app` - it may outlive this function's stack frame.
+#[tauri::command]
+pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = PathBuf::from(&path);
+        let parsed = rekordbox_xml::parse_file(&file)?;
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.clone());
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed)?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+#[tauri::command]
+pub fn list_sources(state: State<'_, AppState>) -> CmdResult<Vec<Source>> {
+    Ok(locked(&state)?.sources()?)
+}
+
+/// Removes an import from Krate. The DJ app's own files are not touched.
+#[tauri::command]
+pub fn remove_source(state: State<'_, AppState>, source_id: i64) -> CmdResult<()> {
+    Ok(locked(&state)?.remove_source(source_id)?)
+}
+
+#[tauri::command]
+pub fn list_playlists(state: State<'_, AppState>, source_id: i64) -> CmdResult<Vec<PlaylistRow>> {
+    Ok(locked(&state)?.playlists(source_id)?)
+}
+
+#[tauri::command]
+pub fn query_tracks(state: State<'_, AppState>, query: TrackQuery) -> CmdResult<TrackPage> {
+    Ok(locked(&state)?.query_tracks(&query)?)
 }

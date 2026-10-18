@@ -82,8 +82,9 @@ cargo fmt --all            # Rust formatting
 - Heavy work (parsing, waveforms, FFmpeg) runs off the main thread
   (`tauri::async_runtime::spawn_blocking` or async commands) and reports progress
   via Tauri events.
-- Use the `rbox` crate (Rust; the PyPI `rbox` is a binding of it) for Rekordbox.
-  Engine DJ is read/written directly with `rusqlite`.
+- Rekordbox XML is parsed directly with `quick-xml` (streaming). Engine DJ is
+  read/written directly with `rusqlite`. `rbox` is only a candidate for
+  `master.db`/ANLZ - see Open decisions.
 
 **Frontend**
 - Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript strict.
@@ -98,6 +99,11 @@ cargo fmt --all            # Rust formatting
 - Small, focused commits with imperative messages ("Add Rekordbox XML parser").
 
 ## Open decisions
+
+- `rbox` (needed for Rekordbox `master.db`/ANLZ) is **GPL-3.0-only**: using it
+  makes Krate GPL. Its default features also bundle SQLCipher + OpenSSL
+  (binary size, possible `libsqlite3-sys` clash with `rusqlite`). Decide
+  licence before adding it.
 
 - Playback: HTML `<audio>` via Tauri's asset protocol vs. a Rust audio engine.
 - Set a real CSP in `tauri.conf.json` (currently `null`) once asset/media needs are known.

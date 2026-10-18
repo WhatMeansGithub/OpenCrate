@@ -1,6 +1,97 @@
 // Typed wrappers around Tauri IPC commands.
 // Components import from here instead of calling `invoke` directly, so every
 // command name and its argument/return types live in one place.
+// The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
+export type SourceKind = "rekordbox_xml" | "engine_dj";
+
+export interface Source {
+  id: number;
+  kind: SourceKind;
+  path: string;
+  name: string;
+  imported_at: number;
+  track_count: number;
+}
+
+export interface PlaylistRow {
+  id: number;
+  source_id: number;
+  parent_id: number | null;
+  name: string;
+  is_folder: boolean;
+  position: number;
+  track_count: number;
+}
+
+export interface TrackRow {
+  id: number;
+  source_id: number;
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  label: string;
+  location: string;
+  file_kind: string;
+  duration_ms: number | null;
+  bpm: number | null;
+  musical_key: string | null;
+  year: number | null;
+  rating: number | null;
+  bitrate_kbps: number | null;
+  date_added: string | null;
+  cue_count: number;
+}
+
+export type SortColumn =
+  | "title"
+  | "artist"
+  | "album"
+  | "genre"
+  | "bpm"
+  | "key"
+  | "duration"
+  | "year"
+  | "rating"
+  | "date_added"
+  | "position";
+
+export interface TrackQuery {
+  source_id: number | null;
+  playlist_id: number | null;
+  search: string;
+  sort: SortColumn;
+  descending: boolean;
+  offset: number;
+  limit: number;
+}
+
+export interface TrackPage {
+  total: number;
+  offset: number;
+  rows: TrackRow[];
+}
+
+export interface ImportSummary {
+  source: Source;
+  tracks: number;
+  playlists: number;
+}
+
 export const coreVersion = () => invoke<string>("core_version");
+
+export const importRekordboxXml = (path: string) =>
+  invoke<ImportSummary>("import_rekordbox_xml", { path });
+
+export const listSources = () => invoke<Source[]>("list_sources");
+
+export const removeSource = (sourceId: number) =>
+  invoke<void>("remove_source", { sourceId });
+
+export const listPlaylists = (sourceId: number) =>
+  invoke<PlaylistRow[]>("list_playlists", { sourceId });
+
+export const queryTracks = (query: TrackQuery) =>
+  invoke<TrackPage>("query_tracks", { query });
