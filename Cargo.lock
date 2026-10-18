@@ -1884,6 +1884,7 @@ dependencies = [
 name = "krate-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "percent-encoding",
  "quick-xml 0.42.0",
  "rbox",

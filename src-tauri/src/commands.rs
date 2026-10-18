@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use krate_core::library::{ImportSummary, Library, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
-use krate_core::parsers::{rekordbox_db, rekordbox_xml};
+use krate_core::parsers::{engine_dj, rekordbox_db, rekordbox_xml};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -70,10 +70,40 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
 }
 
-/// Where Rekordbox's own library lives on this computer, if anywhere.
+/// DJ libraries found in their default locations on this computer.
+#[derive(Debug, Serialize)]
+pub struct DetectedLibraries {
+    pub rekordbox_db: Option<String>,
+    pub engine_dj: Option<String>,
+}
+
 #[tauri::command]
-pub fn detect_rekordbox_db() -> Option<String> {
-    rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned())
+pub fn detect_libraries() -> DetectedLibraries {
+    DetectedLibraries {
+        rekordbox_db: rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned()),
+        engine_dj: engine_dj::detect().map(|p| p.to_string_lossy().into_owned()),
+    }
+}
+
+/// Import (or re-import) an Engine Library folder; `path` defaults to the
+/// detected one. The database is opened read-only.
+#[tauri::command]
+pub async fn import_engine_dj(app: AppHandle, path: Option<String>) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = match path {
+            Some(p) => PathBuf::from(p),
+            None => engine_dj::detect().ok_or_else(|| {
+                CommandError("No Engine DJ library found on this computer".into())
+            })?,
+        };
+        let parsed = engine_dj::parse(&dir)?;
+        let path = dir.to_string_lossy().into_owned();
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(SourceKind::EngineDj, &path, "Engine DJ", &parsed)?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
 }
 
 /// Import (or re-import) Rekordbox's `master.db`. `path` defaults to the

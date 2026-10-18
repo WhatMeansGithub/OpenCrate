@@ -7,6 +7,7 @@ edition.workspace = true
 # Keep this crate free of any Tauri dependency so it can be tested
 # (and later driven from a CLI) without a GUI.
 [dependencies]
+flate2 = "1"
 percent-encoding = "2"
 quick-xml = "0.42"
 rbox = "0.1.8"

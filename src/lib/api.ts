@@ -85,11 +85,20 @@ export const coreVersion = () => invoke<string>("core_version");
 export const importRekordboxXml = (path: string) =>
   invoke<ImportSummary>("import_rekordbox_xml", { path });
 
-export const detectRekordboxDb = () => invoke<string | null>("detect_rekordbox_db");
+export interface DetectedLibraries {
+  rekordbox_db: string | null;
+  engine_dj: string | null;
+}
+
+export const detectLibraries = () => invoke<DetectedLibraries>("detect_libraries");
 
 /** Omit `path` to import the detected local Rekordbox library. */
 export const importRekordboxDb = (path?: string) =>
   invoke<ImportSummary>("import_rekordbox_db", { path: path ?? null });
+
+/** Omit `path` to import the detected Engine Library folder. */
+export const importEngineDj = (path?: string) =>
+  invoke<ImportSummary>("import_engine_dj", { path: path ?? null });
 
 export const listSources = () => invoke<Source[]>("list_sources");
 

@@ -82,6 +82,10 @@ cargo fmt --all            # Rust formatting
   tests in `crates/krate-core/tests/`.
 - Model times are milliseconds (`f64`); app-specific units are converted at the
   parser/writer boundary only.
+- MP3 timing differs between apps: on the same MP3, Engine DJ positions are
+  ~52 ms earlier than Rekordbox's (decoder priming; Engine compensates on its
+  own Rekordbox import). Parsers store each app's values as-is; converters
+  must apply the offset for MP3s. WAV/AIFF match exactly.
 - Heavy work (parsing, waveforms, FFmpeg) runs off the main thread
   (`tauri::async_runtime::spawn_blocking` or async commands) and reports progress
   via Tauri events.

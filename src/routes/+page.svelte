@@ -2,11 +2,13 @@
   import { onMount } from "svelte";
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import {
-    detectRekordboxDb,
+    detectLibraries,
+    importEngineDj,
     importRekordboxDb,
     importRekordboxXml,
     listSources,
     removeSource,
+    type DetectedLibraries,
     type ImportSummary,
     type Source,
   } from "$lib/api";
@@ -21,8 +23,8 @@
   let busy = $state("");
   let notice = $state("");
   let error = $state("");
-  // Path of the local Rekordbox library, if one was found.
-  let rekordboxDb: string | null = $state(null);
+  // DJ libraries found in their default locations.
+  let detected: DetectedLibraries = $state({ rekordbox_db: null, engine_dj: null });
 
   // Debounce: only search once the user pauses typing for 150 ms.
   $effect(() => {
@@ -33,21 +35,24 @@
 
   async function refreshSources() {
     sources = await listSources();
-    if (selectedSource !== null && !sources.some((s) => s.id === selectedSource)) {
-      selectedSource = null;
+    // Always show one library: an unfiltered view would list every track
+    // once per library it's in.
+    if (selectedSource === null || !sources.some((s) => s.id === selectedSource)) {
+      selectedSource = sources[0]?.id ?? null;
       selectedPlaylist = null;
     }
   }
 
   onMount(() => {
     refreshSources().catch((e) => (error = String(e)));
-    detectRekordboxDb()
-      .then((p) => (rekordboxDb = p))
+    detectLibraries()
+      .then((d) => (detected = d))
       .catch(() => {});
   });
 
-  // Shared by both import buttons: run the import, then select the result.
+  // Shared by all import buttons: run the import, then select the result.
   async function runImport(task: () => Promise<ImportSummary>) {
+    document.querySelectorAll("details.menu").forEach((d) => d.removeAttribute("open"));
     error = "";
     notice = "";
     busy = "Importing…";
@@ -65,6 +70,13 @@
   }
 
   const importDb = () => runImport(() => importRekordboxDb());
+  const importEngine = () => runImport(() => importEngineDj());
+
+  async function importEngineFolder() {
+    const path = await open({ title: "Choose an Engine Library folder", directory: true });
+    if (typeof path !== "string") return;
+    await runImport(() => importEngineDj(path));
+  }
 
   async function importXml() {
     const path = await open({
@@ -107,12 +119,17 @@
       {#if busy}
         <span class="busy">{busy}</span>
       {/if}
-      {#if rekordboxDb}
-        <button class="primary" onclick={importDb} disabled={busy !== ""} title={rekordboxDb}>
+      {#if detected.rekordbox_db}
+        <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
           Import Rekordbox
         </button>
       {/if}
-      <button class="secondary" onclick={importXml} disabled={busy !== ""}>Import XML…</button>
+      {#if detected.engine_dj}
+        <button class="primary" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
+          Import Engine DJ
+        </button>
+      {/if}
+      {@render otherImports("Other…")}
     </div>
   </header>
 
@@ -135,22 +152,21 @@
       {#if sources.length === 0}
         <div class="welcome">
           <h2>Welcome to Krate</h2>
-          {#if rekordboxDb}
-            <p>Found your Rekordbox library. Krate reads a copy of it and never changes the original.</p>
-            <p class="hint">{rekordboxDb}</p>
-            <div class="welcome-actions">
-              <button class="primary" onclick={importDb} disabled={busy !== ""}>
-                {busy || "Import Rekordbox library"}
+          <p>Import a DJ library to get started. Krate only reads your libraries; it never changes them.</p>
+          <div class="welcome-actions">
+            {#if detected.rekordbox_db}
+              <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
+                Import Rekordbox library
               </button>
-              <button class="secondary" onclick={importXml} disabled={busy !== ""}>Import XML instead…</button>
-            </div>
-          {:else}
-            <p>Import a Rekordbox XML export to get started.</p>
-            <p class="hint">In Rekordbox: File → Export Collection in xml format.</p>
-            <button class="primary" onclick={importXml} disabled={busy !== ""}>
-              {busy || "Import Rekordbox XML…"}
-            </button>
-          {/if}
+            {/if}
+            {#if detected.engine_dj}
+              <button class="primary" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
+                Import Engine DJ library
+              </button>
+            {/if}
+            {@render otherImports("Other…")}
+          </div>
+          {#if busy}<p class="hint">{busy}</p>{/if}
         </div>
       {:else}
         <TrackTable sourceId={selectedSource} playlistId={selectedPlaylist} {search} />
@@ -158,6 +174,16 @@
     </section>
   </div>
 </div>
+
+{#snippet otherImports(label: string)}
+  <details class="menu">
+    <summary class="secondary">{label}</summary>
+    <div class="menu-items">
+      <button onclick={importXml} disabled={busy !== ""}>Rekordbox XML file…</button>
+      <button onclick={importEngineFolder} disabled={busy !== ""}>Engine Library folder…</button>
+    </div>
+  </details>
+{/snippet}
 
 <style>
   :global(:root) {
@@ -235,6 +261,45 @@
   }
   .secondary:disabled {
     opacity: 0.6;
+  }
+  .menu {
+    position: relative;
+  }
+  .menu summary {
+    list-style: none;
+    display: block;
+  }
+  .menu summary::-webkit-details-marker {
+    display: none;
+  }
+  .menu-items {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 10;
+    min-width: 200px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    text-align: left;
+  }
+  .menu-items button {
+    display: block;
+    width: 100%;
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    padding: 6px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .menu-items button:hover {
+    background: var(--hover);
   }
   .primary {
     background: var(--accent);
