@@ -2,6 +2,7 @@
   // Health: tick the fixes you want, scan once, review the combined result,
   // choose which changes to keep. After a scan, click a fix to show only
   // its changes. Both columns scroll independently.
+  import { untrack } from "svelte";
   import { cleanupScan, type Fix, type SourceSpec, type TrackFix } from "$lib/api";
   import ChangePreview from "./ChangePreview.svelte";
 
@@ -49,17 +50,35 @@
   let fixes: TrackFix[] | null = $state(null);
   let selected: Set<string> = $state(new Set());
   let loading = $state(false);
+  /** Re-scanning after a fix was toggled; the old results stay visible. */
+  let updating = $state(false);
   let error = $state("");
   let applying = $state(false);
   /** Show only changes made by this fix (after a scan). */
   let filterFix: Fix["kind"] | null = $state(null);
   let search = $state("");
 
-  // Changing the library or the chosen fixes invalidates the scan.
+  // A different library invalidates the scan.
   $effect(() => {
-    void [source, enabled, allSpaceChars];
+    void source;
     fixes = null;
     filterFix = null;
+  });
+
+  // Toggling fixes after a scan re-scans in the background (fixes combine,
+  // so results can't simply be hidden), keeping what the user unticked.
+  let rescanTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void [enabled, allSpaceChars];
+    untrack(() => {
+      if (fixes === null) return;
+      if (filterFix && !enabled.has(filterFix)) filterFix = null;
+      clearTimeout(rescanTimer);
+      rescanTimer = setTimeout(() => {
+        if (enabled.size === 0) fixes = null;
+        else scan(true);
+      }, 250);
+    });
   });
 
   // How many changes each fix contributed to.
@@ -113,17 +132,33 @@
       .map((f) => (f.id === "replace_with_space" ? { kind: f.id, chars: allSpaceChars } : { kind: f.id })) as Fix[];
   }
 
-  async function scan() {
-    loading = true;
+  const keysOf = (list: TrackFix[]) => list.flatMap((f) => f.changes.map((c) => `${f.location}\u0000${c.field}`));
+
+  let scanId = 0;
+  /** Scan with the ticked fixes. `keepChoices`: changes the user unticked
+   * stay unticked (else everything starts selected). */
+  async function scan(keepChoices = false) {
+    const id = ++scanId;
+    const unticked = keepChoices && fixes ? keysOf(fixes).filter((k) => !selected.has(k)) : [];
+    if (keepChoices) updating = true;
+    else {
+      loading = true;
+      filterFix = null;
+    }
     error = "";
-    filterFix = null;
     try {
-      fixes = await cleanupScan(source, chosenFixes());
-      selected = new Set(fixes.flatMap((f) => f.changes.map((c) => `${f.location}\u0000${c.field}`)));
+      const result = await cleanupScan(source, chosenFixes());
+      if (id !== scanId) return; // a newer scan has started
+      const skip = new Set(unticked);
+      fixes = result;
+      selected = new Set(keysOf(result).filter((k) => !skip.has(k)));
     } catch (e) {
-      error = String(e);
+      if (id === scanId) error = String(e);
     } finally {
-      loading = false;
+      if (id === scanId) {
+        loading = false;
+        updating = false;
+      }
     }
   }
 
@@ -133,7 +168,7 @@
     try {
       const names = fixList.filter((f) => enabled.has(f.id)).map((f) => f.title);
       await onapply(fixes, selected, `Health: ${names.length > 3 ? `${names.length} fixes` : names.join(", ")}`);
-      await scan();
+      await scan(true);
     } finally {
       applying = false;
     }
@@ -148,7 +183,7 @@
       <button class="link" onclick={() => (enabled = new Set())}>None</button>
     </div>
     {#if fixes}
-      <p class="hint">Click a fix to show only its changes.</p>
+      <p class="hint">Click a fix to show only its changes. Ticking or unticking one updates the results.</p>
     {/if}
     <ul>
       {#each fixList as info (info.id)}
@@ -178,13 +213,13 @@
       {/each}
     </ul>
     <div class="scan-wrap">
-      <button class="primary scan" onclick={scan} disabled={enabled.size === 0 || loading}>
+      <button class="primary scan" onclick={() => scan()} disabled={enabled.size === 0 || loading}>
         {loading ? "Scanning…" : `Scan with ${enabled.size} fix${enabled.size === 1 ? "" : "es"}`}
       </button>
     </div>
   </section>
 
-  <section class="results">
+  <section class="results" class:stale={updating}>
     {#if error}
       <p class="banner error">{error}</p>
     {:else if fixes === null}
@@ -206,6 +241,7 @@
             {/if}
             {fixes.reduce((n, f) => n + f.changes.length, 0).toLocaleString()} changes · {selected.size.toLocaleString()} selected
           </span>
+          {#if updating}<span class="muted">Updating…</span>{/if}
         </div>
         <button class="primary" disabled={selected.size === 0 || applying || applyDisabled !== null} title={applyDisabled ?? ""} onclick={apply}>
           {applying ? "Applying…" : applyLabel}
@@ -419,6 +455,9 @@
     font: inherit;
     font-size: 12px;
     cursor: pointer;
+  }
+  .results.stale :global(.preview) {
+    opacity: 0.6;
   }
   .muted,
   .hint {
