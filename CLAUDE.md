@@ -36,6 +36,9 @@ Options, modelled on Lexicon DJ's sync screen:
 - **Mode:** **Merge (default)** - add missing tracks, playlists and playlist
   entries; never delete anything in the target. **Rewrite** - make the target's
   playlists match the source exactly (explicit opt-in, with a warning).
+- **Existing tracks in Merge:** fill gaps only - add cues to free slots and
+  beatgrids where the target has none; never overwrite target data. A separate
+  "overwrite cues & beatgrids from source" checkbox opts in to replacing.
 - **Cues:** hot cues only / memory cues only / both (Engine has no memory
   cues, so they map into free hot cue slots); keep or drop duplicate cues.
 - **Engine options:** beatgrid lock handling, include album art.
