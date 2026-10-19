@@ -181,6 +181,8 @@ cargo fmt --all            # Rust formatting
 
 **Git**
 - Small, focused commits with imperative messages ("Add Rekordbox XML parser").
+- No "Co-Authored-By" or other AI attribution lines in commit messages or
+  PR descriptions.
 - **`main` only changes when the developer explicitly approves it.** Every
   feature or fix gets its own branch off `main` (e.g. `metadata-lookup`),
   pushed to GitHub. Never merge into `main`, push to `main` or tag a
