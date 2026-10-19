@@ -108,8 +108,9 @@ pub(crate) const FRAME_CAP: &str = "frame_cap";
 
 pub(crate) const FRAME_CAP_BATTERY: &str = "frame_cap_battery";
 
-/// Frame rate caps offered in Settings (0 = none / same).
-pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60, 30];
+/// Frame rate caps offered in Settings (0 = none / same). Below 60 the
+/// waveforms stutter too much to be useful.
+pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60];
 
 pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
@@ -172,6 +173,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         Ok(lib
             .setting(key)?
             .and_then(|v| v.parse().ok())
+            // 30 fps was offered in development builds; 60 is the floor now.
+            .map(|v: u32| if v > 0 && v < 60 { 60 } else { v })
             .filter(|v| FRAME_CAPS.contains(v))
             .unwrap_or(default))
     };

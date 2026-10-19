@@ -8,14 +8,15 @@
 - Flatter player buttons with smaller corners and a little depth.
 - **Smoother waveforms:** they now move at your screen's full rate (up to
   120 fps on ProMotion MacBooks, before 60). Settings → Player & mixer can
-  cap the frame rate, with a separate cap on battery (60 fps by default),
-  and show the frame rate on the waveform.
+  cap the frame rate at 60 fps, with a separate cap on battery (60 fps by
+  default), and show the frame rate on the waveform.
 - Switching from 2 decks to 1 while deck B plays asks first, then stops
   deck B (it used to keep playing out of sight).
 
 ### Other
-- The battery's charge, charging state and time left are shown in the top
-  right corner on laptops.
+- The battery is shown in the top right corner on laptops: charge, a bolt
+  while charging or a plug on the adapter, and the time left on battery or
+  until full.
 
 ### Fixes
 - Loading a new track into the master deck no longer changes the tempo of

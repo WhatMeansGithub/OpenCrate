@@ -295,6 +295,8 @@ export interface Power {
   charging: boolean;
   /** Minutes until empty (on battery) or full (charging), if known. */
   minutes_left: number | null;
+  /** Plugged in and full. */
+  charged: boolean;
 }
 export const powerStatus = () => invoke<Power>("power_status");
 

@@ -19,6 +19,8 @@ pub struct Power {
     pub charging: bool,
     /// Minutes until empty (on battery) or full (charging), if known.
     pub minutes_left: Option<u32>,
+    /// Plugged in and full.
+    pub charged: bool,
 }
 
 impl Power {
@@ -28,6 +30,7 @@ impl Power {
         plugged_in: true,
         charging: false,
         minutes_left: None,
+        charged: false,
     };
 }
 
@@ -61,11 +64,13 @@ fn platform_status() -> Power {
         return Power::NONE;
     }
     let plugged_in = s.ACLineStatus == 1;
+    let charging = s.BatteryFlag & 8 != 0;
     Power {
         has_battery: true,
         percent: s.BatteryLifePercent,
         plugged_in,
-        charging: s.BatteryFlag & 8 != 0,
+        charging,
+        charged: plugged_in && !charging && s.BatteryLifePercent >= 99,
         // u32::MAX = unknown; Windows only estimates while discharging.
         minutes_left: (!plugged_in && s.BatteryLifeTime != u32::MAX)
             .then_some(s.BatteryLifeTime / 60),
@@ -91,6 +96,7 @@ fn parse_pmset(out: &str) -> Option<Power> {
     let percent: u8 = fields.first()?.trim_end_matches('%').parse().ok()?;
     let state = fields.get(1).copied().unwrap_or("");
     let charging = state == "charging" || state == "finishing charge";
+    let charged = plugged_in && (state == "charged" || (!charging && percent >= 99));
     // "3:12 remaining"; "(no estimate)" or "0:00 remaining" when unknown.
     let minutes_left = fields.get(2).and_then(|f| {
         let (h, m) = f.split_whitespace().next()?.split_once(':')?;
@@ -107,6 +113,7 @@ fn parse_pmset(out: &str) -> Option<Power> {
         } else {
             None
         },
+        charged,
     })
 }
 
@@ -125,6 +132,7 @@ mod tests {
                 plugged_in: false,
                 charging: false,
                 minutes_left: Some(192),
+                charged: false,
             })
         );
         let charging = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t40%; charging; 1:05 remaining present: true\n";
@@ -133,8 +141,10 @@ mod tests {
         assert_eq!(p.minutes_left, Some(65));
         let held = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t80%; AC attached; not charging present: true\n";
         let p = parse_pmset(held).unwrap();
-        assert!(p.plugged_in && !p.charging);
+        assert!(p.plugged_in && !p.charging && !p.charged, "held at 80 %");
         assert_eq!(p.minutes_left, None);
+        let full = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining present: true\n";
+        assert!(parse_pmset(full).unwrap().charged);
         let estimating = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t99%; discharging; (no estimate) present: true\n";
         assert_eq!(parse_pmset(estimating).unwrap().minutes_left, None);
         assert_eq!(parse_pmset("Now drawing from 'AC Power'\n"), None);

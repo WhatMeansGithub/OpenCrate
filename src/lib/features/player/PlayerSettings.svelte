@@ -37,7 +37,6 @@
     [0, "Display rate"],
     [120, "120 fps"],
     [60, "60 fps"],
-    [30, "30 fps"],
   ];
   function setFrameCap(cap: number) {
     view.frameCap = cap;

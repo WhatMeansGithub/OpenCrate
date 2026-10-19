@@ -490,8 +490,8 @@ Settings are grouped in a sidebar:
   the decks.
 - **Player & mixer:**
   - **Waveform frame rate:** the waveforms move as smoothly as your screen
-    allows (up to 120 Hz on ProMotion MacBooks). **Always** caps it at 120,
-    60 or 30 fps; **On battery** sets a separate cap while unplugged (60 fps
+    allows (up to 120 Hz on ProMotion MacBooks). **Always** caps it at 120
+    or 60 fps; **On battery** sets a separate cap while unplugged (60 fps
     unless you change it). Lower caps use less power. **Show the frame
     rate** shows the screen's rate and the frames drawn per second on deck
     A's waveform.
@@ -532,9 +532,12 @@ Settings are grouped in a sidebar:
 ## Battery
 
 On a laptop, the top right corner of the window shows the battery: its
-charge, a bolt while charging, a plug while on the power adapter but not
-charging, and the time left (until empty, or until full while charging).
-Hover over it for details. Computers without a battery don't show it.
+charge, with a green bolt beside it while charging, or a plug while on the
+power adapter but not charging. Next to it is the time: how long the
+battery lasts on battery, how long until full while charging, or **Fully
+charged**. **Charging on hold** means macOS is keeping the battery below
+full to protect it. It updates within a couple of seconds of plugging in or
+out. Computers without a battery don't show it.
 
 ---
 
