@@ -218,6 +218,10 @@ export interface Settings {
   row_height: number;
   /** Audio output device id ("" = the system default). */
   audio_output: string;
+  /** Waveform frame rate cap (fps); 0 = the display's rate. */
+  frame_cap: number;
+  /** Cap on battery (fps); 0 = same as frame_cap. */
+  frame_cap_battery: number;
   /** Library screen layout as JSON (see layout.svelte.ts); "" = defaults. */
   library_layout: string;
 }
@@ -282,6 +286,17 @@ export interface RunningApps {
 }
 
 export const runningApps = () => invoke<RunningApps>("running_apps");
+
+/** The computer's battery (has_battery false on desktops). */
+export interface Power {
+  has_battery: boolean;
+  percent: number;
+  plugged_in: boolean;
+  charging: boolean;
+  /** Minutes until empty (on battery) or full (charging), if known. */
+  minutes_left: number | null;
+}
+export const powerStatus = () => invoke<Power>("power_status");
 
 /** A track's embedded cover image (empty if none). */
 export const trackArtwork = (trackId: number) => invoke<ArrayBuffer>("track_artwork", { trackId });

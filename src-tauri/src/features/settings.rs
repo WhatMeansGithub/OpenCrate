@@ -44,6 +44,10 @@ pub struct Settings {
     /// Library screen layout (sidebar width, column order and widths) as
     /// JSON owned by the frontend; "" = defaults.
     pub library_layout: String,
+    /// Waveform frame rate cap in fps; 0 = the display's rate.
+    pub frame_cap: u32,
+    /// Cap while on battery; 0 = same as `frame_cap`.
+    pub frame_cap_battery: u32,
 }
 
 pub(crate) const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -99,6 +103,13 @@ pub(crate) const AUDIO_OUTPUT: &str = "audio_output";
 pub(crate) const LIBRARY_LAYOUT: &str = "library_layout";
 
 pub(crate) const ROW_HEIGHTS: std::ops::RangeInclusive<u32> = 18..=40;
+
+pub(crate) const FRAME_CAP: &str = "frame_cap";
+
+pub(crate) const FRAME_CAP_BATTERY: &str = "frame_cap_battery";
+
+/// Frame rate caps offered in Settings (0 = none / same).
+pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60, 30];
 
 pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
@@ -157,6 +168,16 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     };
     let audio_output = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default();
     let library_layout = lib.setting(LIBRARY_LAYOUT)?.unwrap_or_default();
+    let cap = |key: &str, default: u32| -> CmdResult<u32> {
+        Ok(lib
+            .setting(key)?
+            .and_then(|v| v.parse().ok())
+            .filter(|v| FRAME_CAPS.contains(v))
+            .unwrap_or(default))
+    };
+    // Display rate normally; 60 fps on battery saves power.
+    let frame_cap = cap(FRAME_CAP, 0)?;
+    let frame_cap_battery = cap(FRAME_CAP_BATTERY, 60)?;
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -175,6 +196,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         row_height,
         audio_output,
         library_layout,
+        frame_cap,
+        frame_cap_battery,
     })
 }
 
@@ -218,6 +241,11 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
             settings.update_mode
         )));
     }
+    if !FRAME_CAPS.contains(&settings.frame_cap)
+        || !FRAME_CAPS.contains(&settings.frame_cap_battery)
+    {
+        return Err(CommandError("unknown frame rate cap".into()));
+    }
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
     }
@@ -250,6 +278,8 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
+    lib.set_setting(FRAME_CAP, &settings.frame_cap.to_string())?;
+    lib.set_setting(FRAME_CAP_BATTERY, &settings.frame_cap_battery.to_string())?;
     drop(lib);
     crate::features::player::settings_saved(&state, &mixer_model, output_changed)?;
     Ok(())

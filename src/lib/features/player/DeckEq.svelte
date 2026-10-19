@@ -52,12 +52,17 @@
     min-width: 34px;
     height: 26px;
     padding: 0 4px;
-    border-radius: 5px;
+    border-radius: var(--pb-radius);
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--pb-bg);
+    box-shadow: var(--pb-depth);
     color: var(--text);
     cursor: pointer;
     white-space: nowrap;
+  }
+  .kill:not(:disabled):active {
+    box-shadow: var(--pb-pressed);
+    transform: translateY(1px);
   }
   .kill.on {
     background: var(--accent);

@@ -1,6 +1,7 @@
 //! Tauri shell: window setup and the IPC commands the frontend can call.
 //! Keep this layer thin - real logic belongs in `krate-core`.
 
+mod display_rate;
 mod features;
 mod state;
 
@@ -57,10 +58,14 @@ pub fn run() {
                 apply_stop: Default::default(),
                 engine: Mutex::new(None),
             });
+            if let Some(window) = app.get_webview_window("main") {
+                display_rate::unlock(&window);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             // app
+            features::app::power_status,
             features::app::core_version,
             features::app::newer_library,
             features::app::open_downloads,

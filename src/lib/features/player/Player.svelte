@@ -9,7 +9,8 @@
   import DeckPanel from "./DeckPanel.svelte";
   import DeckWave from "./DeckWave.svelte";
   import MiniDeck from "./MiniDeck.svelte";
-  import { decks, initMixer, saveSettings, setLayout, view } from "./playback.svelte";
+  import { ask } from "@tauri-apps/plugin-dialog";
+  import { decks, initMixer, pause, saveSettings, setLayout, setMaster, view } from "./playback.svelte";
 
   interface Props {
     /** The screen that's open ("library", "sync", ...). */
@@ -60,6 +61,21 @@
     saveSettings({ player_minimized: view.minimized });
   }
 
+  /** Going to one deck stops deck B (it would play on, out of sight). */
+  async function chooseLayout(id: PlayerLayout) {
+    if (id !== "double" && view.layout === "double" && decks[1].playing) {
+      const ok = await ask("Deck B is playing. With one deck it would play on out of sight, so it stops.", {
+        title: "Stop deck B?",
+        kind: "warning",
+        okLabel: "Stop deck B",
+      });
+      if (!ok) return;
+      await pause(1);
+    }
+    // Deck A leads on its own.
+    if (id !== "double" && view.master === 1) await setMaster(decks[0].loaded ? 0 : null);
+    await setLayout(id);
+  }
   const layouts: [PlayerLayout, string, string][] = [
     ["single", "1 deck", "One deck with the full waveform, hot cues and scratching"],
     ["double", "2 decks", "Two decks with their waveforms stacked, for mixing"],
@@ -85,7 +101,7 @@
     {:else}
       <div class="segmented" role="group" aria-label="Player layout">
         {#each layouts as [id, name, hint] (id)}
-          <button class:on={view.layout === id} onclick={() => setLayout(id)} title={hint}>{name}</button>
+          <button class:on={view.layout === id} onclick={() => chooseLayout(id)} title={hint}>{name}</button>
         {/each}
       </div>
     {/if}
@@ -113,6 +129,12 @@
 
 <style>
   .player {
+    /* Shared look of the deck buttons: flat, small corners, a faint
+       top-lit shade and a soft shadow; pressed buttons sink in. */
+    --pb-radius: 3px;
+    --pb-bg: linear-gradient(to bottom, color-mix(in srgb, var(--text) 6%, var(--bg)), var(--bg));
+    --pb-depth: inset 0 1px 0 color-mix(in srgb, var(--text) 9%, transparent), 0 1px 2px rgba(0, 0, 0, 0.35);
+    --pb-pressed: inset 0 1px 3px rgba(0, 0, 0, 0.55);
     flex: none;
     display: flex;
     flex-direction: column;

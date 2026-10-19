@@ -2217,6 +2217,7 @@ name = "krate"
 version = "0.1.5"
 dependencies = [
  "krate-core",
+ "objc2",
  "serde",
  "serde_json",
  "tauri",
@@ -2247,6 +2248,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

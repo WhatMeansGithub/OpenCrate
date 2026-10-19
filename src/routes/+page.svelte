@@ -16,6 +16,7 @@
   import { startUpdates } from "$lib/updates.svelte";
   import TrackTable from "$lib/features/library/TrackTable.svelte";
   import FoundLibraries from "$lib/features/library/FoundLibraries.svelte";
+  import BatteryStatus from "$lib/BatteryStatus.svelte";
   import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/features/library/layout.svelte";
 
   // "library", "settings", or a feature's id (its tab).
@@ -283,6 +284,7 @@
       {@render otherImports("Other…")}
     </div>
     {/if}
+    <div class="corner"><BatteryStatus /></div>
   </header>
   <UpdateBanner />
   <AfterUpdate />
@@ -546,6 +548,15 @@
   .primary:disabled {
     opacity: 0.6;
     cursor: progress;
+  }
+  /* Top right on every screen (the battery). */
+  .corner {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+  }
+  .corner:empty {
+    display: none;
   }
   .banner {
     display: flex;

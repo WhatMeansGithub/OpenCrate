@@ -6,6 +6,7 @@
   import type { AppContext } from "$lib/features/types";
   import {
     CUE_COLORS,
+    FrameGate,
     callMemory,
     cueDown,
     cueUp,
@@ -104,8 +105,10 @@
   let lastKey = "";
   let lastTime = "";
   let frame = 0;
-  function draw() {
+  const gate = new FrameGate();
+  function draw(now: number) {
     frame = requestAnimationFrame(draw);
+    if (!gate.due(now)) return;
     const pos = livePosition(d);
     const duration = d.loaded?.duration_ms ?? 0;
     const time = `${fmt(pos)}|-${fmt(duration - pos)}`;
@@ -250,6 +253,8 @@
     >
       GRID
     </button>
+    <!-- One deck: the tempo tools share this row (two decks: own row). -->
+    {#if !mixing && !d.gridEdit}<DeckMix {deck} inline />{/if}
     <div class="eqslot"><DeckEq {deck} /></div>
     <label class="vol" title="Deck volume">
       <span class="muted">Volume</span>
@@ -259,7 +264,7 @@
   </div>
   {#if d.gridEdit}
     <DeckGrid {deck} />
-  {:else}
+  {:else if mixing}
     <DeckMix {deck} {mixing} />
   {/if}
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
@@ -306,6 +311,7 @@
     color: var(--accent-text);
   }
   .tag {
+    box-shadow: none;
     flex: none;
     height: 18px;
     padding: 0 6px;
@@ -322,6 +328,7 @@
     gap: 3px;
   }
   .hc {
+    box-shadow: none;
     height: 14px;
     padding: 0 5px;
     border-radius: 3px;
@@ -432,13 +439,19 @@
     gap: 4px 6px;
     min-width: 0;
   }
+  /* Player buttons: flat, small corners, a little depth (see Player). */
   button {
     font: inherit;
-    border-radius: 6px;
+    border-radius: var(--pb-radius);
     cursor: pointer;
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--pb-bg);
+    box-shadow: var(--pb-depth);
     color: var(--text);
+  }
+  button:not(:disabled):active {
+    box-shadow: var(--pb-pressed);
+    transform: translateY(1px);
   }
   button:disabled {
     opacity: 0.4;
@@ -485,6 +498,7 @@
     font-variant-numeric: tabular-nums;
   }
   .load {
+    box-shadow: none;
     flex: none;
     font-size: 12px;
     padding: 2px 10px;

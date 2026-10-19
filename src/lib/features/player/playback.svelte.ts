@@ -5,6 +5,7 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle, trackArtwork } from "$lib/api";
 import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Rgb, audioStatus, trackEditsSave, deckSetGrid } from "$lib/features/player/api";
+import { onBattery } from "$lib/power.svelte";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
 import { saveSettings } from "$lib/settings";
@@ -101,6 +102,9 @@ export const decks = $state<DeckView[]>([emptyDeck(), emptyDeck()]);
 /** Display options shared by all decks (from Settings). */
 export const view = $state({
   waveformStyle: "blue" as WaveformStyle,
+  /** Waveform frame rate caps (fps; 0 = display rate / same as frameCap). */
+  frameCap: 0,
+  frameCapBattery: 60,
   layout: "single" as PlayerLayout,
   /** Tempo master (null = none yet). */
   master: null as number | null,
@@ -138,12 +142,76 @@ export async function initMixer() {
     view.eqControls = s.eq_controls;
     view.waveformStyle = s.waveform_style;
     view.mixerModel = s.mixer_model;
+    view.frameCap = s.frame_cap;
+    view.frameCapBattery = s.frame_cap_battery;
   } catch {
     // Defaults stay.
   }
 }
 
 export { saveSettings };
+
+// Frame rate: the waveforms draw on every display refresh (up to 120 Hz on
+// ProMotion screens) unless capped in Settings, with a separate cap on
+// battery.
+
+/** The cap that applies right now (fps; 0 = none). */
+export function frameCap(): number {
+  return onBattery() && view.frameCapBattery > 0 ? view.frameCapBattery : view.frameCap;
+}
+
+/** One per draw loop: says whether a frame is due under the cap. */
+export class FrameGate {
+  private last = 0;
+  due(now: number): boolean {
+    const cap = frameCap();
+    // 2 ms slack, so a 60 fps cap on a 120 Hz screen draws every 2nd frame.
+    if (cap > 0 && now - this.last < 1000 / cap - 2) return false;
+    this.last = now;
+    return true;
+  }
+}
+
+/** Measured rates, for the meter (Settings → Player & mixer): display
+ * refreshes and waveform frames drawn per second. */
+export const fps = $state({ display: 0, drawn: 0, show: readShowFps() });
+function readShowFps(): boolean {
+  try {
+    return localStorage.getItem("krate-show-fps") === "1";
+  } catch {
+    return false;
+  }
+}
+export function setShowFps(on: boolean) {
+  fps.show = on;
+  try {
+    localStorage.setItem("krate-show-fps", on ? "1" : "0");
+  } catch {
+    // Not remembered; fine.
+  }
+}
+let ticks = 0;
+let drawn = 0;
+let meterFrom = 0;
+let lastLog = 0;
+/** Count a display refresh (`didDraw`: the main waveform was redrawn). */
+export function countFrame(now: number, didDraw: boolean) {
+  ticks += 1;
+  if (didDraw) drawn += 1;
+  if (!meterFrom) meterFrom = now;
+  const span = now - meterFrom;
+  if (span < 1000) return;
+  fps.display = Math.round((ticks * 1000) / span);
+  fps.drawn = Math.round((drawn * 1000) / span);
+  ticks = 0;
+  drawn = 0;
+  meterFrom = now;
+  // Development builds: write the rates to the dev log while playing.
+  if (import.meta.env.DEV && decks.some((d) => d.playing) && now - lastLog > 5000) {
+    lastLog = now;
+    console.warn(`[fps] display ${fps.display}/s, waveform drawn ${fps.drawn}/s, cap ${frameCap() || "none"}, battery ${onBattery()}`);
+  }
+}
 
 /** Switch the player layout and remember it. */
 export async function setLayout(layout: PlayerLayout) {

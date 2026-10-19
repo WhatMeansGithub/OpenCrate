@@ -26,3 +26,8 @@ tempfile = "3"
 thiserror = "2"
 # Already built for rbox; used for Rekordbox row IDs/UUIDs.
 uuid = { version = "1", features = ["v4"] }
+
+# Battery status (power.rs); already built for other dependencies.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
