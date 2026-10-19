@@ -134,6 +134,8 @@ export const view = $state({
   minimizeElsewhere: false,
   /** Album art in the track list and on decks. */
   showArtwork: true,
+  /** Track list row height (Settings → Appearance). */
+  rowHeight: 28,
 });
 
 /** The EQ model the decks use (null until loaded). */
@@ -148,6 +150,7 @@ export async function initMixer() {
     view.models = models;
     view.eqControls = s.eq_controls;
     view.showArtwork = s.show_artwork;
+    view.rowHeight = s.row_height;
     view.mixerModel = s.mixer_model;
   } catch {
     // Defaults stay.
@@ -510,6 +513,32 @@ export async function setMaster(deck: number | null) {
 export async function setEq(deck: number, band: number, knob: number) {
   decks[deck].eq[band] = knob;
   await deckSetEq(deck, band, knob);
+}
+
+/** After switching the audio output (Settings), the engine restarts: load
+ * every deck's track again where it was (paused) with its tempo, keylock,
+ * key, sync, EQ and volume. */
+export async function reconnectAudio() {
+  const master = view.master;
+  for (let i = 0; i < decks.length; i++) {
+    const d = decks[i];
+    if (!d.loaded) continue;
+    const id = d.loaded.track.id;
+    const keep = { pos: livePosition(d), cue: d.cueMs, tempo: d.tempo, keylock: d.keylock, keyShift: d.keyShift, sync: d.sync, eq: [...d.eq] };
+    d.playing = false;
+    await load(i, id);
+    d.cueMs = keep.cue;
+    await seek(i, keep.pos);
+    await deckSetVolume(i, d.volume);
+    d.tempo = keep.tempo;
+    await deckSetTempo(i, keep.tempo);
+    if (keep.keylock) await setKeylock(i, true);
+    if (keep.keyShift) await setKeyShift(i, keep.keyShift);
+    for (let b = 0; b < keep.eq.length; b++) if (keep.eq[b] !== 0) await setEq(i, b, keep.eq[b]);
+    if (keep.sync) await deckSetSync(i, true);
+  }
+  if (master !== null) await setMaster(master);
+  refresh();
 }
 
 /** Switch the EQ model (Settings); knobs go back to the centre. */

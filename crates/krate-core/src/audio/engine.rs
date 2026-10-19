@@ -150,8 +150,10 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Open the default audio output and start the (silent) mixer.
-    pub fn start() -> Result<Engine> {
+    /// Open an audio output (`output_devices` id; None or an unplugged
+    /// device = the system default) and start the (silent) mixer.
+    pub fn start(output: Option<&str>) -> Result<Engine> {
+        let output = output.map(str::to_string);
         let (commands, rx) = mpsc::channel::<Command>();
         let decks: Arc<[Shared; DECKS]> = Arc::new(Default::default());
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
@@ -161,7 +163,7 @@ impl Engine {
         // so one thread creates it and keeps it alive until `stop` drops.
         std::thread::Builder::new()
             .name("krate-audio".into())
-            .spawn(move || match open_stream(rx, shared) {
+            .spawn(move || match open_stream(rx, shared, output.as_deref()) {
                 Ok(stream) => {
                     let _ = ready_tx.send(Ok(()));
                     let _ = stop_rx.recv(); // blocks until the Engine is dropped
@@ -732,9 +734,50 @@ impl Mixer {
     }
 }
 
-fn open_stream(commands: Receiver<Command>, shared: Arc<[Shared; DECKS]>) -> Result<cpal::Stream> {
-    let device = cpal::default_host()
+/// An audio output the user can choose.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OutputDevice {
+    /// Stable id to save in settings.
+    pub id: String,
+    pub name: String,
+    /// The system's current default output.
+    pub is_default: bool,
+}
+
+/// The audio outputs on this computer.
+pub fn output_devices() -> Vec<OutputDevice> {
+    let host = cpal::default_host();
+    let default_id = host
         .default_output_device()
+        .and_then(|d| d.id().ok())
+        .map(|id| id.to_string());
+    let Ok(devices) = host.output_devices() else {
+        return Vec::new();
+    };
+    devices
+        .filter_map(|d| {
+            let id = d.id().ok()?.to_string();
+            let name = d.description().ok()?.name().to_string();
+            Some(OutputDevice {
+                is_default: Some(&id) == default_id.as_ref(),
+                id,
+                name,
+            })
+        })
+        .collect()
+}
+
+fn open_stream(
+    commands: Receiver<Command>,
+    shared: Arc<[Shared; DECKS]>,
+    output: Option<&str>,
+) -> Result<cpal::Stream> {
+    let host = cpal::default_host();
+    let chosen = output
+        .and_then(|id| id.parse::<cpal::DeviceId>().ok())
+        .and_then(|id| host.device_by_id(&id));
+    let device = chosen
+        .or_else(|| host.default_output_device())
         .ok_or_else(|| Error::Unsupported("no audio output device found".into()))?;
     let config = device
         .default_output_config()

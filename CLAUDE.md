@@ -167,6 +167,14 @@ cargo fmt --all            # Rust formatting
 - All backend calls go through `src/lib/api.ts`; IPC types mirror Rust structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
+**Development data**
+- `npm run tauri dev` (debug builds) keeps Krate's database in the app data
+  folder's `dev/` subfolder, first seeded with a copy of the installed
+  app's, so dev migrations never break the installed version. Backups
+  (`backups/`, `tag-backups/`) stay shared. An app that finds a newer
+  database schema opens an empty in-memory stand-in and shows "Please
+  update Krate" instead of crashing (`AppState::newer_library`).
+
 **Startup / memory**
 - Do no work at startup that isn't needed for the first screen; load lazily.
 - Avoid adding dependencies (Rust or npm) without a reason; check binary size impact.
