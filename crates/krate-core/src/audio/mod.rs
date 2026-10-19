@@ -3,6 +3,7 @@
 pub mod artwork;
 pub mod decode;
 pub mod engine;
+pub mod eq;
 pub mod ffmpeg;
 pub mod mp3;
 pub mod tags;

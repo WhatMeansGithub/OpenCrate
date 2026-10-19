@@ -168,7 +168,9 @@ export class WaveRenderer {
     return c;
   }
 
-  /** Draw the window around `posMs` (seconds visible each side: `zoom`). */
+  /** Draw the window around `posMs` (seconds visible each side: `zoom`).
+   * `tempo` stretches the picture so that it scrolls at real time: two
+   * decks at the same BPM show their beats the same distance apart. */
   draw(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -178,6 +180,7 @@ export class WaveRenderer {
     zoom: number,
     style: WaveformStyle,
     cueMs: number,
+    tempo = 1,
   ) {
     const pxPerSec = w / (zoom * 2);
     const key = `${pxPerSec.toFixed(3)}|${h}|${ratio}|${style}`;
@@ -186,16 +189,20 @@ export class WaveRenderer {
       this.key = key;
     }
     const colors = themeColors();
+    // Tiles are drawn at normal speed and squeezed when copied.
+    const scale = 1 / tempo;
+    const trackPxPerSec = pxPerSec * scale;
+    const tileW = TILE * scale;
     // Track pixel at the left edge of the view, on a whole device pixel so
-    // tiles are copied without resampling blur.
-    const left = Math.round(((posMs / 1000) * pxPerSec - w / 2) * ratio) / ratio;
-    const first = Math.floor(left / TILE);
-    const last = Math.floor((left + w) / TILE);
-    const trackPx = (this.data.durationMs / 1000) * pxPerSec;
+    // tiles are copied without resampling blur (at 0 % tempo).
+    const left = Math.round(((posMs / 1000) * trackPxPerSec - w / 2) * ratio) / ratio;
+    const first = Math.floor(left / tileW);
+    const last = Math.floor((left + w) / tileW);
+    const trackPx = (this.data.durationMs / 1000) * trackPxPerSec;
     ctx.imageSmoothingQuality = "high";
-    for (let k = Math.max(0, first); k <= last && k * TILE < trackPx; k++) {
+    for (let k = Math.max(0, first); k <= last && k * tileW < trackPx; k++) {
       const t = this.tile(k, pxPerSec, h, ratio, style);
-      ctx.drawImage(t, k * TILE - left, 0, TILE, h);
+      ctx.drawImage(t, k * tileW - left, 0, tileW, h);
     }
     // Dim the part already played.
     ctx.fillStyle = colors.bg;
@@ -203,9 +210,9 @@ export class WaveRenderer {
     ctx.fillRect(0, 0, w / 2, h);
     ctx.globalAlpha = 1;
 
-    const xOf = (ms: number) => (ms / 1000) * pxPerSec - left;
-    const fromMs = posMs - zoom * 1000;
-    const toMs = posMs + zoom * 1000;
+    const xOf = (ms: number) => (ms / 1000) * trackPxPerSec - left;
+    const fromMs = posMs - zoom * 1000 * tempo;
+    const toMs = posMs + zoom * 1000 * tempo;
 
     for (const l of this.data.loops) {
       if (l.end_ms < fromMs || l.start_ms > toMs) continue;

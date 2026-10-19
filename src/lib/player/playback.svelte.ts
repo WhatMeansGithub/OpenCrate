@@ -14,14 +14,28 @@ import {
   deckScratchStart,
   deckSeek,
   deckSetVolume,
+  deckSetTempo,
+  deckNudge,
+  deckSetKeylock,
+  deckSetKeyShift,
+  deckSetSync,
+  deckSetMaster,
+  deckSetEq,
   decksState,
+  mixerModels,
   type BeatMarker,
+  type EqControls,
+  type MixerModel,
   type PlaybackTrack,
   type PlayerLayout,
+  type Settings,
   type WaveformStyle,
+  trackArtwork,
 } from "$lib/api";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
+import { shrink } from "$lib/artwork.svelte";
+import { keySyncShift, parseKey, shiftKey, speedSemitones, type Key } from "./keys";
 
 export { DETAIL_PER_SECOND };
 
@@ -50,6 +64,26 @@ export interface DeckView {
   keepPlaying: boolean;
   /** Hand on the waveform ("record"). */
   scratching: boolean;
+  /** Tempo fader: 1 = 0 %, 1.05 = +5 %. Follows the master while synced. */
+  tempo: number;
+  /** ± range of the tempo fader in percent. */
+  tempoRange: number;
+  /** Actual speed (with nudge and sync corrections), from the engine. */
+  speed: number;
+  /** Nudge button held: -1 slower, 1 faster. */
+  nudging: number;
+  /** Keylock (Master Tempo): tempo changes keep the pitch. */
+  keylock: boolean;
+  /** Pitch shift in semitones. */
+  keyShift: number;
+  keySync: boolean;
+  sync: boolean;
+  /** Fractional beat number at the position (from the grid). */
+  beat: number | null;
+  /** EQ knobs, top band first, -1..1. */
+  eq: number[];
+  /** Album art (object URL), once read. */
+  artUrl: string | null;
 }
 
 function emptyDeck(): DeckView {
@@ -67,6 +101,17 @@ function emptyDeck(): DeckView {
     previewing: false,
     keepPlaying: false,
     scratching: false,
+    tempo: 1,
+    tempoRange: 8,
+    speed: 1,
+    nudging: 0,
+    keylock: false,
+    keyShift: 0,
+    keySync: false,
+    sync: false,
+    beat: null,
+    eq: [0, 0, 0, 0],
+    artUrl: null,
   };
 }
 
@@ -78,20 +123,51 @@ export const view = $state({
   layout: "single" as PlayerLayout,
   /** The track selected in the track list (for "Load" buttons). */
   selectedTrackId: null as number | null,
+  /** Tempo master (null = none yet). */
+  master: null as number | null,
+  eqControls: "knobs" as EqControls,
+  mixerModel: "djm-900nxs2",
+  models: [] as MixerModel[],
+  /** Player collapsed to one line. */
+  minimized: false,
+  /** Minimize while another screen than the library is open. */
+  minimizeElsewhere: false,
 });
+
+/** The EQ model the decks use (null until loaded). */
+export function currentModel(): MixerModel | null {
+  return view.models.find((m) => m.id === view.mixerModel) ?? view.models[0] ?? null;
+}
+
+/** Load the mixer settings and models (once, when the player appears). */
+export async function initMixer() {
+  try {
+    const [s, models] = await Promise.all([getSettings(), mixerModels()]);
+    view.models = models;
+    view.eqControls = s.eq_controls;
+    view.mixerModel = s.mixer_model;
+  } catch {
+    // Defaults stay.
+  }
+}
 
 /** Drag-and-drop type for tracks dragged from the track list. */
 export const TRACK_MIME = "application/x-krate-track";
 
+/** Save some settings (merged into the current ones). */
+export async function saveSettings(patch: Partial<Settings>) {
+  try {
+    const s = await getSettings();
+    await setSettings({ ...s, ...patch });
+  } catch {
+    // Still applies for this session.
+  }
+}
+
 /** Switch the player layout and remember it. */
 export async function setLayout(layout: PlayerLayout) {
   view.layout = layout;
-  try {
-    const s = await getSettings();
-    await setSettings({ ...s, player_layout: layout });
-  } catch {
-    // Still switched for this session.
-  }
+  await saveSettings({ player_layout: layout });
 }
 
 /** Load a track the user asked for into `deck`: shows deck B if needed,
@@ -119,7 +195,7 @@ export function loadAuto(trackId: number) {
 /** The deck's position right now, extrapolated since the last poll. */
 export function livePosition(d: DeckView, now = performance.now()): number {
   if (!d.loaded) return 0;
-  const p = d.playing && !d.scratching ? d.positionMs + (now - d.polledAt) : d.positionMs;
+  const p = d.playing && !d.scratching ? d.positionMs + (now - d.polledAt) * d.speed : d.positionMs;
   return Math.min(p, d.loaded.duration_ms);
 }
 
@@ -135,7 +211,11 @@ async function poll() {
       d.playing = s.playing;
       d.positionMs = s.position_ms;
       d.polledAt = now;
+      d.tempo = s.tempo;
+      d.speed = s.speed;
+      d.beat = s.beat;
     });
+    decks.forEach((d, i) => d.keySync && applyKeySync(i));
     if (!decks.some((d) => d.playing || d.scratching)) stopPolling();
   } catch {
     stopPolling();
@@ -195,8 +275,12 @@ export async function load(deck: number, trackId: number) {
     };
     d.loaded = { track: loaded.track, duration_ms: loaded.duration_ms };
     d.version += 1;
+    void loadArt(deck, trackId, d.version);
     d.playing = false;
     d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
+    if (d.keyShift !== 0 && !d.keySync) await setKeyShift(deck, 0);
+    // The first loaded deck leads until the user picks another master.
+    if (view.master === null) await setMaster(deck);
     d.positionMs = d.cueMs;
     d.polledAt = performance.now();
     await deckSeek(deck, d.cueMs);
@@ -205,6 +289,20 @@ export async function load(deck: number, trackId: number) {
     d.error = String(e);
   } finally {
     d.loading = false;
+  }
+}
+
+/** Read the deck's album art after loading (doesn't hold up playback). */
+async function loadArt(deck: number, trackId: number, version: number) {
+  const d = decks[deck];
+  if (d.artUrl) URL.revokeObjectURL(d.artUrl);
+  d.artUrl = null;
+  try {
+    const url = await shrink(await trackArtwork(trackId), 360);
+    if (d.version === version) d.artUrl = url;
+    else if (url) URL.revokeObjectURL(url);
+  } catch {
+    // No artwork.
   }
 }
 
@@ -311,4 +409,112 @@ export async function scratchEnd(deck: number) {
 export async function setVolume(deck: number, volume: number) {
   decks[deck].volume = volume;
   await deckSetVolume(deck, volume);
+}
+
+// ---------------------------------------------------------------------------
+// Mixing: tempo, nudge, keylock, key sync, beat sync, master, EQ
+// ---------------------------------------------------------------------------
+
+/** Ask the engine for fresh state (e.g. a synced deck's new tempo). */
+function refresh() {
+  void poll();
+}
+
+export async function setTempo(deck: number, tempo: number) {
+  const d = decks[deck];
+  if (d.sync && view.master !== deck) return; // follows the master
+  d.tempo = tempo;
+  if (!d.playing) d.speed = tempo;
+  await deckSetTempo(deck, tempo);
+  refresh();
+}
+
+export async function nudge(deck: number, direction: number) {
+  const d = decks[deck];
+  if (!d.loaded || d.nudging === direction) return;
+  d.nudging = direction;
+  await deckNudge(deck, direction);
+  refresh();
+}
+
+export async function setKeylock(deck: number, on: boolean) {
+  const d = decks[deck];
+  d.keylock = on;
+  if (!on && d.keySync) await setKeySync(deck, false);
+  await deckSetKeylock(deck, on);
+}
+
+export async function setKeyShift(deck: number, semitones: number) {
+  decks[deck].keyShift = semitones;
+  await deckSetKeyShift(deck, semitones);
+}
+
+/** The key a deck sounds in now (with key shift, and the tempo's pitch
+ * change if keylock is off). */
+export function soundingKey(deck: number): Key | null {
+  const d = decks[deck];
+  const key = parseKey(d.loaded?.track.musical_key);
+  if (!key) return null;
+  const tempoShift = d.keylock ? 0 : speedSemitones(d.tempo);
+  return shiftKey(key, d.keyShift + tempoShift);
+}
+
+/** Key sync: shift this deck's key to fit the master's (keylock on). */
+function applyKeySync(deck: number) {
+  const d = decks[deck];
+  const m = view.master;
+  const key = parseKey(d.loaded?.track.musical_key);
+  if (m === null || m === deck || !key) return;
+  const target = soundingKey(m);
+  if (!target) return;
+  const shift = keySyncShift(key, target);
+  if (shift !== d.keyShift) void setKeyShift(deck, shift);
+}
+
+export async function setKeySync(deck: number, on: boolean) {
+  const d = decks[deck];
+  d.keySync = on;
+  if (on) {
+    if (!d.keylock) {
+      d.keylock = true;
+      await deckSetKeylock(deck, true);
+    }
+    applyKeySync(deck);
+  } else {
+    await setKeyShift(deck, 0);
+  }
+}
+
+export async function setSync(deck: number, on: boolean) {
+  const d = decks[deck];
+  d.sync = on;
+  // Syncing with no master: the other loaded deck leads.
+  if (on && (view.master === null || view.master === deck)) {
+    const other = decks.findIndex((o, i) => i !== deck && o.loaded);
+    if (other >= 0) await setMaster(other);
+  }
+  await deckSetSync(deck, on);
+  refresh();
+}
+
+export async function setMaster(deck: number | null) {
+  view.master = deck;
+  await deckSetMaster(deck);
+  decks.forEach((d, i) => d.keySync && applyKeySync(i));
+  refresh();
+}
+
+export async function setEq(deck: number, band: number, knob: number) {
+  decks[deck].eq[band] = knob;
+  await deckSetEq(deck, band, knob);
+}
+
+/** Switch the EQ model (Settings); knobs go back to the centre. */
+export async function setMixerModel(id: string) {
+  view.mixerModel = id;
+  for (let i = 0; i < decks.length; i++) {
+    for (let b = 0; b < 4; b++) {
+      if (decks[i].eq[b] !== 0) await setEq(i, b, 0);
+    }
+  }
 }

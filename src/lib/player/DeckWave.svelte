@@ -28,11 +28,11 @@
       lastKey = "";
     }
     const pos = livePosition(d);
-    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${rendererVersion}|${document.documentElement.dataset.theme}`;
+    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${rendererVersion}|${document.documentElement.dataset.theme}`;
     if (key === lastKey) return; // nothing changed: no work this frame
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(canvas);
-    if (renderer) renderer.draw(ctx, w, h, ratio, pos, d.zoom, view.waveformStyle, d.cueMs);
+    if (renderer) renderer.draw(ctx, w, h, ratio, pos, d.zoom, view.waveformStyle, d.cueMs, d.tempo);
     else {
       ctx.fillStyle = "rgba(128,128,128,0.5)";
       ctx.fillRect(Math.round(w / 2) - 1, 0, 2, h);
@@ -47,7 +47,7 @@
   function down(e: PointerEvent) {
     if (!d.loaded || !canvas) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, startMs: livePosition(d), moved: false, msPerPx: (d.zoom * 2000) / canvas.clientWidth };
+    drag = { x: e.clientX, startMs: livePosition(d), moved: false, msPerPx: (d.zoom * 2000 * d.tempo) / canvas.clientWidth };
     scratchStart(deck);
   }
   function move(e: PointerEvent) {

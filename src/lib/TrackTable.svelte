@@ -3,6 +3,7 @@
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
   import MiniWave from "$lib/MiniWave.svelte";
+  import { thumbs, wantThumbs } from "$lib/artwork.svelte";
   import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/player/playback.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import {
@@ -129,6 +130,13 @@
     return out;
   });
 
+  // Album art for the rows in view, once scrolling pauses.
+  $effect(() => {
+    const ids = visibleRows.flatMap((r) => (r.track ? [r.track.id] : []));
+    const timer = setTimeout(() => wantThumbs(ids), 120);
+    return () => clearTimeout(timer);
+  });
+
   function toggleSort(key: SortColumn) {
     if (sort === key) {
       descending = !descending;
@@ -228,6 +236,9 @@
                 <!-- The waveform sits faintly behind the title. -->
                 <span class="cell titled">
                   {#if track.waveform}<MiniWave values={track.waveform} />{/if}
+                  <span class="art">
+                    {#if thumbs.get(track.id)}<img src={thumbs.get(track.id)} alt="" draggable="false" />{/if}
+                  </span>
                   <span class="label">{col.cell(track)}</span>
                 </span>
               {:else}
@@ -293,6 +304,23 @@
   }
   .titled .label {
     position: relative;
+  }
+  /* Album art: a fixed slot so titles line up with or without a cover. */
+  .art {
+    position: relative;
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    margin-right: 7px;
+    vertical-align: middle;
+    border-radius: 3px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--border) 45%, transparent);
+  }
+  .art img {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   .right {
     text-align: right;

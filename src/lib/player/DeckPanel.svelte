@@ -3,23 +3,29 @@
   // and transport: CUE, play, hot cues, volume.
   import { onDestroy, onMount } from "svelte";
   import type { Rgb } from "$lib/api";
-  import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, togglePlay, view, waveData } from "./playback.svelte";
+  import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, soundingKey, togglePlay, view, waveData } from "./playback.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
+  import { formatKey } from "./keys";
+  import DeckEq from "./DeckEq.svelte";
+  import Cover from "./Cover.svelte";
+  import DeckMix from "./DeckMix.svelte";
 
   interface Props {
     deck: number;
     /** Show "Load selected" (two-deck mode). */
     loadButton?: boolean;
-    /** Leave out the hot cue pads (simple player). */
-    compact?: boolean;
+    /** Two decks: sync, master and key sync. */
+    mixing?: boolean;
   }
-  let { deck, loadButton = false, compact = false }: Props = $props();
+  let { deck, loadButton = false, mixing = false }: Props = $props();
   const d = $derived(decks[deck]);
   const track = $derived(d.loaded?.track ?? null);
   const hotCues = $derived(Array.from({ length: 8 }, (_, slot) => track?.cues.find((c) => c.slot === slot) ?? null));
   const css = (c: Rgb | null) => (c ? `rgb(${c.r},${c.g},${c.b})` : "#3ddc84");
   const letter = (slot: number) => String.fromCharCode(65 + slot);
+  const bpm = $derived(track?.bpm ? track.bpm * d.tempo : null);
+  const key = $derived(soundingKey(deck));
 
   function fmt(ms: number) {
     const s = Math.max(0, ms / 1000);
@@ -71,9 +77,10 @@
   }
 </script>
 
-<div class="panel" class:compact use:deckDrop={deck}>
+<div class="panel" use:deckDrop={deck}>
   <div class="info">
     <span class="letter">{letter(deck)}</span>
+    {#if track}<Cover url={d.artUrl} />{/if}
     <div class="title">
       {#if d.loading}
         <span class="muted">Loading…</span>
@@ -87,8 +94,10 @@
       {/if}
     </div>
     {#if track}
-      <span class="stat" title="Tempo"><b>{track.bpm ? track.bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span></span>
-      {#if track.musical_key}<span class="stat" title="Key">{track.musical_key}</span>{/if}
+      <span class="stat" title={track.bpm ? `Track: ${track.bpm.toFixed(2)} BPM` : "No tempo"}>
+        <b class:changed={d.tempo !== 1}>{bpm ? bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span>
+      </span>
+      {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{formatKey(key)}</span>{/if}
     {/if}
     <span class="time" title="Elapsed / remaining">
       <span bind:this={elapsed}>0:00.0</span>
@@ -122,27 +131,27 @@
     <button class="play" class:on={d.playing} onclick={() => togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
       {d.playing ? "❚❚" : "▶"}
     </button>
-    {#if !compact}
-      <div class="pads" role="group" aria-label="Hot cues">
-        {#each hotCues as hc, slot (slot)}
-          <button
-            class="pad"
-            disabled={!hc}
-            style={hc ? `--pad: ${css(hc.color)}` : ""}
-            onclick={() => hc && hotCue(deck, hc.position_ms)}
-            title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)})` : `Hot cue ${letter(slot)}: not set`}
-          >
-            {letter(slot)}
-          </button>
-        {/each}
-      </div>
-    {/if}
+    <div class="pads" role="group" aria-label="Hot cues">
+      {#each hotCues as hc, slot (slot)}
+        <button
+          class="pad"
+          disabled={!hc}
+          style={hc ? `--pad: ${css(hc.color)}` : ""}
+          onclick={() => hc && hotCue(deck, hc.position_ms)}
+          title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)})` : `Hot cue ${letter(slot)}: not set`}
+        >
+          {letter(slot)}
+        </button>
+      {/each}
+    </div>
+    <div class="eqslot"><DeckEq {deck} /></div>
     <label class="vol" title="Deck volume">
       <span class="muted">Volume</span>
       <input type="range" min="0" max="1" step="0.01" value={d.volume} oninput={(e) => setVolume(deck, +e.currentTarget.value)} />
       <span class="pct">{Math.round(d.volume * 100)}%</span>
     </label>
   </div>
+  <DeckMix {deck} {mixing} />
 </div>
 
 <style>
@@ -153,7 +162,7 @@
   }
   .panel {
     display: grid;
-    grid-template-rows: auto 24px auto;
+    grid-template-rows: auto 24px auto auto;
     gap: 6px;
     min-width: 0;
     font-size: 13px;
@@ -264,8 +273,13 @@
     color: #000;
     border-color: transparent;
   }
-  .vol {
+  .changed {
+    color: var(--accent);
+  }
+  .eqslot {
     margin-left: auto;
+  }
+  .vol {
     display: flex;
     align-items: center;
     gap: 6px;

@@ -259,7 +259,7 @@
     </section>
   </div>
   {/if}
-  <Player />
+  <Player page={view} />
   <StatusBar />
 </div>
 
