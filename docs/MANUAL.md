@@ -166,10 +166,13 @@ other screens.
 
 Choose the player at the top right of the player area:
 
-- **1 deck:** the big waveform with the deck's controls below.
+- **1 deck:** the big waveform with all of the deck's controls in one row
+  below (it wraps onto a second row in a narrow window).
 - **2 decks:** both decks' waveforms stacked on top of each other (A above
   B, like Rekordbox), with the two decks' controls side by side below.
   **Load selected** loads the track selected in the list into that deck.
+  Switching back to 1 deck while deck B plays asks first, then stops
+  deck B.
 
 On a deck:
 
@@ -486,6 +489,12 @@ Settings are grouped in a sidebar:
 - **Appearance → Album art:** show or hide covers in the track list and on
   the decks.
 - **Player & mixer:**
+  - **Waveform frame rate:** the waveforms move as smoothly as your screen
+    allows (up to 120 Hz on ProMotion MacBooks). **Always** caps it at 120,
+    60 or 30 fps; **On battery** sets a separate cap while unplugged (60 fps
+    unless you change it). Lower caps use less power. **Show the frame
+    rate** shows the screen's rate and the frames drawn per second on deck
+    A's waveform.
   - **Deck waveforms:** **Blue** (one colour), **Tri-band** (bass, mids
     and highs layered in blue, orange and white) or **RGB** (red = bass,
     green = mids, blue = highs).
@@ -517,6 +526,15 @@ Settings are grouped in a sidebar:
     file) or **The entire file** (a full copy of every file before it's
     changed).
 - **About:** Krate's version and licence.
+
+---
+
+## Battery
+
+On a laptop, the top right corner of the window shows the battery: its
+charge, a bolt while charging, a plug while on the power adapter but not
+charging, and the time left (until empty, or until full while charging).
+Hover over it for details. Computers without a battery don't show it.
 
 ---
 

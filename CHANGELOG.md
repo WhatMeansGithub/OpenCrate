@@ -2,6 +2,21 @@
 
 ## 0.1.6
 
+### Player
+- **1 deck** fits all controls in one row, leaving more room for the
+  library.
+- Flatter player buttons with smaller corners and a little depth.
+- **Smoother waveforms:** they now move at your screen's full rate (up to
+  120 fps on ProMotion MacBooks, before 60). Settings → Player & mixer can
+  cap the frame rate, with a separate cap on battery (60 fps by default),
+  and show the frame rate on the waveform.
+- Switching from 2 decks to 1 while deck B plays asks first, then stops
+  deck B (it used to keep playing out of sight).
+
+### Other
+- The battery's charge, charging state and time left are shown in the top
+  right corner on laptops.
+
 ### Fixes
 - Loading a new track into the master deck no longer changes the tempo of
   the synced deck: the master passes to the other deck first, as on CDJs.
