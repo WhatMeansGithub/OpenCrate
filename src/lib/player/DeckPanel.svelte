@@ -87,7 +87,8 @@
         class:set={hc}
         style={hc ? `--hc: ${cueColor(hc)}` : ""}
         disabled={!hc}
-        onclick={() => hc && hotCue(deck, hc.position_ms)}
+        onpointerdown={(e) => e.button === 0 && hc && hotCue(deck, hc.position_ms)}
+        onclick={(e) => e.detail === 0 && hc && hotCue(deck, hc.position_ms)}
         title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)}) - click to jump and play` : `Hot cue ${letter(slot)}: not set`}
       >
         {letter(slot)}{#if hc?.name}<span class="hcname">{hc.name}</span>{/if}
@@ -144,7 +145,11 @@
     >
       CUE
     </button>
-    <button class="play" class:on={d.playing} onclick={() => togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
+    <button
+      class="play"
+      class:on={d.playing}
+      onpointerdown={(e) => e.button === 0 && togglePlay(deck)}
+      onclick={(e) => e.detail === 0 && togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
       {d.playing ? "❚❚" : "▶"}
     </button>
     <div class="eqslot"><DeckEq {deck} /></div>

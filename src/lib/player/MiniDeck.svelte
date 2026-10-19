@@ -62,7 +62,11 @@
 
 {#if d.loaded}
   <div class="mini" use:deckDrop={deck}>
-    <button class="play" class:on={d.playing} onclick={() => togglePlay(deck)} aria-label={d.playing ? "Pause" : "Play"} title="Deck {String.fromCharCode(65 + deck)}: play / pause">
+    <button
+      class="play"
+      class:on={d.playing}
+      onpointerdown={(e) => e.button === 0 && togglePlay(deck)}
+      onclick={(e) => e.detail === 0 && togglePlay(deck)} aria-label={d.playing ? "Pause" : "Play"} title="Deck {String.fromCharCode(65 + deck)}: play / pause">
       {d.playing ? "❚❚" : "▶"}
     </button>
     <span class="letter">{String.fromCharCode(65 + deck)}</span>
