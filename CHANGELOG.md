@@ -20,6 +20,8 @@
 - New **Format** column in the track list (MP3, AIFF, WAV, …), plus
   **Bitrate** and **Label** columns you can turn on.
 - Right-click the column headers to show or hide columns.
+- The "… tracks" bar under the track list is gone (the sidebar shows the
+  counts), leaving more room for tracks.
 - When Krate starts, it looks for DJ libraries on this computer that
   aren't in Krate yet and offers to add them in a banner. **Not now** asks
   again next time; **Don't ask again** stops it for those libraries

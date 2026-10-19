@@ -44,7 +44,7 @@
     { key: "rating", label: "Rating", width: "92px", cell: (t) => (t.rating ? "★".repeat(t.rating) : "") },
     { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
     { key: "date_added", label: "Added", width: "92px", cell: (t) => t.date_added ?? "" },
-    { key: "format", label: "Format", width: "60px", cell: (t) => formatName(t.file_kind) },
+    { key: "format", label: "Format", width: "70px", cell: (t) => formatName(t.file_kind) },
     { key: "bitrate", label: "Bitrate", width: "72px", align: "right", cell: (t) => (t.bitrate_kbps ? `${t.bitrate_kbps} kbps` : "") },
     { key: "label", label: "Label", width: "minmax(80px, 1fr)", cell: (t) => t.label },
   ];
@@ -382,7 +382,6 @@
       {/each}
     </div>
   </div>
-  <footer>{total.toLocaleString()} tracks</footer>
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
 
@@ -530,13 +529,5 @@
   }
   .error {
     color: var(--danger);
-  }
-  footer {
-    flex: none;
-    padding: 4px 10px;
-    border-top: 1px solid var(--border);
-    color: var(--muted);
-    font-size: 12px;
-    background: var(--panel);
   }
 </style>
