@@ -113,10 +113,10 @@
           <span class="name">{p.name}</span>
         </button>
       {:else}
-        <span class="twisty"></span>
-        <button class="label" onclick={() => onselect(sourceId, p.id)}>
+        <!-- The song count sits where folders have their arrow. -->
+        <span class="twisty count" title="{p.track_count} tracks">{p.track_count}</span>
+        <button class="label" onclick={() => onselect(sourceId, p.id)} title={p.name}>
           <span class="name">{p.name}</span>
-          <span class="count">{p.track_count}</span>
         </button>
       {/if}
     </div>
@@ -201,8 +201,17 @@
   }
   .item:not(.source > .item) .label {
     flex-direction: row;
-    justify-content: space-between;
-    gap: 8px;
+  }
+  /* Playlist rows: room for a song count in the arrow's slot. */
+  .item:not(.source > .item) .twisty {
+    width: 30px;
+  }
+  .twisty.count {
+    text-align: right;
+    padding-right: 6px;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
   }
   .name {
     overflow: hidden;

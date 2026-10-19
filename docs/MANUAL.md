@@ -108,8 +108,9 @@ Tidy or restore), it re-reads any library that changed.
 ## Library: browsing your tracks
 
 - The **sidebar** lists your imported libraries and their playlists and
-  folders. Click a playlist to show its tracks; click the library name for
-  all tracks.
+  folders. The small number in front of a playlist is how many tracks it
+  has. Click a playlist to show its tracks; click the library name for all
+  tracks.
 - The **search** box filters by title, artist, album, genre, label and comment.
 - Click a **column header** to sort. Drag a header to move its column,
   and drag a header's right edge to make the column wider or narrower
