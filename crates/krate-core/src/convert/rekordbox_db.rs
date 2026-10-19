@@ -417,18 +417,24 @@ fn color_index(color: &crate::model::Rgb) -> Option<i64> {
 struct CueRow {
     kind: i64,
     in_msec: i64,
+    /// A loop's end; -1 for a plain cue.
+    out_msec: i64,
     color_index: i64,
     comment: String,
+}
+
+impl CueRow {
+    fn is_loop(&self) -> bool {
+        self.out_msec > self.in_msec
+    }
 }
 
 #[derive(Debug, Clone)]
 struct ExistingCue {
     id: String,
     row: CueRow,
-    is_loop: bool,
 }
 
-/// What saving one track's cues does to `djmdCue`.
 #[derive(Debug, Default)]
 struct CueOps {
     content_id: String,
@@ -521,119 +527,196 @@ fn existing_cues(conn: &Connection, content_id: &str) -> Result<Vec<ExistingCue>
             row: CueRow {
                 kind: r.get(1)?,
                 in_msec,
+                // Anything that isn't a loop compares as a plain cue (-1).
+                out_msec: if out_msec > in_msec { out_msec } else { -1 },
                 color_index: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
                 comment: r.get(5)?,
             },
-            // A loop has an end point; plain cues store -1 there.
-            is_loop: out_msec > in_msec,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-/// The rows Krate's cues should become, plus how many colours had to fall
-/// back to Rekordbox's default. A cue without a colour keeps the colour of
-/// the existing cue it matches (same slot and position), so colours Krate
-/// can't show aren't lost.
-fn wanted_rows(cues: &[crate::model::Cue], existing: &[ExistingCue]) -> (Vec<CueRow>, usize) {
+/// Rekordbox's default hot loop colour (orange).
+const DEFAULT_HOT_LOOP_COLOR: i64 = 36;
+
+/// What one track's `djmdCue` rows should become.
+struct Wanted {
+    rows: Vec<CueRow>,
+    /// Colours with no confirmed Rekordbox colour number (default used).
+    defaulted: usize,
+    /// Existing hot loops that give way to a hot cue in the same slot.
+    loops_replaced: usize,
+}
+
+/// The rows Krate's edits should become. Edited parts (`cues`, `loops`)
+/// replace Rekordbox's; parts not edited keep Rekordbox's rows as they
+/// are, except hot loops in a slot that now holds one of Krate's hot cues.
+/// A cue or loop without a colour keeps the colour of the existing row it
+/// matches, so colours Krate can't show aren't lost.
+fn wanted_rows(
+    cues: Option<&[crate::model::Cue]>,
+    loops: Option<&[crate::model::Loop]>,
+    existing: &[ExistingCue],
+) -> Wanted {
     let mut defaulted = 0;
-    let mut rows: Vec<CueRow> = cues
-        .iter()
-        .filter_map(|c| {
-            let kind = cue_kind(c.slot)?;
-            let in_msec = c.position_ms.round().max(0.0) as i64;
-            let fallback = if kind == 0 { 0 } else { DEFAULT_HOT_CUE_COLOR };
-            let color_index = match &c.color {
-                Some(rgb) => color_index(rgb).unwrap_or_else(|| {
-                    defaulted += 1;
-                    fallback
-                }),
-                None => existing
-                    .iter()
-                    .find(|e| !e.is_loop && e.row.kind == kind && e.row.in_msec == in_msec)
-                    .map(|e| e.row.color_index)
-                    .unwrap_or(fallback),
-            };
-            Some(CueRow {
-                kind,
-                in_msec,
-                color_index,
-                comment: c.name.clone(),
+    let mut pick_color = |color: &Option<crate::model::Rgb>,
+                          fallback: i64,
+                          same: &dyn Fn(&CueRow) -> bool| match color {
+        Some(rgb) => color_index(rgb).unwrap_or_else(|| {
+            defaulted += 1;
+            fallback
+        }),
+        None => existing
+            .iter()
+            .find(|e| same(&e.row))
+            .map(|e| e.row.color_index)
+            .unwrap_or(fallback),
+    };
+
+    let mut rows: Vec<CueRow> = match cues {
+        Some(cues) => cues
+            .iter()
+            .filter_map(|c| {
+                let kind = cue_kind(c.slot)?;
+                let in_msec = c.position_ms.round().max(0.0) as i64;
+                let fallback = if kind == 0 { 0 } else { DEFAULT_HOT_CUE_COLOR };
+                let color_index = pick_color(&c.color, fallback, &|r: &CueRow| {
+                    !r.is_loop() && r.kind == kind && r.in_msec == in_msec
+                });
+                Some(CueRow {
+                    kind,
+                    in_msec,
+                    out_msec: -1,
+                    color_index,
+                    comment: c.name.clone(),
+                })
             })
-        })
+            .collect(),
+        None => existing
+            .iter()
+            .filter(|e| !e.row.is_loop())
+            .map(|e| e.row.clone())
+            .collect(),
+    };
+    let hot_cues: std::collections::HashSet<i64> = rows
+        .iter()
+        .filter(|r| r.kind != 0)
+        .map(|r| r.kind)
         .collect();
-    // One cue per hot cue slot; memory cues once per position.
+
+    let mut loops_replaced = 0;
+    let loop_rows: Vec<CueRow> = match loops {
+        Some(loops) => loops
+            .iter()
+            .filter_map(|l| {
+                let in_msec = l.start_ms.round().max(0.0) as i64;
+                let out_msec = l.end_ms.round() as i64;
+                if out_msec <= in_msec {
+                    return None;
+                }
+                // A hot loop keeps its pad unless a hot cue sits there;
+                // then (or without a pad) it's a memory loop.
+                let kind = l
+                    .slot
+                    .and_then(|s| cue_kind(Some(s)))
+                    .filter(|k| !hot_cues.contains(k))
+                    .unwrap_or(0);
+                let fallback = if kind == 0 { 0 } else { DEFAULT_HOT_LOOP_COLOR };
+                let color_index = pick_color(&l.color, fallback, &|r: &CueRow| {
+                    r.is_loop() && r.in_msec == in_msec && r.out_msec == out_msec
+                });
+                Some(CueRow {
+                    kind,
+                    in_msec,
+                    out_msec,
+                    color_index,
+                    comment: l.name.clone(),
+                })
+            })
+            .collect(),
+        None => existing
+            .iter()
+            .filter(|e| e.row.is_loop())
+            .filter(|e| {
+                let replaced = e.row.kind != 0 && hot_cues.contains(&e.row.kind);
+                loops_replaced += usize::from(replaced);
+                !replaced
+            })
+            .map(|e| e.row.clone())
+            .collect(),
+    };
+    rows.extend(loop_rows);
+
+    // One row per hot cue pad; memory cues and loops once per spot.
     let mut seen = std::collections::HashSet::new();
     rows.retain(|r| {
         seen.insert(if r.kind == 0 {
-            (0, r.in_msec)
+            (0, r.in_msec, r.out_msec)
         } else {
-            (r.kind, -1)
+            (r.kind, -1, -1)
         })
     });
-    rows.sort_by_key(|r| (r.in_msec, r.kind));
-    (rows, defaulted)
+    rows.sort_by_key(|r| (r.in_msec, r.kind, r.out_msec));
+    Wanted {
+        rows,
+        defaulted,
+        loops_replaced,
+    }
 }
 
-/// How to turn `existing` into `wanted`, reusing rows: a hot cue keeps the
-/// row of its slot, memory cues pair up in time order.
-fn plan_ops(existing: &[ExistingCue], wanted: &[CueRow]) -> (CueOps, usize) {
+/// How to turn `existing` into `wanted`, reusing rows: a hot cue or hot
+/// loop keeps the row of its pad, memory cues and memory loops pair up
+/// (same spot first, then in time order). Rows left over are deleted.
+fn plan_ops(existing: &[ExistingCue], wanted: &[CueRow]) -> CueOps {
     let mut ops = CueOps::default();
     let mut used = vec![false; existing.len()];
-    let mut loops_replaced = 0;
-    let wanted_hot: Vec<i64> = wanted
+    // Exact matches first, so unchanged rows stay untouched.
+    let mut target: Vec<Option<usize>> = wanted
         .iter()
-        .filter(|w| w.kind != 0)
-        .map(|w| w.kind)
-        .collect();
-    // Hot loops in a slot that now holds a Krate hot cue go.
-    for (i, e) in existing.iter().enumerate() {
-        if e.is_loop && e.row.kind != 0 && wanted_hot.contains(&e.row.kind) {
-            ops.delete.push(e.id.clone());
-            used[i] = true;
-            loops_replaced += 1;
-        }
-    }
-    let mut free_memory: Vec<usize> = existing
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| !e.is_loop && e.row.kind == 0)
-        .map(|(i, _)| i)
-        .collect();
-    for w in wanted {
-        let reuse = if w.kind == 0 {
-            // Prefer the memory cue already at this spot, else the next one.
-            let at = free_memory
-                .iter()
-                .position(|&i| existing[i].row.in_msec == w.in_msec)
-                .or(if free_memory.is_empty() {
-                    None
-                } else {
-                    Some(0)
-                });
-            at.map(|p| free_memory.remove(p))
-        } else {
-            existing
+        .map(|w| {
+            let i = existing
                 .iter()
                 .enumerate()
-                .position(|(i, e)| !used[i] && !e.is_loop && e.row.kind == w.kind)
-        };
-        match reuse {
-            Some(i) => {
-                used[i] = true;
-                if existing[i].row != *w {
-                    ops.update.push((existing[i].id.clone(), w.clone()));
-                }
-            }
+                .position(|(i, e)| !used[i] && e.row == *w)?;
+            used[i] = true;
+            Some(i)
+        })
+        .collect();
+    for (w, t) in wanted.iter().zip(target.iter_mut()) {
+        if t.is_some() {
+            continue;
+        }
+        // A loop row is only reused for a loop, a cue row for a cue.
+        let same_pad = |e: &ExistingCue| e.row.kind == w.kind && e.row.is_loop() == w.is_loop();
+        let i = existing
+            .iter()
+            .enumerate()
+            .position(|(i, e)| !used[i] && same_pad(e) && e.row.in_msec == w.in_msec)
+            .or_else(|| {
+                existing
+                    .iter()
+                    .enumerate()
+                    .position(|(i, e)| !used[i] && same_pad(e))
+            });
+        if let Some(i) = i {
+            used[i] = true;
+            *t = Some(i);
+        }
+    }
+    for (w, t) in wanted.iter().zip(&target) {
+        match t {
+            Some(i) if existing[*i].row == *w => {}
+            Some(i) => ops.update.push((existing[*i].id.clone(), w.clone())),
             None => ops.insert.push(w.clone()),
         }
     }
     for (i, e) in existing.iter().enumerate() {
-        if !used[i] && !e.is_loop {
+        if !used[i] {
             ops.delete.push(e.id.clone());
         }
     }
-    (ops, loops_replaced)
+    ops
 }
 
 /// Summary and per-track operations for saving `edits`. Read-only.
@@ -655,12 +738,12 @@ fn compute_cue_edits(
         if edit.beatgrid.as_ref().is_some_and(|g| !g.is_empty()) {
             summary.grids_not_saved.push(edit.location.clone());
         }
-        let Some(cues) = &edit.cues else {
+        if edit.cues.is_none() && edit.loops.is_none() {
             continue;
-        };
+        }
         let existing = existing_cues(conn, id)?;
-        let (wanted, defaulted) = wanted_rows(cues, &existing);
-        let (mut ops, loops_replaced) = plan_ops(&existing, &wanted);
+        let wanted = wanted_rows(edit.cues.as_deref(), edit.loops.as_deref(), &existing);
+        let mut ops = plan_ops(&existing, &wanted.rows);
         if ops.update.is_empty() && ops.insert.is_empty() && ops.delete.is_empty() {
             continue; // already so
         }
@@ -669,22 +752,25 @@ fn compute_cue_edits(
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        summary.colors_defaulted += defaulted;
-        let points = |hot: bool| {
-            existing
-                .iter()
-                .filter(|e| !e.is_loop && (e.row.kind != 0) == hot)
+        summary.colors_defaulted += wanted.defaulted;
+        let count = |rows: &mut dyn Iterator<Item = &CueRow>, hot: bool, is_loop: bool| {
+            rows.filter(|r| r.is_loop() == is_loop && (is_loop || (r.kind != 0) == hot))
                 .count()
         };
+        let before = |hot, is_loop| count(&mut existing.iter().map(|e| &e.row), hot, is_loop);
+        let after = |hot, is_loop| count(&mut wanted.rows.iter(), hot, is_loop);
+        let loops_edited = edit.loops.is_some();
         summary.tracks.push(EditedTrack {
             title,
             location: edit.location.clone(),
-            hot_cues_before: points(true),
-            hot_cues_after: wanted.iter().filter(|w| w.kind != 0).count(),
+            hot_cues_before: before(true, false),
+            hot_cues_after: after(true, false),
             beatgrid: GridChange::Unchanged,
-            memory_cues_before: points(false),
-            memory_cues_after: wanted.iter().filter(|w| w.kind == 0).count(),
-            loops_replaced,
+            memory_cues_before: before(false, false),
+            memory_cues_after: after(false, false),
+            loops_replaced: wanted.loops_replaced,
+            loops_before: if loops_edited { before(false, true) } else { 0 },
+            loops_after: if loops_edited { after(false, true) } else { 0 },
         });
         ops.content_id = id.clone();
         ops.content_uuid = uuid.unwrap_or_default();
@@ -796,6 +882,15 @@ pub fn apply_cue_edits(
     Ok(written)
 }
 
+/// `OutFrame` (1/150 s, like `InFrame`); 0 for a plain cue.
+fn out_frame(row: &CueRow) -> i64 {
+    if row.is_loop() {
+        row.out_msec * 150 / 1000
+    } else {
+        0
+    }
+}
+
 fn write_cue_ops(
     tx: &Transaction<'_>,
     ops: &CueOps,
@@ -816,12 +911,15 @@ fn write_cue_ops(
     }
     for (id, row) in &ops.update {
         let n = tx.execute(
-            "UPDATE djmdCue SET Kind = ?1, InMsec = ?2, InFrame = ?3, ColorTableIndex = ?4, \
-             Comment = ?5, rb_local_usn = ?6, updated_at = ?7 WHERE ID = ?8 AND rb_local_deleted = 0",
+            "UPDATE djmdCue SET Kind = ?1, InMsec = ?2, InFrame = ?3, OutMsec = ?4, OutFrame = ?5, \
+             ColorTableIndex = ?6, Comment = ?7, rb_local_usn = ?8, updated_at = ?9 \
+             WHERE ID = ?10 AND rb_local_deleted = 0",
             params![
                 row.kind,
                 row.in_msec,
                 row.in_msec * 150 / 1000,
+                row.out_msec,
+                out_frame(row),
                 row.color_index,
                 row.comment,
                 counter.next(),
@@ -843,7 +941,7 @@ fn write_cue_ops(
              Comment, BeatLoopSize, CueMicrosec, InPointSeekInfo, OutPointSeekInfo, ContentUUID, UUID, \
              rb_data_status, rb_local_data_status, rb_local_deleted, rb_local_synced, usn, rb_local_usn, \
              created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, 0, 0, -1, 0, 0, 0, ?5, 255, ?6, 0, ?7, 0, 0, NULL, NULL, ?8, ?9, \
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?12, ?13, 0, 0, ?5, 255, ?6, 0, ?7, 0, 0, NULL, NULL, ?8, ?9, \
              0, 0, 0, 0, NULL, ?10, ?11, ?11)",
             params![
                 id,
@@ -856,7 +954,9 @@ fn write_cue_ops(
                 ops.content_uuid,
                 uuid::Uuid::new_v4().to_string(),
                 counter.next(),
-                now
+                now,
+                row.out_msec,
+                out_frame(row)
             ],
         )?;
     }
@@ -884,16 +984,25 @@ mod tests {
             row: CueRow {
                 kind,
                 in_msec: ms,
+                out_msec: if is_loop { ms + 2000 } else { -1 },
                 color_index: 22,
                 comment: String::new(),
             },
-            is_loop,
         }
     }
     fn cue(slot: Option<u8>, ms: f64) -> crate::model::Cue {
         crate::model::Cue {
             slot,
             position_ms: ms,
+            name: String::new(),
+            color: None,
+        }
+    }
+    fn lp(slot: Option<u8>, ms: f64) -> crate::model::Loop {
+        crate::model::Loop {
+            slot,
+            start_ms: ms,
+            end_ms: ms + 2000.0,
             name: String::new(),
             color: None,
         }
@@ -917,18 +1026,16 @@ mod tests {
             existing("l", 5, 8000, true),  // hot loop D: replaced by a hot cue
             existing("x", 0, 9000, true),  // memory loop: untouched
         ];
-        let (want, defaulted) = wanted_rows(
-            &[
-                cue(Some(0), 1500.0),
-                cue(Some(3), 2000.0),
-                cue(None, 500.0),
-                cue(None, 700.0),
-            ],
-            &have,
-        );
-        assert_eq!(defaulted, 0);
-        let (ops, loops) = plan_ops(&have, &want);
-        assert_eq!(loops, 1);
+        let cues = [
+            cue(Some(0), 1500.0),
+            cue(Some(3), 2000.0),
+            cue(None, 500.0),
+            cue(None, 700.0),
+        ];
+        let want = wanted_rows(Some(&cues), None, &have);
+        assert_eq!(want.defaulted, 0);
+        assert_eq!(want.loops_replaced, 1);
+        let ops = plan_ops(&have, &want.rows);
         assert_eq!(ops.update.len(), 1);
         assert_eq!(ops.update[0].0, "a");
         assert_eq!(ops.update[0].1.in_msec, 1500);
@@ -941,10 +1048,47 @@ mod tests {
 
     #[test]
     fn unchanged_cues_need_no_writes() {
-        let have = vec![existing("a", 1, 1000, false), existing("m", 0, 500, false)];
-        let (want, _) = wanted_rows(&[cue(Some(0), 1000.0), cue(None, 500.0)], &have);
-        let (ops, _) = plan_ops(&have, &want);
+        let have = vec![
+            existing("a", 1, 1000, false),
+            existing("m", 0, 500, false),
+            existing("x", 0, 9000, true),
+        ];
+        let want = wanted_rows(Some(&[cue(Some(0), 1000.0), cue(None, 500.0)]), None, &have);
+        let ops = plan_ops(&have, &want.rows);
         assert!(ops.update.is_empty() && ops.insert.is_empty() && ops.delete.is_empty());
+        // Loops edited to what's there: also nothing to write.
+        let want = wanted_rows(None, Some(&[lp(None, 9000.0)]), &have);
+        let ops = plan_ops(&have, &want.rows);
+        assert!(ops.update.is_empty() && ops.insert.is_empty() && ops.delete.is_empty());
+    }
+
+    #[test]
+    fn edited_loops_replace_rekordbox_loops_and_keep_cues() {
+        let have = vec![
+            existing("a", 1, 1000, false), // hot cue A: kept (cues not edited)
+            existing("l", 5, 8000, true),  // hot loop D: moves
+            existing("x", 0, 9000, true),  // memory loop: removed
+        ];
+        let loops = [
+            lp(Some(3), 8500.0), // hot loop D
+            lp(Some(0), 4000.0), // pad A has a hot cue: memory loop
+        ];
+        let want = wanted_rows(None, Some(&loops), &have);
+        let kinds: Vec<_> = want
+            .rows
+            .iter()
+            .map(|r| (r.kind, r.in_msec, r.out_msec))
+            .collect();
+        assert_eq!(kinds, [(1, 1000, -1), (0, 4000, 6000), (5, 8500, 10500)]);
+        let ops = plan_ops(&have, &want.rows);
+        assert_eq!(ops.update.len(), 2, "{:?}", ops.update); // D moves, memory loop reused
+        assert!(ops.insert.is_empty());
+        assert!(ops.delete.is_empty());
+        // Moved: no existing loop to take the colour from: Rekordbox's default.
+        assert_eq!(
+            want.rows.iter().find(|r| r.kind == 5).unwrap().color_index,
+            DEFAULT_HOT_LOOP_COLOR
+        );
     }
 
     #[test]
@@ -961,8 +1105,12 @@ mod tests {
             g: 226,
             b: 20,
         });
-        let (want, defaulted) = wanted_rows(&[red, green], &[]);
-        assert_eq!(defaulted, 1);
-        assert!(want.iter().all(|w| w.color_index == DEFAULT_HOT_CUE_COLOR));
+        let want = wanted_rows(Some(&[red, green]), None, &[]);
+        assert_eq!(want.defaulted, 1);
+        assert!(
+            want.rows
+                .iter()
+                .all(|w| w.color_index == DEFAULT_HOT_CUE_COLOR)
+        );
     }
 }

@@ -146,6 +146,7 @@ pub fn run() {
             features::player::deck_scratch_start,
             features::player::deck_scratch_move,
             features::player::deck_scratch_end,
+            features::player::deck_set_loop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");

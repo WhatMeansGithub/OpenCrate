@@ -94,6 +94,7 @@ fn all_edits(app: &AppHandle) -> CmdResult<Vec<PerformanceEdit>> {
         .map(|e| PerformanceEdit {
             location: e.location,
             cues: e.edits.cues,
+            loops: e.edits.loops,
             beatgrid: e.edits.beatgrid,
         })
         .collect())

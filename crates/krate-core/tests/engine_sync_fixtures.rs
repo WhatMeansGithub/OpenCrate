@@ -629,11 +629,30 @@ fn save_krate_edits_into_engine_copy() {
                 cue(Some(3), 2500.0),
                 cue(None, 4000.0),
             ]),
+            // Loop slot 3, and a loop without a slot (goes to the first
+            // free one, slot 0).
+            loops: Some(vec![
+                krate_core::model::Loop {
+                    slot: Some(3),
+                    start_ms: 6000.0,
+                    end_ms: 8000.0,
+                    name: "krate".into(),
+                    color: None,
+                },
+                krate_core::model::Loop {
+                    slot: None,
+                    start_ms: 1000.0,
+                    end_ms: 1500.0,
+                    name: String::new(),
+                    color: None,
+                },
+            ]),
             beatgrid: Some(grid.clone()),
         },
         writer::PerformanceEdit {
             location: "/not/in/engine.wav".into(),
             cues: Some(vec![cue(Some(0), 1.0)]),
+            loops: None,
             beatgrid: None,
         },
     ];
@@ -641,6 +660,7 @@ fn save_krate_edits_into_engine_copy() {
         edits.push(writer::PerformanceEdit {
             location: m.location.clone(),
             cues: Some(vec![cue(Some(1), 3000.0)]),
+            loops: None,
             beatgrid: None,
         });
     }
@@ -712,6 +732,26 @@ fn save_krate_edits_into_engine_copy() {
     assert!((hot[0].1 - 1000.0).abs() < 1.0, "{hot:?}");
     assert_eq!(hot[1].0, 3);
     assert!((hot[1].1 - 2500.0).abs() < 1.0, "{hot:?}");
+    let mut loops: Vec<(u8, i64, i64, String)> = t
+        .loops
+        .iter()
+        .map(|l| {
+            (
+                l.slot.unwrap(),
+                l.start_ms.round() as i64,
+                l.end_ms.round() as i64,
+                l.name.clone(),
+            )
+        })
+        .collect();
+    loops.sort();
+    assert_eq!(
+        loops,
+        [
+            (0, 1000, 1500, String::new()),
+            (3, 6000, 8000, "krate".to_string())
+        ]
+    );
     let g = &t.beatgrid;
     assert!(!g.is_empty());
     assert!((g[0].bpm - 125.0).abs() < 0.01, "{g:?}");

@@ -357,7 +357,7 @@ fn cue_fixture() -> Option<PathBuf> {
 #[test]
 fn saves_krate_cue_edits_into_a_copy_of_master_db() {
     use krate_core::convert::engine_dj::PerformanceEdit;
-    use krate_core::model::{BeatMarker, Cue, Rgb};
+    use krate_core::model::{BeatMarker, Cue, Loop, Rgb};
     let Some(original) = cue_fixture() else {
         eprintln!("no master.db fixture, skipping");
         return;
@@ -433,6 +433,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
                 cue(None, 4000.0, "", None),
                 cue(None, 4000.0, "", None), // a duplicate is written once
             ]),
+            loops: None,
             beatgrid: None,
         },
         PerformanceEdit {
@@ -450,6 +451,23 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
                 ),
                 cue(None, 5000.0, "", None),
             ]),
+            // A hot loop on pad C and a memory loop.
+            loops: Some(vec![
+                Loop {
+                    slot: Some(2),
+                    start_ms: 6000.0,
+                    end_ms: 8000.0,
+                    name: "krate loop".into(),
+                    color: None,
+                },
+                Loop {
+                    slot: None,
+                    start_ms: 10000.0,
+                    end_ms: 12000.0,
+                    name: String::new(),
+                    color: None,
+                },
+            ]),
             beatgrid: Some(vec![BeatMarker {
                 position_ms: 50.0,
                 bpm: 124.0,
@@ -460,6 +478,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         PerformanceEdit {
             location: "/not/in/rekordbox.wav".into(),
             cues: Some(vec![cue(Some(0), 1.0, "", None)]),
+            loops: None,
             beatgrid: None,
         },
     ];
@@ -479,6 +498,12 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         .find(|t| t.location == a.location)
         .unwrap();
     assert_eq!((pa.hot_cues_after, pa.memory_cues_after), (2, 2));
+    let pb = plan
+        .tracks
+        .iter()
+        .find(|t| t.location == b.location)
+        .unwrap();
+    assert_eq!((pb.loops_before, pb.loops_after), (0, 2));
 
     let backups = tmp.path().join("backups");
     let target = Target::RekordboxDb {
@@ -567,6 +592,33 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         hot_b.color,
         Some(green),
         "unconfirmed colour saved as default green"
+    );
+
+    let mut loops_b = tb.loops.clone();
+    loops_b.sort_by(|x, y| x.start_ms.total_cmp(&y.start_ms));
+    assert_eq!(
+        loops_b,
+        [
+            Loop {
+                slot: Some(2),
+                start_ms: 6000.0,
+                end_ms: 8000.0,
+                name: "krate loop".into(),
+                // Rekordbox's default hot loop colour (orange).
+                color: Some(Rgb {
+                    r: 255,
+                    g: 140,
+                    b: 0
+                }),
+            },
+            Loop {
+                slot: None,
+                start_ms: 10000.0,
+                end_ms: 12000.0,
+                name: String::new(),
+                color: None,
+            },
+        ]
     );
 
     if let Some(u) = untouched {

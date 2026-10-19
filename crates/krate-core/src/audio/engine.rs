@@ -66,6 +66,8 @@ enum Command {
     ScratchStart(usize),
     ScratchMove(usize, f64),
     ScratchEnd(usize),
+    /// Loop between two positions (ms), or None to leave the loop.
+    Loop(usize, Option<(f64, f64)>),
 }
 
 /// A track prepared for a deck off the audio thread (everything the deck
@@ -349,6 +351,18 @@ impl Engine {
         self.send(Command::ScratchEnd(deck))
     }
 
+    /// Loop between `start_ms` and `end_ms` (playing past the end jumps
+    /// back to the start, seamlessly), or leave the loop with None.
+    pub fn set_loop(&self, deck: usize, range_ms: Option<(f64, f64)>) -> Result<()> {
+        Self::check(deck)?;
+        if let Some((start, end)) = range_ms
+            && !(start >= 0.0 && end > start)
+        {
+            return Err(Error::Unsupported("a loop must end after it starts".into()));
+        }
+        self.send(Command::Loop(deck, range_ms))
+    }
+
     /// Whether the audio output is running (see `AudioStatus`).
     pub fn status(&self) -> AudioStatus {
         let now = self.health.started.elapsed().as_millis() as u64;
@@ -421,6 +435,15 @@ fn beat_at(beats: &[f64], pos: f64) -> Option<(f64, f64)> {
     Some((k as f64 + (pos - beats[k]) / len, len))
 }
 
+/// `pos` (frames) folded back into the loop (start, end) once it's past
+/// the loop's end.
+fn in_loop(looping: Option<(f64, f64)>, pos: f64) -> f64 {
+    match looping {
+        Some((start, end)) if pos >= end => start + (pos - start) % (end - start),
+        _ => pos,
+    }
+}
+
 /// `x` wrapped into -0.5..0.5.
 fn wrap(x: f64) -> f64 {
     x - x.round()
@@ -451,6 +474,8 @@ struct Deck {
     stretch_carry: f64,
     /// While scratching: the position (frames) the hand is at.
     scratch_target: Option<f64>,
+    /// Active loop: start and end in frames (end > start).
+    looping: Option<(f64, f64)>,
     eq: Eq,
     /// This deck's output for the current block.
     buf: Vec<f32>,
@@ -474,6 +499,7 @@ impl Deck {
             stretch_read: None,
             stretch_carry: 0.0,
             scratch_target: None,
+            looping: None,
             eq: Eq::new(default_model(), rate),
             buf: vec![0.0; CHUNK * 2],
         }
@@ -528,7 +554,12 @@ impl Deck {
                 let t = (p - i as f64) as f32;
                 frame[0] = (s[2 * i] as f32 * (1.0 - t) + s[2 * i + 2] as f32 * t) / 32768.0;
                 frame[1] = (s[2 * i + 1] as f32 * (1.0 - t) + s[2 * i + 3] as f32 * t) / 32768.0;
-                self.position = (p + step).clamp(0.0, last);
+                let next = (p + step).clamp(0.0, last);
+                self.position = if self.scratch_target.is_none() && step > 0.0 {
+                    in_loop(self.looping, next)
+                } else {
+                    next
+                };
             }
             return true;
         }
@@ -553,6 +584,7 @@ impl Deck {
                     &mut track.input[..pre * 2],
                     &audio.samples,
                     read as i64 - pre as i64,
+                    self.looping,
                 );
                 stretch.reset();
                 stretch.seek(&track.input[..pre * 2], step);
@@ -566,7 +598,12 @@ impl Deck {
                     self.stretch_carry += k as f64 * step;
                     let count = (self.stretch_carry.floor() as usize).min(capacity);
                     self.stretch_carry -= count as f64;
-                    fill(&mut track.input[..count * 2], &audio.samples, read as i64);
+                    fill(
+                        &mut track.input[..count * 2],
+                        &audio.samples,
+                        read as i64,
+                        self.looping,
+                    );
                     stretch.process(&track.input[..count * 2], &mut track.scratch[..k * 2]);
                     read += count as f64;
                     left -= k;
@@ -577,11 +614,18 @@ impl Deck {
         self.stretch_carry += n as f64 * step;
         let count = (self.stretch_carry.floor() as usize).min(capacity);
         self.stretch_carry -= count as f64;
-        fill(&mut track.input[..count * 2], &audio.samples, read as i64);
+        fill(
+            &mut track.input[..count * 2],
+            &audio.samples,
+            read as i64,
+            self.looping,
+        );
         stretch.process(&track.input[..count * 2], &mut *out);
         let read = read + count as f64;
+        // While looping, `read` runs on past the loop's end and `fill`
+        // folds it back, so the stretcher hears the loop seamlessly.
         self.stretch_read = Some(read);
-        self.position = (read - lat_in - lat_out).max(0.0);
+        self.position = in_loop(self.looping, (read - lat_in - lat_out).max(0.0));
         if self.position >= (frames - 1) as f64 {
             self.position = (frames - 1) as f64;
             self.playing = false;
@@ -592,11 +636,23 @@ impl Deck {
 }
 
 /// Copy frames `start..` of `samples` (stereo i16) into `out` as f32,
-/// with silence outside the track.
-fn fill(out: &mut [f32], samples: &[i16], start: i64) {
+/// with silence outside the track; frames past an active loop's end are
+/// read from the loop again.
+fn fill(out: &mut [f32], samples: &[i16], start: i64, looping: Option<(f64, f64)>) {
     let frames = (samples.len() / 2) as i64;
+    let lp = looping.map(|(s, e)| {
+        (
+            s.round() as i64,
+            (e.round() as i64).max(s.round() as i64 + 1),
+        )
+    });
     for (k, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-        let i = start + k as i64;
+        let mut i = start + k as i64;
+        if let Some((s, e)) = lp
+            && i >= e
+        {
+            i = s + (i - s) % (e - s);
+        }
         if (0..frames).contains(&i) {
             let i = i as usize * 2;
             frame[0] = samples[i] as f32 / 32768.0;
@@ -657,6 +713,7 @@ impl Mixer {
                     d.playing = false;
                     d.stretch_read = None;
                     d.sync_offset = 0.0;
+                    d.looping = None;
                     self.shared[i].loaded.store(true, Ordering::Relaxed);
                 }
                 Command::Unload(i) => {
@@ -666,6 +723,7 @@ impl Mixer {
                     }
                     d.playing = false;
                     d.position = 0.0;
+                    d.looping = None;
                     self.shared[i].loaded.store(false, Ordering::Relaxed);
                     Shared::store(&self.shared[i].duration_ms, 0.0);
                 }
@@ -738,6 +796,29 @@ impl Mixer {
                     }
                 }
                 Command::ScratchEnd(i) => self.decks[i].scratch_target = None,
+                Command::Loop(i, range) => {
+                    let d = &mut self.decks[i];
+                    let Some(t) = &d.track else { continue };
+                    let per_ms = t.audio.sample_rate as f64 / 1000.0;
+                    let last = (t.audio.frames().max(2) - 1) as f64;
+                    let new = range
+                        .map(|(s, e)| {
+                            ((s * per_ms).clamp(0.0, last), (e * per_ms).clamp(0.0, last))
+                        })
+                        .filter(|(s, e)| e - s >= 1.0);
+                    // The stretcher reads ahead: restart it where the read
+                    // point no longer matches (left the loop, or it already
+                    // read past the new end).
+                    let restart = match (new, d.stretch_read) {
+                        (_, None) => false,
+                        (None, _) => d.looping.is_some(),
+                        (Some((_, e)), Some(r)) => r >= e,
+                    };
+                    if restart {
+                        d.stretch_read = None;
+                    }
+                    d.looping = new;
+                }
             }
         }
     }
@@ -1150,6 +1231,46 @@ mod tests {
         let offset = wrap(b - a);
         assert!(offset > 0.03, "nudged ahead: {offset}");
         assert!((offset - m.decks[1].sync_offset).abs() < 0.01);
+    }
+
+    #[test]
+    fn loops_jump_back_seamlessly_and_exit() {
+        let (mut m, tx) = mixer_with(ramp(44_100));
+        tx.send(Command::Seek(0, 100.0)).unwrap();
+        tx.send(Command::Loop(0, Some((100.0, 200.0)))).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        // 250 ms of playing inside a 100 ms loop: 2.5 rounds.
+        let mut out = vec![0.0f32; 2 * 11_025];
+        m.render(&mut out, 2);
+        let pos = position_ms(&m, 0);
+        assert!((pos - 150.0).abs() < 0.5, "{pos}");
+        // Every sample came from inside the loop (ramp value = frame % 1000).
+        let inside = |v: f32| {
+            let f = (v * 32768.0).round() as i64;
+            (4410..8820).any(|frame| frame % 1000 == f)
+        };
+        assert!(out.iter().step_by(2).all(|v| inside(*v)));
+        // Leaving the loop: playback runs on past its end.
+        tx.send(Command::Loop(0, None)).unwrap();
+        m.render(&mut out, 2);
+        assert!((position_ms(&m, 0) - 400.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn loops_with_keylock_stay_inside() {
+        let (mut m, tx) = mixer_with(clicks(4, 120.0));
+        tx.send(Command::Keylock(0, true)).unwrap();
+        tx.send(Command::Seek(0, 1000.0)).unwrap();
+        tx.send(Command::Loop(0, Some((1000.0, 1500.0)))).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        let mut out = vec![0.0f32; 2 * 4410];
+        for _ in 0..30 {
+            m.render(&mut out, 2);
+            let pos = position_ms(&m, 0);
+            assert!((1000.0..1500.0).contains(&pos), "{pos}");
+        }
+        let loud = out.iter().map(|s| s.abs()).fold(0.0, f32::max);
+        assert!(loud > 0.05, "{loud}");
     }
 
     #[test]

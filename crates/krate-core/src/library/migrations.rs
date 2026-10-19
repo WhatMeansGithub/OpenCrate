@@ -115,6 +115,8 @@ const MIGRATIONS: &[&str] = &[
         beatgrid   TEXT,
         updated_at TEXT NOT NULL
     );",
+    // 6: saved loops edited in Krate's player (JSON like `cues`).
+    "ALTER TABLE track_edits ADD COLUMN loops TEXT;",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

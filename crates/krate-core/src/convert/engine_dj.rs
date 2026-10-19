@@ -123,6 +123,8 @@ pub fn apply(
 pub struct PerformanceEdit {
     pub location: String,
     pub cues: Option<Vec<crate::model::Cue>>,
+    /// Saved loops edited in Krate (None = not edited).
+    pub loops: Option<Vec<crate::model::Loop>>,
     pub beatgrid: Option<Vec<BeatMarker>>,
 }
 
@@ -150,6 +152,9 @@ pub struct EditsSummary {
     /// Rekordbox: the library uses Cloud Library Sync.
     #[serde(default)]
     pub cloud_sync: bool,
+    /// Engine: saved loops left out because all 8 loop slots were taken.
+    #[serde(default)]
+    pub loops_not_saved: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -168,6 +173,12 @@ pub struct EditedTrack {
     /// Hot loops replaced by a hot cue in the same slot (Rekordbox).
     #[serde(default)]
     pub loops_replaced: usize,
+    /// Saved loops in the DJ library before and after (when Krate's loops
+    /// were edited; otherwise both 0).
+    #[serde(default)]
+    pub loops_before: usize,
+    #[serde(default)]
+    pub loops_after: usize,
 }
 
 /// The sync options that saving edits uses: Krate's hot cues replace
@@ -203,6 +214,7 @@ fn compute_edits(
         let track = Track {
             location: edit.location.clone(),
             cues: edit.cues.clone().unwrap_or_default(),
+            loops: edit.loops.clone().unwrap_or_default(),
             beatgrid: edit.beatgrid.clone().unwrap_or_default(),
             ..Track::default()
         };
@@ -224,6 +236,26 @@ fn compute_edits(
                     ..old_cues.clone()
                 };
                 perf.quick_cues = blobs::compress(&blobs::encode_quick_cues(&quick)).ok();
+            }
+        }
+
+        // Saved loops: Krate's replace Engine's (8 slots; a loop keeps its
+        // slot when it has one, the rest fill free slots in time order).
+        let (mut loops_before, mut loops_after) = (0, 0);
+        if let Some(loops) = &edit.loops {
+            let wanted = wanted_loops(
+                &track,
+                &SyncOptions {
+                    cues: CueSelection::Both,
+                    ..edit_options()
+                },
+            );
+            let placed = place_loops(&[], &wanted, rate, offset, true);
+            summary.loops_not_saved += loops.len().saturating_sub(placed.len());
+            loops_before = existing.loops.len();
+            loops_after = placed.len();
+            if placed != existing.loops {
+                perf.loops = Some(blobs::encode_loops(&placed));
             }
         }
 
@@ -254,7 +286,7 @@ fn compute_edits(
             }
         }
 
-        if perf.quick_cues.is_some() || perf.beat_data.is_some() {
+        if perf.quick_cues.is_some() || perf.loops.is_some() || perf.beat_data.is_some() {
             summary.mp3_offsets_estimated += usize::from(mp3_offset.is_some_and(|o| o.1));
             summary.tracks.push(EditedTrack {
                 title: existing.title.clone(),
@@ -265,6 +297,8 @@ fn compute_edits(
                 memory_cues_before: 0,
                 memory_cues_after: 0,
                 loops_replaced: 0,
+                loops_before,
+                loops_after,
             });
             updates.push((existing.id, perf));
         }
@@ -287,8 +321,8 @@ pub fn plan_edits(library_dir: &Path, edits: &[PerformanceEdit]) -> Result<Edits
 /// Save the edits of the `selected` files (locations), after the user
 /// previewed all of `edits` as `expected`. Same safety as [`apply`]: backup
 /// proof, Engine closed, one transaction, re-check against the preview,
-/// integrity check with automatic restore. Only `quickCues` and `beatData`
-/// of existing tracks change. Returns the summary of what was written.
+/// integrity check with automatic restore. Only `quickCues`, `loops` and
+/// `beatData` of existing tracks change. Returns the summary of what was written.
 pub fn apply_edits(
     library_dir: &Path,
     edits: &[PerformanceEdit],

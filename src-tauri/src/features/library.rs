@@ -313,7 +313,10 @@ pub async fn artwork_cache_usage_of(app: AppHandle, playlists: Vec<i64>) -> CmdR
     let cache = artwork_cache(&app)?;
     blocking(move || {
         let locations = locked(&app.state::<AppState>())?.playlist_locations(&playlists)?;
-        Ok(krate_core::audio::artwork_cache::ArtworkCache::usage_of(&cache.usage(), &locations))
+        Ok(krate_core::audio::artwork_cache::ArtworkCache::usage_of(
+            &cache.usage(),
+            &locations,
+        ))
     })
     .await
 }
