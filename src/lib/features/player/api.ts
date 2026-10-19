@@ -42,7 +42,7 @@ export interface PlaybackTrack {
   loops: Loop[];
   beatgrid: BeatMarker[];
   /** Which parts come from edits made in Krate. */
-  edited: { cues: boolean; beatgrid: boolean };
+  edited: { cues: boolean; loops: boolean; beatgrid: boolean };
 }
 
 export interface DeckLoaded {
@@ -124,6 +124,7 @@ export const audioOutputs = () => invoke<OutputDevice[]>("audio_outputs");
  * library's own). */
 export interface TrackEdits {
   cues: Cue[] | null;
+  loops: Loop[] | null;
   beatgrid: BeatMarker[] | null;
 }
 
@@ -153,3 +154,7 @@ export const deckScratchMove = (deck: number, positionMs: number) =>
   invoke<void>("deck_scratch_move", { deck, positionMs });
 
 export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end", { deck });
+
+/** Loop between two positions (ms), or leave the loop (null). */
+export const deckSetLoop = (deck: number, range: [number, number] | null) =>
+  invoke<void>("deck_set_loop", { deck, range });

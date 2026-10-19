@@ -9,8 +9,10 @@
     deck: number;
     /** Two-deck layout: show sync, master and the phase meter. */
     mixing?: boolean;
+    /** Placed inside the deck's main control row (one-deck layout). */
+    inline?: boolean;
   }
-  let { deck, mixing = false }: Props = $props();
+  let { deck, mixing = false, inline = false }: Props = $props();
   const d = $derived(decks[deck]);
   const isMaster = $derived(view.master === deck);
   const following = $derived(d.sync && !isMaster);
@@ -50,7 +52,7 @@
   }
 </script>
 
-<div class="mix">
+<div class="mix" class:inline>
   {#if mixing}
     <button
       class="tog sync"
@@ -145,14 +147,31 @@
     min-width: 0;
     font-size: 12px;
   }
+  /* In the deck's control row: take the free space, set off from the
+     transport buttons by a thin divider. */
+  .mix.inline {
+    flex: 1 1 360px;
+    flex-wrap: nowrap;
+    margin-left: 6px;
+    padding-left: 12px;
+    border-left: 1px solid var(--border);
+  }
+  .mix.inline .tempo {
+    min-width: 120px;
+  }
   button {
     font: inherit;
-    border-radius: 5px;
+    border-radius: var(--pb-radius);
     cursor: pointer;
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--pb-bg);
+    box-shadow: var(--pb-depth);
     color: var(--text);
     flex: none;
+  }
+  button:not(:disabled):active {
+    box-shadow: var(--pb-pressed);
+    transform: translateY(1px);
   }
   button:disabled {
     opacity: 0.4;
@@ -281,6 +300,7 @@
   .plain {
     border: none;
     background: none;
+    box-shadow: none;
     padding: 0 2px;
     font-variant-numeric: tabular-nums;
   }

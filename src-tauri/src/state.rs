@@ -56,6 +56,17 @@ pub(crate) fn locked(state: &AppState) -> CmdResult<std::sync::MutexGuard<'_, Li
         .map_err(|_| CommandError("library is unavailable after an internal error".into()))
 }
 
+/// The album art thumbnail cache, in the system's cache folder (e.g.
+/// ~/Library/Caches/app.krate.desktop/artwork); safe to delete any time.
+pub(crate) fn artwork_cache(
+    app: &AppHandle,
+) -> CmdResult<krate_core::audio::artwork_cache::ArtworkCache> {
+    app.path()
+        .app_cache_dir()
+        .map(|d| krate_core::audio::artwork_cache::ArtworkCache::new(d.join("artwork")))
+        .map_err(|e| CommandError(format!("no cache folder: {e}")))
+}
+
 pub(crate) fn backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
     app.path()
         .app_data_dir()

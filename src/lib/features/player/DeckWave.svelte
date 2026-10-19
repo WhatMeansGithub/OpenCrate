@@ -2,7 +2,7 @@
   // A deck's big scrolling waveform: drag to scratch, click to jump, zoom
   // in the corner. Redraws only when something visible changed.
   import { onDestroy, onMount } from "svelte";
-  import { decks, livePosition, scratchEnd, scratchMove, scratchStart, seek, view, waveData } from "./playback.svelte";
+  import { FrameGate, countFrame, decks, fps, livePosition, scratchEnd, scratchMove, scratchStart, seek, view, waveData } from "./playback.svelte";
   import { WaveRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
 
@@ -17,10 +17,18 @@
   let rendererVersion = -1;
   let lastKey = "";
   let frame = 0;
+  const gate = new FrameGate();
 
-  function draw() {
+  function draw(now: number) {
     frame = requestAnimationFrame(draw);
-    if (!canvas) return;
+    // Deck A's wave measures the frame rate (deck B's is drawn alike).
+    const drew = paint(now);
+    if (deck === 0) countFrame(now, drew);
+  }
+
+  /** Draw if a frame is due and something visible changed. */
+  function paint(now: number): boolean {
+    if (!canvas || !gate.due(now)) return false;
     const data = waveData[deck];
     if (d.version !== rendererVersion) {
       renderer = data ? new WaveRenderer(data) : null;
@@ -28,15 +36,16 @@
       lastKey = "";
     }
     const pos = livePosition(d);
-    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${d.editRev}|${rendererVersion}|${document.documentElement.dataset.theme}`;
-    if (key === lastKey) return; // nothing changed: no work this frame
+    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${d.editRev}|${rendererVersion}|${document.documentElement.dataset.theme}|${d.loop?.start}|${d.loop?.end}|${d.looping}|${d.loopInMs}`;
+    if (key === lastKey) return false; // nothing changed: no work this frame
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(canvas);
-    if (renderer) renderer.draw(ctx, w, h, ratio, pos, d.zoom, view.waveformStyle, d.cueMs, d.tempo);
+    if (renderer) renderer.draw(ctx, w, h, ratio, pos, d.zoom, view.waveformStyle, d.cueMs, d.tempo, { loop: d.loop, on: d.looping, inMs: d.loopInMs });
     else {
       ctx.fillStyle = "rgba(128,128,128,0.5)";
       ctx.fillRect(Math.round(w / 2) - 1, 0, 2, h);
     }
+    return true;
   }
   onMount(() => (frame = requestAnimationFrame(draw)));
   onDestroy(() => cancelAnimationFrame(frame));
@@ -84,6 +93,11 @@
 
 <div class="wave" use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
   <span class="letter">{String.fromCharCode(65 + deck)}</span>
+  {#if fps.show && deck === 0}
+    <span class="fps" title="Display refreshes per second / waveform frames drawn per second">
+      {fps.display} Hz · {fps.drawn} fps
+    </span>
+  {/if}
   <canvas
     bind:this={canvas}
     class:grabbing={d.scratching}
@@ -142,6 +156,19 @@
     padding: 0 5px;
     font-size: 11px;
     font-weight: 700;
+    pointer-events: none;
+  }
+  .fps {
+    position: absolute;
+    left: 6px;
+    bottom: 4px;
+    z-index: 1;
+    padding: 0 5px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--panel) 85%, transparent);
+    color: var(--muted);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
   .zoom {

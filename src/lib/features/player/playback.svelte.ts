@@ -3,13 +3,14 @@
 // it while something plays and extrapolating between polls for smooth
 // drawing.
 import { ask } from "@tauri-apps/plugin-dialog";
-import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle, trackArtwork } from "$lib/api";
-import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Rgb, audioStatus, trackEditsSave, deckSetGrid } from "$lib/features/player/api";
+import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
+import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
+import { onBattery } from "$lib/power.svelte";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
 import { saveSettings } from "$lib/settings";
-import { shrink } from "$lib/artwork.svelte";
-import { bpmAt, expandGrid, nearestBeat, setDownbeat, shiftGrid, steadyGrid, toMarkers, type Beat } from "./grid";
+import { loadThumb } from "$lib/artwork.svelte";
+import { beatIndexAt, bpmAt, expandGrid, msAtBeatIndex, nearestBeat, setDownbeat, shiftGrid, steadyGrid, toMarkers, type Beat } from "./grid";
 import { keySyncShift, parseKey, shiftKey, speedSemitones, type Key } from "./keys";
 
 export { DETAIL_PER_SECOND };
@@ -63,6 +64,15 @@ export interface DeckView {
   editRev: number;
   /** Beatgrid editing tools shown. */
   gridEdit: boolean;
+  /** The list of cues and loops shown. */
+  cueList: boolean;
+  /** The deck's loop (ms); `looping` = playing it (else RELOOP can). */
+  loop: { start: number; end: number } | null;
+  looping: boolean;
+  /** LOOP IN pressed: where the loop starts once OUT is pressed. */
+  loopInMs: number | null;
+  /** Auto loop size in beats. */
+  loopBeats: number;
 }
 
 function emptyDeck(): DeckView {
@@ -93,6 +103,11 @@ function emptyDeck(): DeckView {
     artUrl: null,
     editRev: 0,
     gridEdit: false,
+    cueList: false,
+    loop: null,
+    looping: false,
+    loopInMs: null,
+    loopBeats: 4,
   };
 }
 
@@ -101,6 +116,9 @@ export const decks = $state<DeckView[]>([emptyDeck(), emptyDeck()]);
 /** Display options shared by all decks (from Settings). */
 export const view = $state({
   waveformStyle: "blue" as WaveformStyle,
+  /** Waveform frame rate caps (fps; 0 = display rate / same as frameCap). */
+  frameCap: 0,
+  frameCapBattery: 60,
   layout: "single" as PlayerLayout,
   /** Tempo master (null = none yet). */
   master: null as number | null,
@@ -138,12 +156,76 @@ export async function initMixer() {
     view.eqControls = s.eq_controls;
     view.waveformStyle = s.waveform_style;
     view.mixerModel = s.mixer_model;
+    view.frameCap = s.frame_cap;
+    view.frameCapBattery = s.frame_cap_battery;
   } catch {
     // Defaults stay.
   }
 }
 
 export { saveSettings };
+
+// Frame rate: the waveforms draw on every display refresh (up to 120 Hz on
+// ProMotion screens) unless capped in Settings, with a separate cap on
+// battery.
+
+/** The cap that applies right now (fps; 0 = none). */
+export function frameCap(): number {
+  return onBattery() && view.frameCapBattery > 0 ? view.frameCapBattery : view.frameCap;
+}
+
+/** One per draw loop: says whether a frame is due under the cap. */
+export class FrameGate {
+  private last = 0;
+  due(now: number): boolean {
+    const cap = frameCap();
+    // 2 ms slack, so a 60 fps cap on a 120 Hz screen draws every 2nd frame.
+    if (cap > 0 && now - this.last < 1000 / cap - 2) return false;
+    this.last = now;
+    return true;
+  }
+}
+
+/** Measured rates, for the meter (Settings → Player & mixer): display
+ * refreshes and waveform frames drawn per second. */
+export const fps = $state({ display: 0, drawn: 0, show: readShowFps() });
+function readShowFps(): boolean {
+  try {
+    return localStorage.getItem("krate-show-fps") === "1";
+  } catch {
+    return false;
+  }
+}
+export function setShowFps(on: boolean) {
+  fps.show = on;
+  try {
+    localStorage.setItem("krate-show-fps", on ? "1" : "0");
+  } catch {
+    // Not remembered; fine.
+  }
+}
+let ticks = 0;
+let drawn = 0;
+let meterFrom = 0;
+let lastLog = 0;
+/** Count a display refresh (`didDraw`: the main waveform was redrawn). */
+export function countFrame(now: number, didDraw: boolean) {
+  ticks += 1;
+  if (didDraw) drawn += 1;
+  if (!meterFrom) meterFrom = now;
+  const span = now - meterFrom;
+  if (span < 1000) return;
+  fps.display = Math.round((ticks * 1000) / span);
+  fps.drawn = Math.round((drawn * 1000) / span);
+  ticks = 0;
+  drawn = 0;
+  meterFrom = now;
+  // Development builds: write the rates to the dev log while playing.
+  if (import.meta.env.DEV && decks.some((d) => d.playing) && now - lastLog > 5000) {
+    lastLog = now;
+    console.warn(`[fps] display ${fps.display}/s, waveform drawn ${fps.drawn}/s, cap ${frameCap() || "none"}, battery ${onBattery()}`);
+  }
+}
 
 /** Switch the player layout and remember it. */
 export async function setLayout(layout: PlayerLayout) {
@@ -176,7 +258,11 @@ export function loadAuto(trackId: number) {
 /** The deck's position right now, extrapolated since the last poll. */
 export function livePosition(d: DeckView, now = performance.now()): number {
   if (!d.loaded) return 0;
-  const p = d.playing && !d.scratching ? d.positionMs + (now - d.polledAt) * d.speed : d.positionMs;
+  let p = d.playing && !d.scratching ? d.positionMs + (now - d.polledAt) * d.speed : d.positionMs;
+  // Inside a loop the engine jumps back at its end; so does the picture.
+  if (d.looping && d.loop && p >= d.loop.end && d.positionMs < d.loop.end) {
+    p = d.loop.start + ((p - d.loop.start) % (d.loop.end - d.loop.start));
+  }
   return Math.min(p, d.loaded.duration_ms);
 }
 
@@ -266,6 +352,13 @@ export async function load(deck: number, trackId: number) {
   d.loading = true;
   d.error = "";
   try {
+    // Loading into the master deck: like a CDJ, the master role first
+    // passes to the other deck if it's synced or playing, so that deck
+    // keeps its tempo instead of following the new track.
+    if (view.master === deck) {
+      const other = decks.findIndex((o, i) => i !== deck && o.loaded && (o.sync || o.playing));
+      if (other >= 0) await setMaster(other);
+    }
     const loaded = await deckLoad(deck, trackId);
     const firstMemory = loaded.track.cues.find((c) => c.slot === null);
     waveData[deck] = {
@@ -285,6 +378,10 @@ export async function load(deck: number, trackId: number) {
     }
     d.version += 1;
     d.gridEdit = false;
+    // The engine forgets the loop with the old track.
+    d.loop = null;
+    d.looping = false;
+    d.loopInMs = null;
     void loadArt(deck, trackId, d.version);
     d.playing = false;
     d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
@@ -308,7 +405,7 @@ async function loadArt(deck: number, trackId: number, version: number) {
   if (d.artUrl) URL.revokeObjectURL(d.artUrl);
   d.artUrl = null;
   try {
-    const url = await shrink(await trackArtwork(trackId), 360);
+    const url = await loadThumb(trackId, 360);
     if (d.version === version) d.artUrl = url;
     else if (url) URL.revokeObjectURL(url);
   } catch {
@@ -348,6 +445,11 @@ export async function seek(deck: number, ms: number) {
   const d = decks[deck];
   if (!d.loaded) return;
   const clamped = Math.max(0, Math.min(ms, d.loaded.duration_ms));
+  // Jumping out of a playing loop leaves it (RELOOP brings it back).
+  if (d.looping && d.loop && (clamped < d.loop.start - 1 || clamped >= d.loop.end)) {
+    d.looping = false;
+    await deckSetLoop(deck, null);
+  }
   d.positionMs = clamped;
   d.polledAt = performance.now();
   await deckSeek(deck, clamped);
@@ -538,7 +640,7 @@ export async function reconnectAudio() {
     const d = decks[i];
     if (!d.loaded) continue;
     const id = d.loaded.track.id;
-    const keep = { pos: livePosition(d), cue: d.cueMs, tempo: d.tempo, keylock: d.keylock, keyShift: d.keyShift, sync: d.sync, eq: [...d.eq] };
+    const keep = { pos: livePosition(d), cue: d.cueMs, tempo: d.tempo, keylock: d.keylock, keyShift: d.keyShift, sync: d.sync, eq: [...d.eq], loop: d.loop, looping: d.looping };
     d.playing = false;
     await load(i, id);
     d.cueMs = keep.cue;
@@ -550,6 +652,9 @@ export async function reconnectAudio() {
     if (keep.keyShift) await setKeyShift(i, keep.keyShift);
     for (let b = 0; b < keep.eq.length; b++) if (keep.eq[b] !== 0) await setEq(i, b, keep.eq[b]);
     if (keep.sync) await deckSetSync(i, true);
+    d.loop = keep.loop;
+    d.looping = keep.looping;
+    await applyLoop(i);
   }
   if (master !== null) await setMaster(master);
   refresh();
@@ -602,9 +707,9 @@ function snap(deck: number, ms: number): number {
 
 const saveTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined];
 
-/** Apply edited cues and/or grid to a deck, redraw, and save them to
- * Krate's database shortly after. */
-function commit(deck: number, change: { cues?: Cue[]; beats?: Beat[] }) {
+/** Apply edited cues, loops and/or grid to a deck, redraw, and save them
+ * to Krate's database shortly after. */
+function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Beat[] }) {
   const d = decks[deck];
   const data = waveData[deck];
   if (!d.loaded || !data) return;
@@ -613,6 +718,11 @@ function commit(deck: number, change: { cues?: Cue[]; beats?: Beat[] }) {
     track.cues = uniqueCues([...change.cues].sort((a, b) => a.position_ms - b.position_ms));
     track.edited.cues = true;
     data.cues = track.cues;
+  }
+  if (change.loops) {
+    track.loops = [...change.loops].sort((a, b) => a.start_ms - b.start_ms);
+    track.edited.loops = true;
+    data.loops = track.loops;
   }
   if (change.beats) {
     beatsOf[deck] = change.beats;
@@ -628,6 +738,7 @@ function commit(deck: number, change: { cues?: Cue[]; beats?: Beat[] }) {
   pendingSave[deck] = () =>
     trackEditsSave(trackId, {
       cues: track.edited.cues ? track.cues : null,
+      loops: track.edited.loops ? track.loops : null,
       beatgrid: track.edited.beatgrid ? track.beatgrid : null,
     });
   saveTimers[deck] = setTimeout(() => void flushEdits(deck), 300);
@@ -763,8 +874,9 @@ export function gridBpmHere(deck: number): number | null {
   return gridBpm(deck, livePosition(decks[deck]));
 }
 
-/** Go back to the DJ library's own cues or grid (forgets Krate's edits). */
-export async function revertEdits(deck: number, part: "cues" | "beatgrid") {
+/** Go back to the DJ library's own cues, loops or grid (forgets Krate's
+ * edits of that part). */
+export async function revertEdits(deck: number, part: "cues" | "loops" | "beatgrid") {
   const d = decks[deck];
   if (!d.loaded) return;
   const track = d.loaded.track;
@@ -772,6 +884,7 @@ export async function revertEdits(deck: number, part: "cues" | "beatgrid") {
   pendingSave[deck] = null;
   await trackEditsSave(track.id, {
     cues: part === "cues" || !track.edited.cues ? null : track.cues,
+    loops: part === "loops" || !track.edited.loops ? null : track.loops,
     beatgrid: part === "beatgrid" || !track.edited.beatgrid ? null : track.beatgrid,
   });
   // Reload with the library's data, where the deck was.
@@ -781,4 +894,173 @@ export async function revertEdits(deck: number, part: "cues" | "beatgrid") {
   await load(deck, track.id);
   d.cueMs = cue;
   await seek(deck, pos);
+}
+
+// ---------------------------------------------------------------------------
+// Loops: LOOP IN / OUT, RELOOP / EXIT, auto beat loops, halve / double, and
+// the track's saved loops (call, save, rename, recolour, delete)
+// ---------------------------------------------------------------------------
+
+/** Auto loop sizes in beats. */
+export const LOOP_SIZES = [0.25, 0.5, 1, 2, 4, 8, 16, 32];
+
+/** "1/4", "1/2", "1", "32"… */
+export function beatsLabel(beats: number): string {
+  return beats < 1 ? `1/${Math.round(1 / beats)}` : String(beats);
+}
+
+/** Tell the engine about the deck's loop. */
+async function applyLoop(deck: number) {
+  const d = decks[deck];
+  await deckSetLoop(deck, d.looping && d.loop ? [d.loop.start, d.loop.end] : null);
+}
+
+/** The position `beats` beats after `startMs` (on the grid; without one,
+ * at the track's tempo or 120 BPM). */
+function beatsAfter(deck: number, startMs: number, beats: number): number {
+  const b = beatIndexAt(beatsOf[deck], startMs);
+  if (b !== null) return msAtBeatIndex(beatsOf[deck], b + beats);
+  const bpm = decks[deck].loaded?.track.bpm || 120;
+  return startMs + (beats * 60000) / bpm;
+}
+
+/** The loop's length in beats (to the nearest 1/32), if there's a grid. */
+export function loopBeatsOf(deck: number, loop: { start: number; end: number }): number | null {
+  const a = beatIndexAt(beatsOf[deck], loop.start);
+  const b = beatIndexAt(beatsOf[deck], loop.end);
+  if (a === null || b === null) return null;
+  return Math.round((b - a) * 32) / 32;
+}
+
+async function startLoop(deck: number, start: number, end: number) {
+  const d = decks[deck];
+  if (!d.loaded || end - start < 5) return;
+  d.loop = { start, end: Math.min(end, d.loaded.duration_ms) };
+  d.looping = true;
+  d.loopInMs = null;
+  await applyLoop(deck);
+}
+
+/** LOOP IN: the loop will start here (snapped with quantize). */
+export async function loopIn(deck: number) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  if (d.looping) {
+    d.looping = false;
+    await applyLoop(deck);
+  }
+  d.loopInMs = snap(deck, livePosition(d));
+}
+
+/** LOOP OUT: loop from LOOP IN to here. While looping (no new IN), moves
+ * the loop's end here. */
+export async function loopOut(deck: number) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  const start = d.loopInMs ?? (d.looping ? d.loop?.start : undefined);
+  if (start === undefined) return;
+  const end = snap(deck, livePosition(d));
+  if (end > start + 5) await startLoop(deck, start, end);
+}
+
+/** RELOOP / EXIT: leave the loop, or go back to its start and loop again. */
+export async function reloopExit(deck: number) {
+  const d = decks[deck];
+  if (!d.loaded || !d.loop) return;
+  if (d.looping) {
+    d.looping = false;
+    await applyLoop(deck);
+    return;
+  }
+  const { start, end } = d.loop;
+  await seek(deck, start);
+  await startLoop(deck, start, end);
+}
+
+/** Auto loop of `beats` beats from here (from the nearest beat with
+ * quantize). Pressed again with the same size, leaves the loop. */
+export async function autoLoop(deck: number, beats: number) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  d.loopBeats = beats;
+  if (d.looping && d.loop && loopBeatsOf(deck, d.loop) === beats) {
+    d.looping = false;
+    await applyLoop(deck);
+    return;
+  }
+  const pos = livePosition(d);
+  let start = snap(deck, pos);
+  // Never start ahead of the playhead (it would play into the loop late).
+  if (start > pos + 1 && view.quantize) {
+    const b = beatIndexAt(beatsOf[deck], pos);
+    if (b !== null) start = msAtBeatIndex(beatsOf[deck], Math.floor(b));
+  }
+  await startLoop(deck, start, beatsAfter(deck, start, beats));
+}
+
+/** Halve (0.5) or double (2) the loop, keeping its start; without a loop,
+ * changes the auto loop size. */
+export async function resizeLoop(deck: number, factor: 0.5 | 2) {
+  const d = decks[deck];
+  const i = LOOP_SIZES.indexOf(d.loopBeats);
+  d.loopBeats = LOOP_SIZES[Math.max(0, Math.min(LOOP_SIZES.length - 1, (i < 0 ? 4 : i) + (factor > 1 ? 1 : -1)))];
+  if (!d.loaded || !d.loop) return;
+  const { start, end } = d.loop;
+  const beats = loopBeatsOf(deck, d.loop);
+  const newEnd = beats !== null ? beatsAfter(deck, start, beats * factor) : start + (end - start) * factor;
+  if (newEnd - start < 5) return;
+  d.loop = { start, end: Math.min(newEnd, d.loaded.duration_ms) };
+  if (d.looping) await applyLoop(deck);
+}
+
+/** Call a saved loop: jump to its start and loop it. */
+export async function callLoop(deck: number, l: Loop) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  if (!d.playing) d.cueMs = l.start_ms;
+  await seek(deck, l.start_ms);
+  await startLoop(deck, l.start_ms, l.end_ms);
+}
+
+/** Jump to a cue from the cue list: stopped, it becomes the cue point. */
+export async function callCue(deck: number, c: Cue) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  if (!d.playing) d.cueMs = c.position_ms;
+  await seek(deck, c.position_ms);
+}
+
+/** Save the deck's loop with the track (once per spot). */
+export function saveLoop(deck: number) {
+  const d = decks[deck];
+  if (!d.loaded || !d.loop) return;
+  const { start, end } = d.loop;
+  const loops = d.loaded.track.loops;
+  if (loops.some((l) => Math.abs(l.start_ms - start) < 1 && Math.abs(l.end_ms - end) < 1)) return;
+  commit(deck, { loops: [...loops, { slot: null, start_ms: start, end_ms: end, name: "", color: null }] });
+}
+
+/** Is the deck's loop saved with the track already? */
+export function loopSaved(deck: number): boolean {
+  const d = decks[deck];
+  const lp = d.loop;
+  return !!lp && (d.loaded?.track.loops ?? []).some((l) => Math.abs(l.start_ms - lp.start) < 1 && Math.abs(l.end_ms - lp.end) < 1);
+}
+
+export function deleteLoop(deck: number, loop: Loop) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  commit(deck, { loops: d.loaded.track.loops.filter((l) => l !== loop) });
+}
+
+export function renameLoop(deck: number, loop: Loop, name: string) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  commit(deck, { loops: d.loaded.track.loops.map((l) => (l === loop ? { ...l, name } : l)) });
+}
+
+export function setLoopColor(deck: number, loop: Loop, color: Rgb) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  commit(deck, { loops: d.loaded.track.loops.map((l) => (l === loop ? { ...l, color } : l)) });
 }

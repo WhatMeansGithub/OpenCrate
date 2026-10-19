@@ -52,7 +52,7 @@ export interface EditedFile {
   artist: string;
   /** UTC, "YYYY-MM-DD HH:MM:SS". */
   updated_at: string;
-  edits: { cues: { slot: number | null }[] | null; beatgrid: unknown[] | null };
+  edits: { cues: { slot: number | null }[] | null; loops?: unknown[] | null; beatgrid: unknown[] | null };
 }
 
 /** What saving a track's edits into Engine DJ changes. */
@@ -67,6 +67,9 @@ export interface EditedTrack {
   memory_cues_after: number;
   /** Hot loops replaced by a hot cue in the same slot (Rekordbox). */
   loops_replaced: number;
+  /** Saved loops before / after (0 / 0 when the loops weren't edited). */
+  loops_before: number;
+  loops_after: number;
 }
 export interface EditsSummary {
   /** Tracks Engine has differently (the rest are up to date). */
@@ -81,6 +84,8 @@ export interface EditsSummary {
   colors_defaulted: number;
   /** Rekordbox: the library uses Cloud Library Sync. */
   cloud_sync: boolean;
+  /** Engine: loops left out because all 8 loop slots were taken. */
+  loops_not_saved: number;
 }
 export interface EditsPreview {
   library: string;

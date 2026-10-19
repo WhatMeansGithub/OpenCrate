@@ -218,6 +218,10 @@ export interface Settings {
   row_height: number;
   /** Audio output device id ("" = the system default). */
   audio_output: string;
+  /** Waveform frame rate cap (fps); 0 = the display's rate. */
+  frame_cap: number;
+  /** Cap on battery (fps); 0 = same as frame_cap. */
+  frame_cap_battery: number;
   /** Library screen layout as JSON (see layout.svelte.ts); "" = defaults. */
   library_layout: string;
 }
@@ -283,8 +287,40 @@ export interface RunningApps {
 
 export const runningApps = () => invoke<RunningApps>("running_apps");
 
-/** A track's embedded cover image (empty if none). */
-export const trackArtwork = (trackId: number) => invoke<ArrayBuffer>("track_artwork", { trackId });
+/** The computer's battery (has_battery false on desktops). */
+export interface Power {
+  has_battery: boolean;
+  percent: number;
+  plugged_in: boolean;
+  charging: boolean;
+  /** Minutes until empty (on battery) or full (charging), if known. */
+  minutes_left: number | null;
+  /** Plugged in and full. */
+  charged: boolean;
+}
+export const powerStatus = () => invoke<Power>("power_status");
+
+/** A track's album art thumbnail at `size` px: the first byte is 1 (a
+ * cached JPEG follows), 0 (no artwork) or 2 (not cached: the full
+ * embedded image follows, to shrink and save with `thumbSave`). */
+export const trackThumb = (trackId: number, size: number) => invoke<ArrayBuffer>("track_thumb", { trackId, size });
+/** Keep a thumbnail in the cache (empty = the file has no artwork). */
+export const thumbSave = (trackId: number, size: number, jpeg: Uint8Array) =>
+  invoke<void>("thumb_save", { trackId, size, jpeg: Array.from(jpeg) });
+export interface CacheStats {
+  files: number;
+  bytes: number;
+}
+export const artworkCacheStats = () => invoke<CacheStats>("artwork_cache_stats");
+/** Cached album art per playlist / folder of a library: [playlist id, bytes]. */
+export const artworkCacheUsage = (sourceId: number) => invoke<[number, number][]>("artwork_cache_usage", { sourceId });
+/** Cached album art of these playlists together (shared tracks once). */
+export const artworkCacheUsageOf = (playlists: number[]) => invoke<number>("artwork_cache_usage_of", { playlists });
+/** Clear cached album art: all (null) or these playlists' tracks; returns
+ * the affected track ids (null = all). */
+export const artworkCacheClear = (playlists: number[] | null) =>
+  invoke<number[] | null>("artwork_cache_clear", { playlists });
+
 
 /** True if Krate's database was upgraded by a newer Krate (this one runs
  * on an empty stand-in and must ask for an update). */

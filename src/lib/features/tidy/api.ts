@@ -58,6 +58,9 @@ export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_
 export const exportPendingPlaylist = (source: SourceSpec, dest: string) =>
   invoke<number>("export_pending_playlist", { source, dest });
 
+/** Does the Rekordbox library Tidy writes into use Cloud Library Sync? */
+export const tidyRekordboxCloudSync = (source: SourceSpec) => invoke<boolean>("tidy_rekordbox_cloud_sync", { source });
+
 /** Write the changes waiting for Reload Tag straight into Rekordbox. */
 export const pushPendingToRekordbox = (source: SourceSpec) =>
   invoke<EngineOutcome>("push_pending_to_rekordbox", { source });

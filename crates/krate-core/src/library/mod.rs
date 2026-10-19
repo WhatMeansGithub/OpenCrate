@@ -559,22 +559,31 @@ pub struct PlaybackTrack {
     pub cues: Vec<crate::model::Cue>,
     pub loops: Vec<crate::model::Loop>,
     pub beatgrid: Vec<crate::model::BeatMarker>,
-    /// Which of `cues` / `beatgrid` come from edits made in Krate.
+    /// Which of `cues` / `loops` / `beatgrid` come from edits made in Krate.
     pub edited: EditedParts,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct EditedParts {
     pub cues: bool,
+    pub loops: bool,
     pub beatgrid: bool,
 }
 
-/// Cues and beatgrid edited in Krate for one audio file (None = not edited:
-/// the DJ library's own data applies).
+/// Cues, saved loops and beatgrid edited in Krate for one audio file
+/// (None = not edited: the DJ library's own data applies).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackEdits {
     pub cues: Option<Vec<crate::model::Cue>>,
+    #[serde(default)]
+    pub loops: Option<Vec<crate::model::Loop>>,
     pub beatgrid: Option<Vec<crate::model::BeatMarker>>,
+}
+
+impl TrackEdits {
+    fn is_empty(&self) -> bool {
+        self.cues.is_none() && self.loops.is_none() && self.beatgrid.is_none()
+    }
 }
 
 /// Memory cues on the same spot (within 1 ms) only once; hot cues as they
@@ -609,15 +618,16 @@ pub struct EditedFile {
 impl Library {
     /// Krate's own edits for the file at `location`.
     pub fn track_edits(&self, location: &str) -> Result<TrackEdits> {
-        let row: Option<(Option<String>, Option<String>)> = self
+        type Row = (Option<String>, Option<String>, Option<String>);
+        let row: Option<Row> = self
             .conn
             .query_row(
-                "SELECT cues, beatgrid FROM track_edits WHERE location = ?1",
+                "SELECT cues, loops, beatgrid FROM track_edits WHERE location = ?1",
                 [location],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((cues, grid)) = row else {
+        let Some((cues, loops, grid)) = row else {
             return Ok(TrackEdits::default());
         };
         // A damaged entry is ignored rather than breaking playback.
@@ -625,6 +635,7 @@ impl Library {
             cues: cues
                 .and_then(|j| serde_json::from_str(&j).ok())
                 .map(unique_cues),
+            loops: loops.and_then(|j| serde_json::from_str(&j).ok()),
             beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
         })
     }
@@ -634,6 +645,7 @@ impl Library {
     pub fn all_track_edits(&self) -> Result<Vec<EditedFile>> {
         let mut stmt = self.conn.prepare(
             "SELECT e.location, e.cues, e.beatgrid, e.updated_at,
+                    e.loops,
                     (SELECT t.title FROM tracks t WHERE t.location = e.location LIMIT 1),
                     (SELECT t.artist FROM tracks t WHERE t.location = e.location LIMIT 1)
              FROM track_edits e ORDER BY e.updated_at DESC, e.location",
@@ -646,18 +658,20 @@ impl Library {
                 r.get::<_, String>(3)?,
                 r.get::<_, Option<String>>(4)?,
                 r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (location, cues, grid, updated_at, title, artist) = row?;
+            let (location, cues, grid, updated_at, loops, title, artist) = row?;
             let edits = TrackEdits {
                 cues: cues
                     .and_then(|j| serde_json::from_str(&j).ok())
                     .map(unique_cues),
+                loops: loops.and_then(|j| serde_json::from_str(&j).ok()),
                 beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
             };
-            if edits.cues.is_none() && edits.beatgrid.is_none() {
+            if edits.is_empty() {
                 continue; // damaged entry: nothing usable
             }
             let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| {
@@ -677,27 +691,81 @@ impl Library {
         Ok(out)
     }
 
-    /// Store (or, with both parts None, forget) edits for a file.
+    /// Store (or, with every part None, forget) edits for a file.
     pub fn save_track_edits(&mut self, location: &str, edits: &TrackEdits) -> Result<()> {
-        if edits.cues.is_none() && edits.beatgrid.is_none() {
+        if edits.is_empty() {
             self.conn
                 .execute("DELETE FROM track_edits WHERE location = ?1", [location])?;
             return Ok(());
         }
         let cues = edits.cues.as_ref().map(serde_json::to_string).transpose()?;
+        let loops = edits
+            .loops
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         let grid = edits
             .beatgrid
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
         self.conn.execute(
-            "INSERT INTO track_edits (location, cues, beatgrid, updated_at)
-             VALUES (?1, ?2, ?3, datetime('now'))
+            "INSERT INTO track_edits (location, cues, loops, beatgrid, updated_at)
+             VALUES (?1, ?2, ?3, ?4, datetime('now'))
              ON CONFLICT(location) DO UPDATE SET
-               cues = excluded.cues, beatgrid = excluded.beatgrid, updated_at = excluded.updated_at",
-            rusqlite::params![location, cues, grid],
+               cues = excluded.cues, loops = excluded.loops, beatgrid = excluded.beatgrid,
+               updated_at = excluded.updated_at",
+            rusqlite::params![location, cues, loops, grid],
         )?;
         Ok(())
+    }
+
+    /// The audio files in these playlists, including everything inside
+    /// these folders (for clearing their album art from the cache).
+    pub fn playlist_locations(&self, playlist_ids: &[i64]) -> Result<Vec<String>> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE inside(id) AS (
+                 SELECT ?1
+                 UNION SELECT p.id FROM playlists p JOIN inside i ON p.parent_id = i.id
+             )
+             SELECT DISTINCT t.location FROM inside i
+             JOIN playlist_tracks pt ON pt.playlist_id = i.id
+             JOIN tracks t ON t.id = pt.track_id
+             WHERE t.location <> ''",
+        )?;
+        for id in playlist_ids {
+            for row in stmt.query_map([id], |r| r.get::<_, String>(0))? {
+                out.insert(row?);
+            }
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// The location of a track, or None if it isn't in the library.
+    pub fn track_location(&self, track_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT location FROM tracks WHERE id = ?1",
+                [track_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Track ids (in every library) for these audio files.
+    pub fn track_ids_for_locations(&self, locations: &[String]) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tracks WHERE location = ?1")?;
+        let mut out = Vec::new();
+        for l in locations {
+            for row in stmt.query_map([l], |r| r.get::<_, i64>(0))? {
+                out.push(row?);
+            }
+        }
+        Ok(out)
     }
 
     /// A track with its cues, loops and beatgrid, for playback.
@@ -823,6 +891,13 @@ mod tests {
                 name: "Drop".into(),
                 color: None,
             }]),
+            loops: Some(vec![crate::model::Loop {
+                slot: None,
+                start_ms: 1000.0,
+                end_ms: 2875.0,
+                name: "Intro".into(),
+                color: None,
+            }]),
             beatgrid: Some(vec![BeatMarker {
                 position_ms: 12.0,
                 bpm: 128.0,
@@ -835,6 +910,7 @@ mod tests {
         // Only the grid edited.
         let grid_only = TrackEdits {
             cues: None,
+            loops: None,
             ..edits.clone()
         };
         lib.save_track_edits(path, &grid_only).unwrap();
@@ -853,6 +929,7 @@ mod tests {
                 memory(500.4),
                 memory(900.0),
             ]),
+            loops: None,
             beatgrid: None,
         };
         lib.save_track_edits("/m/dup.mp3", &dup).unwrap();
@@ -916,6 +993,23 @@ mod tests {
         assert_eq!(page.total, 3);
         assert_eq!(titles(&page), ["100% Gamma", "Alpha", "Beta"]);
         assert_eq!(page.rows[1].cue_count, 1);
+    }
+
+    #[test]
+    fn playlist_locations_include_folder_contents() {
+        let (lib, sid) = lib_with_sample();
+        let rows = lib.playlists(sid).unwrap();
+        let folder = rows.iter().find(|p| p.is_folder).unwrap().id;
+        let set = rows.iter().find(|p| !p.is_folder).unwrap().id;
+        let from_folder = lib.playlist_locations(&[folder]).unwrap();
+        assert_eq!(from_folder.len(), 2);
+        assert_eq!(lib.playlist_locations(&[set]).unwrap(), from_folder);
+        let ids = lib.track_ids_for_locations(&from_folder).unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(
+            lib.track_location(ids[0]).unwrap().as_deref(),
+            Some(from_folder[0].as_str())
+        );
     }
 
     #[test]

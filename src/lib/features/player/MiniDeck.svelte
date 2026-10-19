@@ -2,7 +2,7 @@
   // One deck in the minimized player: play/pause, title, time and a thin
   // overview (click to jump). Only shown while a track is loaded.
   import { onDestroy, onMount } from "svelte";
-  import { decks, livePosition, seek, togglePlay, view, waveData } from "./playback.svelte";
+  import { FrameGate, decks, livePosition, seek, togglePlay, view, waveData } from "./playback.svelte";
   import { ui } from "$lib/ui.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
@@ -28,8 +28,10 @@
   let lastKey = "";
   let lastTime = "";
   let frame = 0;
-  function draw() {
+  const gate = new FrameGate();
+  function draw(now: number) {
     frame = requestAnimationFrame(draw);
+    if (!gate.due(now)) return;
     const pos = livePosition(d);
     const duration = d.loaded?.duration_ms ?? 0;
     const t = `${fmt(pos)} / -${fmt(duration - pos)}`;
@@ -103,11 +105,16 @@
     font: inherit;
     font-size: 11px;
     font-weight: 700;
-    border-radius: 5px;
+    border-radius: var(--pb-radius);
     border: 1px solid var(--ok);
     color: var(--ok);
-    background: var(--bg);
+    background: var(--pb-bg);
+    box-shadow: var(--pb-depth);
     cursor: pointer;
+  }
+  .play:active {
+    box-shadow: var(--pb-pressed);
+    transform: translateY(1px);
   }
   .play.on {
     background: var(--ok-bg);

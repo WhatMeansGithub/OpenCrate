@@ -74,7 +74,8 @@
     for (const t of s.tracks) m.set(t.location, { kind: "change", t });
     for (const l of s.not_in_library) m.set(l, { kind: "missing" });
     for (const l of s.not_analysed) m.set(l, { kind: "unanalysed" });
-    // Rekordbox: a grid-only edit has nothing to save yet.
+    // Rekordbox: a grid edit for a track Rekordbox hasn't analysed has
+    // nowhere to go (no analysis file).
     for (const l of s.grids_not_saved) if (!m.has(l)) m.set(l, { kind: "grid" });
     return m;
   });
@@ -154,6 +155,7 @@
       parts.push(`${hot} hot cue${hot === 1 ? "" : "s"}`);
       if (mem) parts.push(`${mem} memory`);
     }
+    if (f.edits.loops) parts.push(`${f.edits.loops.length} loop${f.edits.loops.length === 1 ? "" : "s"}`);
     if (f.edits.beatgrid) parts.push("beatgrid");
     return parts.join(" · ");
   }
@@ -167,19 +169,22 @@
     rekordbox ? 0 : selected.reduce((n, f) => n + (f.edits.cues?.filter((c) => c.slot === null).length ?? 0), 0),
   );
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  function changeText(t: EditedTrack): string {
+  function changeText(t: EditedTrack, f: EditedFile): string {
     const parts: string[] = [];
-    if (t.hot_cues_before !== t.hot_cues_after || (t.beatgrid === "unchanged" && !rekordbox)) {
+    if (t.hot_cues_before !== t.hot_cues_after) {
       parts.push(`Hot cues ${t.hot_cues_before} → ${t.hot_cues_after}`);
     }
     if (rekordbox && t.memory_cues_before !== t.memory_cues_after) {
       parts.push(`memory cues ${t.memory_cues_before} → ${t.memory_cues_after}`);
     }
-    if (parts.length === 0) parts.push("Cues changed");
+    if (f.edits.loops && t.loops_before !== t.loops_after) {
+      parts.push(`loops ${t.loops_before} → ${t.loops_after}`);
+    }
+    if (parts.length === 0) parts.push(f.edits.cues || f.edits.loops ? "Cues or loops changed" : "");
     if (t.loops_replaced) parts.push(`${plural(t.loops_replaced, "hot loop")} replaced`);
     if (t.beatgrid !== "unchanged") parts.push(gridWord[t.beatgrid]);
-    if (preview?.summary.grids_not_saved.includes(t.location)) parts.push("grid later");
-    return parts.join(", ");
+    if (preview?.summary.grids_not_saved.includes(t.location)) parts.push("grid not saved (not analysed in Rekordbox)");
+    return parts.filter(Boolean).join(", ");
   }
 </script>
 
@@ -187,7 +192,7 @@
   <div class="options">
     <h2>Cue & grid edits</h2>
     <p class="hint">
-      Hot cues, memory cues and beatgrids you edited in Krate's player. They're kept in Krate until you save them
+      Hot cues, memory cues, loops and beatgrids you edited in Krate's player. They're kept in Krate until you save them
       into your DJ library here.
     </p>
     <LibraryPicker label="To" {apps} unavailable={toUnavailable} bind:app={toApp} bind:path={toPath} />
@@ -196,13 +201,20 @@
     <ul class="rules">
       {#if rekordbox}
         <li>Krate's hot cues and memory cues <b>replace</b> Rekordbox's for that track.</li>
-        <li>Loops aren't touched, except a hot loop in a slot that now holds a Krate hot cue.</li>
-        <li>Beatgrids aren't saved to Rekordbox yet (they live in its analysis files; coming in a later step).</li>
+        <li>
+          Loops saved in Krate replace Rekordbox's: hot loops keep their pad, others become memory loops. Without loop
+          edits, Rekordbox's loops stay, except a hot loop on a pad that now holds a Krate hot cue.
+        </li>
+        <li>
+          The beatgrid replaces Rekordbox's, in the track's analysis files (backed up with the library). Tracks
+          Rekordbox hasn't analysed yet can't take a grid.
+        </li>
         <li>Colours Krate can match exactly are kept; others become Rekordbox's default green for now.</li>
       {:else}
         <li>Krate's hot cues <b>replace</b> Engine's for that track.</li>
         <li>Memory cues stay in Krate: Engine DJ has none.</li>
-        <li>The beatgrid replaces Engine's. Loops aren't touched.</li>
+        <li>The beatgrid replaces Engine's.</li>
+        <li>Loops saved in Krate replace Engine's (its 8 loop pads, in time order). Without loop edits, Engine's loops stay.</li>
         <li>MP3 timing is converted to Engine's (the same rule as Sync).</li>
       {/if}
     </ul>
@@ -239,7 +251,7 @@
     {:else if files.length === 0}
       <div class="empty">
         <p>No cue or grid edits yet.</p>
-        <p class="muted">Edit a track's hot cues or beatgrid in the player; it shows up here to save into Engine DJ.</p>
+        <p class="muted">Edit a track's cues, loops or beatgrid in the player; it shows up here to save into your DJ app.</p>
       </div>
     {:else}
       <div class="head">
@@ -248,6 +260,11 @@
         </span>
         {#if checking}<span class="muted">Comparing with {appName}…</span>{/if}
       </div>
+      {#if preview && preview.summary.loops_not_saved > 0}
+        <p class="hint">
+          {plural(preview.summary.loops_not_saved, "loop")} won't fit: Engine DJ has 8 loop pads per track.
+        </p>
+      {/if}
       {#if preview && preview.summary.colors_defaulted > 0}
         <p class="hint">
           {plural(preview.summary.colors_defaulted, "cue")} will get Rekordbox's default colour: Krate doesn't know
@@ -293,9 +310,9 @@
               <td>{cueText(f)}</td>
               <td>
                 {#if st.kind === "change"}
-                  <span class="chg">{changeText(st.t)}</span>
+                  <span class="chg">{changeText(st.t, f)}</span>
                 {:else if st.kind === "grid"}
-                  <span class="muted" title="Saving beatgrids to Rekordbox comes in a later step">Only a grid edit (saved later)</span>
+                  <span class="warn" title="Analyse the track in Rekordbox first, then come back">Grid: not analysed in Rekordbox</span>
                 {:else if st.kind === "same"}
                   <span class="muted">Up to date</span>
                 {:else if st.kind === "missing"}

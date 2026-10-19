@@ -76,6 +76,10 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
             track.cues = cues;
             track.edited.cues = true;
         }
+        if let Some(loops) = edits.loops {
+            track.loops = loops;
+            track.edited.loops = true;
+        }
         if let Some(grid) = edits.beatgrid {
             track.beatgrid = grid;
             track.edited.beatgrid = true;
@@ -249,6 +253,16 @@ pub fn deck_scratch_move(
 #[tauri::command]
 pub fn deck_scratch_end(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
     with_engine(&state, |e| e.scratch_end(deck))
+}
+
+/// Loop between two positions (ms), or leave the loop (None).
+#[tauri::command]
+pub fn deck_set_loop(
+    state: State<'_, AppState>,
+    deck: usize,
+    range: Option<(f64, f64)>,
+) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_loop(deck, range))
 }
 
 /// Is the audio output running? (None: the engine hasn't started yet.)

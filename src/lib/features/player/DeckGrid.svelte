@@ -76,11 +76,16 @@
     min-width: 24px;
     height: 24px;
     padding: 0 6px;
-    border-radius: 5px;
+    border-radius: var(--pb-radius);
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--pb-bg);
+    box-shadow: var(--pb-depth);
     color: var(--text);
     cursor: pointer;
+  }
+  button:not(:disabled):active {
+    box-shadow: var(--pb-pressed);
+    transform: translateY(1px);
   }
   .wide {
     padding: 0 10px;

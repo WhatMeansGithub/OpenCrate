@@ -47,6 +47,13 @@ pub fn open_release(version: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// The battery's charge, plug and time left (for the window's corner and
+/// the on-battery frame rate cap).
+#[tauri::command]
+pub async fn power_status() -> CmdResult<krate_core::power::Power> {
+    blocking(|| Ok(krate_core::power::status())).await
+}
+
 #[tauri::command]
 pub fn core_version() -> &'static str {
     krate_core::VERSION

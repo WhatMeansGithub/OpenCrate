@@ -142,6 +142,14 @@
 
   let viewport: HTMLDivElement | undefined = $state();
   let scrollTop = $state(0);
+  // The header row scrolls sideways with the list (columns wider than the
+  // window), so each heading stays above its column.
+  let header: HTMLDivElement | undefined = $state();
+  function onScroll(e: Event) {
+    const el = e.currentTarget as HTMLDivElement;
+    scrollTop = el.scrollTop;
+    if (header && header.scrollLeft !== el.scrollLeft) header.scrollLeft = el.scrollLeft;
+  }
   let viewportHeight = $state(600);
 
   // Inside a playlist, default to playlist order.
@@ -248,6 +256,7 @@
 <div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate} style={rowVars(ROW_HEIGHT)}>
   <div
     class="header row"
+    bind:this={header}
     class:col-resizing={resizingCol !== null}
     role="row"
     tabindex="-1"
@@ -319,7 +328,7 @@
     class="viewport"
     bind:this={viewport}
     bind:clientHeight={viewportHeight}
-    onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+    onscroll={onScroll}
   >
     {#if error}
       <p class="message error">{error}</p>
@@ -411,6 +420,8 @@
     background: var(--panel);
     border-bottom: 1px solid var(--border);
     flex: none;
+    /* Scrolled sideways in step with the list (see onScroll). */
+    overflow: hidden;
   }
   .header .cell {
     background: none;

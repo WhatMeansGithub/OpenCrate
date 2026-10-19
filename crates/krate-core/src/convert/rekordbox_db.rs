@@ -417,18 +417,24 @@ fn color_index(color: &crate::model::Rgb) -> Option<i64> {
 struct CueRow {
     kind: i64,
     in_msec: i64,
+    /// A loop's end; -1 for a plain cue.
+    out_msec: i64,
     color_index: i64,
     comment: String,
+}
+
+impl CueRow {
+    fn is_loop(&self) -> bool {
+        self.out_msec > self.in_msec
+    }
 }
 
 #[derive(Debug, Clone)]
 struct ExistingCue {
     id: String,
     row: CueRow,
-    is_loop: bool,
 }
 
-/// What saving one track's cues does to `djmdCue`.
 #[derive(Debug, Default)]
 struct CueOps {
     content_id: String,
@@ -438,6 +444,111 @@ struct CueOps {
     insert: Vec<CueRow>,
     /// Row IDs to mark deleted.
     delete: Vec<String>,
+    /// The track's new beatgrid, if it changes.
+    grid: Option<GridOp>,
+}
+
+impl CueOps {
+    fn cues_change(&self) -> bool {
+        !(self.update.is_empty() && self.insert.is_empty() && self.delete.is_empty())
+    }
+}
+
+/// Saving a track's beatgrid: its analysis files (`.DAT`, and `.EXT` if
+/// it has one) with their new contents.
+#[derive(Debug)]
+struct GridOp {
+    files: Vec<AnlzWrite>,
+}
+
+#[derive(Debug)]
+struct AnlzWrite {
+    /// `contentFile.Path`, e.g. `/PIONEER/USBANLZ/…/ANLZ0000.DAT`.
+    db_path: String,
+    file: std::path::PathBuf,
+    bytes: Vec<u8>,
+}
+
+/// Rekordbox's analysis folder (`share`) next to `master.db`.
+fn share_dir(db_path: &Path) -> std::path::PathBuf {
+    db_path
+        .parent()
+        .map(|p| p.join("share"))
+        .unwrap_or_default()
+}
+
+/// The track's length in ms: from the audio file, else Rekordbox's
+/// (whole seconds).
+fn track_length_ms(location: &str, rekordbox_seconds: Option<i64>) -> Option<f64> {
+    use lofty::file::AudioFile;
+    lofty::read_from_path(location)
+        .ok()
+        .map(|f| f.properties().duration().as_secs_f64() * 1000.0)
+        .filter(|ms| *ms > 0.0)
+        .or(rekordbox_seconds
+            .filter(|s| *s > 0)
+            .map(|s| s as f64 * 1000.0))
+}
+
+enum GridPlan {
+    /// No analysis file or grid to write into (not analysed by Rekordbox).
+    NotAnalysed,
+    Same,
+    Change(GridOp),
+}
+
+/// What saving `grid` into the track's analysis files does. Read-only.
+fn plan_grid(
+    conn: &Connection,
+    share: &Path,
+    content_id: &str,
+    location: &str,
+    grid: &[crate::model::BeatMarker],
+) -> Result<GridPlan> {
+    use crate::convert::rekordbox_anlz as anlz;
+    let (dat_rel, length): (Option<String>, Option<i64>) = conn.query_row(
+        "SELECT AnalysisDataPath, Length FROM djmdContent WHERE ID = ?1",
+        [content_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let Some(dat_rel) = dat_rel.filter(|p| p.starts_with('/') && p.ends_with(".DAT")) else {
+        return Ok(GridPlan::NotAnalysed);
+    };
+    let dat_file = share.join(dat_rel.trim_start_matches('/'));
+    let Ok(dat) = std::fs::read(&dat_file) else {
+        return Ok(GridPlan::NotAnalysed);
+    };
+    let Some((_, old_beats)) = anlz::read_grid(&dat).ok().flatten() else {
+        return Ok(GridPlan::NotAnalysed);
+    };
+    let Some(length) = track_length_ms(location, length) else {
+        return Ok(GridPlan::NotAnalysed);
+    };
+    let beats = anlz::grid_beats(grid, length);
+    if beats.is_empty() {
+        return Ok(GridPlan::NotAnalysed);
+    }
+    if beats == old_beats {
+        return Ok(GridPlan::Same);
+    }
+    let mut files = vec![AnlzWrite {
+        bytes: anlz::dat_with_grid(&dat, &beats)?,
+        db_path: dat_rel.clone(),
+        file: dat_file.clone(),
+    }];
+    let ext_rel = format!("{}.EXT", dat_rel.trim_end_matches(".DAT"));
+    let ext_file = dat_file.with_extension("EXT");
+    if let Ok(ext) = std::fs::read(&ext_file) {
+        let cleared = anlz::ext_with_grid_cleared(&ext)?;
+        if cleared != ext {
+            files.push(AnlzWrite {
+                db_path: ext_rel,
+                file: ext_file,
+                bytes: cleared,
+            });
+        }
+    }
+    Ok(GridPlan::Change(GridOp { files }))
 }
 
 fn cue_schema(conn: &Connection) -> Result<()> {
@@ -508,6 +619,13 @@ fn uses_cloud_sync(conn: &Connection) -> Result<bool> {
     )?)
 }
 
+/// Whether the Rekordbox library at `db_path` uses Cloud Library Sync, so
+/// changes written to it travel to the user's other computers. Read-only.
+pub fn uses_cloud_library_sync(db_path: &Path) -> Result<bool> {
+    let conn = open(db_path, false)?;
+    uses_cloud_sync(&conn)
+}
+
 fn existing_cues(conn: &Connection, content_id: &str) -> Result<Vec<ExistingCue>> {
     let mut stmt = conn.prepare(
         "SELECT ID, Kind, InMsec, OutMsec, ColorTableIndex, COALESCE(Comment, '') \
@@ -521,124 +639,202 @@ fn existing_cues(conn: &Connection, content_id: &str) -> Result<Vec<ExistingCue>
             row: CueRow {
                 kind: r.get(1)?,
                 in_msec,
+                // Anything that isn't a loop compares as a plain cue (-1).
+                out_msec: if out_msec > in_msec { out_msec } else { -1 },
                 color_index: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
                 comment: r.get(5)?,
             },
-            // A loop has an end point; plain cues store -1 there.
-            is_loop: out_msec > in_msec,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-/// The rows Krate's cues should become, plus how many colours had to fall
-/// back to Rekordbox's default. A cue without a colour keeps the colour of
-/// the existing cue it matches (same slot and position), so colours Krate
-/// can't show aren't lost.
-fn wanted_rows(cues: &[crate::model::Cue], existing: &[ExistingCue]) -> (Vec<CueRow>, usize) {
+/// Rekordbox's default hot loop colour (orange).
+const DEFAULT_HOT_LOOP_COLOR: i64 = 36;
+
+/// What one track's `djmdCue` rows should become.
+struct Wanted {
+    rows: Vec<CueRow>,
+    /// Colours with no confirmed Rekordbox colour number (default used).
+    defaulted: usize,
+    /// Existing hot loops that give way to a hot cue in the same slot.
+    loops_replaced: usize,
+}
+
+/// The rows Krate's edits should become. Edited parts (`cues`, `loops`)
+/// replace Rekordbox's; parts not edited keep Rekordbox's rows as they
+/// are, except hot loops in a slot that now holds one of Krate's hot cues.
+/// A cue or loop without a colour keeps the colour of the existing row it
+/// matches, so colours Krate can't show aren't lost.
+fn wanted_rows(
+    cues: Option<&[crate::model::Cue]>,
+    loops: Option<&[crate::model::Loop]>,
+    existing: &[ExistingCue],
+) -> Wanted {
     let mut defaulted = 0;
-    let mut rows: Vec<CueRow> = cues
-        .iter()
-        .filter_map(|c| {
-            let kind = cue_kind(c.slot)?;
-            let in_msec = c.position_ms.round().max(0.0) as i64;
-            let fallback = if kind == 0 { 0 } else { DEFAULT_HOT_CUE_COLOR };
-            let color_index = match &c.color {
-                Some(rgb) => color_index(rgb).unwrap_or_else(|| {
-                    defaulted += 1;
-                    fallback
-                }),
-                None => existing
-                    .iter()
-                    .find(|e| !e.is_loop && e.row.kind == kind && e.row.in_msec == in_msec)
-                    .map(|e| e.row.color_index)
-                    .unwrap_or(fallback),
-            };
-            Some(CueRow {
-                kind,
-                in_msec,
-                color_index,
-                comment: c.name.clone(),
+    let mut pick_color = |color: &Option<crate::model::Rgb>,
+                          fallback: i64,
+                          same: &dyn Fn(&CueRow) -> bool| match color {
+        Some(rgb) => color_index(rgb).unwrap_or_else(|| {
+            defaulted += 1;
+            fallback
+        }),
+        None => existing
+            .iter()
+            .find(|e| same(&e.row))
+            .map(|e| e.row.color_index)
+            .unwrap_or(fallback),
+    };
+
+    let mut rows: Vec<CueRow> = match cues {
+        Some(cues) => cues
+            .iter()
+            .filter_map(|c| {
+                let kind = cue_kind(c.slot)?;
+                let in_msec = c.position_ms.round().max(0.0) as i64;
+                let fallback = if kind == 0 { 0 } else { DEFAULT_HOT_CUE_COLOR };
+                let color_index = pick_color(&c.color, fallback, &|r: &CueRow| {
+                    !r.is_loop() && r.kind == kind && r.in_msec == in_msec
+                });
+                Some(CueRow {
+                    kind,
+                    in_msec,
+                    out_msec: -1,
+                    color_index,
+                    comment: c.name.clone(),
+                })
             })
-        })
+            .collect(),
+        None => existing
+            .iter()
+            .filter(|e| !e.row.is_loop())
+            .map(|e| e.row.clone())
+            .collect(),
+    };
+    let hot_cues: std::collections::HashSet<i64> = rows
+        .iter()
+        .filter(|r| r.kind != 0)
+        .map(|r| r.kind)
         .collect();
-    // One cue per hot cue slot; memory cues once per position.
+
+    let mut loops_replaced = 0;
+    let loop_rows: Vec<CueRow> = match loops {
+        Some(loops) => loops
+            .iter()
+            .filter_map(|l| {
+                let in_msec = l.start_ms.round().max(0.0) as i64;
+                let out_msec = l.end_ms.round() as i64;
+                if out_msec <= in_msec {
+                    return None;
+                }
+                // A hot loop keeps its pad unless a hot cue sits there;
+                // then (or without a pad) it's a memory loop.
+                let kind = l
+                    .slot
+                    .and_then(|s| cue_kind(Some(s)))
+                    .filter(|k| !hot_cues.contains(k))
+                    .unwrap_or(0);
+                let fallback = if kind == 0 { 0 } else { DEFAULT_HOT_LOOP_COLOR };
+                let color_index = pick_color(&l.color, fallback, &|r: &CueRow| {
+                    r.is_loop() && r.in_msec == in_msec && r.out_msec == out_msec
+                });
+                Some(CueRow {
+                    kind,
+                    in_msec,
+                    out_msec,
+                    color_index,
+                    comment: l.name.clone(),
+                })
+            })
+            .collect(),
+        None => existing
+            .iter()
+            .filter(|e| e.row.is_loop())
+            .filter(|e| {
+                let replaced = e.row.kind != 0 && hot_cues.contains(&e.row.kind);
+                loops_replaced += usize::from(replaced);
+                !replaced
+            })
+            .map(|e| e.row.clone())
+            .collect(),
+    };
+    rows.extend(loop_rows);
+
+    // One row per hot cue pad; memory cues and loops once per spot.
     let mut seen = std::collections::HashSet::new();
     rows.retain(|r| {
         seen.insert(if r.kind == 0 {
-            (0, r.in_msec)
+            (0, r.in_msec, r.out_msec)
         } else {
-            (r.kind, -1)
+            (r.kind, -1, -1)
         })
     });
-    rows.sort_by_key(|r| (r.in_msec, r.kind));
-    (rows, defaulted)
+    rows.sort_by_key(|r| (r.in_msec, r.kind, r.out_msec));
+    Wanted {
+        rows,
+        defaulted,
+        loops_replaced,
+    }
 }
 
-/// How to turn `existing` into `wanted`, reusing rows: a hot cue keeps the
-/// row of its slot, memory cues pair up in time order.
-fn plan_ops(existing: &[ExistingCue], wanted: &[CueRow]) -> (CueOps, usize) {
+/// How to turn `existing` into `wanted`, reusing rows: a hot cue or hot
+/// loop keeps the row of its pad, memory cues and memory loops pair up
+/// (same spot first, then in time order). Rows left over are deleted.
+fn plan_ops(existing: &[ExistingCue], wanted: &[CueRow]) -> CueOps {
     let mut ops = CueOps::default();
     let mut used = vec![false; existing.len()];
-    let mut loops_replaced = 0;
-    let wanted_hot: Vec<i64> = wanted
+    // Exact matches first, so unchanged rows stay untouched.
+    let mut target: Vec<Option<usize>> = wanted
         .iter()
-        .filter(|w| w.kind != 0)
-        .map(|w| w.kind)
-        .collect();
-    // Hot loops in a slot that now holds a Krate hot cue go.
-    for (i, e) in existing.iter().enumerate() {
-        if e.is_loop && e.row.kind != 0 && wanted_hot.contains(&e.row.kind) {
-            ops.delete.push(e.id.clone());
-            used[i] = true;
-            loops_replaced += 1;
-        }
-    }
-    let mut free_memory: Vec<usize> = existing
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| !e.is_loop && e.row.kind == 0)
-        .map(|(i, _)| i)
-        .collect();
-    for w in wanted {
-        let reuse = if w.kind == 0 {
-            // Prefer the memory cue already at this spot, else the next one.
-            let at = free_memory
-                .iter()
-                .position(|&i| existing[i].row.in_msec == w.in_msec)
-                .or(if free_memory.is_empty() {
-                    None
-                } else {
-                    Some(0)
-                });
-            at.map(|p| free_memory.remove(p))
-        } else {
-            existing
+        .map(|w| {
+            let i = existing
                 .iter()
                 .enumerate()
-                .position(|(i, e)| !used[i] && !e.is_loop && e.row.kind == w.kind)
-        };
-        match reuse {
-            Some(i) => {
-                used[i] = true;
-                if existing[i].row != *w {
-                    ops.update.push((existing[i].id.clone(), w.clone()));
-                }
-            }
+                .position(|(i, e)| !used[i] && e.row == *w)?;
+            used[i] = true;
+            Some(i)
+        })
+        .collect();
+    for (w, t) in wanted.iter().zip(target.iter_mut()) {
+        if t.is_some() {
+            continue;
+        }
+        // A loop row is only reused for a loop, a cue row for a cue.
+        let same_pad = |e: &ExistingCue| e.row.kind == w.kind && e.row.is_loop() == w.is_loop();
+        let i = existing
+            .iter()
+            .enumerate()
+            .position(|(i, e)| !used[i] && same_pad(e) && e.row.in_msec == w.in_msec)
+            .or_else(|| {
+                existing
+                    .iter()
+                    .enumerate()
+                    .position(|(i, e)| !used[i] && same_pad(e))
+            });
+        if let Some(i) = i {
+            used[i] = true;
+            *t = Some(i);
+        }
+    }
+    for (w, t) in wanted.iter().zip(&target) {
+        match t {
+            Some(i) if existing[*i].row == *w => {}
+            Some(i) => ops.update.push((existing[*i].id.clone(), w.clone())),
             None => ops.insert.push(w.clone()),
         }
     }
     for (i, e) in existing.iter().enumerate() {
-        if !used[i] && !e.is_loop {
+        if !used[i] {
             ops.delete.push(e.id.clone());
         }
     }
-    (ops, loops_replaced)
+    ops
 }
 
 /// Summary and per-track operations for saving `edits`. Read-only.
 fn compute_cue_edits(
     conn: &Connection,
+    share: &Path,
     edits: &[PerformanceEdit],
 ) -> Result<(EditsSummary, Vec<CueOps>)> {
     let ids = content_ids(conn)?;
@@ -652,16 +848,27 @@ fn compute_cue_edits(
             summary.not_in_library.push(edit.location.clone());
             continue;
         };
-        if edit.beatgrid.as_ref().is_some_and(|g| !g.is_empty()) {
-            summary.grids_not_saved.push(edit.location.clone());
+        let mut grid_op = None;
+        if let Some(grid) = edit.beatgrid.as_ref().filter(|g| !g.is_empty()) {
+            match plan_grid(conn, share, id, &edit.location, grid)? {
+                GridPlan::NotAnalysed => summary.grids_not_saved.push(edit.location.clone()),
+                GridPlan::Same => {}
+                GridPlan::Change(op) => grid_op = Some(op),
+            }
         }
-        let Some(cues) = &edit.cues else {
+        if edit.cues.is_none() && edit.loops.is_none() && grid_op.is_none() {
             continue;
-        };
+        }
         let existing = existing_cues(conn, id)?;
-        let (wanted, defaulted) = wanted_rows(cues, &existing);
-        let (mut ops, loops_replaced) = plan_ops(&existing, &wanted);
-        if ops.update.is_empty() && ops.insert.is_empty() && ops.delete.is_empty() {
+        let wanted = wanted_rows(edit.cues.as_deref(), edit.loops.as_deref(), &existing);
+        let mut ops = plan_ops(&existing, &wanted.rows);
+        let grid_change = if grid_op.is_some() {
+            GridChange::Replaced
+        } else {
+            GridChange::Unchanged
+        };
+        ops.grid = grid_op;
+        if !ops.cues_change() && ops.grid.is_none() {
             continue; // already so
         }
         let (title, uuid): (String, Option<String>) = conn.query_row(
@@ -669,22 +876,25 @@ fn compute_cue_edits(
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        summary.colors_defaulted += defaulted;
-        let points = |hot: bool| {
-            existing
-                .iter()
-                .filter(|e| !e.is_loop && (e.row.kind != 0) == hot)
+        summary.colors_defaulted += wanted.defaulted;
+        let count = |rows: &mut dyn Iterator<Item = &CueRow>, hot: bool, is_loop: bool| {
+            rows.filter(|r| r.is_loop() == is_loop && (is_loop || (r.kind != 0) == hot))
                 .count()
         };
+        let before = |hot, is_loop| count(&mut existing.iter().map(|e| &e.row), hot, is_loop);
+        let after = |hot, is_loop| count(&mut wanted.rows.iter(), hot, is_loop);
+        let loops_edited = edit.loops.is_some();
         summary.tracks.push(EditedTrack {
             title,
             location: edit.location.clone(),
-            hot_cues_before: points(true),
-            hot_cues_after: wanted.iter().filter(|w| w.kind != 0).count(),
-            beatgrid: GridChange::Unchanged,
-            memory_cues_before: points(false),
-            memory_cues_after: wanted.iter().filter(|w| w.kind == 0).count(),
-            loops_replaced,
+            hot_cues_before: before(true, false),
+            hot_cues_after: after(true, false),
+            beatgrid: grid_change,
+            memory_cues_before: before(false, false),
+            memory_cues_after: after(false, false),
+            loops_replaced: wanted.loops_replaced,
+            loops_before: if loops_edited { before(false, true) } else { 0 },
+            loops_after: if loops_edited { after(false, true) } else { 0 },
         });
         ops.content_id = id.clone();
         ops.content_uuid = uuid.unwrap_or_default();
@@ -693,16 +903,151 @@ fn compute_cue_edits(
     Ok((summary, all_ops))
 }
 
-/// Preview saving Krate's cue edits into Rekordbox's `master.db`.
-/// Read-only.
+/// Preview saving Krate's cue, loop and beatgrid edits into Rekordbox
+/// (`master.db` and the tracks' analysis files). Read-only.
 pub fn plan_cue_edits(db_path: &Path, edits: &[PerformanceEdit]) -> Result<EditsSummary> {
     let conn = open(db_path, false)?;
     check_schema(&conn)?;
     cue_schema(&conn)?;
-    Ok(compute_cue_edits(&conn, edits)?.0)
+    grid_schema(&conn)?;
+    Ok(compute_cue_edits(&conn, &share_dir(db_path), edits)?.0)
 }
 
-/// Save the cue edits of the `selected` files, after the user previewed
+/// The columns saving a beatgrid touches must exist.
+fn grid_schema(conn: &Connection) -> Result<()> {
+    for (table, cols) in [
+        (
+            "djmdContent",
+            &["AnalysisDataPath", "AnalysisUpdated", "Length"][..],
+        ),
+        (
+            "contentFile",
+            &[
+                "ContentID",
+                "Path",
+                "Hash",
+                "Size",
+                "rb_local_usn",
+                "rb_local_deleted",
+                "updated_at",
+            ][..],
+        ),
+    ] {
+        let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let have: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<std::result::Result<_, _>>()?;
+        if let Some(c) = cols.iter().find(|c| !have.iter().any(|h| h == *c)) {
+            return Err(Error::Unsupported(format!(
+                "this Rekordbox database has an unexpected layout ({table}.{c} is missing); Krate won't write to it"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Back up the analysis files about to change into the backup's `anlz`
+/// folder (listed in `anlz.json`, which [`backup::restore`] also puts
+/// back). A file already in the list keeps its first copy: that one
+/// matches the database backup.
+fn backup_anlz(
+    proof: &BackupProof,
+    files: &[&AnlzWrite],
+) -> Result<Vec<backup::files::FileSnapshot>> {
+    use backup::files::{self, FileSnapshot, Mode};
+    let dir = proof.dir().join("anlz");
+    let list_path = proof.dir().join(backup::ANLZ_LIST);
+    let mut list: Vec<FileSnapshot> = std::fs::read(&list_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mut taken = Vec::new();
+    for (i, w) in files.iter().enumerate() {
+        if let Some(s) = list.iter().find(|s| s.original == w.file) {
+            taken.push(s.clone());
+            continue;
+        }
+        let name = format!(
+            "{}-{}",
+            list.len() + i,
+            w.file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        );
+        let snap = files::snapshot(&w.file, &dir, &name, Mode::Full)?;
+        taken.push(snap.clone());
+        list.push(snap);
+    }
+    backup::write_atomically(&list_path, &serde_json::to_vec_pretty(&list)?)?;
+    Ok(taken)
+}
+
+fn md5_hex(bytes: &[u8]) -> String {
+    use md5::{Digest, Md5};
+    Md5::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The database side of saving a grid, as Rekordbox does it: each
+/// rewritten file's `contentFile` checksum and size, and the track's
+/// `AnalysisUpdated` count.
+fn write_grid_rows(
+    tx: &Transaction<'_>,
+    content_id: &str,
+    grid: &GridOp,
+    counter: &mut Counter,
+    now: &str,
+) -> Result<()> {
+    for w in &grid.files {
+        let n = tx.execute(
+            "UPDATE contentFile SET Hash = ?1, Size = ?2, rb_local_usn = ?3, updated_at = ?4 \
+             WHERE ContentID = ?5 AND Path = ?6 AND rb_local_deleted = 0",
+            params![
+                md5_hex(&w.bytes),
+                w.bytes.len() as i64,
+                counter.next(),
+                now,
+                content_id,
+                w.db_path
+            ],
+        )?;
+        if n != 1 {
+            return Err(Error::Unsupported(format!(
+                "Rekordbox has no record of {}; not saving the grid",
+                w.db_path
+            )));
+        }
+    }
+    let n = tx.execute(
+        "UPDATE djmdContent SET AnalysisUpdated = CAST(COALESCE(AnalysisUpdated, '0') AS INTEGER) + ?1, \
+         rb_local_usn = ?2, updated_at = ?3 WHERE ID = ?4 AND rb_local_deleted = 0",
+        params![grid.files.len() as i64, counter.next(), now, content_id],
+    )?;
+    if n != 1 {
+        return Err(Error::Unsupported(format!(
+            "track {content_id} couldn't be updated in Rekordbox"
+        )));
+    }
+    Ok(())
+}
+
+/// Put analysis files back from their backups (best effort; says which
+/// couldn't be restored).
+fn restore_anlz(snaps: &[backup::files::FileSnapshot]) -> Option<String> {
+    let failed: Vec<String> = snaps
+        .iter()
+        .filter(|s| backup::files::restore(s).is_err())
+        .map(|s| s.original.display().to_string())
+        .collect();
+    (!failed.is_empty()).then(|| failed.join(", "))
+}
+
+/// Save the cue, loop and beatgrid edits of the `selected` files (grids
+/// go into the tracks' analysis files, which are backed up with the
+/// database), after the user previewed
 /// all of `edits` as `expected`. Same safety as [`update_metadata`]:
 /// backup proof, Rekordbox closed, one transaction, re-check against the
 /// preview, integrity check and read-back (the saved tracks must then be
@@ -734,18 +1079,33 @@ pub fn apply_cue_edits(
     };
 
     let selected: std::collections::HashSet<&str> = selected.iter().map(String::as_str).collect();
+    let share = share_dir(db_path);
     let mut conn = open(db_path, true)?;
     check_schema(&conn)?;
     cue_schema(&conn)?;
+    grid_schema(&conn)?;
     let now = timestamp();
     let written;
+    // Analysis files backed up (and so restorable) before they change.
+    let mut anlz_backups = Vec::new();
     {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let (summary, all_ops) = compute_cue_edits(&tx, edits)?;
+        let (summary, all_ops) = compute_cue_edits(&tx, &share, edits)?;
         if &summary != expected {
             return Err(Error::Unsupported(
                 "Rekordbox's library changed since the preview; please preview again".into(),
             ));
+        }
+        let grid_files: Vec<&AnlzWrite> = summary
+            .tracks
+            .iter()
+            .zip(&all_ops)
+            .filter(|(t, _)| selected.contains(t.location.as_str()))
+            .filter_map(|(_, ops)| ops.grid.as_ref())
+            .flat_map(|g| &g.files)
+            .collect();
+        if !grid_files.is_empty() {
+            anlz_backups = backup_anlz(proof, &grid_files)?;
         }
         let mut counter = Counter(tx.query_row(
             "SELECT COALESCE(int_1, 0) FROM agentRegistry WHERE registry_id = 'localUpdateCount'",
@@ -758,14 +1118,40 @@ pub fn apply_cue_edits(
             if !selected.contains(t.location.as_str()) {
                 continue;
             }
-            write_cue_ops(&tx, ops, &mut counter, &now)?;
+            if let Some(grid) = &ops.grid {
+                write_grid_rows(&tx, &ops.content_id, grid, &mut counter, &now)?;
+            }
+            if ops.cues_change() {
+                write_cue_ops(&tx, ops, &mut counter, &now)?;
+            }
             kept.push(t.clone());
         }
         tx.execute(
             "UPDATE agentRegistry SET int_1 = ?1 WHERE registry_id = 'localUpdateCount'",
             [counter.0],
         )?;
-        tx.commit()?;
+        // The analysis files go last, just before the commit: if one can't
+        // be written, the ones already written are put back and the
+        // database isn't changed (the transaction rolls back).
+        for w in &grid_files {
+            if let Err(e) = backup::write_atomically(&w.file, &w.bytes) {
+                let not_restored = restore_anlz(&anlz_backups);
+                return Err(Error::BackupVerification(match not_restored {
+                    None => format!(
+                        "couldn't write {} ({e}); nothing was changed",
+                        w.file.display()
+                    ),
+                    Some(f) => format!(
+                        "couldn't write {} ({e}); restoring {f} FAILED - restore it from Backups",
+                        w.file.display()
+                    ),
+                }));
+            }
+        }
+        if let Err(e) = tx.commit() {
+            restore_anlz(&anlz_backups);
+            return Err(e.into());
+        }
         written = EditsSummary {
             tracks: kept,
             ..summary
@@ -776,6 +1162,7 @@ pub fn apply_cue_edits(
     let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     if check != "ok" {
         drop(conn);
+        restore_anlz(&anlz_backups);
         return Err(restore(format!(
             "integrity check failed after writing ({check})"
         )));
@@ -785,15 +1172,39 @@ pub fn apply_cue_edits(
         .filter(|e| written.tracks.iter().any(|t| t.location == e.location))
         .cloned()
         .collect();
-    let (after, _) = compute_cue_edits(&conn, &saved)?;
-    if !after.tracks.is_empty() {
+    let (after, _) = compute_cue_edits(&conn, &share, &saved)?;
+    let grids_ok = anlz_backups.iter().all(|s| {
+        std::fs::read(&s.original).is_ok_and(|b| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM contentFile WHERE Hash = ?1 AND Size = ?2 AND rb_local_deleted = 0",
+                params![md5_hex(&b), b.len() as i64],
+                |r| r.get::<_, i64>(0),
+            )
+            .is_ok_and(|n| n >= 1)
+        })
+    });
+    if !after.tracks.is_empty() || !grids_ok {
+        let title = after
+            .tracks
+            .first()
+            .map_or("a track", |t| t.title.as_str())
+            .to_string();
         drop(conn);
+        restore_anlz(&anlz_backups);
         return Err(restore(format!(
-            "the cues of {} didn't read back as written",
-            after.tracks[0].title
+            "the cues or grid of {title} didn't read back as written"
         )));
     }
     Ok(written)
+}
+
+/// `OutFrame` (1/150 s, like `InFrame`); 0 for a plain cue.
+fn out_frame(row: &CueRow) -> i64 {
+    if row.is_loop() {
+        row.out_msec * 150 / 1000
+    } else {
+        0
+    }
 }
 
 fn write_cue_ops(
@@ -816,12 +1227,15 @@ fn write_cue_ops(
     }
     for (id, row) in &ops.update {
         let n = tx.execute(
-            "UPDATE djmdCue SET Kind = ?1, InMsec = ?2, InFrame = ?3, ColorTableIndex = ?4, \
-             Comment = ?5, rb_local_usn = ?6, updated_at = ?7 WHERE ID = ?8 AND rb_local_deleted = 0",
+            "UPDATE djmdCue SET Kind = ?1, InMsec = ?2, InFrame = ?3, OutMsec = ?4, OutFrame = ?5, \
+             ColorTableIndex = ?6, Comment = ?7, rb_local_usn = ?8, updated_at = ?9 \
+             WHERE ID = ?10 AND rb_local_deleted = 0",
             params![
                 row.kind,
                 row.in_msec,
                 row.in_msec * 150 / 1000,
+                row.out_msec,
+                out_frame(row),
                 row.color_index,
                 row.comment,
                 counter.next(),
@@ -843,7 +1257,7 @@ fn write_cue_ops(
              Comment, BeatLoopSize, CueMicrosec, InPointSeekInfo, OutPointSeekInfo, ContentUUID, UUID, \
              rb_data_status, rb_local_data_status, rb_local_deleted, rb_local_synced, usn, rb_local_usn, \
              created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, 0, 0, -1, 0, 0, 0, ?5, 255, ?6, 0, ?7, 0, 0, NULL, NULL, ?8, ?9, \
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?12, ?13, 0, 0, ?5, 255, ?6, 0, ?7, 0, 0, NULL, NULL, ?8, ?9, \
              0, 0, 0, 0, NULL, ?10, ?11, ?11)",
             params![
                 id,
@@ -856,7 +1270,9 @@ fn write_cue_ops(
                 ops.content_uuid,
                 uuid::Uuid::new_v4().to_string(),
                 counter.next(),
-                now
+                now,
+                row.out_msec,
+                out_frame(row)
             ],
         )?;
     }
@@ -884,16 +1300,25 @@ mod tests {
             row: CueRow {
                 kind,
                 in_msec: ms,
+                out_msec: if is_loop { ms + 2000 } else { -1 },
                 color_index: 22,
                 comment: String::new(),
             },
-            is_loop,
         }
     }
     fn cue(slot: Option<u8>, ms: f64) -> crate::model::Cue {
         crate::model::Cue {
             slot,
             position_ms: ms,
+            name: String::new(),
+            color: None,
+        }
+    }
+    fn lp(slot: Option<u8>, ms: f64) -> crate::model::Loop {
+        crate::model::Loop {
+            slot,
+            start_ms: ms,
+            end_ms: ms + 2000.0,
             name: String::new(),
             color: None,
         }
@@ -917,18 +1342,16 @@ mod tests {
             existing("l", 5, 8000, true),  // hot loop D: replaced by a hot cue
             existing("x", 0, 9000, true),  // memory loop: untouched
         ];
-        let (want, defaulted) = wanted_rows(
-            &[
-                cue(Some(0), 1500.0),
-                cue(Some(3), 2000.0),
-                cue(None, 500.0),
-                cue(None, 700.0),
-            ],
-            &have,
-        );
-        assert_eq!(defaulted, 0);
-        let (ops, loops) = plan_ops(&have, &want);
-        assert_eq!(loops, 1);
+        let cues = [
+            cue(Some(0), 1500.0),
+            cue(Some(3), 2000.0),
+            cue(None, 500.0),
+            cue(None, 700.0),
+        ];
+        let want = wanted_rows(Some(&cues), None, &have);
+        assert_eq!(want.defaulted, 0);
+        assert_eq!(want.loops_replaced, 1);
+        let ops = plan_ops(&have, &want.rows);
         assert_eq!(ops.update.len(), 1);
         assert_eq!(ops.update[0].0, "a");
         assert_eq!(ops.update[0].1.in_msec, 1500);
@@ -941,10 +1364,47 @@ mod tests {
 
     #[test]
     fn unchanged_cues_need_no_writes() {
-        let have = vec![existing("a", 1, 1000, false), existing("m", 0, 500, false)];
-        let (want, _) = wanted_rows(&[cue(Some(0), 1000.0), cue(None, 500.0)], &have);
-        let (ops, _) = plan_ops(&have, &want);
+        let have = vec![
+            existing("a", 1, 1000, false),
+            existing("m", 0, 500, false),
+            existing("x", 0, 9000, true),
+        ];
+        let want = wanted_rows(Some(&[cue(Some(0), 1000.0), cue(None, 500.0)]), None, &have);
+        let ops = plan_ops(&have, &want.rows);
         assert!(ops.update.is_empty() && ops.insert.is_empty() && ops.delete.is_empty());
+        // Loops edited to what's there: also nothing to write.
+        let want = wanted_rows(None, Some(&[lp(None, 9000.0)]), &have);
+        let ops = plan_ops(&have, &want.rows);
+        assert!(ops.update.is_empty() && ops.insert.is_empty() && ops.delete.is_empty());
+    }
+
+    #[test]
+    fn edited_loops_replace_rekordbox_loops_and_keep_cues() {
+        let have = vec![
+            existing("a", 1, 1000, false), // hot cue A: kept (cues not edited)
+            existing("l", 5, 8000, true),  // hot loop D: moves
+            existing("x", 0, 9000, true),  // memory loop: removed
+        ];
+        let loops = [
+            lp(Some(3), 8500.0), // hot loop D
+            lp(Some(0), 4000.0), // pad A has a hot cue: memory loop
+        ];
+        let want = wanted_rows(None, Some(&loops), &have);
+        let kinds: Vec<_> = want
+            .rows
+            .iter()
+            .map(|r| (r.kind, r.in_msec, r.out_msec))
+            .collect();
+        assert_eq!(kinds, [(1, 1000, -1), (0, 4000, 6000), (5, 8500, 10500)]);
+        let ops = plan_ops(&have, &want.rows);
+        assert_eq!(ops.update.len(), 2, "{:?}", ops.update); // D moves, memory loop reused
+        assert!(ops.insert.is_empty());
+        assert!(ops.delete.is_empty());
+        // Moved: no existing loop to take the colour from: Rekordbox's default.
+        assert_eq!(
+            want.rows.iter().find(|r| r.kind == 5).unwrap().color_index,
+            DEFAULT_HOT_LOOP_COLOR
+        );
     }
 
     #[test]
@@ -961,8 +1421,12 @@ mod tests {
             g: 226,
             b: 20,
         });
-        let (want, defaulted) = wanted_rows(&[red, green], &[]);
-        assert_eq!(defaulted, 1);
-        assert!(want.iter().all(|w| w.color_index == DEFAULT_HOT_CUE_COLOR));
+        let want = wanted_rows(Some(&[red, green]), None, &[]);
+        assert_eq!(want.defaulted, 1);
+        assert!(
+            want.rows
+                .iter()
+                .all(|w| w.color_index == DEFAULT_HOT_CUE_COLOR)
+        );
     }
 }

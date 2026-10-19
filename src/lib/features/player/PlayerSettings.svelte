@@ -2,7 +2,7 @@
   // Settings → Player & mixer.
   import type { EqControls, PlayerStart, WaveformStyle } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
-  import { setMixerModel, view } from "./playback.svelte";
+  import { fps, setMixerModel, setShowFps, view } from "./playback.svelte";
 
   let { settings, save }: SettingsPageProps = $props();
 
@@ -33,6 +33,19 @@
     view.eqControls = kind;
     save({ ...settings, eq_controls: kind });
   }
+  const caps: [number, string][] = [
+    [0, "Display rate"],
+    [120, "120 fps"],
+    [60, "60 fps"],
+  ];
+  function setFrameCap(cap: number) {
+    view.frameCap = cap;
+    save({ ...settings, frame_cap: cap });
+  }
+  function setFrameCapBattery(cap: number) {
+    view.frameCapBattery = cap;
+    save({ ...settings, frame_cap_battery: cap });
+  }
   function chooseMixer(id: string) {
     setMixerModel(id);
     save({ ...settings, mixer_model: id });
@@ -52,6 +65,34 @@
     <span>
       <b>Minimize on other screens</b>
       <span class="desc">Collapses the player while another screen than the library is open, and opens it again back in the library. Music keeps playing.</span>
+    </span>
+  </label>
+</section>
+<h3>Waveform frame rate</h3>
+<section>
+  <p class="desc first">
+    The waveforms move as smoothly as your screen allows (up to 120 Hz on ProMotion displays). A lower cap uses less
+    power.
+  </p>
+  <div class="caps">
+    <label>
+      <span>Always</span>
+      <select value={settings.frame_cap} onchange={(e) => setFrameCap(+e.currentTarget.value)}>
+        {#each caps as [cap, name] (cap)}<option value={cap}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>On battery</span>
+      <select value={settings.frame_cap_battery} onchange={(e) => setFrameCapBattery(+e.currentTarget.value)}>
+        {#each caps as [cap, name] (cap)}<option value={cap}>{cap === 0 ? "Same as always" : name}</option>{/each}
+      </select>
+    </label>
+  </div>
+  <label class="option">
+    <input type="checkbox" checked={fps.show} onchange={(e) => setShowFps(e.currentTarget.checked)} />
+    <span>
+      <b>Show the frame rate</b>
+      <span class="desc">Shows the screen's refresh rate and the frames drawn per second in the corner of deck A's waveform.</span>
     </span>
   </label>
 </section>
@@ -90,3 +131,24 @@
     </label>
   {/each}
 </section>
+
+<style>
+  .caps {
+    display: flex;
+    gap: 20px;
+    margin: 8px 0 10px;
+  }
+  .caps label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .caps select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 6px;
+    font: inherit;
+  }
+</style>

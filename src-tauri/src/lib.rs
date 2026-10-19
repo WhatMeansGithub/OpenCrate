@@ -1,6 +1,7 @@
 //! Tauri shell: window setup and the IPC commands the frontend can call.
 //! Keep this layer thin - real logic belongs in `krate-core`.
 
+mod display_rate;
 mod features;
 mod state;
 
@@ -57,10 +58,14 @@ pub fn run() {
                 apply_stop: Default::default(),
                 engine: Mutex::new(None),
             });
+            if let Some(window) = app.get_webview_window("main") {
+                display_rate::unlock(&window);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             // app
+            features::app::power_status,
             features::app::core_version,
             features::app::newer_library,
             features::app::open_downloads,
@@ -74,6 +79,12 @@ pub fn run() {
             features::settings::set_settings,
             // library
             features::library::import_rekordbox_xml,
+            features::library::track_thumb,
+            features::library::thumb_save,
+            features::library::artwork_cache_stats,
+            features::library::artwork_cache_usage,
+            features::library::artwork_cache_usage_of,
+            features::library::artwork_cache_clear,
             features::library::detect_libraries,
             features::library::found_libraries,
             features::library::ignored_libraries,
@@ -86,7 +97,6 @@ pub fn run() {
             features::library::remove_source,
             features::library::list_playlists,
             features::library::query_tracks,
-            features::library::track_artwork,
             // sync
             features::sync::sync_source_playlists,
             features::sync::sync_preview,
@@ -104,6 +114,7 @@ pub fn run() {
             features::tidy::cleanup_scan,
             features::tidy::tidy_pending,
             features::tidy::push_pending_to_rekordbox,
+            features::tidy::tidy_rekordbox_cloud_sync,
             features::tidy::export_pending_playlist,
             features::tidy::stop_apply,
             features::tidy::cleanup_values,
@@ -136,6 +147,7 @@ pub fn run() {
             features::player::deck_scratch_start,
             features::player::deck_scratch_move,
             features::player::deck_scratch_end,
+            features::player::deck_set_loop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Krate");

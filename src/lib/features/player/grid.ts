@@ -80,6 +80,22 @@ export function nearestBeat(beats: Beat[], ms: number): number {
   return lo;
 }
 
+/** Fractional beat number at `ms` (interpolated between beats,
+ * extrapolated outside the grid); null without a grid. */
+export function beatIndexAt(beats: Beat[], ms: number): number | null {
+  if (beats.length < 2) return null;
+  let k = nearestBeat(beats, ms);
+  if (beats[k].t > ms) k -= 1;
+  k = Math.max(0, Math.min(beats.length - 2, k));
+  return k + (ms - beats[k].t) / (beats[k + 1].t - beats[k].t);
+}
+
+/** The position (ms) of fractional beat number `b` (see `beatIndexAt`). */
+export function msAtBeatIndex(beats: Beat[], b: number): number {
+  const k = Math.max(0, Math.min(beats.length - 2, Math.floor(b)));
+  return beats[k].t + (b - k) * (beats[k + 1].t - beats[k].t);
+}
+
 /** Move the whole grid by `ms`. */
 export function shiftGrid(beats: Beat[], ms: number): Beat[] {
   return beats.map((b) => ({ t: b.t + ms, n: b.n }));
