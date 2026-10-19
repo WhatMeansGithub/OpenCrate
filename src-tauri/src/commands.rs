@@ -685,7 +685,11 @@ const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
 const PLAYER_MINIMIZE_ELSEWHERE: &str = "minimize_other_screens";
 const PLAYER_MINIMIZED: &str = "player_minimized";
 const SHOW_ARTWORK: &str = "show_artwork";
-const ROW_HEIGHT: &str = "row_height";
+// Since 0.1.5 (default 24 px). Before, every settings save wrote the old
+// default (28) as if chosen; only a different size is carried over.
+const ROW_HEIGHT: &str = "list_row_height";
+const OLD_ROW_HEIGHT: &str = "row_height";
+const ROW_HEIGHT_DEFAULT: u32 = 24;
 const AUDIO_OUTPUT: &str = "audio_output";
 const LIBRARY_LAYOUT: &str = "library_layout";
 const ROW_HEIGHTS: std::ops::RangeInclusive<u32> = 18..=40;
@@ -732,11 +736,16 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     let player_minimized = lib.setting(PLAYER_MINIMIZED)?.as_deref() == Some("1");
     // On unless turned off.
     let show_artwork = lib.setting(SHOW_ARTWORK)?.as_deref() != Some("0");
-    let row_height = lib
-        .setting(ROW_HEIGHT)?
-        .and_then(|v| v.parse().ok())
-        .filter(|h| ROW_HEIGHTS.contains(h))
-        .unwrap_or(28);
+    let parse = |v: Option<String>| {
+        v.and_then(|v| v.parse::<u32>().ok())
+            .filter(|h| ROW_HEIGHTS.contains(h))
+    };
+    let row_height = match parse(lib.setting(ROW_HEIGHT)?) {
+        Some(h) => h,
+        None => parse(lib.setting(OLD_ROW_HEIGHT)?)
+            .filter(|h| *h != 28)
+            .unwrap_or(ROW_HEIGHT_DEFAULT),
+    };
     let audio_output = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default();
     let library_layout = lib.setting(LIBRARY_LAYOUT)?.unwrap_or_default();
     Ok(Settings {

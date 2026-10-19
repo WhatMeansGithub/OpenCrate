@@ -135,7 +135,7 @@ export const view = $state({
   /** Album art in the track list and on decks. */
   showArtwork: true,
   /** Track list row height (Settings → Appearance). */
-  rowHeight: 28,
+  rowHeight: 24,
 });
 
 /** The EQ model the decks use (null until loaded). */
