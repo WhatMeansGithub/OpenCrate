@@ -2,6 +2,14 @@
 
 ## 0.1.7
 
+### Behind the scenes
+- **Bug reports:** Krate keeps a log of what it did and of any errors.
+  Settings → About → **Copy log** copies it for a report.
+- **Modules:** Settings → Modules is where optional downloads (audio
+  analysis, file conversion and the like) will appear. Each is signed by
+  Krate and checked before it's installed. None are available yet.
+- Tighter security: the window only runs Krate's own code.
+
 ### Player
 - The frame rate meter sits next to the 1 deck / 2 decks buttons and counts
   both decks (it used to show only on deck A, so a playing deck B wasn't

@@ -150,6 +150,12 @@ cargo fmt --all            # Rust formatting
 - Return `krate_core::Result<T>`; use `?` to propagate. No `unwrap()`/`expect()`
   outside tests and `main` startup.
 - Errors use `thiserror`; add a variant to `Error` rather than stringly-typed errors.
+- Logging (`krate_core::logging`, the `log` macros): `log::info!` for every
+  operation that changes a library, files or backups; errors shown to the
+  user are logged automatically (`CommandError`'s `Serialize`). Never log
+  credentials, tokens or the agentRegistry contents.
+- Downloadable modules (`krate_core::modules`): archives and the catalogue
+  are signed with the update key; never install anything unverified.
 - Unit tests sit in the same file (`#[cfg(test)] mod tests`); fixture-based
   tests in `crates/krate-core/tests/`.
 - Model times are milliseconds (`f64`); app-specific units are converted at the
@@ -232,6 +238,8 @@ cargo fmt --all            # Rust formatting
   for the after-update notice and Settings → About.
 
 **Releases**
+- Installers must stay under 15 MB (the release workflow fails a platform
+  that's bigger); big parts become downloadable modules.
 - `.github/workflows/release.yml`: a `v*` tag builds macOS (.dmg, Apple
   Silicon + Intel) and Windows (NSIS .exe) installers into a draft release
   in the public `WhatMeansGithub/krate-releases` repo; when all builds pass
@@ -258,5 +266,4 @@ cargo fmt --all            # Rust formatting
 
 
 - Playback: HTML `<audio>` via Tauri's asset protocol vs. a Rust audio engine.
-- Set a real CSP in `tauri.conf.json` (currently `null`) once asset/media needs are known.
 - How the FFmpeg sidecar is fetched per platform at build time (and licence: prefer an LGPL build).

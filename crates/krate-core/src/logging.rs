@@ -80,12 +80,12 @@ impl log::Log for FileLogger {
         let Ok(mut guard) = self.file.lock() else {
             return;
         };
-        if let Some(f) = guard.as_mut() {
-            if f.metadata().is_ok_and(|m| m.len() > MAX_BYTES) {
-                *guard = None; // close before renaming (Windows)
-                rotate_if_full(&self.path);
-                *guard = open(&self.path);
-            }
+        if let Some(f) = guard.as_mut()
+            && f.metadata().is_ok_and(|m| m.len() > MAX_BYTES)
+        {
+            *guard = None; // close before renaming (Windows)
+            rotate_if_full(&self.path);
+            *guard = open(&self.path);
         }
         if let Some(f) = guard.as_mut() {
             let _ = f.write_all(line.as_bytes());
@@ -151,10 +151,11 @@ pub fn tail(path: &Path, max_bytes: u64) -> Result<String> {
     }
     let start = out.len().saturating_sub(max_bytes as usize);
     let mut text = String::from_utf8_lossy(&out[start..]).into_owned();
-    if start > 0 || out.len() as u64 > max_bytes {
-        if let Some(nl) = text.find('\n') {
-            text.drain(..=nl);
-        }
+    // Cut off mid-file: drop the partial first line.
+    if start > 0
+        && let Some(nl) = text.find('\n')
+    {
+        text.drain(..=nl);
     }
     Ok(text)
 }
