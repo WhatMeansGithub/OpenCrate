@@ -654,7 +654,9 @@ const EQ_CONTROL_KINDS: &[&str] = &["knobs", "buttons"];
 const MIXER_MODEL: &str = "mixer_model";
 const PLAYER_START: &str = "player_start";
 const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
-const PLAYER_MINIMIZE_ELSEWHERE: &str = "player_minimize_elsewhere";
+// Stored under a new key: before 0.1.4 every settings save wrote "off" for
+// it, which would otherwise hide the new default (on) from existing users.
+const PLAYER_MINIMIZE_ELSEWHERE: &str = "minimize_other_screens";
 const PLAYER_MINIMIZED: &str = "player_minimized";
 const SHOW_ARTWORK: &str = "show_artwork";
 const ROW_HEIGHT: &str = "row_height";
