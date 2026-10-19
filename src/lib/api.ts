@@ -355,6 +355,10 @@ export interface Settings {
   player_minimized: boolean;
   /** Album art in the track list and on decks. */
   show_artwork: boolean;
+  /** Track list row height in pixels (18-40). */
+  row_height: number;
+  /** Audio output device id ("" = the system default). */
+  audio_output: string;
 }
 
 export type WaveformStyle = "blue" | "triband" | "rgb";
@@ -562,6 +566,13 @@ export interface MixerModel {
 }
 /** A track's embedded cover image (empty if none). */
 export const trackArtwork = (trackId: number) => invoke<ArrayBuffer>("track_artwork", { trackId });
+export interface OutputDevice {
+  id: string;
+  name: string;
+  /** The system's current default output. */
+  is_default: boolean;
+}
+export const audioOutputs = () => invoke<OutputDevice[]>("audio_outputs");
 export const mixerModels = () => invoke<MixerModel[]>("mixer_models");
 export const decksState = () => invoke<DeckState[]>("decks_state");
 export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_start", { deck });

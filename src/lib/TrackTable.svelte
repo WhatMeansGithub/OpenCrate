@@ -6,6 +6,7 @@
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
   import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/player/playback.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
+  import { rowVars } from "$lib/rows";
   import {
     queryTracks,
     type SortColumn,
@@ -22,7 +23,8 @@
   }
   let { sourceId, playlistId, search, revision }: Props = $props();
 
-  const ROW_HEIGHT = 28;
+  // Row height comes from Settings → Appearance → Track list size.
+  const ROW_HEIGHT = $derived(view.rowHeight);
   const PAGE_SIZE = 200;
   const OVERSCAN = 10;
 
@@ -169,7 +171,7 @@
   }
 </script>
 
-<div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate}>
+<div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate} style={rowVars(ROW_HEIGHT)}>
   <div class="header row" role="row">
     {#if playlistId !== null}
       <button class="cell num" class:active={sort === "position"} onclick={() => toggleSort("position")}>
@@ -272,8 +274,13 @@
   .row {
     display: grid;
     grid-template-columns: var(--grid);
-    height: 28px;
+    height: var(--row-h);
+    font-size: var(--row-font);
     align-items: center;
+  }
+  .header.row {
+    height: 28px;
+    font-size: 13px;
   }
   .numbered .row {
     grid-template-columns: 44px var(--grid);
@@ -321,8 +328,8 @@
   .art {
     position: relative;
     display: block;
-    width: 22px;
-    height: 22px;
+    width: var(--row-art);
+    height: var(--row-art);
     border-radius: 3px;
     overflow: hidden;
     background: color-mix(in srgb, var(--border) 45%, transparent);

@@ -99,6 +99,7 @@ pub fn run() {
             commands::deck_set_master,
             commands::deck_set_eq,
             commands::mixer_models,
+            commands::audio_outputs,
             commands::track_artwork,
             commands::decks_state,
             commands::deck_scratch_start,

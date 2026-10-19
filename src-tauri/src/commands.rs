@@ -632,6 +632,10 @@ pub struct Settings {
     pub player_minimized: bool,
     /// Album art in the track list and on decks.
     pub show_artwork: bool,
+    /// Track list row height in pixels (smaller fits more tracks).
+    pub row_height: u32,
+    /// Audio output device id ("" = the system default).
+    pub audio_output: String,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -653,6 +657,9 @@ const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
 const PLAYER_MINIMIZE_ELSEWHERE: &str = "player_minimize_elsewhere";
 const PLAYER_MINIMIZED: &str = "player_minimized";
 const SHOW_ARTWORK: &str = "show_artwork";
+const ROW_HEIGHT: &str = "row_height";
+const AUDIO_OUTPUT: &str = "audio_output";
+const ROW_HEIGHTS: std::ops::RangeInclusive<u32> = 18..=40;
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -691,10 +698,17 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(PLAYER_START)?
         .filter(|s| PLAYER_STARTS.contains(&s.as_str()))
         .unwrap_or_else(|| "maximized".to_string());
-    let player_minimize_elsewhere = lib.setting(PLAYER_MINIMIZE_ELSEWHERE)?.as_deref() == Some("1");
+    // On unless turned off.
+    let player_minimize_elsewhere = lib.setting(PLAYER_MINIMIZE_ELSEWHERE)?.as_deref() != Some("0");
     let player_minimized = lib.setting(PLAYER_MINIMIZED)?.as_deref() == Some("1");
     // On unless turned off.
     let show_artwork = lib.setting(SHOW_ARTWORK)?.as_deref() != Some("0");
+    let row_height = lib
+        .setting(ROW_HEIGHT)?
+        .and_then(|v| v.parse().ok())
+        .filter(|h| ROW_HEIGHTS.contains(h))
+        .unwrap_or(28);
+    let audio_output = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default();
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -710,6 +724,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         player_minimize_elsewhere,
         player_minimized,
         show_artwork,
+        row_height,
+        audio_output,
     })
 }
 
@@ -786,13 +802,26 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     )?;
     lib.set_setting(PLAYER_MINIMIZED, flag(settings.player_minimized))?;
     lib.set_setting(SHOW_ARTWORK, flag(settings.show_artwork))?;
+    lib.set_setting(
+        ROW_HEIGHT,
+        &settings
+            .row_height
+            .clamp(*ROW_HEIGHTS.start(), *ROW_HEIGHTS.end())
+            .to_string(),
+    )?;
     lib.set_setting(THEME, &settings.theme)?;
+    let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
+    lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     drop(lib);
-    // A running engine switches EQ model right away.
-    if let Ok(guard) = state.engine.lock()
-        && let Some(engine) = guard.as_ref()
-    {
-        engine.set_mixer_model(model)?;
+    if let Ok(mut guard) = state.engine.lock() {
+        if output_changed {
+            // A new output needs a new engine; it starts on next use (the
+            // UI reloads the decks).
+            *guard = None;
+        } else if let Some(engine) = guard.as_ref() {
+            // A running engine switches EQ model right away.
+            engine.set_mixer_model(model)?;
+        }
     }
     Ok(())
 }
@@ -1087,8 +1116,13 @@ fn with_engine<T>(
         .lock()
         .map_err(|_| CommandError("audio engine unavailable".into()))?;
     if guard.is_none() {
-        let engine = krate_core::audio::engine::Engine::start()?;
-        engine.set_mixer_model(saved_mixer_model(&*locked(state)?)?)?;
+        let (model, output) = {
+            let lib = locked(state)?;
+            (saved_mixer_model(&lib)?, lib.setting(AUDIO_OUTPUT)?)
+        };
+        let engine =
+            krate_core::audio::engine::Engine::start(output.as_deref().filter(|o| !o.is_empty()))?;
+        engine.set_mixer_model(model)?;
         *guard = Some(engine);
     }
     Ok(f(guard.as_ref().expect("just started"))?)
@@ -1230,6 +1264,12 @@ pub struct MixerModelInfo {
     pub name: &'static str,
     pub note: &'static str,
     pub bands: Vec<MixerBand>,
+}
+
+/// The audio outputs to choose from in Settings.
+#[tauri::command]
+pub async fn audio_outputs() -> CmdResult<Vec<krate_core::audio::engine::OutputDevice>> {
+    blocking(|| Ok(krate_core::audio::engine::output_devices())).await
 }
 
 /// The mixers whose EQ the decks can model.
