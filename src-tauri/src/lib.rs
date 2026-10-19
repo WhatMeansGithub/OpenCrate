@@ -53,19 +53,13 @@ pub fn run() {
             app.manage(state::AppState {
                 newer_library,
                 library: Mutex::new(library),
-                #[cfg(feature = "tidy")]
                 parsed: Mutex::new(None),
-                #[cfg(feature = "tidy")]
                 apply_stop: Default::default(),
-                #[cfg(feature = "player")]
                 engine: Mutex::new(None),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            // features
-            features::features,
-            features::set_feature_enabled,
             // app
             features::app::core_version,
             features::app::newer_library,
@@ -90,11 +84,8 @@ pub fn run() {
             features::library::query_tracks,
             features::library::track_artwork,
             // sync
-            #[cfg(feature = "sync")]
             features::sync::sync_source_playlists,
-            #[cfg(feature = "sync")]
             features::sync::sync_preview,
-            #[cfg(feature = "sync")]
             features::sync::sync_apply,
             // backups
             features::backups::list_backups,
@@ -103,73 +94,40 @@ pub fn run() {
             features::backups::list_change_sets,
             features::backups::undo_change_set,
             // tidy
-            #[cfg(feature = "tidy")]
             features::tidy::cleanup_scan,
-            #[cfg(feature = "tidy")]
             features::tidy::tidy_pending,
-            #[cfg(feature = "tidy")]
             features::tidy::push_pending_to_rekordbox,
-            #[cfg(feature = "tidy")]
             features::tidy::export_pending_playlist,
-            #[cfg(feature = "tidy")]
             features::tidy::stop_apply,
-            #[cfg(feature = "tidy")]
             features::tidy::cleanup_values,
-            #[cfg(feature = "tidy")]
             features::tidy::cleanup_rename,
-            #[cfg(feature = "tidy")]
             features::tidy::health_check,
-            #[cfg(feature = "tidy")]
             features::tidy::cleanup_apply,
             // usb
-            #[cfg(feature = "usb")]
             features::usb::usb_sticks,
-            #[cfg(feature = "usb")]
             features::usb::usb_check,
-            #[cfg(feature = "usb")]
             features::usb::usb_remove_junk,
             // player
-            #[cfg(feature = "player")]
             features::player::deck_load,
-            #[cfg(feature = "player")]
             features::player::deck_play,
-            #[cfg(feature = "player")]
             features::player::deck_pause,
-            #[cfg(feature = "player")]
             features::player::deck_seek,
-            #[cfg(feature = "player")]
             features::player::deck_set_volume,
-            #[cfg(feature = "player")]
             features::player::deck_set_tempo,
-            #[cfg(feature = "player")]
             features::player::deck_nudge,
-            #[cfg(feature = "player")]
             features::player::deck_set_keylock,
-            #[cfg(feature = "player")]
             features::player::deck_set_key_shift,
-            #[cfg(feature = "player")]
             features::player::deck_set_sync,
-            #[cfg(feature = "player")]
             features::player::deck_set_master,
-            #[cfg(feature = "player")]
             features::player::deck_set_eq,
-            #[cfg(feature = "player")]
             features::player::mixer_models,
-            #[cfg(feature = "player")]
             features::player::audio_status,
-            #[cfg(feature = "player")]
             features::player::track_edits_save,
-            #[cfg(feature = "player")]
             features::player::deck_set_grid,
-            #[cfg(feature = "player")]
             features::player::audio_outputs,
-            #[cfg(feature = "player")]
             features::player::decks_state,
-            #[cfg(feature = "player")]
             features::player::deck_scratch_start,
-            #[cfg(feature = "player")]
             features::player::deck_scratch_move,
-            #[cfg(feature = "player")]
             features::player::deck_scratch_end,
         ])
         .run(tauri::generate_context!())

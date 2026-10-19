@@ -19,12 +19,14 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 2. **Stay fast and small.** Startup speed and library navigation are Krate's
    selling points. Core installer budget: 15 MB, enforced in CI.
 3. **Modular by design.** Every feature lives in its own folder (Rust core
-   and UI), describes itself and registers itself, so it can be changed,
-   switched off or removed without touching the rest; optional ones can be
-   left out of a build. **Heavy features are on-demand modules** (FFmpeg,
-   analysis engines, fingerprinting, ML models, rclone): separate programs
-   downloaded on first use, signature and checksum verified, removable in
-   Settings, and Krate works without them.
+   and UI) and registers itself, so it can be changed or removed without
+   touching the rest. Small features are core and always on (measured: all
+   of today's features add ~3 MB and do no work until used). **Only big
+   parts are optional, as on-demand modules**: cloud/server sync, store
+   integrations (Bandcamp/Beatport), analysis engines and ML models,
+   fingerprinting, FFmpeg, rclone. Separate programs downloaded on first
+   use, signature and checksum verified, removable in Settings, and Krate
+   works without them.
 4. **Never silently drop data.** Anything that doesn't translate between apps
    stays in Krate's model and the user sees a warning.
 5. **Check licences before adding a dependency.** Krate is GPL-3.0, so GPL and
@@ -107,7 +109,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 
 ### M2 — Safety and foundations still missing
 - [ ] CI size budget: fail the release build if the core installer exceeds 15 MB
-- [x] Feature structure: each feature in its own folder (Rust + UI) with a manifest (name, needs, screens / settings pages) and self-registration; split `commands.rs` per feature; optional features behind Cargo features; switch features off in Settings
+- [x] Feature structure: each feature in its own folder (Rust + UI), self-registering (tabs, settings pages, panels, hooks), no cross-feature imports; `commands.rs` split per feature
 - [ ] Module system: modules are separate programs/data; catalogue (`modules.json` in `krate-releases`: version, per-platform URL, size, SHA-256, minimum app version), signed with Krate's key; download on first use, verify, install to the app data folder, remove from Settings → Modules; graceful fallback ("Download module (N MB)") (needed before M3/M5)
 - [ ] Structured logging to a file, with "Copy log" in Settings → About for bug reports
 - [ ] Automated restore round-trip test: back up → modify → restore → verify identical
@@ -134,6 +136,8 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [ ] Batch conversion with preview and default format; originals removed only by explicit user action
 
 ### M6 — USB export and devices
+- [ ] **Devices** in the sidebar: detect connected sticks (Rekordbox export, Engine Library) and list them under a Devices heading; browse their playlists and tracks like a library (read-only first; Krate already reads Rekordbox USB exports)
+- [ ] Write playlists to a stick from the sidebar (drag playlists onto the device): Engine DJ sticks via the USB sync below, Rekordbox sticks via the export below
 - [ ] Rekordbox USB export (export DB + ANLZ files via `rbox`), readable by CDJs
 - [ ] Incremental USB sync (copy only changes)
 - [ ] Pre-gig check extended: every file readable, analysed, supported by the target player

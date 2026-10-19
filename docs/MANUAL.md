@@ -457,12 +457,6 @@ Settings are grouped in a sidebar:
     (recommended: small backups, and undo still restores the exact original
     file) or **The entire file** (a full copy of every file before it's
     changed).
-- **Features:** switch off the parts of Krate you don't use: the
-  **Player**, **Sync**, **Tidy** and **Check USB stick**. A switched-off
-  part disappears and does no work in the background; your libraries and
-  settings are kept, so switching it back on brings everything back. The
-  Library and Backups are always on. (A few small parts, like the track
-  list's "Load to Deck" menu, fully go after restarting Krate.)
 - **About:** Krate's version and licence.
 
 ---

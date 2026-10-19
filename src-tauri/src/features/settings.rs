@@ -133,12 +133,9 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(EQ_CONTROLS)?
         .filter(|s| EQ_CONTROL_KINDS.contains(&s.as_str()))
         .unwrap_or_else(|| "knobs".to_string());
-    #[cfg(feature = "player")]
     let mixer_model = crate::features::player::saved_mixer_model(&lib)?
         .id
         .to_string();
-    #[cfg(not(feature = "player"))]
-    let mixer_model = lib.setting(MIXER_MODEL)?.unwrap_or_default();
     let player_start = lib
         .setting(PLAYER_START)?
         .filter(|s| PLAYER_STARTS.contains(&s.as_str()))
@@ -214,10 +211,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
             settings.eq_controls
         )));
     }
-    #[cfg(feature = "player")]
     let mixer_model = crate::features::player::check_mixer_model(&settings.mixer_model)?;
-    #[cfg(not(feature = "player"))]
-    let mixer_model = settings.mixer_model.clone();
     if !UPDATE_MODES.contains(&settings.update_mode.as_str()) {
         return Err(CommandError(format!(
             "unknown update mode {:?}",
@@ -257,9 +251,6 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
     drop(lib);
-    #[cfg(feature = "player")]
     crate::features::player::settings_saved(&state, &mixer_model, output_changed)?;
-    #[cfg(not(feature = "player"))]
-    let _ = output_changed;
     Ok(())
 }

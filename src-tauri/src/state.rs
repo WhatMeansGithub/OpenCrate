@@ -17,7 +17,6 @@ pub struct AppState {
     pub library: Mutex<Library>,
     /// The most recently parsed DJ library, so cleanup screens don't
     /// re-read it for every action. Keyed by source and file fingerprint.
-    #[cfg(feature = "tidy")]
     #[allow(clippy::type_complexity)]
     pub parsed: Mutex<
         Option<(
@@ -28,10 +27,8 @@ pub struct AppState {
     >,
     /// Set while a Tidy apply runs: 0 = keep going, 1 = stop, 2 = stop and
     /// undo. Atomics can be shared between threads without a lock.
-    #[cfg(feature = "tidy")]
     pub apply_stop: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// The playback engine, started when the first track is loaded.
-    #[cfg(feature = "player")]
     pub engine: Mutex<Option<krate_core::audio::engine::Engine>>,
 }
 

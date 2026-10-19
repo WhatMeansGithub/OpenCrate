@@ -103,7 +103,7 @@ crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
 src-tauri/              Thin Tauri shell: window, IPC commands, bundling config
   src/state.rs          AppState, CommandError, shared helpers
   src/features/         One file per feature (#[tauri::command] fns - call into
-                        krate-core, nothing more); mod.rs = feature list for the UI
+                        krate-core, nothing more)
   src/lib.rs            Setup + the command list, grouped per feature
   tauri.conf.json       App/window/bundle config
   capabilities/         Permissions granted to the webview (keep minimal)
@@ -171,20 +171,19 @@ cargo fmt --all            # Rust formatting
 
 **Features (modular by design)**
 - Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
-  and `src/lib/features/<name>/`. Optional ones (`player`, `sync`, `tidy`,
-  `usb`) are Cargo features of the same name (default on) and can be
-  switched off in Settings → Features (`features::FEATURES`).
+  and `src/lib/features/<name>/`. Today's features (library, player, sync,
+  tidy, USB, backups) are all core: always built in and on (measured: they
+  add ~3 MB uncompressed and do no work until used).
 - Features don't import each other. They depend only on core (`$lib/api`,
   `$lib/ui.svelte`, the library feature) and plug in through hooks:
   `feature.ts` (tab, settings pages, bottom panel, `init`), and the
   library's track actions (`features/library/actions.ts`).
 - Removing a feature = delete its two folders/files, its line in
-  `features/index.ts`, its block in `lib.rs` and its entry in
-  `features::FEATURES` (and its Cargo feature).
-- Check that a build without optional features still compiles:
-  `cargo clippy -p krate --no-default-features` (and each feature alone).
-- Heavy parts (FFmpeg, analysis, fingerprinting, ML) will be downloadable
-  modules: separate programs, signed and checksummed (see ROADMAP M2).
+  `features/index.ts` and its block in `lib.rs`.
+- Only big parts become optional, as downloadable modules: cloud/server
+  sync, store integrations (Bandcamp/Beatport), analysis engines and ML
+  models, FFmpeg. They're separate programs, signed and checksummed (see
+  ROADMAP M2).
 
 **Frontend**
 - Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript strict.

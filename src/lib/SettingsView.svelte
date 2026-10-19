@@ -11,7 +11,7 @@
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
   import { changesFor } from "$lib/whatsnew/changelog";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
-  import { activeFeatures, featureList, setFeatureEnabled } from "$lib/features/state.svelte";
+  import { activeFeatures } from "$lib/features/state.svelte";
   import type { SettingsPageProps } from "$lib/features/types";
 
   let version = $state("");
@@ -32,7 +32,6 @@
   const core: Page[] = [
     { id: "general", name: "General", hint: "Updates", order: 10 },
     { id: "appearance", name: "Appearance", hint: "Theme, list size, album art", order: 20 },
-    { id: "features", name: "Features", hint: "Switch parts of Krate on or off", order: 80 },
     { id: "about", name: "About", hint: "Version, licence", order: 90 },
   ];
   const pages = $derived(
@@ -118,15 +117,6 @@
     { id: "contrast", name: "High contrast", colors: ["#000000", "#000000", "#ffd400", "#ffffff"] },
     { id: "winamp", name: "Classic Winamp", colors: ["#000000", "#292937", "#d8b048", "#00ff00"] },
   ];
-  let restartHint = $state(false);
-  async function toggleFeature(id: string, on: boolean) {
-    try {
-      await setFeatureEnabled(id, on);
-      restartHint = true;
-    } catch (e) {
-      error = String(e);
-    }
-  }
 </script>
 
 <div class="settings">
@@ -227,28 +217,6 @@
           </span>
         </label>
       </section>
-    {:else if current?.id === "features"}
-      <h3>Parts of Krate</h3>
-      <section>
-        <p class="desc first">Switch off what you don't use: it disappears from Krate and does no work in the background. Your libraries and settings are kept, so switching back on brings everything back.</p>
-        {#each featureList.items as f (f.id)}
-          <label class="option">
-            <input
-              type="checkbox"
-              checked={f.enabled}
-              disabled={!f.optional || !f.built}
-              onchange={(e) => toggleFeature(f.id, e.currentTarget.checked)}
-            />
-            <span>
-              <span class="fname"
-                ><b>{f.name}</b>{#if !f.optional}<span class="tag">always on</span>{:else if !f.built}<span class="tag">not in this version</span>{/if}</span
-              >
-              <span class="desc">{f.description}</span>
-            </span>
-          </label>
-        {/each}
-        {#if restartHint}<p class="desc">Some parts (like track list actions) fully stop after restarting Krate.</p>{/if}
-      </section>
     {:else if current?.id === "about"}
       <h3>About Krate</h3>
       <section>
@@ -322,10 +290,5 @@
   }
   .content > * {
     max-width: 720px;
-  }
-  .fname {
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
 </style>

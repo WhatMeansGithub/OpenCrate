@@ -21,9 +21,7 @@
   (instead of showing "– BPM" and a frozen deck).
 
 ### Other
-- **Settings → Features:** switch off the parts of Krate you don't use
-  (Player, Sync, Tidy, Check USB stick). The waveform colours moved to
-  Settings → Player & mixer.
+- The waveform colours moved to Settings → Player & mixer.
 
 - **What's new** never pops up by itself any more: the update banner has a
   **See what's new** link, and after updating a small banner says so, with
