@@ -107,7 +107,9 @@
     const move = (ev: PointerEvent) => {
       const w = ev.clientX - left;
       if (w < SIDEBAR_MIN - 60) {
+        // Collapsed: the handle disappears, so end the drag here.
         layout.sidebarCollapsed = true;
+        up();
       } else {
         layout.sidebarCollapsed = false;
         layout.sidebarWidth = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
@@ -289,27 +291,28 @@
     class:resizing
     style:grid-template-columns={layout.sidebarCollapsed ? "14px 1fr" : `${layout.sidebarWidth}px 1fr`}
   >
+    <!-- Collapsing only hides the sidebar, so open folders and the scroll
+         position are still there when it comes back. -->
     {#if layout.sidebarCollapsed}
       <button class="sidebar-strip" onclick={() => setCollapsed(false)} title="Show the sidebar" aria-label="Show the sidebar">›</button>
-    {:else}
-      <div class="sidebar-wrap">
-        <Sidebar
-          {sources}
-          {selectedSource}
-          {selectedPlaylist}
-          onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
-          onremove={remove}
-          oncollapse={() => setCollapsed(true)}
-        />
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div
-          class="sidebar-handle"
-          onpointerdown={startResize}
-          ondblclick={() => ((layout.sidebarWidth = SIDEBAR_DEFAULT), saveLayout())}
-          title="Drag to resize the sidebar (double-click: standard width)"
-        ></div>
-      </div>
     {/if}
+    <div class="sidebar-wrap" class:hidden={layout.sidebarCollapsed}>
+      <Sidebar
+        {sources}
+        {selectedSource}
+        {selectedPlaylist}
+        onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
+        onremove={remove}
+        oncollapse={() => setCollapsed(true)}
+      />
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="sidebar-handle"
+        onpointerdown={startResize}
+        ondblclick={() => ((layout.sidebarWidth = SIDEBAR_DEFAULT), saveLayout())}
+        title="Drag to resize the sidebar (double-click: standard width)"
+      ></div>
+    </div>
     <section>
       {#if sources.length === 0}
         <div class="welcome">
@@ -592,6 +595,9 @@
     min-height: 0;
     border-right: 1px solid var(--border);
     background: var(--panel);
+  }
+  .sidebar-wrap.hidden {
+    display: none;
   }
   .sidebar-wrap > :global(nav) {
     flex: 1;

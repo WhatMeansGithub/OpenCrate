@@ -1,3 +1,19 @@
+<script lang="ts" module>
+  import type { PlaylistRow as Row } from "$lib/api";
+
+  interface Node {
+    playlist: Row;
+    children: Node[];
+  }
+
+  // Kept at module level, so open folders survive the sidebar being hidden
+  // or the library screen being left and reopened.
+  /** Playlist trees per library, with the import they were read from. */
+  let trees = $state(new Map<number, { importedAt: number; nodes: Node[] }>());
+  /** Open libraries ("s<id>") and folders ("p<id>"). */
+  let expanded = $state(new Set<string>());
+</script>
+
 <script lang="ts">
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
@@ -14,14 +30,7 @@
   }
   let { sources, selectedSource, selectedPlaylist, onselect, onremove, oncollapse }: Props = $props();
 
-  interface TreeNode {
-    playlist: PlaylistRow;
-    children: TreeNode[];
-  }
-
-  // Playlist trees, fetched lazily the first time a library is expanded.
-  let trees = $state(new Map<number, TreeNode[]>());
-  let expanded = $state(new Set<string>());
+  type TreeNode = Node;
 
   function buildTree(rows: PlaylistRow[]): TreeNode[] {
     const nodes = new Map(rows.map((p) => [p.id, { playlist: p, children: [] as TreeNode[] }]));
@@ -34,29 +43,39 @@
     return roots;
   }
 
-  async function toggle(key: string, sourceId?: number) {
+  /** Read a library's playlists (again). */
+  async function loadTree(source: Source) {
+    const rows = await listPlaylists(source.id);
+    trees = new Map(trees).set(source.id, { importedAt: source.imported_at, nodes: buildTree(rows) });
+  }
+
+  async function toggle(key: string, source?: Source) {
     const next = new Set(expanded);
     if (next.has(key)) {
       next.delete(key);
     } else {
       next.add(key);
-      if (sourceId !== undefined && !trees.has(sourceId)) {
-        const rows = await listPlaylists(sourceId);
-        trees = new Map(trees).set(sourceId, buildTree(rows));
-      }
+      if (source && !trees.has(source.id)) await loadTree(source);
     }
     expanded = next;
   }
 
-  // Forget cached trees for libraries that were re-imported or removed.
+  // Libraries that were re-imported get their playlists read again (open
+  // ones right away); removed ones are forgotten.
   $effect(() => {
-    const ids = new Set(sources.map((s) => `${s.id}:${s.imported_at}`));
-    for (const key of [...trees.keys()]) {
-      const source = sources.find((s) => s.id === key);
-      if (!source || !ids.has(`${source.id}:${source.imported_at}`)) {
+    for (const [id, tree] of trees) {
+      const source = sources.find((s) => s.id === id);
+      if (!source) {
         const next = new Map(trees);
-        next.delete(key);
+        next.delete(id);
         trees = next;
+      } else if (source.imported_at !== tree.importedAt) {
+        if (expanded.has(`s${id}`)) void loadTree(source);
+        else {
+          const next = new Map(trees);
+          next.delete(id);
+          trees = next;
+        }
       }
     }
   });
@@ -78,7 +97,7 @@
     {@const key = `s${source.id}`}
     <div class="source">
       <div class="item" class:selected={selectedSource === source.id && selectedPlaylist === null}>
-        <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source.id)}>
+        <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source)}>
           {expanded.has(key) ? "▾" : "▸"}
         </button>
         <button class="label" onclick={() => onselect(source.id, null)} title={source.path}>
@@ -90,7 +109,7 @@
         </button>
       </div>
       {#if expanded.has(key)}
-        {@render nodes(trees.get(source.id) ?? [], source.id, 1)}
+        {@render nodes(trees.get(source.id)?.nodes ?? [], source.id, 1)}
       {/if}
     </div>
   {/each}
