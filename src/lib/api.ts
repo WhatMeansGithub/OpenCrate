@@ -568,3 +568,9 @@ export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_sta
 export const deckScratchMove = (deck: number, positionMs: number) =>
   invoke<void>("deck_scratch_move", { deck, positionMs });
 export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end", { deck });
+
+/** True if Krate's database was upgraded by a newer Krate (this one runs
+ * on an empty stand-in and must ask for an update). */
+export const newerLibrary = () => invoke<boolean>("newer_library");
+/** Open the downloads page in the browser. */
+export const openDownloads = () => invoke<void>("open_downloads");

@@ -462,6 +462,11 @@ screenshot if you can. If a library looks wrong after a change, close the
 DJ app and restore the backup from **Backups → Libraries** (or undo the
 change in **Backups → Tag changes**) before doing anything else.
 
+If Krate shows **Please update Krate** when it starts, your Krate library
+was last opened by a newer version. Click **Get the latest version** and
+install it; nothing has been lost or changed. (Versions before 0.1.3 quit
+straight away in this case instead of showing the message.)
+
 ---
 
 Krate is free software under the

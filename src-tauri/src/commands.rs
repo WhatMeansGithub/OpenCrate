@@ -23,6 +23,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// a SQLite connection must only be used by one at a time; `lock()` waits
 /// for exclusive access and releases it when the guard goes out of scope.
 pub struct AppState {
+    /// Krate's database was upgraded by a newer version: it's left alone,
+    /// `library` is an empty stand-in, and the window asks for an update.
+    pub newer_library: bool,
     pub library: Mutex<Library>,
     /// The most recently parsed DJ library, so cleanup screens don't
     /// re-read it for every action. Keyed by source and file fingerprint.
@@ -63,6 +66,24 @@ fn locked(state: &AppState) -> CmdResult<std::sync::MutexGuard<'_, Library>> {
 }
 
 /// Returns the core crate version (proves the shell ↔ core wiring works).
+/// True if this Krate is too old for the library database (see `AppState`).
+#[tauri::command]
+pub fn newer_library(state: State<'_, AppState>) -> bool {
+    state.newer_library
+}
+
+/// Open the downloads page in the default browser.
+#[tauri::command]
+pub fn open_downloads() {
+    const URL: &str = "https://github.com/WhatMeansGithub/krate-releases/releases/latest";
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(URL).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("explorer").arg(URL).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(URL).spawn();
+}
+
 #[tauri::command]
 pub fn core_version() -> &'static str {
     krate_core::VERSION

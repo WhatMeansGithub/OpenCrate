@@ -3,9 +3,31 @@
 
 mod commands;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use tauri::Manager;
+
+/// Where Krate's database lives. Development builds (`npm run tauri dev`)
+/// use their own copy in a `dev` subfolder, so a newer development version
+/// can never upgrade the database out from under the installed app. The
+/// first time, the dev copy starts as a copy of the installed app's.
+/// (Backups stay shared: every restore point is visible to both.)
+fn library_path(data_dir: PathBuf) -> std::io::Result<PathBuf> {
+    let main = data_dir.join("krate.db");
+    if !cfg!(debug_assertions) {
+        return Ok(main);
+    }
+    let dev_dir = data_dir.join("dev");
+    let dev = dev_dir.join("krate.db");
+    if !dev.exists() {
+        std::fs::create_dir_all(&dev_dir)?;
+        if main.exists() {
+            std::fs::copy(&main, &dev)?;
+        }
+    }
+    Ok(dev)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -17,9 +39,18 @@ pub fn run() {
             // Krate's own database lives in the per-user app data folder,
             // e.g. ~/Library/Application Support/app.krate.desktop on macOS.
             // Opening it is a few milliseconds, so it's fine at startup.
-            let db_path = app.path().app_data_dir()?.join("krate.db");
-            let library = krate_core::library::Library::open(&db_path)?;
+            let db_path = library_path(app.path().app_data_dir()?)?;
+            // Upgraded by a newer Krate: leave it untouched, run on an empty
+            // stand-in (never saved) and let the window ask for an update.
+            let (library, newer_library) = match krate_core::library::Library::open(&db_path) {
+                Ok(library) => (library, false),
+                Err(krate_core::Error::SchemaTooNew { .. }) => {
+                    (krate_core::library::Library::open_in_memory()?, true)
+                }
+                Err(e) => return Err(e.into()),
+            };
             app.manage(commands::AppState {
+                newer_library,
                 library: Mutex::new(library),
                 parsed: Mutex::new(None),
                 apply_stop: Default::default(),
@@ -29,6 +60,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::core_version,
+            commands::newer_library,
+            commands::open_downloads,
             commands::import_rekordbox_xml,
             commands::detect_libraries,
             commands::import_rekordbox_db,

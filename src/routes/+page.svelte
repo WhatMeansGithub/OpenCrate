@@ -7,6 +7,8 @@
   import {
     detectLibraries,
     getSettings,
+    newerLibrary,
+    openDownloads,
     importEngineDj,
     importRekordboxDb,
     importRekordboxXml,
@@ -89,7 +91,13 @@
     .then((s) => applyTheme(s.theme))
     .catch(() => {});
 
+  // Library upgraded by a newer Krate: show only the update notice.
+  let tooOld = $state(false);
+
   onMount(() => {
+    newerLibrary()
+      .then((v) => (tooOld = v))
+      .catch(() => {});
     loadSources()
       .catch((e) => (error = String(e)))
       // After the first screen is up, bring database imports up to date.
@@ -156,6 +164,20 @@
   }
 </script>
 
+{#if tooOld}
+  <div class="too-old">
+    <UpdateBanner />
+    <div class="box">
+      <h1>Please update Krate</h1>
+      <p>
+        Your Krate library was last opened by a newer version of Krate, which updated it. This version can't read it,
+        so it has left it untouched.
+      </p>
+      <p>Install the latest Krate and everything will be back. Your DJ libraries and music files weren't touched.</p>
+      <button onclick={() => openDownloads()}>Get the latest version</button>
+    </div>
+  </div>
+{:else}
 <div class="app">
   <header>
     <h1>Krate</h1>
@@ -262,6 +284,7 @@
   <Player page={view} />
   <StatusBar />
 </div>
+{/if}
 
 {#snippet otherImports(label: string)}
   <details class="menu">
@@ -274,6 +297,38 @@
 {/snippet}
 
 <style>
+  .too-old {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .too-old .box {
+    margin: auto;
+    max-width: 460px;
+    padding: 28px 32px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel);
+    line-height: 1.5;
+  }
+  .too-old h1 {
+    margin: 0 0 12px;
+    font-size: 20px;
+  }
+  .too-old button {
+    margin-top: 8px;
+    padding: 8px 16px;
+    font: inherit;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--accent-text);
+    cursor: pointer;
+  }
+
   :global(body) {
     margin: 0;
     font-family: var(--font);
