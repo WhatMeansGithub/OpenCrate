@@ -100,6 +100,31 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 
 ---
 
+## Release stages
+
+**Alpha (now, tags `vX.Y.Z-alpha`):** for the developer and a few testers.
+Each platform is published as soon as its build finishes.
+
+**Beta** starts when Krate can be someone's everyday library tool between
+Rekordbox and Engine DJ without known ways to lose data:
+- M1 done: cues, memory cues, loops and beatgrids round-trip both ways
+  (Krate ↔ Engine DJ ↔ Rekordbox, including Rekordbox's analysis files)
+- M2 done: restore round-trip test, log file for bug reports, CSP, size budget
+- M4 done: playlist editing and Engine DJ → Rekordbox sync
+- M6's USB parts done and tested on real players (Devices, Rekordbox USB
+  export, Engine stick sync)
+- Not required for beta: analysis (M3), conversion (M5), more apps (M9),
+  cloud (M10)
+
+**When beta starts (checklist):**
+- [ ] Release workflow back to publishing once all builds are in (revert
+      the per-platform publishing in `.github/workflows/release.yml`; keep
+      the updater's "not ready yet" handling, it does no harm)
+- [ ] Tags become `vX.Y.Z-beta`; release notes' alpha warning reworded
+- [ ] Code signing (Apple Developer ID, Windows) so testers don't need
+      "Open Anyway" (moved up from M11)
+- [ ] A short "known limitations" section in the manual
+
 ## Next, in priority order
 
 ### M1 — Finish what's in progress
@@ -119,6 +144,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [ ] CI size budget: fail the release build if the core installer exceeds 15 MB
 - [x] Feature structure: each feature in its own folder (Rust + UI), self-registering (tabs, settings pages, panels, hooks), no cross-feature imports; `commands.rs` split per feature
 - [ ] Module system: modules are separate programs/data; catalogue (`modules.json` in `krate-releases`: version, per-platform URL, size, SHA-256, minimum app version), signed with Krate's key; download on first use, verify, install to the app data folder, remove from Settings → Modules; graceful fallback ("Download module (N MB)") (needed before M3/M5)
+- [x] Release workflow: each platform is published as soon as its build finishes (alpha only; revert at beta, see Release stages)
 - [ ] Structured logging to a file, with "Copy log" in Settings → About for bug reports
 - [ ] Automated restore round-trip test: back up → modify → restore → verify identical
 - [ ] Set a real CSP in `tauri.conf.json` (currently `null`)
@@ -187,7 +213,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [ ] Mixing extras: crossfader, loops, filter and effects, headphone cue output, keyboard shortcuts
 - [ ] DJ controller support and set recording
 - [ ] Next-track suggestions; stem export (ML module)
-- [ ] Code signing (Apple Developer ID, Windows) to remove first-launch warnings
+- [ ] Code signing (Apple Developer ID, Windows) to remove first-launch warnings (wanted before beta, see Release stages)
 - [ ] Phone companion app
 
 ---

@@ -1,5 +1,12 @@
 # What's new in Krate
 
+## 0.1.6
+
+### Other
+- Updates come out for each system as soon as it's built, so Macs no
+  longer wait for the Windows build. If you check for updates in between,
+  Krate says the download for your computer isn't ready yet.
+
 ## 0.1.5
 
 ### Cues and beatgrids

@@ -2,9 +2,12 @@
 # installer).
 #
 # - Pushing a tag like `v0.2.0-alpha` creates a hidden draft release in the
-#   PUBLIC downloads repo (no source code there), builds all three
-#   installers into it, and only when every build succeeded copies
-#   docs/MANUAL.md to that repo's README and makes the release public.
+#   PUBLIC downloads repo (no source code there) and builds all three
+#   installers into it. Each build publishes its platform as soon as it
+#   succeeds (alpha only - see ROADMAP "Release stages": from beta on,
+#   publish once all builds are in): it makes the release public, copies
+#   docs/MANUAL.md to that repo's README and adds its platform to
+#   latest.json, so Mac users don't wait for the Windows build.
 # - "Run workflow" on the Actions tab makes a test build: the installers are
 #   attached to the run as artifacts, nothing is published.
 #
@@ -14,8 +17,9 @@
 # (the updater signing key, ~/.tauri/krate-updater.key; its public half is
 # in tauri.conf.json). Every build signs its update package with it.
 #
-# Krate's updater reads latest.json from the downloads repo's main branch;
-# it's written only after a release is complete and public.
+# Krate's updater reads latest.json from the downloads repo's main branch.
+# It holds one version for all platforms; while a platform's build is still
+# running, that platform's copies get "not ready yet" (see updates.svelte.ts).
 
 name: Release
 
@@ -99,18 +103,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # platform / update: the updater's platform key and the end of
+          # the signed update file's name.
           - name: macOS (Apple Silicon)
             runner: macos-latest
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin --bundles app,dmg
+            platform: darwin-aarch64
+            update: aarch64.app.tar.gz
           - name: macOS (Intel)
             runner: macos-latest
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin --bundles app,dmg
+            platform: darwin-x86_64
+            update: x64.app.tar.gz
           - name: Windows
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             args: --bundles nsis
+            platform: windows-x86_64
+            update: -setup.exe
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     steps:
@@ -145,7 +157,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
-          # latest.json is written by the publish job once all builds are in.
+          # latest.json is written below, one platform at a time.
           includeUpdaterJson: false
           args: ${{ matrix.args }}
           # Upload into the draft release (tag runs only); empty = just build.
@@ -164,61 +176,59 @@ jobs:
             target/**/bundle/nsis/*.sig
           if-no-files-found: error
 
-  publish:
-    # Only when every build succeeded; otherwise the draft stays hidden.
-    needs: [create-release, build]
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: krate
-
-      - name: Write latest.json for Krate's updater
+      # Publish this platform now (tag runs only): make the release public,
+      # then add this platform to latest.json and refresh the manual. The
+      # builds finish at different times and may push at once, so the
+      # update is retried on top of whatever the others pushed.
+      - name: Publish ${{ matrix.name }}
+        if: github.ref_type == 'tag'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAG: ${{ github.ref_name }}
           ID: ${{ needs.create-release.outputs.id }}
+          PLATFORM: ${{ matrix.platform }}
+          SUFFIX: ${{ matrix.update }}
         run: |
+          set -euo pipefail
           gh api "repos/$RELEASES_REPO/releases/$ID" > release.json
-          version=$(jq -r .version krate/src-tauri/tauri.conf.json)
-          platforms='{}'
-          for pair in "darwin-aarch64:aarch64.app.tar.gz" "darwin-x86_64:x64.app.tar.gz" "windows-x86_64:-setup.exe"; do
-            platform=${pair%%:*}; suffix=${pair#*:}
-            name=$(jq -r --arg s "$suffix" '.assets[].name | select(endswith($s))' release.json | head -n1)
-            sig_id=$(jq -r --arg n "$name.sig" '.assets[] | select(.name == $n) | .id' release.json)
-            if [ -z "$name" ] || [ -z "$sig_id" ]; then echo "::error::No signed update for $platform"; exit 1; fi
-            sig=$(gh api -H "Accept: application/octet-stream" "repos/$RELEASES_REPO/releases/assets/$sig_id")
-            url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$name"
-            platforms=$(jq --arg p "$platform" --arg u "$url" --arg s "$sig" '. + {($p): {url: $u, signature: $s}}' <<<"$platforms")
-          done
+          name=$(jq -r --arg s "$SUFFIX" '.assets[].name | select(endswith($s))' release.json | head -n1)
+          sig_id=$(jq -r --arg n "$name.sig" '.assets[] | select(.name == $n) | .id' release.json)
+          if [ -z "$name" ] || [ -z "$sig_id" ]; then echo "::error::No signed update for $PLATFORM"; exit 1; fi
+          sig=$(gh api -H "Accept: application/octet-stream" "repos/$RELEASES_REPO/releases/assets/$sig_id")
+          url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$name"
+          version=$(jq -r .version src-tauri/tauri.conf.json)
           # The banner's "What's new": this version's CHANGELOG.md section.
-          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' krate/CHANGELOG.md > changes.md
+          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
           [ -s changes.md ] || echo "See the release notes." > changes.md
-          jq -n --arg v "$version" --rawfile n changes.md \
-            --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
-            '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json
-          cat latest.json
 
-      - name: Make the release public
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: gh api -X PATCH "repos/$RELEASES_REPO/releases/${{ needs.create-release.outputs.id }}" -F draft=false
+          # Public before latest.json points at its downloads.
+          gh api -X PATCH "repos/$RELEASES_REPO/releases/$ID" -F draft=false > /dev/null
 
-      - name: Check out the downloads repo
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ env.RELEASES_REPO }}
-          token: ${{ secrets.RELEASES_TOKEN }}
-          path: releases
-
-      - run: |
-          cp krate/docs/MANUAL.md releases/README.md
-          cp latest.json releases/latest.json
-          cd releases
-          git add README.md latest.json
-          if git diff --cached --quiet; then exit 0; fi
-          git config user.name "Krate release"
-          git config user.email "actions@users.noreply.github.com"
-          git commit -m "Krate ${{ github.ref_name }}: manual and update info"
-          git push
+          for attempt in 1 2 3 4 5 6; do
+            rm -rf releases
+            git clone --quiet --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$RELEASES_REPO.git" releases
+            # Start from the file the other builds wrote for this version,
+            # or a fresh one (dropping the previous version's platforms).
+            if [ -f releases/latest.json ] && [ "$(jq -r .version releases/latest.json)" = "$version" ]; then
+              cp releases/latest.json base.json
+            else
+              jq -n --arg v "$version" --rawfile n changes.md --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                '{version: $v, notes: $n, pub_date: $d, platforms: {}}' > base.json
+            fi
+            jq --arg p "$PLATFORM" --arg u "$url" --arg s "$sig" \
+              '.platforms[$p] = {url: $u, signature: $s}' base.json > releases/latest.json
+            cp docs/MANUAL.md releases/README.md
+            cat releases/latest.json
+            cd releases
+            git add README.md latest.json
+            if git diff --cached --quiet; then exit 0; fi
+            git config user.name "Krate release"
+            git config user.email "actions@users.noreply.github.com"
+            git commit --quiet -m "Krate $TAG: $PLATFORM update info and manual"
+            if git push --quiet; then exit 0; fi
+            cd ..
+            echo "Push raced with another build; retrying ($attempt)"
+            sleep $((attempt * 5))
+          done
+          echo "::error::Couldn't update latest.json for $PLATFORM"; exit 1

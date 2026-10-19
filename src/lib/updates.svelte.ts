@@ -56,6 +56,13 @@ export async function checkForUpdates(manual = false): Promise<void> {
     updates.message = `Krate ${update.version} is available.`;
     if (settings.update_mode === "auto" && !isDev) await download();
   } catch (e) {
+    // A new version can be out for some systems while this one's build is
+    // still running (each platform is published when its build finishes).
+    if (/platform.*not found/i.test(String(e))) {
+      updates.state = "idle";
+      updates.message = "A new version is on its way; the download for this computer isn't ready yet.";
+      return;
+    }
     updates.state = "error";
     updates.error = String(e);
     updates.message = `Couldn't check for updates: ${e}`;
