@@ -420,18 +420,23 @@
     cursor: col-resize;
     user-select: none;
   }
+  /* Always-visible divider at each header's right edge; it's also the
+     handle for resizing (wider hit area than the line). */
   .grip {
     position: absolute;
-    top: 4px;
-    bottom: 4px;
+    top: 5px;
+    bottom: 5px;
     right: 0;
-    width: 7px;
+    width: 9px;
     cursor: col-resize;
     touch-action: none;
+    background: linear-gradient(90deg, transparent 6px, var(--border) 6px, var(--border) 8px, transparent 8px);
   }
   .grip:hover,
   .grip.on {
-    background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+    top: 2px;
+    bottom: 2px;
+    background: linear-gradient(90deg, transparent 5px, var(--accent) 5px, var(--accent) 8px, transparent 8px);
   }
   .header .cell.drop-before {
     box-shadow: inset 2px 0 0 var(--accent);
