@@ -2,6 +2,10 @@
   // Virtualised track list: only the rows in view (plus a small buffer) are
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
+  import MiniWave from "$lib/MiniWave.svelte";
+  import { thumbs, wantThumbs } from "$lib/artwork.svelte";
+  import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/player/playback.svelte";
+  import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import {
     queryTracks,
     type SortColumn,
@@ -42,7 +46,8 @@
     { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
     { key: "date_added", label: "Added", width: "92px", cell: (t) => t.date_added ?? "" },
   ];
-  const gridTemplate = columns.map((c) => c.width).join(" ");
+  // Album art gets its own narrow column (Settings → Appearance can hide it).
+  const gridTemplate = $derived((view.showArtwork ? "34px " : "") + columns.map((c) => c.width).join(" "));
 
   let sort: SortColumn = $state("title");
   let descending = $state(false);
@@ -126,6 +131,14 @@
     return out;
   });
 
+  // Album art for the rows in view, once scrolling pauses.
+  $effect(() => {
+    if (!view.showArtwork) return;
+    const ids = visibleRows.flatMap((r) => (r.track ? [r.track.id] : []));
+    const timer = setTimeout(() => wantThumbs(ids), 120);
+    return () => clearTimeout(timer);
+  });
+
   function toggleSort(key: SortColumn) {
     if (sort === key) {
       descending = !descending;
@@ -140,6 +153,20 @@
     const s = Math.round(ms / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
+
+  // Right-click menu on a track.
+  let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
+  function openMenu(x: number, y: number, trackId: number) {
+    const deckItem = (deck: number): MenuItem => {
+      const name = String.fromCharCode(65 + deck);
+      return {
+        label: decks[deck].playing ? `Load to Deck ${name} (playing)` : `Load to Deck ${name}`,
+        action: () => loadInto(deck, trackId),
+        hint: deck === 1 && view.layout !== "double" ? "Switches the player to two decks" : undefined,
+      };
+    };
+    menu = { x, y, items: [deckItem(0), deckItem(1)] };
+  }
 </script>
 
 <div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate}>
@@ -149,6 +176,7 @@
         #
       </button>
     {/if}
+    {#if view.showArtwork}<span class="cell art-head" aria-label="Album art"></span>{/if}
     {#each columns as col (col.key)}
       <button
         class="cell"
@@ -184,15 +212,45 @@
           role="row"
           tabindex="-1"
           aria-selected={track !== undefined && track.id === selectedId}
-          onclick={() => track && (selectedId = track.id)}
+          onclick={() => track && ((selectedId = track.id), (view.selectedTrackId = track.id))}
+          ondblclick={() => track && loadAuto(track.id)}
+          draggable={track !== undefined}
+          ondragstart={(e) => {
+            if (!track || !e.dataTransfer) return;
+            e.dataTransfer.setData(TRACK_MIME, String(track.id));
+            e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
+            e.dataTransfer.effectAllowed = "copy";
+          }}
+          oncontextmenu={(e) => {
+            if (!track) return;
+            e.preventDefault();
+            selectedId = track.id;
+            view.selectedTrackId = track.id;
+            openMenu(e.clientX, e.clientY, track.id);
+          }}
           title={track?.location}
         >
           {#if playlistId !== null}
             <span class="cell num">{index + 1}</span>
           {/if}
+          {#if track && view.showArtwork}
+            <span class="cell artcell">
+              <span class="art">
+                {#if thumbs.get(track.id)}<img src={thumbs.get(track.id)} alt="" draggable="false" />{/if}
+              </span>
+            </span>
+          {/if}
           {#if track}
             {#each columns as col (col.key)}
-              <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
+              {#if col.key === "title"}
+                <!-- The waveform sits faintly behind the title. -->
+                <span class="cell titled">
+                  {#if track.waveform}<MiniWave values={track.waveform} />{/if}
+                  <span class="label">{col.cell(track)}</span>
+                </span>
+              {:else}
+                <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
+              {/if}
             {/each}
           {/if}
         </div>
@@ -200,6 +258,7 @@
     </div>
   </div>
   <footer>{total.toLocaleString()} tracks</footer>
+  {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
 
 <style>
@@ -246,6 +305,32 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .titled {
+    position: relative;
+  }
+  .titled .label {
+    position: relative;
+  }
+  /* Album art: an empty square for tracks without a cover. */
+  .artcell {
+    display: flex;
+    align-items: center;
+    padding: 0 0 0 10px;
+  }
+  .art {
+    position: relative;
+    display: block;
+    width: 22px;
+    height: 22px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--border) 45%, transparent);
+  }
+  .art img {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   .right {
     text-align: right;

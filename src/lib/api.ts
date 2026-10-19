@@ -44,6 +44,8 @@ export interface TrackRow {
   bitrate_kbps: number | null;
   date_added: string | null;
   cue_count: number;
+  /** Tiny overview waveform (0-255 values), if the DJ app analysed it. */
+  waveform: number[] | null;
 }
 
 export type SortColumn =
@@ -337,7 +339,28 @@ export interface Settings {
   update_mode: UpdateMode;
   /** An update version the user chose to skip ("" = none). */
   skipped_update: string;
+  /** Deck waveform colours. */
+  waveform_style: WaveformStyle;
+  /** Simple player, one deck, or two decks. */
+  player_layout: PlayerLayout;
+  /** EQ as knobs or kill buttons. */
+  eq_controls: EqControls;
+  /** Mixer whose EQ the decks model (`MixerModel.id`). */
+  mixer_model: string;
+  /** The player at startup. */
+  player_start: PlayerStart;
+  /** Minimize the player while Sync, Tidy, Backups or Settings is open. */
+  player_minimize_elsewhere: boolean;
+  /** Whether the player was minimized last (for "remember"). */
+  player_minimized: boolean;
+  /** Album art in the track list and on decks. */
+  show_artwork: boolean;
 }
+
+export type WaveformStyle = "blue" | "triband" | "rgb";
+export type PlayerLayout = "simple" | "single" | "double";
+export type EqControls = "knobs" | "buttons";
+export type PlayerStart = "maximized" | "minimized" | "remember";
 
 export type UpdateMode = "auto" | "notify" | "off";
 
@@ -443,3 +466,105 @@ export interface RunningApps {
   engine: boolean;
 }
 export const runningApps = () => invoke<RunningApps>("running_apps");
+
+// ---------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------
+
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+export interface Cue {
+  /** Hot cue slot (0 = A) or null for a memory cue. */
+  slot: number | null;
+  position_ms: number;
+  name: string;
+  color: Rgb | null;
+}
+export interface Loop {
+  slot: number | null;
+  start_ms: number;
+  end_ms: number;
+  name: string;
+  color: Rgb | null;
+}
+export interface BeatMarker {
+  position_ms: number;
+  bpm: number;
+  beats_per_bar: number;
+  beat_number: number;
+}
+export interface PlaybackTrack {
+  id: number;
+  title: string;
+  artist: string;
+  location: string;
+  bpm: number | null;
+  musical_key: string | null;
+  source_kind: string;
+  cues: Cue[];
+  loops: Loop[];
+  beatgrid: BeatMarker[];
+}
+export interface DeckLoaded {
+  track: PlaybackTrack;
+  duration_ms: number;
+  /** Peak level per 1/150 s (0-255). */
+  detail: number[];
+  /** The same for bass, mids and highs, each scaled to its own peak. */
+  bands: [number[], number[], number[]];
+}
+export interface DeckState {
+  loaded: boolean;
+  playing: boolean;
+  position_ms: number;
+  duration_ms: number;
+  /** Tempo fader (1 = 0 %); follows the master while synced. */
+  tempo: number;
+  /** Actual playback speed (tempo, nudge, sync corrections). */
+  speed: number;
+  /** Fractional beat number at the position, if the track has a grid. */
+  beat: number | null;
+}
+
+export const deckLoad = (deck: number, trackId: number) => invoke<DeckLoaded>("deck_load", { deck, trackId });
+export const deckPlay = (deck: number) => invoke<void>("deck_play", { deck });
+export const deckPause = (deck: number) => invoke<void>("deck_pause", { deck });
+export const deckSeek = (deck: number, positionMs: number) => invoke<void>("deck_seek", { deck, positionMs });
+export const deckSetVolume = (deck: number, volume: number) => invoke<void>("deck_set_volume", { deck, volume });
+export const deckSetTempo = (deck: number, tempo: number) => invoke<void>("deck_set_tempo", { deck, tempo });
+/** Hold a nudge: -1 slower, 1 faster, 0 let go. */
+export const deckNudge = (deck: number, direction: number) => invoke<void>("deck_nudge", { deck, direction });
+export const deckSetKeylock = (deck: number, on: boolean) => invoke<void>("deck_set_keylock", { deck, on });
+export const deckSetKeyShift = (deck: number, semitones: number) =>
+  invoke<void>("deck_set_key_shift", { deck, semitones });
+export const deckSetSync = (deck: number, on: boolean) => invoke<void>("deck_set_sync", { deck, on });
+export const deckSetMaster = (deck: number | null) => invoke<void>("deck_set_master", { deck });
+export const deckSetEq = (deck: number, band: number, knob: number) =>
+  invoke<void>("deck_set_eq", { deck, band, knob });
+
+/** One EQ band of a mixer model, top (highs) first. */
+export interface MixerBand {
+  label: string;
+  /** Turning fully left silences the band. */
+  kill: boolean;
+  cut_db: number | null;
+  boost_db: number;
+}
+export interface MixerModel {
+  id: string;
+  name: string;
+  /** Where the figures come from. */
+  note: string;
+  bands: MixerBand[];
+}
+/** A track's embedded cover image (empty if none). */
+export const trackArtwork = (trackId: number) => invoke<ArrayBuffer>("track_artwork", { trackId });
+export const mixerModels = () => invoke<MixerModel[]>("mixer_models");
+export const decksState = () => invoke<DeckState[]>("decks_state");
+export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_start", { deck });
+export const deckScratchMove = (deck: number, positionMs: number) =>
+  invoke<void>("deck_scratch_move", { deck, positionMs });
+export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end", { deck });

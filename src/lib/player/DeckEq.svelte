@@ -1,0 +1,67 @@
+<script lang="ts">
+  // A deck's EQ, laid out like the chosen mixer's channel: knobs, or kill
+  // buttons (Settings → Mixer).
+  import { currentModel, decks, setEq, view } from "./playback.svelte";
+  import Knob from "./Knob.svelte";
+
+  interface Props {
+    deck: number;
+  }
+  let { deck }: Props = $props();
+  const d = $derived(decks[deck]);
+  const model = $derived(currentModel());
+
+  function describe(i: number) {
+    const b = model?.bands[i];
+    if (!b) return "";
+    const cut = b.kill ? "full kill" : `${b.cut_db} dB`;
+    return `${b.label}: ${cut} to +${b.boost_db} dB (${model?.name}). Double-click to reset.`;
+  }
+</script>
+
+{#if model}
+  <div class="eq" role="group" aria-label="EQ ({model.name})" title={model.name}>
+    {#each model.bands as band, i (band.label)}
+      {#if view.eqControls === "knobs"}
+        <Knob value={d.eq[i]} label={band.label} title={describe(i)} onchange={(v) => setEq(deck, i, v)} />
+      {:else}
+        <button
+          class="kill"
+          class:on={d.eq[i] <= -1}
+          onclick={() => setEq(deck, i, d.eq[i] <= -1 ? 0 : -1)}
+          title="{band.label}: {band.kill ? 'kill' : `cut ${band.cut_db} dB`} ({model.name})"
+          aria-pressed={d.eq[i] <= -1}
+        >
+          {band.label}
+        </button>
+      {/if}
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .eq {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .kill {
+    font: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 34px;
+    height: 26px;
+    padding: 0 4px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .kill.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+</style>

@@ -1,7 +1,32 @@
 //! Inspect embedded artwork images (format, size, encoding) without
-//! decoding them. Used by Health checks and, later, artwork shrinking.
+//! decoding them. Used by Health checks, the player and, later, artwork
+//! shrinking.
 
+use std::path::Path;
+
+use lofty::picture::PictureType;
+use lofty::prelude::*;
 use serde::Serialize;
+
+/// The file's embedded cover (the front cover if it has several), or None.
+/// Read-only.
+pub fn embedded(path: &Path) -> Option<Vec<u8>> {
+    // Tags only: skip measuring the audio, which can mean scanning the file.
+    let file = lofty::probe::Probe::open(path)
+        .ok()?
+        .options(lofty::config::ParseOptions::new().read_properties(false))
+        .guess_file_type()
+        .ok()?
+        .read()
+        .ok()?;
+    let pictures: Vec<_> = file.tags().iter().flat_map(|t| t.pictures()).collect();
+    pictures
+        .iter()
+        .find(|p| p.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures.first())
+        .map(|p| p.data().to_vec())
+        .filter(|d| !d.is_empty())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

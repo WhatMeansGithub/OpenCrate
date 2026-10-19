@@ -1,0 +1,1001 @@
+//! The playback engine: decks mixed in real time to the default audio
+//! output (cpal).
+//!
+//! The audio callback runs on a real-time thread and must never block, so
+//! it owns all playback state. The rest of the app talks to it through a
+//! command channel and reads each deck's position from atomics that the
+//! callback updates.
+//!
+//! Rust note: `Arc` is a thread-safe reference-counted pointer (like a
+//! shared Python object); atomics are numbers several threads can read and
+//! write without a lock.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, Sample, SizedSample};
+use signalsmith_stretch::Stretch;
+
+use super::decode::TrackAudio;
+use super::eq::{self, Eq, MixerModel};
+use crate::model::BeatMarker;
+use crate::{Error, Result};
+
+/// Number of decks.
+pub const DECKS: usize = 2;
+
+/// The mixer works in blocks of this many output frames (~6 ms), so sync
+/// corrections and EQ changes apply quickly.
+const CHUNK: usize = 256;
+
+/// Fastest a stretched deck reads its input, in input frames per output
+/// frame (2x tempo at 4x the output's sample rate).
+const MAX_STEP: usize = 9;
+
+/// Speed of a nudge (pitch bend) while held: ±4 %.
+pub const NUDGE: f64 = 0.04;
+
+/// What the UI can ask a deck to do.
+enum Command {
+    Load(usize, Box<LoadedTrack>),
+    Unload(usize),
+    Play(usize),
+    Pause(usize),
+    /// Position in milliseconds of the track's timeline.
+    Seek(usize, f64),
+    Volume(usize, f32),
+    /// Tempo fader: 1.0 = normal, 1.08 = +8 %.
+    Tempo(usize, f64),
+    /// Temporary speed change while a nudge button is held (0 = released).
+    Nudge(usize, f64),
+    /// Keylock (Master Tempo): tempo changes keep the pitch.
+    Keylock(usize, bool),
+    /// Pitch shift in semitones (key shift / key sync).
+    KeyShift(usize, f64),
+    /// Beat sync: follow the master deck's tempo and beats.
+    Sync(usize, bool),
+    Master(Option<usize>),
+    /// EQ knob (band index from the top) at -1..1.
+    Eq(usize, usize, f64),
+    EqModel(&'static MixerModel),
+    /// Hand on the "record": the deck follows a target position (ms).
+    ScratchStart(usize),
+    ScratchMove(usize, f64),
+    ScratchEnd(usize),
+}
+
+/// A track prepared for a deck off the audio thread (everything the deck
+/// needs is allocated here, so loading never allocates in the callback).
+pub struct LoadedTrack {
+    audio: Arc<TrackAudio>,
+    /// Every beat, in frames.
+    beats: Vec<f64>,
+    stretch: Stretch,
+    /// Input buffer for the stretcher.
+    input: Vec<f32>,
+}
+
+/// A deck's state as seen from outside the audio thread.
+#[derive(Default)]
+struct Shared {
+    /// Position in ms, stored as f64 bits (as are the other numbers).
+    position_ms: AtomicU64,
+    duration_ms: AtomicU64,
+    tempo: AtomicU64,
+    speed: AtomicU64,
+    /// Fractional beat number at the position (NaN without a grid).
+    beat: AtomicU64,
+    playing: AtomicBool,
+    loaded: AtomicBool,
+}
+
+impl Shared {
+    fn store(cell: &AtomicU64, v: f64) {
+        cell.store(v.to_bits(), Ordering::Relaxed);
+    }
+    fn load(cell: &AtomicU64) -> f64 {
+        f64::from_bits(cell.load(Ordering::Relaxed))
+    }
+}
+
+/// A snapshot of one deck.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct DeckState {
+    pub loaded: bool,
+    pub playing: bool,
+    pub position_ms: f64,
+    pub duration_ms: f64,
+    /// Tempo fader (1.0 = 0 %); follows the master while synced.
+    pub tempo: f64,
+    /// Actual playback speed right now (tempo, nudge and sync corrections).
+    pub speed: f64,
+    /// Fractional beat number at the position, if the track has a grid.
+    pub beat: Option<f64>,
+}
+
+/// Every beat of a grid (in ms), from tempo markers: each marker's tempo
+/// runs until the next marker, the first one also backwards to the start.
+pub fn beats_from_grid(grid: &[BeatMarker], duration_ms: f64) -> Vec<f64> {
+    let mut beats = Vec::new();
+    let valid: Vec<&BeatMarker> = grid.iter().filter(|m| m.bpm > 1.0).collect();
+    let Some(first) = valid.first() else {
+        return beats;
+    };
+    let step = 60_000.0 / first.bpm;
+    let mut t = first.position_ms - step * (first.position_ms / step).floor();
+    while t < first.position_ms - step / 2.0 {
+        beats.push(t);
+        t += step;
+    }
+    for (k, m) in valid.iter().enumerate() {
+        let end = valid.get(k + 1).map_or(duration_ms, |n| n.position_ms);
+        let step = 60_000.0 / m.bpm;
+        let mut t = m.position_ms;
+        while t < end - step * 0.01 {
+            beats.push(t);
+            t += step;
+        }
+    }
+    beats
+}
+
+/// Handle to the running engine. Dropping it stops playback.
+pub struct Engine {
+    commands: Sender<Command>,
+    decks: Arc<[Shared; DECKS]>,
+    /// Dropping this ends the thread that keeps the audio stream alive.
+    _stop: Sender<()>,
+}
+
+impl Engine {
+    /// Open the default audio output and start the (silent) mixer.
+    pub fn start() -> Result<Engine> {
+        let (commands, rx) = mpsc::channel::<Command>();
+        let decks: Arc<[Shared; DECKS]> = Arc::new(Default::default());
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
+        let shared = decks.clone();
+        // Some platforms don't let an audio stream move between threads,
+        // so one thread creates it and keeps it alive until `stop` drops.
+        std::thread::Builder::new()
+            .name("krate-audio".into())
+            .spawn(move || match open_stream(rx, shared) {
+                Ok(stream) => {
+                    let _ = ready_tx.send(Ok(()));
+                    let _ = stop_rx.recv(); // blocks until the Engine is dropped
+                    drop(stream);
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                }
+            })?;
+        ready_rx
+            .recv()
+            .map_err(|_| Error::Unsupported("the audio thread didn't start".into()))??;
+        Ok(Engine {
+            commands,
+            decks,
+            _stop: stop_tx,
+        })
+    }
+
+    fn send(&self, cmd: Command) -> Result<()> {
+        self.commands
+            .send(cmd)
+            .map_err(|_| Error::Unsupported("audio output stopped".into()))
+    }
+
+    fn check(deck: usize) -> Result<()> {
+        if deck < DECKS {
+            Ok(())
+        } else {
+            Err(Error::Unsupported(format!("there is no deck {deck}")))
+        }
+    }
+
+    /// Load decoded audio with its beats (ms, see `beats_from_grid`).
+    pub fn load(&self, deck: usize, audio: Arc<TrackAudio>, beats_ms: &[f64]) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Load(deck, Box::new(prepare(audio, beats_ms))))
+    }
+    pub fn unload(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Unload(deck))
+    }
+    pub fn play(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Play(deck))
+    }
+    pub fn pause(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Pause(deck))
+    }
+    pub fn seek(&self, deck: usize, position_ms: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Seek(deck, position_ms))
+    }
+    pub fn set_volume(&self, deck: usize, volume: f32) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Volume(deck, volume.clamp(0.0, 1.5)))
+    }
+    pub fn set_tempo(&self, deck: usize, tempo: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Tempo(deck, tempo.clamp(0.5, 2.0)))
+    }
+    /// -1 = slow down, 1 = speed up (while held), 0 = let go.
+    pub fn nudge(&self, deck: usize, direction: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Nudge(deck, direction.clamp(-1.0, 1.0) * NUDGE))
+    }
+    pub fn set_keylock(&self, deck: usize, on: bool) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Keylock(deck, on))
+    }
+    pub fn set_key_shift(&self, deck: usize, semitones: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::KeyShift(deck, semitones.clamp(-12.0, 12.0)))
+    }
+    pub fn set_sync(&self, deck: usize, on: bool) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Sync(deck, on))
+    }
+    pub fn set_master(&self, deck: Option<usize>) -> Result<()> {
+        if let Some(d) = deck {
+            Self::check(d)?;
+        }
+        self.send(Command::Master(deck))
+    }
+    pub fn set_eq(&self, deck: usize, band: usize, knob: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Eq(deck, band, knob))
+    }
+    pub fn set_mixer_model(&self, model: &'static MixerModel) -> Result<()> {
+        self.send(Command::EqModel(model))
+    }
+
+    /// Start scratching: the deck stops following its own playback and
+    /// follows `scratch_move` targets instead, audibly, in both directions.
+    pub fn scratch_start(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::ScratchStart(deck))
+    }
+    pub fn scratch_move(&self, deck: usize, position_ms: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::ScratchMove(deck, position_ms))
+    }
+    /// Let go: playback resumes from here if the deck was playing.
+    pub fn scratch_end(&self, deck: usize) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::ScratchEnd(deck))
+    }
+
+    pub fn state(&self, deck: usize) -> Result<DeckState> {
+        Self::check(deck)?;
+        let d = &self.decks[deck];
+        let beat = Shared::load(&d.beat);
+        Ok(DeckState {
+            loaded: d.loaded.load(Ordering::Relaxed),
+            playing: d.playing.load(Ordering::Relaxed),
+            position_ms: Shared::load(&d.position_ms),
+            duration_ms: Shared::load(&d.duration_ms),
+            tempo: Shared::load(&d.tempo),
+            speed: Shared::load(&d.speed),
+            beat: (!beat.is_nan()).then_some(beat),
+        })
+    }
+}
+
+/// Everything a deck needs for a track, allocated here (not on the audio
+/// thread).
+fn prepare(audio: Arc<TrackAudio>, beats_ms: &[f64]) -> LoadedTrack {
+    let rate = audio.sample_rate;
+    let beats = beats_ms
+        .iter()
+        .map(|ms| ms / 1000.0 * rate as f64)
+        .collect();
+    let mut stretch = Stretch::preset_default(2, rate);
+    // Room for one block of stretched input, or the pre-roll after a seek.
+    let frames = (CHUNK * MAX_STEP).max(rate as usize / 4);
+    let input = vec![0.0f32; frames * 2];
+    // The stretcher sizes a scratch buffer on its first seek: do that now.
+    stretch.seek(&input[..stretch.input_latency().min(frames) * 2], 1.0);
+    LoadedTrack {
+        audio,
+        beats,
+        stretch,
+        input,
+    }
+}
+
+/// Fractional beat number at `pos` (frames), extrapolating before the
+/// first and after the last beat; with the local beat length in frames.
+fn beat_at(beats: &[f64], pos: f64) -> Option<(f64, f64)> {
+    if beats.len() < 2 {
+        return None;
+    }
+    let i = beats.partition_point(|b| *b <= pos);
+    let k = i.saturating_sub(1).min(beats.len() - 2);
+    let len = beats[k + 1] - beats[k];
+    if len <= 0.0 {
+        return None;
+    }
+    Some((k as f64 + (pos - beats[k]) / len, len))
+}
+
+/// `x` wrapped into -0.5..0.5.
+fn wrap(x: f64) -> f64 {
+    x - x.round()
+}
+
+/// Playback state owned by the audio callback.
+struct Deck {
+    track: Option<Box<LoadedTrack>>,
+    /// Position in frames of the track (fractional while resampling) - the
+    /// audible one.
+    position: f64,
+    playing: bool,
+    volume: f32,
+    tempo: f64,
+    nudge: f64,
+    /// Sync's phase correction (a speed factor near 1).
+    correction: f64,
+    keylock: bool,
+    key_shift: f64,
+    sync: bool,
+    /// Beat offset to the master that sync holds (set by nudging).
+    sync_offset: f64,
+    /// Last measured beat offset to the master (before `sync_offset`).
+    sync_error: f64,
+    /// While stretching: the next input frame (None = start afresh).
+    stretch_read: Option<f64>,
+    /// Fractional input frames carried between blocks.
+    stretch_carry: f64,
+    /// While scratching: the position (frames) the hand is at.
+    scratch_target: Option<f64>,
+    eq: Eq,
+    /// This deck's output for the current block.
+    buf: Vec<f32>,
+}
+
+impl Deck {
+    fn new(rate: f64) -> Self {
+        Deck {
+            track: None,
+            position: 0.0,
+            playing: false,
+            volume: 1.0,
+            tempo: 1.0,
+            nudge: 0.0,
+            correction: 1.0,
+            keylock: false,
+            key_shift: 0.0,
+            sync: false,
+            sync_offset: 0.0,
+            sync_error: 0.0,
+            stretch_read: None,
+            stretch_carry: 0.0,
+            scratch_target: None,
+            eq: Eq::new(default_model(), rate),
+            buf: vec![0.0; CHUNK * 2],
+        }
+    }
+
+    fn speed(&self) -> f64 {
+        self.tempo * (1.0 + self.nudge) * self.correction
+    }
+
+    fn beat(&self) -> Option<(f64, f64)> {
+        self.track
+            .as_ref()
+            .and_then(|t| beat_at(&t.beats, self.position))
+    }
+
+    /// Render `n` frames into `buf`; false if the deck is silent.
+    fn render(&mut self, n: usize, output_rate: f64) -> bool {
+        let speed = self.speed();
+        let Some(track) = self.track.as_mut() else {
+            return false;
+        };
+        let audio = &track.audio;
+        let frames = audio.frames();
+        let ratio = audio.sample_rate as f64 / output_rate;
+        let out = &mut self.buf[..n * 2];
+        if frames < 2 || (!self.playing && self.scratch_target.is_none()) {
+            return false;
+        }
+        let stretched = (self.keylock || self.key_shift != 0.0) && self.scratch_target.is_none();
+        if !stretched {
+            self.stretch_read = None;
+            let s = &audio.samples;
+            let last = (frames - 1) as f64;
+            for frame in out.as_chunks_mut::<2>().0 {
+                // Scratching: glide towards the hand's position (reaching it
+                // in ~15 ms), which plays the audio at the hand's speed and
+                // direction; stops when the hand stops.
+                let step = if let Some(target) = self.scratch_target {
+                    let max = 8.0 * ratio;
+                    ((target - self.position) / (0.015 * output_rate)).clamp(-max, max)
+                } else {
+                    ratio * speed
+                };
+                if self.position >= last && step >= 0.0 {
+                    self.playing = self.playing && self.scratch_target.is_some();
+                    frame.fill(0.0);
+                    continue;
+                }
+                let p = self.position.max(0.0);
+                // Linear interpolation between neighbouring frames.
+                let i = p as usize;
+                let t = (p - i as f64) as f32;
+                frame[0] = (s[2 * i] as f32 * (1.0 - t) + s[2 * i + 2] as f32 * t) / 32768.0;
+                frame[1] = (s[2 * i + 1] as f32 * (1.0 - t) + s[2 * i + 3] as f32 * t) / 32768.0;
+                self.position = (p + step).clamp(0.0, last);
+            }
+            return true;
+        }
+
+        // Keylock / key shift: the stretcher changes tempo and pitch
+        // independently. It delays its output, so it reads ahead of the
+        // audible position by its latency.
+        let step = ratio * speed;
+        let stretch = &mut track.stretch;
+        let lat_in = stretch.input_latency() as f64;
+        let lat_out = stretch.output_latency() as f64 * step;
+        let capacity = track.input.len() / 2;
+        let read = match self.stretch_read {
+            Some(r) => r,
+            None => {
+                // Start afresh: feed the input just before the read point.
+                let read = (self.position + lat_in + lat_out).round();
+                let pre = (lat_in as usize).min(capacity);
+                fill(
+                    &mut track.input[..pre * 2],
+                    &audio.samples,
+                    read as i64 - pre as i64,
+                );
+                stretch.reset();
+                stretch.seek(&track.input[..pre * 2], step);
+                self.stretch_carry = 0.0;
+                read
+            }
+        };
+        self.stretch_carry += n as f64 * step;
+        let count = (self.stretch_carry.floor() as usize).min(capacity);
+        self.stretch_carry -= count as f64;
+        fill(&mut track.input[..count * 2], &audio.samples, read as i64);
+        let pitch = 2f64.powf(self.key_shift / 12.0) * if self.keylock { 1.0 } else { speed };
+        stretch.set_transpose_factor((ratio * pitch) as f32, None);
+        stretch.process(&track.input[..count * 2], &mut *out);
+        let read = read + count as f64;
+        self.stretch_read = Some(read);
+        self.position = (read - lat_in - lat_out).max(0.0);
+        if self.position >= (frames - 1) as f64 {
+            self.position = (frames - 1) as f64;
+            self.playing = false;
+            self.stretch_read = None;
+        }
+        true
+    }
+}
+
+/// Copy frames `start..` of `samples` (stereo i16) into `out` as f32,
+/// with silence outside the track.
+fn fill(out: &mut [f32], samples: &[i16], start: i64) {
+    let frames = (samples.len() / 2) as i64;
+    for (k, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let i = start + k as i64;
+        if (0..frames).contains(&i) {
+            let i = i as usize * 2;
+            frame[0] = samples[i] as f32 / 32768.0;
+            frame[1] = samples[i + 1] as f32 / 32768.0;
+        } else {
+            frame.fill(0.0);
+        }
+    }
+}
+
+fn default_model() -> &'static MixerModel {
+    eq::model(eq::DEFAULT_MODEL).unwrap_or(&eq::MODELS[0])
+}
+
+/// The mixer: applies commands and renders stereo frames.
+struct Mixer {
+    decks: [Deck; DECKS],
+    master: Option<usize>,
+    output_rate: f64,
+    commands: Receiver<Command>,
+    shared: Arc<[Shared; DECKS]>,
+    /// Unloaded tracks go here to be freed off the audio thread.
+    trash: Sender<Box<LoadedTrack>>,
+    mix: Vec<f32>,
+}
+
+impl Mixer {
+    fn new(
+        output_rate: f64,
+        commands: Receiver<Command>,
+        shared: Arc<[Shared; DECKS]>,
+        trash: Sender<Box<LoadedTrack>>,
+    ) -> Self {
+        Mixer {
+            decks: std::array::from_fn(|_| Deck::new(output_rate)),
+            master: None,
+            output_rate,
+            commands,
+            shared,
+            trash,
+            mix: vec![0.0; CHUNK * 2],
+        }
+    }
+
+    fn apply_commands(&mut self) {
+        while let Ok(cmd) = self.commands.try_recv() {
+            match cmd {
+                Command::Load(i, track) => {
+                    let d = &mut self.decks[i];
+                    Shared::store(&self.shared[i].duration_ms, track.audio.duration_ms());
+                    if let Some(old) = d.track.replace(track) {
+                        let _ = self.trash.send(old);
+                    }
+                    d.position = 0.0;
+                    d.playing = false;
+                    d.stretch_read = None;
+                    d.sync_offset = 0.0;
+                    self.shared[i].loaded.store(true, Ordering::Relaxed);
+                }
+                Command::Unload(i) => {
+                    let d = &mut self.decks[i];
+                    if let Some(old) = d.track.take() {
+                        let _ = self.trash.send(old);
+                    }
+                    d.playing = false;
+                    d.position = 0.0;
+                    self.shared[i].loaded.store(false, Ordering::Relaxed);
+                    Shared::store(&self.shared[i].duration_ms, 0.0);
+                }
+                Command::Play(i) => {
+                    let d = &mut self.decks[i];
+                    d.playing = d.track.is_some();
+                    d.stretch_read = None;
+                    if d.sync {
+                        self.snap_to_master(i);
+                    }
+                }
+                Command::Pause(i) => self.decks[i].playing = false,
+                Command::Seek(i, ms) => {
+                    let d = &mut self.decks[i];
+                    if let Some(t) = &d.track {
+                        d.position = (ms / 1000.0 * t.audio.sample_rate as f64)
+                            .clamp(0.0, t.audio.frames() as f64);
+                        d.stretch_read = None;
+                    }
+                }
+                Command::Volume(i, v) => self.decks[i].volume = v,
+                Command::Tempo(i, t) => self.decks[i].tempo = t,
+                Command::Nudge(i, amount) => {
+                    let d = &mut self.decks[i];
+                    if amount == 0.0 && d.nudge != 0.0 {
+                        // Let go: sync keeps the offset the hand chose.
+                        d.sync_offset = d.sync_error;
+                    }
+                    d.nudge = amount;
+                }
+                Command::Keylock(i, on) => self.decks[i].keylock = on,
+                Command::KeyShift(i, s) => self.decks[i].key_shift = s,
+                Command::Sync(i, on) => {
+                    let d = &mut self.decks[i];
+                    d.sync = on;
+                    d.sync_offset = 0.0;
+                    d.correction = 1.0;
+                    if on && d.playing {
+                        self.snap_to_master(i);
+                    }
+                }
+                Command::Master(m) => self.master = m,
+                Command::Eq(i, band, knob) => self.decks[i].eq.set_knob(band, knob),
+                Command::EqModel(model) => {
+                    for d in &mut self.decks {
+                        d.eq.set_model(model);
+                    }
+                }
+                Command::ScratchStart(i) => {
+                    let d = &mut self.decks[i];
+                    if d.track.is_some() {
+                        d.scratch_target = Some(d.position);
+                    }
+                }
+                Command::ScratchMove(i, ms) => {
+                    let d = &mut self.decks[i];
+                    if let (Some(t), Some(_)) = (&d.track, d.scratch_target) {
+                        let frames = (ms / 1000.0 * t.audio.sample_rate as f64)
+                            .clamp(0.0, t.audio.frames() as f64);
+                        d.scratch_target = Some(frames);
+                    }
+                }
+                Command::ScratchEnd(i) => self.decks[i].scratch_target = None,
+            }
+        }
+    }
+
+    /// For a deck following the master: its tempo, and how far (in its own
+    /// beats) it is off the master's beat. None if either has no grid.
+    fn sync_target(&self, i: usize) -> Option<(f64, f64)> {
+        let m = self.master.filter(|m| *m != i)?;
+        let (master, deck) = (&self.decks[m], &self.decks[i]);
+        let (m_beat, m_len) = master.beat()?;
+        let (d_beat, d_len) = deck.beat()?;
+        let m_rate = master.track.as_ref()?.audio.sample_rate as f64;
+        let d_rate = deck.track.as_ref()?.audio.sample_rate as f64;
+        let m_bpm = 60.0 * m_rate / m_len * master.tempo;
+        let d_bpm = 60.0 * d_rate / d_len;
+        // Half or double time when that's closer (70 BPM against 140).
+        let (k, tempo) = [0.5, 1.0, 2.0]
+            .map(|k| (k, k * m_bpm / d_bpm))
+            .into_iter()
+            .min_by(|a, b| a.1.ln().abs().total_cmp(&b.1.ln().abs()))?;
+        Some((tempo.clamp(0.5, 2.0), wrap(d_beat - m_beat * k)))
+    }
+
+    /// Jump a deck onto the master's beat (when it starts or syncs while
+    /// the master plays).
+    fn snap_to_master(&mut self, i: usize) {
+        let Some(m) = self.master.filter(|m| *m != i) else {
+            return;
+        };
+        if !self.decks[m].playing {
+            return;
+        }
+        if let (Some((tempo, error)), Some((_, len))) = (self.sync_target(i), self.decks[i].beat())
+        {
+            let d = &mut self.decks[i];
+            d.tempo = tempo;
+            d.position = (d.position - wrap(error - d.sync_offset) * len).max(0.0);
+            d.stretch_read = None;
+        }
+    }
+
+    /// Synced decks: follow the master's tempo, and correct drift from its
+    /// beat by speeding up or slowing down slightly.
+    fn update_sync(&mut self) {
+        for i in 0..DECKS {
+            if !self.decks[i].sync {
+                self.decks[i].correction = 1.0;
+                continue;
+            }
+            let target = self.sync_target(i);
+            let master_playing = self.master.is_some_and(|m| self.decks[m].playing);
+            let d = &mut self.decks[i];
+            let Some((tempo, error)) = target else {
+                d.correction = 1.0;
+                continue;
+            };
+            d.tempo = tempo;
+            d.sync_error = error;
+            if master_playing && d.playing && d.nudge == 0.0 && d.scratch_target.is_none() {
+                // Close the gap within ~0.4 s, at most ±3 % faster/slower.
+                let off = wrap(error - d.sync_offset);
+                let beat_seconds = d.beat().map_or(0.5, |(_, len)| {
+                    len / d
+                        .track
+                        .as_ref()
+                        .map_or(44_100.0, |t| t.audio.sample_rate as f64)
+                }) / tempo;
+                d.correction = 1.0 - (off * beat_seconds / 0.4).clamp(-0.03, 0.03);
+            } else {
+                d.correction = 1.0;
+            }
+        }
+    }
+
+    /// Fill `out` (interleaved, `channels` per frame) with the mix.
+    fn render<T: Sample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize) {
+        self.apply_commands();
+        for block in out.chunks_mut(CHUNK * channels) {
+            let n = block.len() / channels;
+            self.update_sync();
+            let mix = &mut self.mix[..n * 2];
+            mix.fill(0.0);
+            for d in self.decks.iter_mut() {
+                if !d.render(n, self.output_rate) {
+                    continue;
+                }
+                let buf = &mut d.buf[..n * 2];
+                d.eq.process(buf);
+                for (m, s) in mix.iter_mut().zip(buf.iter()) {
+                    *m += s * d.volume;
+                }
+            }
+            for (frame, lr) in block.chunks_mut(channels).zip(mix.as_chunks::<2>().0) {
+                for (c, sample) in frame.iter_mut().enumerate() {
+                    *sample = T::from_sample(match c {
+                        0 => lr[0].clamp(-1.0, 1.0),
+                        1 => lr[1].clamp(-1.0, 1.0),
+                        _ => 0.0,
+                    });
+                }
+            }
+        }
+        for (d, s) in self.decks.iter().zip(self.shared.iter()) {
+            let ms = d
+                .track
+                .as_ref()
+                .map(|t| d.position / t.audio.sample_rate as f64 * 1000.0)
+                .unwrap_or(0.0);
+            Shared::store(&s.position_ms, ms);
+            Shared::store(&s.tempo, d.tempo);
+            Shared::store(&s.speed, d.speed());
+            Shared::store(&s.beat, d.beat().map_or(f64::NAN, |(b, _)| b));
+            s.playing.store(d.playing, Ordering::Relaxed);
+        }
+    }
+}
+
+fn open_stream(commands: Receiver<Command>, shared: Arc<[Shared; DECKS]>) -> Result<cpal::Stream> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or_else(|| Error::Unsupported("no audio output device found".into()))?;
+    let config = device
+        .default_output_config()
+        .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
+    let (trash, trash_rx) = mpsc::channel::<Box<LoadedTrack>>();
+    // Frees unloaded tracks (tens of MB) away from the audio thread.
+    std::thread::Builder::new()
+        .name("krate-audio-free".into())
+        .spawn(move || while trash_rx.recv().is_ok() {})?;
+    let mixer = Mixer::new(config.sample_rate() as f64, commands, shared, trash);
+    let stream = match config.sample_format() {
+        cpal::SampleFormat::F32 => build::<f32>(&device, config.into(), mixer),
+        cpal::SampleFormat::I16 => build::<i16>(&device, config.into(), mixer),
+        cpal::SampleFormat::I32 => build::<i32>(&device, config.into(), mixer),
+        cpal::SampleFormat::U16 => build::<u16>(&device, config.into(), mixer),
+        other => Err(Error::Unsupported(format!(
+            "audio output format {other} isn't supported"
+        ))),
+    }?;
+    stream
+        .play()
+        .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
+    Ok(stream)
+}
+
+fn build<T: SizedSample + FromSample<f32>>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    mut mixer: Mixer,
+) -> Result<cpal::Stream> {
+    let channels = config.channels as usize;
+    device
+        .build_output_stream(
+            config,
+            move |data: &mut [T], _: &cpal::OutputCallbackInfo| mixer.render(data, channels),
+            |e| eprintln!("audio output error: {e}"),
+            None,
+        )
+        .map_err(|e| Error::Unsupported(format!("audio output: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mixer() -> (Mixer, Sender<Command>) {
+        let (tx, rx) = mpsc::channel();
+        let (trash, _trash_rx) = mpsc::channel();
+        (
+            Mixer::new(44_100.0, rx, Arc::new(Default::default()), trash),
+            tx,
+        )
+    }
+
+    fn mixer_with(audio: TrackAudio) -> (Mixer, Sender<Command>) {
+        let (mut m, tx) = mixer();
+        tx.send(Command::Load(0, Box::new(prepare(Arc::new(audio), &[]))))
+            .unwrap();
+        m.apply_commands();
+        (m, tx)
+    }
+
+    fn ramp(frames: usize) -> TrackAudio {
+        TrackAudio {
+            sample_rate: 44_100,
+            samples: (0..frames)
+                .flat_map(|i| [(i % 1000) as i16, -((i % 1000) as i16)])
+                .collect(),
+            detail: Vec::new(),
+            bands: Default::default(),
+        }
+    }
+
+    /// `seconds` of a 220 Hz tone with a click on every beat at `bpm`.
+    fn clicks(seconds: usize, bpm: f64) -> TrackAudio {
+        let rate = 44_100;
+        let beat = (60.0 / bpm * rate as f64) as usize;
+        TrackAudio {
+            sample_rate: rate,
+            samples: (0..seconds * rate as usize)
+                .flat_map(|i| {
+                    let tone = (i as f32 * 220.0 * std::f32::consts::TAU / rate as f32).sin();
+                    let v = if i % beat < 200 {
+                        20_000
+                    } else {
+                        (tone * 4_000.0) as i16
+                    };
+                    [v, v]
+                })
+                .collect(),
+            detail: Vec::new(),
+            bands: Default::default(),
+        }
+    }
+
+    fn grid(bpm: f64) -> Vec<BeatMarker> {
+        vec![BeatMarker {
+            position_ms: 0.0,
+            bpm,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }]
+    }
+
+    fn position_ms(m: &Mixer, deck: usize) -> f64 {
+        Shared::load(&m.shared[deck].position_ms)
+    }
+
+    #[test]
+    fn plays_seeks_pauses_and_reports_position() {
+        let (mut m, tx) = mixer_with(ramp(44_100));
+        let mut out = vec![0.0f32; 2 * 441];
+        m.render(&mut out, 2);
+        assert!(out.iter().all(|s| *s == 0.0), "silent until play");
+
+        tx.send(Command::Play(0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((out[2] - 1.0 / 32768.0).abs() < 1e-7);
+        assert!((out[3] + 1.0 / 32768.0).abs() < 1e-7);
+        assert!((position_ms(&m, 0) - 10.0).abs() < 0.01); // 441 frames = 10 ms
+
+        tx.send(Command::Seek(0, 500.0)).unwrap();
+        tx.send(Command::Pause(0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((position_ms(&m, 0) - 500.0).abs() < 0.01);
+        assert!(!m.shared[0].playing.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn tempo_changes_speed_and_track_end_stops() {
+        let (mut m, tx) = mixer_with(ramp(1000));
+        tx.send(Command::Tempo(0, 2.0)).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        let mut out = vec![0.0f32; 2 * 100];
+        m.render(&mut out, 2);
+        assert!((m.decks[0].position - 200.0).abs() < 1e-9);
+        let mut long = vec![0.0f32; 2 * 1000];
+        m.render(&mut long, 2);
+        assert!(!m.decks[0].playing, "stops at the end");
+    }
+
+    #[test]
+    fn nudge_speeds_up_while_held() {
+        let (mut m, tx) = mixer_with(ramp(44_100));
+        tx.send(Command::Play(0)).unwrap();
+        tx.send(Command::Nudge(0, NUDGE)).unwrap();
+        let mut out = vec![0.0f32; 2 * 1000];
+        m.render(&mut out, 2);
+        assert!((m.decks[0].position - 1040.0).abs() < 1e-6);
+        tx.send(Command::Nudge(0, 0.0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((m.decks[0].position - 2040.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn keylock_keeps_time_and_makes_sound() {
+        let (mut m, tx) = mixer_with(clicks(4, 120.0));
+        tx.send(Command::Keylock(0, true)).unwrap();
+        tx.send(Command::Tempo(0, 1.1)).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        let mut out = vec![0.0f32; 2 * 44_100];
+        m.render(&mut out, 2);
+        // One second at +10 %: about 1.1 s of the track went by.
+        assert!(
+            (position_ms(&m, 0) - 1100.0).abs() < 15.0,
+            "{}",
+            position_ms(&m, 0)
+        );
+        let loud = out[2 * 22_050..]
+            .iter()
+            .map(|s| s.abs())
+            .fold(0.0, f32::max);
+        assert!(loud > 0.1, "{loud}");
+    }
+
+    #[test]
+    fn grid_expands_to_every_beat() {
+        let beats = beats_from_grid(
+            &[
+                BeatMarker {
+                    position_ms: 250.0,
+                    bpm: 120.0,
+                    beats_per_bar: 4,
+                    beat_number: 1,
+                },
+                BeatMarker {
+                    position_ms: 1250.0,
+                    bpm: 60.0,
+                    beats_per_bar: 4,
+                    beat_number: 3,
+                },
+            ],
+            3300.0,
+        );
+        assert_eq!(beats, vec![250.0, 750.0, 1250.0, 2250.0, 3250.0]);
+        assert_eq!(beat_at(&[0.0, 100.0, 200.0], 150.0), Some((1.5, 100.0)));
+    }
+
+    #[test]
+    fn sync_matches_tempo_and_beats_to_the_master() {
+        let (mut m, tx) = mixer();
+        let master = clicks(8, 120.0);
+        let other = clicks(8, 125.0);
+        let beats = |a: &TrackAudio, bpm| beats_from_grid(&grid(bpm), a.duration_ms());
+        let (b0, b1) = (beats(&master, 120.0), beats(&other, 125.0));
+        tx.send(Command::Load(0, Box::new(prepare(Arc::new(master), &b0))))
+            .unwrap();
+        tx.send(Command::Load(1, Box::new(prepare(Arc::new(other), &b1))))
+            .unwrap();
+        tx.send(Command::Master(Some(0))).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        let mut out = vec![0.0f32; 2 * 10_000];
+        m.render(&mut out, 2);
+        // Deck B starts a third of a beat off, synced.
+        tx.send(Command::Seek(1, 160.0)).unwrap();
+        tx.send(Command::Sync(1, true)).unwrap();
+        tx.send(Command::Play(1)).unwrap();
+        m.render(&mut out, 2);
+        assert!((m.decks[1].tempo - 120.0 / 125.0).abs() < 1e-6);
+        for _ in 0..10 {
+            m.render(&mut out, 2);
+        }
+        let (a, _) = m.decks[0].beat().unwrap();
+        let (b, _) = m.decks[1].beat().unwrap();
+        assert!(wrap(a - b).abs() < 0.01, "beats {a} vs {b}");
+
+        // Holding nudge moves it off the beat; sync keeps that offset.
+        tx.send(Command::Nudge(1, NUDGE)).unwrap();
+        for _ in 0..3 {
+            m.render(&mut out, 2); // 30 000 frames at +4 %: ~0.05 beats
+        }
+        tx.send(Command::Nudge(1, 0.0)).unwrap();
+        for _ in 0..10 {
+            m.render(&mut out, 2);
+        }
+        let (a, _) = m.decks[0].beat().unwrap();
+        let (b, _) = m.decks[1].beat().unwrap();
+        let offset = wrap(b - a);
+        assert!(offset > 0.03, "nudged ahead: {offset}");
+        assert!((offset - m.decks[1].sync_offset).abs() < 0.01);
+    }
+
+    #[test]
+    fn scratching_follows_the_hand_both_ways_then_resumes() {
+        let (mut m, tx) = mixer_with(ramp(44_100));
+        tx.send(Command::Seek(0, 500.0)).unwrap();
+        tx.send(Command::Play(0)).unwrap();
+        tx.send(Command::ScratchStart(0)).unwrap();
+        let mut out = vec![0.0f32; 2 * 4410];
+        m.render(&mut out, 2);
+        // Hand still: position stays put although the deck is "playing".
+        let pos = |m: &Mixer| m.decks[0].position / 44.1;
+        assert!((pos(&m) - 500.0).abs() < 1.0);
+        // Drag back 100 ms: it gets there (audibly, backwards).
+        tx.send(Command::ScratchMove(0, 400.0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((pos(&m) - 400.0).abs() < 1.0, "{}", pos(&m));
+        assert!(out.iter().any(|s| *s != 0.0));
+        // Let go: normal playback resumes from there.
+        tx.send(Command::ScratchEnd(0)).unwrap();
+        m.render(&mut out, 2);
+        assert!((pos(&m) - 500.0).abs() < 1.0, "{}", pos(&m));
+    }
+}

@@ -30,6 +30,8 @@ pub struct AppState {
     /// Set while a Tidy apply runs: 0 = keep going, 1 = stop, 2 = stop and
     /// undo. Atomics can be shared between threads without a lock.
     pub apply_stop: Arc<AtomicU8>,
+    /// The playback engine, started when the first track is loaded.
+    pub engine: Mutex<Option<krate_core::audio::engine::Engine>>,
 }
 
 const KEEP_GOING: u8 = 0;
@@ -593,6 +595,22 @@ pub struct Settings {
     pub update_mode: String,
     /// An update version the user chose to skip ("" = none).
     pub skipped_update: String,
+    /// Deck waveform colours: "blue", "triband" or "rgb".
+    pub waveform_style: String,
+    /// "simple", "single" or "double".
+    pub player_layout: String,
+    /// EQ shown as "knobs" or kill "buttons".
+    pub eq_controls: String,
+    /// Mixer whose EQ the decks model (`audio::eq::MODELS` id).
+    pub mixer_model: String,
+    /// Player at startup: "maximized", "minimized" or "remember".
+    pub player_start: String,
+    /// Minimize the player while Sync, Tidy, Backups or Settings is open.
+    pub player_minimize_elsewhere: bool,
+    /// Whether the player was minimized last (for "remember").
+    pub player_minimized: bool,
+    /// Album art in the track list and on decks.
+    pub show_artwork: bool,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -602,6 +620,18 @@ const WRITE_ENGINE_DB: &str = "write_engine_db";
 const UPDATE_MODE: &str = "update_mode";
 const UPDATE_MODES: &[&str] = &["auto", "notify", "off"];
 const SKIPPED_UPDATE: &str = "skipped_update";
+const WAVEFORM_STYLE: &str = "waveform_style";
+const WAVEFORM_STYLES: &[&str] = &["blue", "triband", "rgb"];
+const PLAYER_LAYOUT: &str = "player_layout";
+const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double"];
+const EQ_CONTROLS: &str = "eq_controls";
+const EQ_CONTROL_KINDS: &[&str] = &["knobs", "buttons"];
+const MIXER_MODEL: &str = "mixer_model";
+const PLAYER_START: &str = "player_start";
+const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
+const PLAYER_MINIMIZE_ELSEWHERE: &str = "player_minimize_elsewhere";
+const PLAYER_MINIMIZED: &str = "player_minimized";
+const SHOW_ARTWORK: &str = "show_artwork";
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -623,6 +653,27 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .filter(|m| UPDATE_MODES.contains(&m.as_str()))
         .unwrap_or_else(|| "notify".to_string());
     let skipped_update = lib.setting(SKIPPED_UPDATE)?.unwrap_or_default();
+    let waveform_style = lib
+        .setting(WAVEFORM_STYLE)?
+        .filter(|s| WAVEFORM_STYLES.contains(&s.as_str()))
+        .unwrap_or_else(|| "blue".to_string());
+    let player_layout = lib
+        .setting(PLAYER_LAYOUT)?
+        .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
+        .unwrap_or_else(|| "single".to_string());
+    let eq_controls = lib
+        .setting(EQ_CONTROLS)?
+        .filter(|s| EQ_CONTROL_KINDS.contains(&s.as_str()))
+        .unwrap_or_else(|| "knobs".to_string());
+    let mixer_model = saved_mixer_model(&lib)?.id.to_string();
+    let player_start = lib
+        .setting(PLAYER_START)?
+        .filter(|s| PLAYER_STARTS.contains(&s.as_str()))
+        .unwrap_or_else(|| "maximized".to_string());
+    let player_minimize_elsewhere = lib.setting(PLAYER_MINIMIZE_ELSEWHERE)?.as_deref() == Some("1");
+    let player_minimized = lib.setting(PLAYER_MINIMIZED)?.as_deref() == Some("1");
+    // On unless turned off.
+    let show_artwork = lib.setting(SHOW_ARTWORK)?.as_deref() != Some("0");
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -630,7 +681,25 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         write_engine_db,
         update_mode,
         skipped_update,
+        waveform_style,
+        player_layout,
+        eq_controls,
+        mixer_model,
+        player_start,
+        player_minimize_elsewhere,
+        player_minimized,
+        show_artwork,
     })
+}
+
+fn saved_mixer_model(lib: &Library) -> CmdResult<&'static krate_core::audio::eq::MixerModel> {
+    use krate_core::audio::eq;
+    let id = lib.setting(MIXER_MODEL)?;
+    Ok(id
+        .as_deref()
+        .and_then(eq::model)
+        .or_else(|| eq::model(eq::DEFAULT_MODEL))
+        .unwrap_or(&eq::MODELS[0]))
 }
 
 #[tauri::command]
@@ -638,6 +707,36 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     let value = match settings.file_backup_mode {
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
+    };
+    if !PLAYER_LAYOUTS.contains(&settings.player_layout.as_str()) {
+        return Err(CommandError(format!(
+            "unknown player layout {:?}",
+            settings.player_layout
+        )));
+    }
+    if !WAVEFORM_STYLES.contains(&settings.waveform_style.as_str()) {
+        return Err(CommandError(format!(
+            "unknown waveform style {:?}",
+            settings.waveform_style
+        )));
+    }
+    if !PLAYER_STARTS.contains(&settings.player_start.as_str()) {
+        return Err(CommandError(format!(
+            "unknown player start {:?}",
+            settings.player_start
+        )));
+    }
+    if !EQ_CONTROL_KINDS.contains(&settings.eq_controls.as_str()) {
+        return Err(CommandError(format!(
+            "unknown EQ controls {:?}",
+            settings.eq_controls
+        )));
+    }
+    let Some(model) = krate_core::audio::eq::model(&settings.mixer_model) else {
+        return Err(CommandError(format!(
+            "unknown mixer model {:?}",
+            settings.mixer_model
+        )));
     };
     if !UPDATE_MODES.contains(&settings.update_mode.as_str()) {
         return Err(CommandError(format!(
@@ -655,7 +754,26 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
     lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
     lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
-    Ok(lib.set_setting(THEME, &settings.theme)?)
+    lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;
+    lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
+    lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
+    lib.set_setting(MIXER_MODEL, model.id)?;
+    lib.set_setting(PLAYER_START, &settings.player_start)?;
+    lib.set_setting(
+        PLAYER_MINIMIZE_ELSEWHERE,
+        flag(settings.player_minimize_elsewhere),
+    )?;
+    lib.set_setting(PLAYER_MINIMIZED, flag(settings.player_minimized))?;
+    lib.set_setting(SHOW_ARTWORK, flag(settings.show_artwork))?;
+    lib.set_setting(THEME, &settings.theme)?;
+    drop(lib);
+    // A running engine switches EQ model right away.
+    if let Ok(guard) = state.engine.lock()
+        && let Some(engine) = guard.as_ref()
+    {
+        engine.set_mixer_model(model)?;
+    }
+    Ok(())
 }
 
 fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
@@ -921,4 +1039,233 @@ pub async fn usb_remove_junk(
         )?)
     })
     .await
+}
+
+// ---------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------
+
+/// A track loaded into a deck: its cues/grid on the decoded audio's
+/// timeline, length, and the detail waveform for drawing.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeckLoaded {
+    pub track: krate_core::library::PlaybackTrack,
+    pub duration_ms: f64,
+    /// Peak level per 1/150 s (0-255).
+    pub detail: Vec<u8>,
+    /// The same for bass, mids and highs (each scaled to its own peak).
+    pub bands: [Vec<u8>; 3],
+}
+
+fn with_engine<T>(
+    state: &AppState,
+    f: impl FnOnce(&krate_core::audio::engine::Engine) -> krate_core::Result<T>,
+) -> CmdResult<T> {
+    let mut guard = state
+        .engine
+        .lock()
+        .map_err(|_| CommandError("audio engine unavailable".into()))?;
+    if guard.is_none() {
+        let engine = krate_core::audio::engine::Engine::start()?;
+        engine.set_mixer_model(saved_mixer_model(&*locked(state)?)?)?;
+        *guard = Some(engine);
+    }
+    Ok(f(guard.as_ref().expect("just started"))?)
+}
+
+/// Decode a track and load it into `deck` (paused at the start).
+#[tauri::command]
+pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<DeckLoaded> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut track = locked(&state)?.playback_track(track_id)?;
+        let path = PathBuf::from(&track.location);
+        let audio = krate_core::audio::decode::decode(&path)?;
+        // Engine DJ counts MP3 positions without the encoder delay that the
+        // decoded audio (like Rekordbox) includes: shift onto our timeline.
+        if track.source_kind == krate_core::model::SourceKind::EngineDj
+            && let Ok(Some(start)) = krate_core::audio::mp3::inspect(&path)
+        {
+            let shift = krate_core::audio::mp3::rekordbox_to_engine_offset_samples(&start)
+                / audio.sample_rate as f64
+                * 1000.0;
+            for c in &mut track.cues {
+                c.position_ms += shift;
+            }
+            for l in &mut track.loops {
+                l.start_ms += shift;
+                l.end_ms += shift;
+            }
+            for b in &mut track.beatgrid {
+                b.position_ms += shift;
+            }
+        }
+        let duration_ms = audio.duration_ms();
+        let detail = audio.detail.clone();
+        let bands = audio.bands.clone();
+        let beats = krate_core::audio::engine::beats_from_grid(&track.beatgrid, duration_ms);
+        with_engine(&state, |e| e.load(deck, Arc::new(audio), &beats))?;
+        Ok(DeckLoaded {
+            track,
+            duration_ms,
+            detail,
+            bands,
+        })
+    })
+    .await
+}
+
+/// A track's embedded cover image as raw bytes (empty if none), for the
+/// player. Fetched separately so loading a track isn't slowed down.
+#[tauri::command]
+pub async fn track_artwork(app: AppHandle, track_id: i64) -> CmdResult<tauri::ipc::Response> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let location = locked(&state)?.playback_track(track_id)?.location;
+        let bytes = krate_core::audio::artwork::embedded(Path::new(&location)).unwrap_or_default();
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn deck_play(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.play(deck))
+}
+
+#[tauri::command]
+pub fn deck_pause(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.pause(deck))
+}
+
+#[tauri::command]
+pub fn deck_seek(state: State<'_, AppState>, deck: usize, position_ms: f64) -> CmdResult<()> {
+    with_engine(&state, |e| e.seek(deck, position_ms))
+}
+
+#[tauri::command]
+pub fn deck_set_volume(state: State<'_, AppState>, deck: usize, volume: f32) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_volume(deck, volume))
+}
+
+#[tauri::command]
+pub fn deck_set_tempo(state: State<'_, AppState>, deck: usize, tempo: f64) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_tempo(deck, tempo))
+}
+
+/// Hold a nudge: -1 slower, 1 faster, 0 let go.
+#[tauri::command]
+pub fn deck_nudge(state: State<'_, AppState>, deck: usize, direction: f64) -> CmdResult<()> {
+    with_engine(&state, |e| e.nudge(deck, direction))
+}
+
+#[tauri::command]
+pub fn deck_set_keylock(state: State<'_, AppState>, deck: usize, on: bool) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_keylock(deck, on))
+}
+
+#[tauri::command]
+pub fn deck_set_key_shift(
+    state: State<'_, AppState>,
+    deck: usize,
+    semitones: f64,
+) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_key_shift(deck, semitones))
+}
+
+#[tauri::command]
+pub fn deck_set_sync(state: State<'_, AppState>, deck: usize, on: bool) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_sync(deck, on))
+}
+
+#[tauri::command]
+pub fn deck_set_master(state: State<'_, AppState>, deck: Option<usize>) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_master(deck))
+}
+
+/// EQ knob `band` (from the top) at -1..1.
+#[tauri::command]
+pub fn deck_set_eq(
+    state: State<'_, AppState>,
+    deck: usize,
+    band: usize,
+    knob: f64,
+) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_eq(deck, band, knob))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MixerBand {
+    pub label: &'static str,
+    /// Turning fully left silences the band.
+    pub kill: bool,
+    pub cut_db: Option<f64>,
+    pub boost_db: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MixerModelInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub note: &'static str,
+    pub bands: Vec<MixerBand>,
+}
+
+/// The mixers whose EQ the decks can model.
+#[tauri::command]
+pub fn mixer_models() -> Vec<MixerModelInfo> {
+    krate_core::audio::eq::MODELS
+        .iter()
+        .map(|m| MixerModelInfo {
+            id: m.id,
+            name: m.name,
+            note: m.note,
+            bands: m
+                .bands
+                .iter()
+                .map(|b| MixerBand {
+                    label: b.label,
+                    kill: b.cut_db.is_none(),
+                    cut_db: b.cut_db,
+                    boost_db: b.boost_db,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn deck_scratch_start(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.scratch_start(deck))
+}
+
+#[tauri::command]
+pub fn deck_scratch_move(
+    state: State<'_, AppState>,
+    deck: usize,
+    position_ms: f64,
+) -> CmdResult<()> {
+    with_engine(&state, |e| e.scratch_move(deck, position_ms))
+}
+
+#[tauri::command]
+pub fn deck_scratch_end(state: State<'_, AppState>, deck: usize) -> CmdResult<()> {
+    with_engine(&state, |e| e.scratch_end(deck))
+}
+
+/// Every deck's position and play state (polled by the UI while playing).
+#[tauri::command]
+pub fn decks_state(
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<krate_core::audio::engine::DeckState>> {
+    let guard = state
+        .engine
+        .lock()
+        .map_err(|_| CommandError("audio engine unavailable".into()))?;
+    let Some(engine) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    (0..krate_core::audio::engine::DECKS)
+        .map(|d| Ok(engine.state(d)?))
+        .collect()
 }

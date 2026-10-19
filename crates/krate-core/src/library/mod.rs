@@ -50,6 +50,8 @@ pub struct TrackRow {
     pub bitrate_kbps: Option<u32>,
     pub date_added: Option<String>,
     pub cue_count: i64,
+    /// Tiny overview waveform (0-255 values), if the DJ app analysed it.
+    pub waveform: Option<Vec<u8>>,
 }
 
 /// A playlist or folder, flattened; the frontend rebuilds the tree from
@@ -222,9 +224,9 @@ impl Library {
                 "INSERT INTO tracks (source_id, source_track_id, title, artist, album, genre,
                     label, remixer, comment, location, file_kind, duration_ms, bpm, musical_key,
                     year, rating, play_count, bitrate_kbps, sample_rate_hz, file_size_bytes,
-                    date_added)
+                    date_added, waveform)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                    ?17, ?18, ?19, ?20, ?21)",
+                    ?17, ?18, ?19, ?20, ?21, ?22)",
             )?;
             let mut insert_cue = tx.prepare(
                 "INSERT INTO cues (track_id, slot, position_ms, name, color) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -262,6 +264,7 @@ impl Library {
                     // SQLite integers are signed 64-bit.
                     t.file_size_bytes.map(|s| s as i64),
                     t.date_added,
+                    (!t.waveform.is_empty()).then_some(&t.waveform),
                 ])?;
                 let track_id = tx.last_insert_rowid();
                 track_ids.push(track_id);
@@ -421,7 +424,7 @@ impl Library {
             "SELECT t.id, t.source_id, t.title, t.artist, t.album, t.genre, t.label, t.location,
                     t.file_kind, t.duration_ms, t.bpm, t.musical_key, t.year, t.rating,
                     t.bitrate_kbps, t.date_added,
-                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id)
+                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id), t.waveform
              {from} {where_sql}
              ORDER BY {} {dir} NULLS LAST, t.id
              LIMIT {} OFFSET {}",
@@ -449,6 +452,7 @@ impl Library {
                 bitrate_kbps: r.get(14)?,
                 date_added: r.get(15)?,
                 cue_count: r.get(16)?,
+                waveform: r.get(17)?,
             })
         })?;
         Ok(TrackPage {
@@ -532,6 +536,113 @@ fn insert_playlist(
         }
     }
     Ok(())
+}
+
+/// Everything the player needs about one track.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlaybackTrack {
+    pub id: i64,
+    pub title: String,
+    pub artist: String,
+    pub location: String,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    /// Which app's timeline the cue/grid positions are on.
+    pub source_kind: crate::model::SourceKind,
+    pub cues: Vec<crate::model::Cue>,
+    pub loops: Vec<crate::model::Loop>,
+    pub beatgrid: Vec<crate::model::BeatMarker>,
+}
+
+impl Library {
+    /// A track with its cues, loops and beatgrid, for playback.
+    pub fn playback_track(&self, id: i64) -> Result<PlaybackTrack> {
+        use crate::model::{BeatMarker, Cue, Loop, SourceKind};
+        let (title, artist, location, bpm, musical_key, kind): (
+            String,
+            String,
+            String,
+            Option<f64>,
+            Option<String>,
+            String,
+        ) = self.conn.query_row(
+            "SELECT t.title, t.artist, t.location, t.bpm, t.musical_key, s.kind
+             FROM tracks t JOIN sources s ON s.id = t.source_id WHERE t.id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )?;
+        let source_kind = SourceKind::parse(&kind)
+            .ok_or_else(|| Error::Unsupported(format!("unknown library kind {kind}")))?;
+        let color = |c: Option<i64>| {
+            c.map(|c| crate::model::Rgb {
+                r: (c >> 16) as u8,
+                g: (c >> 8) as u8,
+                b: c as u8,
+            })
+        };
+        let mut stmt = self.conn.prepare(
+            "SELECT slot, position_ms, name, color FROM cues WHERE track_id = ?1 ORDER BY position_ms",
+        )?;
+        let cues = stmt
+            .query_map([id], |r| {
+                Ok(Cue {
+                    slot: r.get(0)?,
+                    position_ms: r.get(1)?,
+                    name: r.get(2)?,
+                    color: color(r.get(3)?),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT slot, start_ms, end_ms, name, color FROM loops WHERE track_id = ?1 ORDER BY start_ms",
+        )?;
+        let loops = stmt
+            .query_map([id], |r| {
+                Ok(Loop {
+                    slot: r.get(0)?,
+                    start_ms: r.get(1)?,
+                    end_ms: r.get(2)?,
+                    name: r.get(3)?,
+                    color: color(r.get(4)?),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT position_ms, bpm, beats_per_bar, beat_number FROM beatgrid
+             WHERE track_id = ?1 ORDER BY position_ms",
+        )?;
+        let beatgrid = stmt
+            .query_map([id], |r| {
+                Ok(BeatMarker {
+                    position_ms: r.get(0)?,
+                    bpm: r.get(1)?,
+                    beats_per_bar: r.get(2)?,
+                    beat_number: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(PlaybackTrack {
+            id,
+            title,
+            artist,
+            location,
+            bpm,
+            musical_key,
+            source_kind,
+            cues,
+            loops,
+            beatgrid,
+        })
+    }
 }
 
 fn rgb_to_int(c: crate::model::Rgb) -> i64 {
@@ -697,5 +808,61 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM tracks", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn playback_track_returns_cues_loops_grid_and_waveform() {
+        use crate::model::{BeatMarker, Cue, Loop, Rgb, Track};
+        let mut lib = Library::open_in_memory().unwrap();
+        let track = Track {
+            title: "T".into(),
+            location: "/m/t.mp3".into(),
+            bpm: Some(124.0),
+            cues: vec![Cue {
+                slot: Some(0),
+                position_ms: 1000.0,
+                name: "Drop".into(),
+                color: Some(Rgb {
+                    r: 255,
+                    g: 0,
+                    b: 10,
+                }),
+            }],
+            loops: vec![Loop {
+                slot: None,
+                start_ms: 2000.0,
+                end_ms: 4000.0,
+                name: String::new(),
+                color: None,
+            }],
+            beatgrid: vec![BeatMarker {
+                position_ms: 50.0,
+                bpm: 124.0,
+                beats_per_bar: 4,
+                beat_number: 1,
+            }],
+            waveform: vec![1, 2, 3],
+            ..Track::default()
+        };
+        let parsed = ParsedLibrary {
+            tracks: vec![("1".into(), track.clone())],
+            playlists: vec![],
+        };
+        let s = lib
+            .import(SourceKind::EngineDj, "/lib", "lib", &parsed, None)
+            .unwrap();
+        let page = lib
+            .query_tracks(&TrackQuery {
+                source_id: Some(s.source.id),
+                ..TrackQuery::default()
+            })
+            .unwrap();
+        assert_eq!(page.rows[0].waveform.as_deref(), Some(&[1u8, 2, 3][..]));
+        let p = lib.playback_track(page.rows[0].id).unwrap();
+        assert_eq!(p.source_kind, SourceKind::EngineDj);
+        assert_eq!(p.cues, track.cues);
+        assert_eq!(p.loops, track.loops);
+        assert_eq!(p.beatgrid, track.beatgrid);
+        assert_eq!(p.bpm, Some(124.0));
     }
 }
