@@ -188,11 +188,14 @@ On a deck:
 
 Below that, the beatmatching tools:
 
-- **◀ ▶ (nudge):** hold to slow the deck down or speed it up by 4 %, to
-  push it into time with the other deck.
-- **Tempo:** the tempo fader, in percent; double-click it to go back to
-  0 %. **±8** next to it switches the range (±8, ±16, ±50 %). The BPM in
-  the deck's top row shows the tempo it plays at now.
+- **SLOW / FAST (pitch bend):** hold to slow the deck down or speed it up
+  by 4 %, to push it into time with the other deck.
+- **Tempo fader:** drag the fader cap (or anywhere along the fader; hold
+  Shift for fine steps), scroll, or use the arrow keys. It clicks into
+  place at 0 %, where the green light above the middle comes on;
+  double-click to go back to 0 %. The percentage shows underneath.
+  **±8%** next to it switches the range (±8, ±16, ±50 %). The BPM in the
+  deck's top row shows the tempo it plays at now.
 - **MT (Master Tempo):** keylock. With it on, changing the tempo keeps the
   key; with it off, the key rises and falls with the tempo like a record.
 - **Key:** the key the track sounds in now. **−** and **+** shift it by a
