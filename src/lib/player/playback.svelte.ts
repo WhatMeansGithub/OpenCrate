@@ -132,6 +132,8 @@ export const view = $state({
   minimized: false,
   /** Minimize while another screen than the library is open. */
   minimizeElsewhere: false,
+  /** Album art in the track list and on decks. */
+  showArtwork: true,
 });
 
 /** The EQ model the decks use (null until loaded). */
@@ -145,6 +147,7 @@ export async function initMixer() {
     const [s, models] = await Promise.all([getSettings(), mixerModels()]);
     view.models = models;
     view.eqControls = s.eq_controls;
+    view.showArtwork = s.show_artwork;
     view.mixerModel = s.mixer_model;
   } catch {
     // Defaults stay.

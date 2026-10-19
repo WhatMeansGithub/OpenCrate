@@ -609,6 +609,8 @@ pub struct Settings {
     pub player_minimize_elsewhere: bool,
     /// Whether the player was minimized last (for "remember").
     pub player_minimized: bool,
+    /// Album art in the track list and on decks.
+    pub show_artwork: bool,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -629,6 +631,7 @@ const PLAYER_START: &str = "player_start";
 const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
 const PLAYER_MINIMIZE_ELSEWHERE: &str = "player_minimize_elsewhere";
 const PLAYER_MINIMIZED: &str = "player_minimized";
+const SHOW_ARTWORK: &str = "show_artwork";
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
 #[tauri::command]
@@ -669,6 +672,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .unwrap_or_else(|| "maximized".to_string());
     let player_minimize_elsewhere = lib.setting(PLAYER_MINIMIZE_ELSEWHERE)?.as_deref() == Some("1");
     let player_minimized = lib.setting(PLAYER_MINIMIZED)?.as_deref() == Some("1");
+    // On unless turned off.
+    let show_artwork = lib.setting(SHOW_ARTWORK)?.as_deref() != Some("0");
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -683,6 +688,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         player_start,
         player_minimize_elsewhere,
         player_minimized,
+        show_artwork,
     })
 }
 
@@ -758,6 +764,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         flag(settings.player_minimize_elsewhere),
     )?;
     lib.set_setting(PLAYER_MINIMIZED, flag(settings.player_minimized))?;
+    lib.set_setting(SHOW_ARTWORK, flag(settings.show_artwork))?;
     lib.set_setting(THEME, &settings.theme)?;
     drop(lib);
     // A running engine switches EQ model right away.

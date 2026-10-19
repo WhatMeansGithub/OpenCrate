@@ -2,8 +2,7 @@
   // A deck's controls: track info, the whole-track overview (click to jump)
   // and transport: CUE, play, hot cues, volume.
   import { onDestroy, onMount } from "svelte";
-  import type { Rgb } from "$lib/api";
-  import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, soundingKey, togglePlay, view, waveData } from "./playback.svelte";
+  import { cueDown, cueUp, decks, livePosition, load, seek, setVolume, soundingKey, togglePlay, view, waveData } from "./playback.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
   import { formatKey } from "./keys";
@@ -21,8 +20,6 @@
   let { deck, loadButton = false, mixing = false }: Props = $props();
   const d = $derived(decks[deck]);
   const track = $derived(d.loaded?.track ?? null);
-  const hotCues = $derived(Array.from({ length: 8 }, (_, slot) => track?.cues.find((c) => c.slot === slot) ?? null));
-  const css = (c: Rgb | null) => (c ? `rgb(${c.r},${c.g},${c.b})` : "#3ddc84");
   const letter = (slot: number) => String.fromCharCode(65 + slot);
   const bpm = $derived(track?.bpm ? track.bpm * d.tempo : null);
   const key = $derived(soundingKey(deck));
@@ -80,7 +77,7 @@
 <div class="panel" use:deckDrop={deck}>
   <div class="info">
     <span class="letter">{letter(deck)}</span>
-    {#if track}<Cover url={d.artUrl} />{/if}
+    {#if track && view.showArtwork}<Cover url={d.artUrl} />{/if}
     <div class="title">
       {#if d.loading}
         <span class="muted">Loading…</span>
@@ -131,19 +128,6 @@
     <button class="play" class:on={d.playing} onclick={() => togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
       {d.playing ? "❚❚" : "▶"}
     </button>
-    <div class="pads" role="group" aria-label="Hot cues">
-      {#each hotCues as hc, slot (slot)}
-        <button
-          class="pad"
-          disabled={!hc}
-          style={hc ? `--pad: ${css(hc.color)}` : ""}
-          onclick={() => hc && hotCue(deck, hc.position_ms)}
-          title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)})` : `Hot cue ${letter(slot)}: not set`}
-        >
-          {letter(slot)}
-        </button>
-      {/each}
-    </div>
     <div class="eqslot"><DeckEq {deck} /></div>
     <label class="vol" title="Deck volume">
       <span class="muted">Volume</span>
@@ -220,8 +204,9 @@
   }
   .controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 6px;
     min-width: 0;
   }
   button {
@@ -254,24 +239,6 @@
   }
   .play.on {
     background: var(--ok-bg);
-  }
-  .pads {
-    display: flex;
-    gap: 3px;
-    margin-left: 6px;
-    min-width: 0;
-  }
-  .pad {
-    width: 28px;
-    height: 28px;
-    font-size: 11px;
-    font-weight: 700;
-    flex: none;
-  }
-  .pad:not(:disabled) {
-    background: var(--pad);
-    color: #000;
-    border-color: transparent;
   }
   .changed {
     color: var(--accent);

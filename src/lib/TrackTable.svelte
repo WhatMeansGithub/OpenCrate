@@ -46,7 +46,8 @@
     { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
     { key: "date_added", label: "Added", width: "92px", cell: (t) => t.date_added ?? "" },
   ];
-  const gridTemplate = columns.map((c) => c.width).join(" ");
+  // Album art gets its own narrow column (Settings → Appearance can hide it).
+  const gridTemplate = $derived((view.showArtwork ? "34px " : "") + columns.map((c) => c.width).join(" "));
 
   let sort: SortColumn = $state("title");
   let descending = $state(false);
@@ -132,6 +133,7 @@
 
   // Album art for the rows in view, once scrolling pauses.
   $effect(() => {
+    if (!view.showArtwork) return;
     const ids = visibleRows.flatMap((r) => (r.track ? [r.track.id] : []));
     const timer = setTimeout(() => wantThumbs(ids), 120);
     return () => clearTimeout(timer);
@@ -174,6 +176,7 @@
         #
       </button>
     {/if}
+    {#if view.showArtwork}<span class="cell art-head" aria-label="Album art"></span>{/if}
     {#each columns as col (col.key)}
       <button
         class="cell"
@@ -230,15 +233,19 @@
           {#if playlistId !== null}
             <span class="cell num">{index + 1}</span>
           {/if}
+          {#if track && view.showArtwork}
+            <span class="cell artcell">
+              <span class="art">
+                {#if thumbs.get(track.id)}<img src={thumbs.get(track.id)} alt="" draggable="false" />{/if}
+              </span>
+            </span>
+          {/if}
           {#if track}
             {#each columns as col (col.key)}
               {#if col.key === "title"}
                 <!-- The waveform sits faintly behind the title. -->
                 <span class="cell titled">
                   {#if track.waveform}<MiniWave values={track.waveform} />{/if}
-                  <span class="art">
-                    {#if thumbs.get(track.id)}<img src={thumbs.get(track.id)} alt="" draggable="false" />{/if}
-                  </span>
                   <span class="label">{col.cell(track)}</span>
                 </span>
               {:else}
@@ -305,14 +312,17 @@
   .titled .label {
     position: relative;
   }
-  /* Album art: a fixed slot so titles line up with or without a cover. */
+  /* Album art: an empty square for tracks without a cover. */
+  .artcell {
+    display: flex;
+    align-items: center;
+    padding: 0 0 0 10px;
+  }
   .art {
     position: relative;
-    display: inline-block;
+    display: block;
     width: 22px;
     height: 22px;
-    margin-right: 7px;
-    vertical-align: middle;
     border-radius: 3px;
     overflow: hidden;
     background: color-mix(in srgb, var(--border) 45%, transparent);

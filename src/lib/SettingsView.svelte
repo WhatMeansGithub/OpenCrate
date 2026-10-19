@@ -20,7 +20,7 @@
   type Page = "general" | "appearance" | "player" | "tidy" | "about";
   const categories: { id: Page; name: string; hint: string }[] = [
     { id: "general", name: "General", hint: "Updates" },
-    { id: "appearance", name: "Appearance", hint: "Theme, waveforms" },
+    { id: "appearance", name: "Appearance", hint: "Theme, waveforms, album art" },
     { id: "player", name: "Player & mixer", hint: "Start-up, EQ, mixer model" },
     { id: "tidy", name: "Tidy & backups", hint: "Where changes go, file backups" },
     { id: "about", name: "About", hint: "Version, licence" },
@@ -116,6 +116,12 @@
     if (view.models.length === 0) initMixer();
   });
 
+  function setShowArtwork(on: boolean) {
+    if (!settings) return;
+    view.showArtwork = on;
+    save({ ...settings, show_artwork: on });
+  }
+
   function setTheme(theme: Theme) {
     if (!settings) return;
     applyTheme(theme);
@@ -195,6 +201,16 @@
             <span><b>{title}</b><span class="desc">{desc}</span></span>
           </label>
         {/each}
+      </section>
+      <h3>Album art</h3>
+      <section>
+        <label class="option">
+          <input type="checkbox" checked={settings.show_artwork} onchange={(e) => setShowArtwork(e.currentTarget.checked)} />
+          <span>
+            <b>Show album art</b>
+            <span class="desc">A cover column in the track list and the cover next to each deck's title. Turn it off for a plainer list; Krate then doesn't read covers for the list at all.</span>
+          </span>
+        </label>
       </section>
     {:else if page === "player"}
       <h3>When Krate starts</h3>

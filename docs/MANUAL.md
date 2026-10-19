@@ -115,10 +115,11 @@ Tidy or restore), it re-reads any library that changed.
 - A faint **waveform** behind each title shows the track's shape at a
   glance (from Rekordbox's or Engine DJ's own analysis; tracks that haven't
   been analysed show none).
-- **Album art** sits in front of each title: the cover embedded in the
+- **Album art** has its own column at the left: the cover embedded in the
   audio file, read when the row comes into view (tracks without one show an
   empty square). Decks show the cover next to the track title; hover over
-  it to see it bigger.
+  it to see it bigger. Settings → Appearance → **Show album art** turns
+  covers off everywhere.
 
 ### Playing tracks
 
@@ -166,7 +167,6 @@ On a deck:
   first memory cue; if it has none, where the sound starts (snapped to the
   nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
-- **A–H:** hot cues: jump there and play.
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -387,6 +387,8 @@ Settings are grouped in a sidebar:
 - **Appearance → Deck waveforms:** **Blue** (one colour), **Tri-band**
   (bass, mids and highs layered in blue, orange and white) or **RGB**
   (red = bass, green = mids, blue = highs).
+- **Appearance → Album art:** show or hide covers in the track list and on
+  the decks.
 - **Player & mixer:**
   - **When Krate starts:** **Start maximized**, **Start minimized** or
     **Remember the last state** (open or minimized, as you left it). Also
@@ -432,8 +434,8 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- More mixing tools: crossfader, loops, quantize, editing beatgrids (in
-  progress)
+- More mixing tools: hot cue buttons, crossfader, loops, quantize, editing
+  beatgrids (in progress)
 - Filter and effects; keyboard shortcuts; DJ controller support; a
   headphone (cue) output
 - Editing playlists inside Krate

@@ -66,7 +66,7 @@
       {d.playing ? "❚❚" : "▶"}
     </button>
     <span class="letter">{String.fromCharCode(65 + deck)}</span>
-    <Cover url={d.artUrl} />
+    {#if view.showArtwork}<Cover url={d.artUrl} />{/if}
     <span class="title" title="{d.loaded.track.title} – {d.loaded.track.artist}">
       <b>{d.loaded.track.title}</b> <span class="muted">{d.loaded.track.artist}</span>
     </span>

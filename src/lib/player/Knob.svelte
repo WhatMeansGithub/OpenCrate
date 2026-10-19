@@ -29,7 +29,11 @@
   let drag: { y: number; start: number } | null = null;
   function down(e: PointerEvent) {
     if (disabled) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    // Don't start a text selection while dragging; keep keyboard focus.
+    e.preventDefault();
+    const el = e.currentTarget as SVGSVGElement;
+    el.focus();
+    el.setPointerCapture(e.pointerId);
     drag = { y: e.clientY, start: value };
   }
   function move(e: PointerEvent) {

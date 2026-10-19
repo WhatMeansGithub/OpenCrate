@@ -353,6 +353,8 @@ export interface Settings {
   player_minimize_elsewhere: boolean;
   /** Whether the player was minimized last (for "remember"). */
   player_minimized: boolean;
+  /** Album art in the track list and on decks. */
+  show_artwork: boolean;
 }
 
 export type WaveformStyle = "blue" | "triband" | "rgb";

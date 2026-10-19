@@ -139,8 +139,9 @@
 <style>
   .mix {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 6px;
     min-width: 0;
     font-size: 12px;
   }
