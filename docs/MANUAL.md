@@ -333,6 +333,11 @@ go to** shows where fixes are written:
 - **Engine DJ** – if ticked, Engine DJ's library is kept in step (backed
   up first; Engine DJ must be closed).
 
+If you change a track in Rekordbox or Engine DJ after Tidy showed its
+preview, Krate notices when you apply: those changes are left out (and
+listed), so Tidy never overwrites an edit you made in the meantime. Scan
+again to see the current values.
+
 Tidy works on libraries on this computer. It doesn't change Rekordbox XML
 exports (they can be out of date) or USB sticks (those are exported
 copies: fix the library on your computer, then export again). USB sticks

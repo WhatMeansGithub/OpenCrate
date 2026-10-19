@@ -203,6 +203,18 @@ pub async fn cleanup_apply(
                 f.location
             )));
         }
+        // The library may have changed since the preview (e.g. edited in
+        // Rekordbox meanwhile): re-read it (free when unchanged) and leave
+        // out changes whose previewed value it no longer shows.
+        let (now, _) = load_for_tidy(&app, &source)?;
+        let (fixes, stale) = krate_core::cleanup::apply::still_current(fixes, &now);
+        if fixes.is_empty() && !stale.is_empty() {
+            return Err(CommandError(format!(
+                "Nothing was written: {} changed in {} since the preview. Scan again to see the current values.",
+                if stale.len() == 1 { "this track was".to_string() } else { format!("these {} values were", stale.len()) },
+                source_name(&source)
+            )));
+        }
         let engine_dir = if write_engine {
             engine_for(&source)
         } else {
@@ -253,7 +265,7 @@ pub async fn cleanup_apply(
             }),
         };
         let mut last = std::time::Instant::now();
-        let set = krate_core::cleanup::apply::apply(
+        let mut set = krate_core::cleanup::apply::apply(
             &fixes,
             &label,
             mode,
@@ -267,6 +279,9 @@ pub async fn cleanup_apply(
             },
             || stop.load(Ordering::SeqCst) != KEEP_GOING,
         )?;
+        if !stale.is_empty() {
+            set.note_stale(stale)?;
+        }
         if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
             krate_core::cleanup::apply::undo(&set, targets())?;
             // Re-read it, now marked as undone.
@@ -311,5 +326,13 @@ pub(crate) fn rekordbox_for(source: &SourceSpec) -> Option<PathBuf> {
     match source {
         SourceSpec::RekordboxDb { path: Some(p) } => Some(PathBuf::from(p)),
         _ => krate_core::parsers::rekordbox_db::detect().map(|l| l.db_path),
+    }
+}
+
+/// The app a Tidy source belongs to, for messages.
+fn source_name(source: &SourceSpec) -> &'static str {
+    match source {
+        SourceSpec::RekordboxDb { .. } | SourceSpec::RekordboxXml { .. } => "Rekordbox",
+        SourceSpec::EngineDj { .. } => "Engine DJ",
     }
 }

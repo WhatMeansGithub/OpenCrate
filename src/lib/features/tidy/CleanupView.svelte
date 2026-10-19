@@ -234,7 +234,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     </div>
   {/if}
   {#if result}
-    <div class="status" class:warnbg={failed.length > 0 || result.engine?.error}>
+    <div class="status" class:warnbg={failed.length > 0 || result.engine?.error || result.stale?.length}>
       <div>
         {#if result.undone_at}
           <strong>Stopped and undone.</strong> The {appliedEntries(result).length} file{appliedEntries(result).length === 1 ? "" : "s"} changed before you stopped {appliedEntries(result).length === 1 ? "was" : "were"} restored{result.engine?.tracks_updated ? ", and Engine DJ has its old values back" : ""}.
@@ -256,6 +256,16 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
           {/if}
         {:else if app === "rekordbox_db" && !result.undone_at}
           In Rekordbox, select these tracks and choose <em>Reload Tag</em> to see the changes there.
+        {/if}
+        {#if result.stale?.length}
+          <details open>
+            <summary>
+              {result.stale.length} change{result.stale.length === 1 ? " was" : "s were"} left out: changed in {appName} since the preview
+            </summary>
+            <ul>
+              {#each result.stale as s}<li><b>{s.display}</b> — {s.field}: now “{visible(s.now)}” (preview showed “{visible(s.previewed)}”)</li>{/each}
+            </ul>
+          </details>
         {/if}
         {#if failed.length}
           <details>

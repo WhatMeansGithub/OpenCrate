@@ -243,6 +243,15 @@ export interface ChangeSet {
   undone_at: number | null;
   /** The user stopped the run before every file was done. */
   stopped: boolean;
+  /** Changes left out because the library changed since the preview. */
+  stale?: StaleChange[];
+}
+
+export interface StaleChange {
+  display: string;
+  field: Field;
+  previewed: string;
+  now: string;
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");

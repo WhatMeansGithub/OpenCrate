@@ -17,6 +17,8 @@
   there. Saving to Rekordbox comes next.
 
 ### Fixes
+- Tidy no longer overwrites edits made in Rekordbox or Engine DJ after its
+  preview: such changes are left out and listed.
 - On macOS Tahoe, the player's waveforms could fail to show, with the track
   overview filling the whole player. Fixed.
 - The waveform colours chosen in Settings (Tri-band, RGB) now apply from

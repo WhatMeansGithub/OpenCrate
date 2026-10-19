@@ -72,6 +72,60 @@ pub struct ChangeSet {
     /// The user stopped the run before every file was done.
     #[serde(default)]
     pub stopped: bool,
+    /// Changes left out because the library changed since the preview.
+    #[serde(default)]
+    pub stale: Vec<StaleChange>,
+}
+
+/// A previewed change that wasn't written: the library shows a different
+/// value now than when the preview was made (e.g. edited in Rekordbox
+/// meanwhile), so writing it could overwrite that newer edit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StaleChange {
+    pub display: String,
+    pub field: Field,
+    /// The value the preview was made from.
+    pub previewed: String,
+    /// What the library shows now.
+    pub now: String,
+}
+
+/// Keep only the changes whose `before` value the library still shows.
+/// `library` is the library as Tidy sees it now (re-read if it changed
+/// since the preview). Tracks the library no longer has are kept: their
+/// files can still be fixed, and the DJ app writers skip them.
+pub fn still_current(
+    fixes: Vec<TrackFix>,
+    library: &ParsedLibrary,
+) -> (Vec<TrackFix>, Vec<StaleChange>) {
+    let by_location: HashMap<&str, &crate::model::Track> = library
+        .tracks
+        .iter()
+        .map(|(_, t)| (t.location.as_str(), t))
+        .collect();
+    let mut stale = Vec::new();
+    let fixes = fixes
+        .into_iter()
+        .filter_map(|mut fix| {
+            if let Some(track) = by_location.get(fix.location.as_str()) {
+                fix.changes.retain(|c| {
+                    let now = c.field.get(track);
+                    let current = now == c.before;
+                    if !current {
+                        stale.push(StaleChange {
+                            display: fix.display.clone(),
+                            field: c.field,
+                            previewed: c.before.clone(),
+                            now: now.to_string(),
+                        });
+                    }
+                    current
+                });
+            }
+            (!fix.changes.is_empty()).then_some(fix)
+        })
+        .collect();
+    (fixes, stale)
 }
 
 impl ChangeSet {
@@ -80,6 +134,11 @@ impl ChangeSet {
             &self.dir.join("changes.json"),
             &serde_json::to_vec_pretty(self)?,
         )
+    }
+    /// Record the changes left out as stale (see [`still_current`]).
+    pub fn note_stale(&mut self, stale: Vec<StaleChange>) -> Result<()> {
+        self.stale = stale;
+        self.save()
     }
     pub fn applied_count(&self) -> usize {
         self.entries.iter().filter(|e| e.applied()).count()
@@ -140,6 +199,7 @@ pub fn apply(
         rekordbox: None,
         undone_at: None,
         stopped: false,
+        stale: Vec::new(),
     };
 
     for (i, fix) in fixes.iter().enumerate() {
@@ -511,4 +571,55 @@ pub fn push_pending_to_rekordbox(
         }
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Track;
+
+    fn change(field: Field, before: &str, after: &str) -> FieldChange {
+        FieldChange {
+            field,
+            before: before.into(),
+            after: after.into(),
+            by: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn changes_edited_since_the_preview_are_left_out() {
+        let track = Track {
+            location: "/m/a.mp3".into(),
+            title: "Renamed in Rekordbox".into(),
+            artist: "DJ X".into(),
+            ..Track::default()
+        };
+        let library = ParsedLibrary {
+            tracks: vec![("1".into(), track)],
+            playlists: Vec::new(),
+        };
+        let fixes = vec![
+            TrackFix {
+                location: "/m/a.mp3".into(),
+                display: "DJ X - old title".into(),
+                changes: vec![
+                    change(Field::Title, "OLD TITLE", "Old Title"),
+                    change(Field::Artist, "DJ X", "DJ X."),
+                ],
+            },
+            TrackFix {
+                location: "/m/gone.mp3".into(),
+                display: "gone".into(),
+                changes: vec![change(Field::Title, "a", "A")],
+            },
+        ];
+        let (kept, stale) = still_current(fixes, &library);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].changes.len(), 1);
+        assert_eq!(kept[0].changes[0].field, Field::Artist);
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].now, "Renamed in Rekordbox");
+        assert_eq!(stale[0].previewed, "OLD TITLE");
+    }
 }
