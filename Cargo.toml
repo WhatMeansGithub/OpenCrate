@@ -5,7 +5,7 @@ members = ["src-tauri", "crates/krate-core"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.1"
+version = "0.1.2"
 
 # Optimise dependencies even in dev builds: checksumming and tag/zlib work
 # in unoptimised dependencies is ~17x slower (a 100 MB file took 12 s to back
