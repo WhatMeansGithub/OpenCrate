@@ -194,6 +194,14 @@ cargo fmt --all            # Rust formatting
   sees must update it in the same branch. Describe only what's actually
   implemented; planned features go under "Not in Krate yet".
 
+**Changelog**
+- `CHANGELOG.md` is the user-facing "What's new", one `## x.y.z` section
+  per version (newest first), written for DJs. Add every user-visible
+  change to the next version's section in the same branch. The release
+  workflow copies the tagged version's section into the release notes and
+  `latest.json` (the update banner's "What's new"); the app bundles the file
+  for the after-update notice and Settings → About.
+
 **Releases**
 - `.github/workflows/release.yml`: a `v*` tag builds macOS (.dmg, Apple
   Silicon + Intel) and Windows (NSIS .exe) installers into a draft release
@@ -201,7 +209,8 @@ cargo fmt --all            # Rust formatting
   it copies `docs/MANUAL.md` to that repo's README and publishes. "Run
   workflow" makes test builds (artifacts only).
 - To release: bump the version in `src-tauri/tauri.conf.json`, `Cargo.toml`
-  (workspace) and `package.json` (numeric, e.g. `0.2.0`), merge to `main`,
+  (workspace) and `package.json` (numeric, e.g. `0.2.0`), make sure
+  `CHANGELOG.md` has a `## 0.2.0` section, merge to `main`,
   then tag `v0.2.0` or `v0.2.0-alpha`. The workflow refuses a tag that
   doesn't match the version.
 - Self-updates: `tauri-plugin-updater` reads `latest.json` from the

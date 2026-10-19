@@ -2,6 +2,9 @@
   // Banner offering a Krate update (see updates.svelte.ts).
   import { activity } from "$lib/status.svelte";
   import { download, installAndRestart, skipThisVersion, updates } from "$lib/updates.svelte";
+  import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
+
+  let showNotes = $state(false);
 </script>
 
 {#if !updates.dismissed && ["available", "downloading", "ready", "installing"].includes(updates.state)}
@@ -19,10 +22,7 @@
         <strong>Installing Krate {updates.version}…</strong>
       {/if}
       {#if updates.notes}
-        <details>
-          <summary>What's new</summary>
-          <pre>{updates.notes}</pre>
-        </details>
+        <button class="link notes" onclick={() => (showNotes = true)}>What's new?</button>
       {/if}
     </div>
     <div class="actions">
@@ -36,6 +36,9 @@
       {/if}
     </div>
   </div>
+{/if}
+{#if showNotes}
+  <WhatsNew version={updates.version} notes={updates.notes} onclose={() => (showNotes = false)} />
 {/if}
 
 <style>
@@ -56,13 +59,6 @@
     gap: 12px;
     flex: none;
   }
-  pre {
-    white-space: pre-wrap;
-    font: inherit;
-    margin: 4px 0 0;
-    max-height: 160px;
-    overflow-y: auto;
-  }
   .primary {
     background: var(--accent);
     color: var(--accent-text);
@@ -74,6 +70,9 @@
   }
   .primary:disabled {
     opacity: 0.5;
+  }
+  .notes {
+    margin-left: 8px;
   }
   .link {
     background: none;

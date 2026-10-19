@@ -27,6 +27,7 @@
   import StatusBar from "$lib/StatusBar.svelte";
   import Player from "$lib/player/Player.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
+  import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import { startUpdates } from "$lib/updates.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
@@ -337,6 +338,7 @@
   <Player page={view} />
   <StatusBar />
 </div>
+<AfterUpdate />
 {/if}
 
 {#snippet otherImports(label: string)}

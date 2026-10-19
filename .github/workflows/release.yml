@@ -53,7 +53,14 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          cat > notes.md <<'NOTES'
+          # This version's section of CHANGELOG.md, then the download help.
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
+          if [ ! -s changes.md ]; then
+            echo "::warning::CHANGELOG.md has no section for $version"
+          fi
+          { cat changes.md; echo; echo '---'; echo; } > notes.md
+          cat >> notes.md <<'NOTES'
           **Download:** `Krate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer), `Krate_…_x64.dmg` for Intel Macs, `Krate_…_x64-setup.exe` for Windows.
 
           These builds aren't signed yet, so the first launch needs one extra step:
@@ -185,7 +192,11 @@ jobs:
             url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$name"
             platforms=$(jq --arg p "$platform" --arg u "$url" --arg s "$sig" '. + {($p): {url: $u, signature: $s}}' <<<"$platforms")
           done
-          jq -n --arg v "$version" --arg n "Release notes: https://github.com/$RELEASES_REPO/releases/tag/$TAG" \
+          # The banner's "What's new": this version's CHANGELOG.md section.
+          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' krate/CHANGELOG.md > changes.md
+          [ -s changes.md ] || echo "See the release notes." > changes.md
+          printf '\nFull release notes: https://github.com/%s/releases/tag/%s\n' "$RELEASES_REPO" "$TAG" >> changes.md
+          jq -n --arg v "$version" --rawfile n changes.md \
             --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
             '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json
           cat latest.json
