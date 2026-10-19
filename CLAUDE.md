@@ -28,6 +28,8 @@ USB drives as sync targets, (later) Rekordbox USB export via `rbox`, and
 other gear (e.g. a Denon player's direct Rekordbox USB import dies silently at
 one track on an HFS+ stick) - bad characters, Unicode normalisation, path
 lengths, missing/corrupt files, oversized artwork, unsupported formats.
+Also agreed: editing track info in Krate (star ratings first), written to
+Rekordbox, Engine DJ and the file tags with the same safety as Tidy.
 
 ## Cleanup design (agreed)
 

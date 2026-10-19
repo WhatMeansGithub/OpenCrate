@@ -1,5 +1,12 @@
 # What's new in Krate
 
+## 0.1.7
+
+### Player
+- The frame rate meter sits next to the 1 deck / 2 decks buttons and counts
+  both decks (it used to show only on deck A, so a playing deck B wasn't
+  measured).
+
 ## 0.1.6
 
 ### Player
