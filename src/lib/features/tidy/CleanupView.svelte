@@ -6,12 +6,15 @@
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, getSettings, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
-import { appliedEntries } from "$lib/features/backups/api";
+import { appliedEntries } from "$lib/api";
 import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
   import UsbCheck from "./UsbCheck.svelte";
+  import { isOn } from "$lib/features/state.svelte";
+  // Check USB stick is its own feature (Settings → Features).
+  const usbOn = $derived(isOn("usb"));
   import ValueCleanup from "./ValueCleanup.svelte";
 
   interface Props {
@@ -196,7 +199,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
-      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
+      {#if usbOn}<button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>{/if}
     </nav>
     {#if tab !== "usb" && settings}
       <div class="targets">
@@ -319,14 +322,14 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   {/if}
 
   <div class="body" class:split={tab === "health" && source !== null}>
-    {#if tab === "usb"}
+    {#if tab === "usb" && usbOn}
       <UsbCheck />
     {:else if onExternalDrive}
       <div class="banner warn">
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
         directly would make the stick disagree with its own export database, and the next export would overwrite the
-        fixes anyway. Tidy the library on this computer, then re-export or sync the stick. To check the stick itself, use
-        <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.
+        fixes anyway. Tidy the library on this computer, then re-export or sync the stick.{#if usbOn}
+          To check the stick itself, use <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.{/if}
       </div>
     {:else if !source}
       <p class="muted">Choose a library above.</p>

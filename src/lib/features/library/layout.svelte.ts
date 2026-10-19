@@ -1,7 +1,7 @@
 // The library screen's layout: sidebar width (or collapsed) and the track
 // list's column order and widths. Saved in Krate's settings.
 import { getSettings } from "$lib/api";
-import { saveSettings } from "$lib/features/player/playback.svelte";
+import { saveSettings } from "$lib/settings";
 
 export const SIDEBAR_DEFAULT = 260;
 export const SIDEBAR_MIN = 170;

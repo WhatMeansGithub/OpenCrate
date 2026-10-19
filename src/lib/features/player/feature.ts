@@ -1,0 +1,33 @@
+// The player feature: decks along the bottom of the window, its settings
+// pages, and "Load to Deck" actions in the track list.
+import type { FeatureUI } from "$lib/features/types";
+import { addTrackActions, setPrimaryTrackAction } from "$lib/features/library/actions";
+import Player from "./Player.svelte";
+import PlayerSettings from "./PlayerSettings.svelte";
+import AudioSettings from "./AudioSettings.svelte";
+import { decks, initMixer, loadAuto, loadInto, view } from "./playback.svelte";
+
+const deckAction = (deck: number) => {
+  const name = String.fromCharCode(65 + deck);
+  return {
+    label: () => (decks[deck].playing ? `Load to Deck ${name} (playing)` : `Load to Deck ${name}`),
+    hint: () => (deck === 1 && view.layout !== "double" ? "Switches the player to two decks" : undefined),
+    run: (trackId: number) => void loadInto(deck, trackId),
+  };
+};
+
+const player: FeatureUI = {
+  id: "player",
+  panel: Player,
+  settingsPages: [
+    { id: "player", name: "Player & mixer", hint: "Start-up, waveforms, EQ, mixer model", order: 30, component: PlayerSettings },
+    { id: "audio", name: "Audio", hint: "Output device", order: 40, component: AudioSettings },
+  ],
+  init() {
+    addTrackActions(deckAction(0), deckAction(1));
+    setPrimaryTrackAction((id) => void loadAuto(id));
+    void initMixer();
+  },
+};
+
+export default player;

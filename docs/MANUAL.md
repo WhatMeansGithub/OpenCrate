@@ -421,15 +421,15 @@ Settings are grouped in a sidebar:
     again** brings it back.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
-- **Appearance → Deck waveforms:** **Blue** (one colour), **Tri-band**
-  (bass, mids and highs layered in blue, orange and white) or **RGB**
-  (red = bass, green = mids, blue = highs).
 - **Appearance → Track list size:** a slider from smaller (more tracks on
   screen) to larger, with a preview; the list follows as you drag.
   **Reset** goes back to the standard size.
 - **Appearance → Album art:** show or hide covers in the track list and on
   the decks.
 - **Player & mixer:**
+  - **Deck waveforms:** **Blue** (one colour), **Tri-band** (bass, mids
+    and highs layered in blue, orange and white) or **RGB** (red = bass,
+    green = mids, blue = highs).
   - **When Krate starts:** **Start maximized**, **Start minimized** or
     **Remember the last state** (open or minimized, as you left it). Also
     **Minimize on other screens** (on unless you turn it off): collapses the
@@ -457,6 +457,12 @@ Settings are grouped in a sidebar:
     (recommended: small backups, and undo still restores the exact original
     file) or **The entire file** (a full copy of every file before it's
     changed).
+- **Features:** switch off the parts of Krate you don't use: the
+  **Player**, **Sync**, **Tidy** and **Check USB stick**. A switched-off
+  part disappears and does no work in the background; your libraries and
+  settings are kept, so switching it back on brings everything back. The
+  Library and Backups are always on. (A few small parts, like the track
+  list's "Load to Deck" menu, fully go after restarting Krate.)
 - **About:** Krate's version and licence.
 
 ---

@@ -3,6 +3,7 @@
   // overview (click to jump). Only shown while a track is loaded.
   import { onDestroy, onMount } from "svelte";
   import { decks, livePosition, seek, togglePlay, view, waveData } from "./playback.svelte";
+  import { ui } from "$lib/ui.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
   import Cover from "./Cover.svelte";
@@ -70,7 +71,7 @@
       {d.playing ? "❚❚" : "▶"}
     </button>
     <span class="letter">{String.fromCharCode(65 + deck)}</span>
-    {#if view.showArtwork}<Cover url={d.artUrl} />{/if}
+    {#if ui.showArtwork}<Cover url={d.artUrl} />{/if}
     <span class="title" title="{d.loaded.track.title} – {d.loaded.track.artist}">
       <b>{d.loaded.track.title}</b> <span class="muted">{d.loaded.track.artist}</span>
     </span>

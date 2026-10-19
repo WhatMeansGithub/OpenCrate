@@ -269,3 +269,6 @@ export const openDownloads = () => invoke<void>("open_downloads");
 
 /** Open a version's release page on GitHub in the browser. */
 export const openRelease = (version: string) => invoke<void>("open_release", { version });
+
+/** Changes in a change set that were actually written. */
+export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);

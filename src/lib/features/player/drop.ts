@@ -1,7 +1,8 @@
 // Svelte action: make an element a drop target for tracks dragged from
 // the track list into `deck`. While a track hovers over it, the element
 // gets the class "drop-hover".
-import { TRACK_MIME, loadInto } from "./playback.svelte";
+import { loadInto } from "./playback.svelte";
+import { TRACK_MIME } from "$lib/features/library/actions";
 
 export function deckDrop(node: HTMLElement, deck: number) {
   let current = deck;

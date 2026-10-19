@@ -4,7 +4,8 @@
   // 50k-track library costs the same as a 50-track one.
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
-  import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/features/player/playback.svelte";
+  import { TRACK_MIME, runPrimaryTrackAction, trackMenu } from "./actions";
+  import { ui } from "$lib/ui.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, layout, saveLayout } from "$lib/features/library/layout.svelte";
@@ -20,7 +21,7 @@
   let { sourceId, playlistId, search, revision }: Props = $props();
 
   // Row height comes from Settings → Appearance → Track list size.
-  const ROW_HEIGHT = $derived(view.rowHeight);
+  const ROW_HEIGHT = $derived(ui.rowHeight);
   const PAGE_SIZE = 200;
   const OVERSCAN = 10;
 
@@ -60,7 +61,7 @@
     return [...out, ...byKey.values()];
   });
   const gridTemplate = $derived(
-    (view.showArtwork ? "34px " : "") +
+    (ui.showArtwork ? "34px " : "") +
       ordered.map((c) => (layout.columnWidths[c.key] ? `${layout.columnWidths[c.key]}px` : c.width)).join(" "),
   );
 
@@ -205,7 +206,7 @@
 
   // Album art for the rows in view, once scrolling pauses.
   $effect(() => {
-    if (!view.showArtwork) return;
+    if (!ui.showArtwork) return;
     const ids = visibleRows.flatMap((r) => (r.track ? [r.track.id] : []));
     const timer = setTimeout(() => wantThumbs(ids), 120);
     return () => clearTimeout(timer);
@@ -228,16 +229,10 @@
 
   // Right-click menu on a track.
   let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
+  // Items come from other features (e.g. the player's "Load to Deck").
   function openMenu(x: number, y: number, trackId: number) {
-    const deckItem = (deck: number): MenuItem => {
-      const name = String.fromCharCode(65 + deck);
-      return {
-        label: decks[deck].playing ? `Load to Deck ${name} (playing)` : `Load to Deck ${name}`,
-        action: () => loadInto(deck, trackId),
-        hint: deck === 1 && view.layout !== "double" ? "Switches the player to two decks" : undefined,
-      };
-    };
-    menu = { x, y, items: [deckItem(0), deckItem(1)] };
+    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId) }));
+    if (items.length > 0) menu = { x, y, items };
   }
 </script>
 
@@ -257,7 +252,7 @@
         #
       </button>
     {/if}
-    {#if view.showArtwork}<span class="cell art-head" aria-label="Album art"></span>{/if}
+    {#if ui.showArtwork}<span class="cell art-head" aria-label="Album art"></span>{/if}
     {#each ordered as col (col.key)}
       <button
         class="cell"
@@ -319,8 +314,8 @@
           role="row"
           tabindex="-1"
           aria-selected={track !== undefined && track.id === selectedId}
-          onclick={() => track && ((selectedId = track.id), (view.selectedTrackId = track.id))}
-          ondblclick={() => track && loadAuto(track.id)}
+          onclick={() => track && ((selectedId = track.id), (ui.selectedTrackId = track.id))}
+          ondblclick={() => track && runPrimaryTrackAction(track.id)}
           draggable={track !== undefined}
           ondragstart={(e) => {
             if (!track || !e.dataTransfer) return;
@@ -332,7 +327,7 @@
             if (!track) return;
             e.preventDefault();
             selectedId = track.id;
-            view.selectedTrackId = track.id;
+            ui.selectedTrackId = track.id;
             openMenu(e.clientX, e.clientY, track.id);
           }}
           title={track?.location}
@@ -340,7 +335,7 @@
           {#if playlistId !== null}
             <span class="cell num">{index + 1}</span>
           {/if}
-          {#if track && view.showArtwork}
+          {#if track && ui.showArtwork}
             <span class="cell artcell">
               <span class="art">
                 {#if thumbs.get(track.id)}<img src={thumbs.get(track.id)} alt="" draggable="false" />{/if}

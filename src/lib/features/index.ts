@@ -1,0 +1,9 @@
+// Every feature with a UI. To remove a feature: delete its folder, its
+// line here, and its Rust side (src-tauri/src/features/).
+import type { FeatureUI } from "./types";
+import backups from "./backups/feature";
+import player from "./player/feature";
+import sync from "./sync/feature";
+import tidy from "./tidy/feature";
+
+export const ALL_FEATURES: FeatureUI[] = [sync, tidy, backups, player];

@@ -7,6 +7,7 @@ import { getSettings, setSettings, type EqControls, type PlayerLayout, type Sett
 import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Rgb, audioStatus, trackEditsSave, deckSetGrid } from "$lib/features/player/api";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
+import { saveSettings } from "$lib/settings";
 import { shrink } from "$lib/artwork.svelte";
 import { bpmAt, expandGrid, nearestBeat, setDownbeat, shiftGrid, steadyGrid, toMarkers, type Beat } from "./grid";
 import { keySyncShift, parseKey, shiftKey, speedSemitones, type Key } from "./keys";
@@ -101,8 +102,6 @@ export const decks = $state<DeckView[]>([emptyDeck(), emptyDeck()]);
 export const view = $state({
   waveformStyle: "blue" as WaveformStyle,
   layout: "single" as PlayerLayout,
-  /** The track selected in the track list (for "Load" buttons). */
-  selectedTrackId: null as number | null,
   /** Tempo master (null = none yet). */
   master: null as number | null,
   eqControls: "knobs" as EqControls,
@@ -112,14 +111,10 @@ export const view = $state({
   minimized: false,
   /** Minimize while another screen than the library is open. */
   minimizeElsewhere: false,
-  /** Album art in the track list and on decks. */
-  showArtwork: true,
   /** Why there may be no sound ("" = fine), shown in the player. */
   audioProblem: "",
   /** Quantize: new cues snap to the beat; hot cue jumps keep the beat. */
   quantize: readQuantize(),
-  /** Track list row height (Settings → Appearance). */
-  rowHeight: 24,
 });
 
 function readQuantize(): boolean {
@@ -142,26 +137,13 @@ export async function initMixer() {
     view.models = models;
     view.eqControls = s.eq_controls;
     view.waveformStyle = s.waveform_style;
-    view.showArtwork = s.show_artwork;
-    view.rowHeight = s.row_height;
     view.mixerModel = s.mixer_model;
   } catch {
     // Defaults stay.
   }
 }
 
-/** Drag-and-drop type for tracks dragged from the track list. */
-export const TRACK_MIME = "application/x-krate-track";
-
-/** Save some settings (merged into the current ones). */
-export async function saveSettings(patch: Partial<Settings>) {
-  try {
-    const s = await getSettings();
-    await setSettings({ ...s, ...patch });
-  } catch {
-    // Still applies for this session.
-  }
-}
+export { saveSettings };
 
 /** Switch the player layout and remember it. */
 export async function setLayout(layout: PlayerLayout) {

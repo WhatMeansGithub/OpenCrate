@@ -5,7 +5,8 @@
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { type ChangeSet, type Field } from "$lib/api";
-import { appliedEntries, listChangeSets, undoChangeSet } from "$lib/features/backups/api";
+import { appliedEntries } from "$lib/api";
+import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
 
   interface Props {
     /** Called after an undo, so imported libraries can refresh. */

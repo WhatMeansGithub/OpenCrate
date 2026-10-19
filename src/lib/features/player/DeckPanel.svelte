@@ -26,6 +26,7 @@
     view,
     waveData,
   } from "./playback.svelte";
+  import { ui } from "$lib/ui.svelte";
   import type { Cue } from "$lib/features/player/api";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import DeckGrid from "./DeckGrid.svelte";
@@ -155,7 +156,7 @@
   </div>
   <div class="info">
     <span class="letter">{letter(deck)}</span>
-    {#if track && view.showArtwork}<Cover url={d.artUrl} />{/if}
+    {#if track && ui.showArtwork}<Cover url={d.artUrl} />{/if}
     <div class="title">
       {#if d.loading}
         <span class="muted">Loading…</span>
@@ -184,8 +185,8 @@
     {#if loadButton}
       <button
         class="load"
-        disabled={view.selectedTrackId === null || d.playing}
-        onclick={() => view.selectedTrackId !== null && load(deck, view.selectedTrackId)}
+        disabled={ui.selectedTrackId === null || d.playing}
+        onclick={() => ui.selectedTrackId !== null && load(deck, ui.selectedTrackId)}
         title={d.playing ? "Stop this deck to load another track" : "Load the track selected in the list into this deck"}
       >
         Load selected

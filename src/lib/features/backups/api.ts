@@ -55,5 +55,3 @@ export const listChangeSets = () => invoke<ChangeSet[]>("list_change_sets");
 
 export const undoChangeSet = (dir: string) => invoke<Undone>("undo_change_set", { dir });
 
-/** Changes in a change set that were actually written. */
-export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);

@@ -5,23 +5,31 @@
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import { detectLibraries, getSettings, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
-  import BackupsView from "$lib/features/backups/BackupsView.svelte";
-  import CleanupView from "$lib/features/tidy/CleanupView.svelte";
   import SettingsView from "$lib/SettingsView.svelte";
-  import TagChanges from "$lib/features/backups/TagChanges.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
-  import Player from "$lib/features/player/Player.svelte";
+  import { activeFeatures, loadFeatures } from "$lib/features/state.svelte";
+  import type { AppContext } from "$lib/features/types";
+  import { loadUi } from "$lib/ui.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import { startUpdates } from "$lib/updates.svelte";
-  import SyncView from "$lib/features/sync/SyncView.svelte";
   import TrackTable from "$lib/features/library/TrackTable.svelte";
   import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/features/library/layout.svelte";
 
-  type View = "library" | "sync" | "cleanup" | "backups" | "settings";
-  let view: View = $state("library");
-  let backupsSection: "libraries" | "tags" = $state("libraries");
+  // "library", "settings", or a feature's id (its tab).
+  let view = $state("library");
+  let section = $state<string | undefined>(undefined);
+  const tabs = $derived(
+    activeFeatures()
+      .filter((f) => f.tab)
+      .sort((a, b) => a.tab!.order - b.tab!.order),
+  );
+  const openTab = $derived(tabs.find((f) => f.id === view));
+  function show(tab: string, sec?: string) {
+    view = tab;
+    section = sec;
+  }
 
   let sources: Source[] = $state([]);
   let selectedSource: number | null = $state(null);
@@ -117,7 +125,12 @@
     saveLayout();
   }
 
+  /** What feature screens can ask of the app. */
+  const ctx: AppContext = { refreshLibraries: () => refreshChanged(), show };
+
   onMount(() => {
+    loadUi();
+    loadFeatures();
     loadLayout();
     newerLibrary()
       .then((v) => (tooOld = v))
@@ -206,11 +219,11 @@
   <header>
     <h1>Krate</h1>
     <nav class="tabs">
-      <button class:on={view === "library"} onclick={() => (view = "library")}>Library</button>
-      <button class:on={view === "sync"} onclick={() => (view = "sync")}>Sync</button>
-      <button class:on={view === "cleanup"} onclick={() => (view = "cleanup")}>Tidy</button>
-      <button class:on={view === "backups"} onclick={() => (view = "backups")}>Backups</button>
-      <button class:on={view === "settings"} onclick={() => (view = "settings")}>Settings</button>
+      <button class:on={view === "library"} onclick={() => show("library")}>Library</button>
+      {#each tabs as f (f.id)}
+        <button class:on={view === f.id} onclick={() => show(f.id)}>{f.tab?.label}</button>
+      {/each}
+      <button class:on={view === "settings"} onclick={() => show("settings")}>Settings</button>
     </nav>
     {#if view === "library"}
     <input
@@ -249,26 +262,8 @@
     </div>
   {/if}
 
-  {#if view === "sync"}
-    <div class="full"><SyncView onshowbackups={() => (view = "backups")} onsynced={refreshChanged} /></div>
-  {:else if view === "cleanup"}
-    <div class="full">
-      <CleanupView onchanged={refreshChanged} onshowbackups={() => ((view = "backups"), (backupsSection = "tags"))} />
-    </div>
-  {:else if view === "backups"}
-    <div class="full backups">
-      <nav class="subtabs">
-        <button class:on={backupsSection === "libraries"} onclick={() => (backupsSection = "libraries")}>Libraries</button>
-        <button class:on={backupsSection === "tags"} onclick={() => (backupsSection = "tags")}>Tag changes</button>
-      </nav>
-      <div class="sub">
-        {#if backupsSection === "libraries"}
-          <BackupsView onrestored={refreshChanged} />
-        {:else}
-          <TagChanges onchanged={refreshChanged} />
-        {/if}
-      </div>
-    </div>
+  {#if openTab?.tab}
+    <div class="full"><openTab.tab.component {ctx} {section} /></div>
   {:else if view === "settings"}
     <div class="full"><SettingsView /></div>
   {:else}
@@ -325,7 +320,9 @@
     </section>
   </div>
   {/if}
-  <Player page={view} />
+  {#each activeFeatures() as f (f.id)}
+    {#if f.panel}<f.panel page={view} />{/if}
+  {/each}
   <StatusBar />
 </div>
 {/if}
@@ -416,35 +413,6 @@
     color: var(--text);
   }
   .full {
-    flex: 1;
-    min-height: 0;
-  }
-  .full.backups {
-    display: flex;
-    flex-direction: column;
-  }
-  .subtabs {
-    display: flex;
-    gap: 2px;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
-  }
-  .subtabs button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
-    font-size: 13px;
-    padding: 4px 12px;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-  .subtabs button.on {
-    background: var(--accent-bg);
-    color: var(--text);
-  }
-  .sub {
     flex: 1;
     min-height: 0;
   }

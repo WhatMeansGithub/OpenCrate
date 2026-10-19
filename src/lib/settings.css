@@ -1,0 +1,202 @@
+/* Settings pages (core and features): shared look for headings, boxes,
+   options and small buttons. Everything is scoped under .settings-content. */
+.settings-content h3 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 18px 0 8px;
+}
+.settings-content h3:first-of-type {
+  margin-top: 0;
+}
+.settings-content .first {
+  margin-top: 0;
+}
+.settings-content .themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.settings-content .theme {
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.settings-content .theme.on {
+  border-color: var(--accent);
+}
+.settings-content .swatch {
+  display: flex;
+  width: 104px;
+  height: 64px;
+  border-radius: 5px;
+  border: 1px solid;
+  overflow: hidden;
+}
+.settings-content .side {
+  width: 30%;
+}
+.settings-content .lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px;
+}
+.settings-content .lines span {
+  height: 5px;
+  border-radius: 2px;
+}
+.settings-content .lines span:nth-child(2) {
+  width: 70%;
+}
+.settings-content .lines span:nth-child(3) {
+  width: 45%;
+}
+.settings-content .update-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 8px;
+}
+.settings-content .secondary {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.settings-content .link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.settings-content .muted {
+  color: var(--muted);
+}
+.settings-content .tname {
+  font-size: 12px;
+}
+.settings-content .row-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.settings-content .sizer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings-content .sizer input {
+  flex: 1;
+  max-width: 320px;
+}
+.settings-content .small {
+  font-size: 12px;
+}
+.settings-content .reset {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+.settings-content .reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.settings-content .preview {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.settings-content .prow {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 2fr) minmax(90px, 1.4fr) 56px 40px 48px;
+  align-items: center;
+  gap: 10px;
+  height: var(--row-h);
+  font-size: var(--row-font);
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.settings-content .prow.odd {
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+}
+.settings-content .part {
+  width: var(--row-art);
+  height: var(--row-art);
+  border-radius: 3px;
+}
+.ptitle,
+.settings-content .pmuted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-content .pmuted {
+  color: var(--muted);
+}
+.settings-content .pnum {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.settings-content section {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.settings-content .option {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 6px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.settings-content .desc {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+.settings-content .tag {
+  background: var(--accent-bg);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.settings-content .saved {
+  color: var(--ok);
+  margin: 6px 0 0;
+}
+.settings-content .muted {
+  color: var(--muted);
+}
+.settings-content .banner.error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  padding: 8px 12px;
+  border-radius: 6px;
+}

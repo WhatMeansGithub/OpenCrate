@@ -107,7 +107,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 
 ### M2 — Safety and foundations still missing
 - [ ] CI size budget: fail the release build if the core installer exceeds 15 MB
-- [ ] Feature structure: each feature in its own folder (Rust + UI) with a manifest (name, needs, screens / settings pages) and self-registration; split `commands.rs` per feature; optional features behind Cargo features; switch features off in Settings
+- [x] Feature structure: each feature in its own folder (Rust + UI) with a manifest (name, needs, screens / settings pages) and self-registration; split `commands.rs` per feature; optional features behind Cargo features; switch features off in Settings
 - [ ] Module system: modules are separate programs/data; catalogue (`modules.json` in `krate-releases`: version, per-platform URL, size, SHA-256, minimum app version), signed with Krate's key; download on first use, verify, install to the app data folder, remove from Settings → Modules; graceful fallback ("Download module (N MB)") (needed before M3/M5)
 - [ ] Structured logging to a file, with "Copy log" in Settings → About for bug reports
 - [ ] Automated restore round-trip test: back up → modify → restore → verify identical

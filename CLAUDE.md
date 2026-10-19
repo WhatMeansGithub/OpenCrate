@@ -101,12 +101,19 @@ crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
   src/audio/            Waveform generation, FFmpeg conversion
   src/error.rs          The crate's single Error enum + Result alias
 src-tauri/              Thin Tauri shell: window, IPC commands, bundling config
-  src/commands.rs       #[tauri::command] fns - call into krate-core, nothing more
+  src/state.rs          AppState, CommandError, shared helpers
+  src/features/         One file per feature (#[tauri::command] fns - call into
+                        krate-core, nothing more); mod.rs = feature list for the UI
+  src/lib.rs            Setup + the command list, grouped per feature
   tauri.conf.json       App/window/bundle config
   capabilities/         Permissions granted to the webview (keep minimal)
 src/                    SvelteKit frontend
-  lib/api.ts            Typed wrappers for every IPC command (only place that calls invoke)
-  routes/               Pages
+  lib/api.ts            Shared IPC wrappers and types (library, settings, app)
+  lib/features/<name>/  One folder per feature: components, api.ts (its IPC
+                        wrappers), feature.ts (tab / settings pages / panel /
+                        init hooks); features/index.ts lists them
+  lib/ui.svelte.ts      Display state shared by features
+  routes/               Pages (builds tabs and panels from the feature list)
 ```
 
 ## Commands
@@ -162,9 +169,28 @@ cargo fmt --all            # Rust formatting
   SQLite native lib may be linked, so `rusqlite` is held at 0.35. Bump both
   together. Krate's own DB is unencrypted, i.e. plain SQLite.
 
+**Features (modular by design)**
+- Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
+  and `src/lib/features/<name>/`. Optional ones (`player`, `sync`, `tidy`,
+  `usb`) are Cargo features of the same name (default on) and can be
+  switched off in Settings → Features (`features::FEATURES`).
+- Features don't import each other. They depend only on core (`$lib/api`,
+  `$lib/ui.svelte`, the library feature) and plug in through hooks:
+  `feature.ts` (tab, settings pages, bottom panel, `init`), and the
+  library's track actions (`features/library/actions.ts`).
+- Removing a feature = delete its two folders/files, its line in
+  `features/index.ts`, its block in `lib.rs` and its entry in
+  `features::FEATURES` (and its Cargo feature).
+- Check that a build without optional features still compiles:
+  `cargo clippy -p krate --no-default-features` (and each feature alone).
+- Heavy parts (FFmpeg, analysis, fingerprinting, ML) will be downloadable
+  modules: separate programs, signed and checksummed (see ROADMAP M2).
+
 **Frontend**
 - Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript strict.
-- All backend calls go through `src/lib/api.ts`; IPC types mirror Rust structs.
+- Backend calls go through `api.ts` files only (`src/lib/api.ts` for shared
+  ones, `src/lib/features/<name>/api.ts` per feature); IPC types mirror Rust
+  structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
 **Development data**
