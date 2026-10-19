@@ -17,7 +17,8 @@
   there.
 - **Save to Rekordbox:** the same screen saves hot cues and memory cues into
   Rekordbox's library, backed up first (Rekordbox must be closed).
-  Beatgrids follow in a later version.
+  Beatgrids follow in a later version. Cue colours other than green and
+  orange are saved as Rekordbox's default green for now.
 
 ### Libraries
 - New **Format** column in the track list (MP3, AIFF, WAV, …), plus
@@ -33,10 +34,6 @@
   so changes made in Rekordbox or Engine DJ meanwhile show up.
 
 ### Fixes
-- **MEMORY** stored the same memory cue again on every press while the deck
-  was stopped (at the old cue point), so it seemed to do nothing. It now
-  stores the cue where the deck is, never twice on one spot, and tracks
-  with stacked copies are cleaned up.
 - Tidy no longer overwrites edits made in Rekordbox or Engine DJ after its
   preview: such changes are left out and listed.
 - On macOS Tahoe, the player's waveforms could fail to show, with the track
@@ -50,12 +47,11 @@
 - The waveform colours moved to Settings → Player & mixer.
 - Tidy's tabs have clearer names: **Health** (the text fixes) is now
   **Smart fixes**, and **Files** (the file checks) is now **Health**.
-
 - **What's new** never pops up by itself any more: the update banner has a
   **See what's new** link, and after updating a small banner says so, with
   the same link. The notes link to the release on GitHub.
-- The track list is a little more compact by default (24 px per track; adjust it in
-  Settings → Appearance → Track list size).
+- The track list is a little more compact by default (24 px per track;
+  adjust it in Settings → Appearance → Track list size).
 - The sidebar keeps its open folders when you hide it or switch to another
   screen and back.
 - After a library is re-imported (for example after Tidy), the sidebar

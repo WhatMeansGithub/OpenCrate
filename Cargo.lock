@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "krate"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "krate-core",
  "serde",
@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "krate-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cpal",
  "flate2",
