@@ -20,6 +20,7 @@ pub mod health;
 pub mod library;
 pub mod logging;
 pub mod model;
+pub mod modules;
 pub mod parsers;
 pub mod power;
 pub mod usb;

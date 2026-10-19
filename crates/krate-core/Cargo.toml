@@ -25,6 +25,11 @@ sha2 = "0.10"
 # Rekordbox records analysis files by MD5 (contentFile.Hash); same family
 # as sha2, so it adds almost nothing.
 md-5 = "0.10"
+# Downloadable modules (modules.rs): signature check, base64 and .tar.gz,
+# the same ones the app updater already builds in.
+base64 = "0.22"
+minisign-verify = "0.3"
+tar = "0.4"
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "wav", "aiff", "alac", "pcm"] }
 sysinfo = "0.38"
 tempfile = "3"
