@@ -103,7 +103,9 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 ## Next, in priority order
 
 ### M1 — Finish what's in progress
-- [~] Write cues and beatgrids edited in Krate back to Rekordbox `master.db` and Engine DJ (currently saved in Krate only); renaming cues
+- [x] Save cues and beatgrids edited in Krate to Engine DJ (preview, backup, Engine closed, integrity check; hot cues replace Engine's, memory cues stay in Krate, loops untouched)
+- [ ] Save them to Rekordbox: cues into `master.db` (`djmdCue`); then ANLZ files (beatgrid, USB cue copy) after a prototype on a copy and a test in Rekordbox + USB export
+- [ ] Rename cues
 - [ ] Merge the finished branches into `main` once approved (`tahoe-fixes` contains `minimize-default`, `library-layout`, `whats-new-banner`, `sidebar-state`, `cue-grid-editing`)
 - [ ] Detect Rekordbox Cloud Library Sync before writing to `master.db` and warn
 
@@ -141,7 +143,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [ ] Rekordbox USB export (export DB + ANLZ files via `rbox`), readable by CDJs
 - [ ] Incremental USB sync (copy only changes)
 - [ ] Pre-gig check extended: every file readable, analysed, supported by the target player
-- [ ] USB preference profiles for Rekordbox players (MYSETTING.DAT, MYSETTING2.DAT, DJMMYSETTING.DAT, DEVSETTING.DAT), named profiles, validated before writing
+- [ ] Player preferences, later stage (can break things, so last in M6): edit the settings each app gives its external players, exactly as that app does. Rekordbox USB profiles (MYSETTING.DAT, MYSETTING2.DAT, DJMMYSETTING.DAT, DEVSETTING.DAT), Engine DJ's player settings, and each further supported app's; named profiles, validated before writing, backed up
 - [ ] Investigate what Engine DJ writes to a stick for player preferences; report back
 - [ ] Ask the developer to test on real hardware before marking anything here done
 

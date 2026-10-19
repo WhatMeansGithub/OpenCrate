@@ -621,12 +621,23 @@ function commit(deck: number, change: { cues?: Cue[]; beats?: Beat[] }) {
   d.editRev += 1;
   clearTimeout(saveTimers[deck]);
   const trackId = track.id;
-  saveTimers[deck] = setTimeout(() => {
-    void trackEditsSave(trackId, {
+  pendingSave[deck] = () =>
+    trackEditsSave(trackId, {
       cues: track.edited.cues ? track.cues : null,
       beatgrid: track.edited.beatgrid ? track.beatgrid : null,
     });
-  }, 300);
+  saveTimers[deck] = setTimeout(() => void flushEdits(deck), 300);
+}
+
+const pendingSave: ((() => Promise<void>) | null)[] = [null, null];
+
+/** Save a deck's edits now if a save is still waiting (e.g. before
+ * writing them to a DJ app). */
+export async function flushEdits(deck: number) {
+  clearTimeout(saveTimers[deck]);
+  const save = pendingSave[deck];
+  pendingSave[deck] = null;
+  if (save) await save();
 }
 
 /** The grid's tempo near `ms`, rounded to 0.01 BPM. */
@@ -734,6 +745,7 @@ export async function revertEdits(deck: number, part: "cues" | "beatgrid") {
   if (!d.loaded) return;
   const track = d.loaded.track;
   clearTimeout(saveTimers[deck]);
+  pendingSave[deck] = null;
   await trackEditsSave(track.id, {
     cues: part === "cues" || !track.edited.cues ? null : track.cues,
     beatgrid: part === "beatgrid" || !track.edited.beatgrid ? null : track.beatgrid,

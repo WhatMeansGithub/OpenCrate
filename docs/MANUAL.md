@@ -198,9 +198,15 @@ On a deck:
   playhead in place. Sync and the phase meter follow the edited grid.
   **Done** goes back to the mixing tools.
 - **EDITED:** appears when a track's cues or grid were changed in Krate.
-  Edits are saved in Krate (for that audio file, in every library) and are
-  not written to Rekordbox or Engine DJ yet. Click EDITED to go back to the
-  library's own cues or grid.
+  Edits are saved in Krate (for that audio file, in every library). Click
+  EDITED to go back to the library's own cues or grid, or to **Save to
+  Engine DJ…**: Krate shows what changes (hot cues before → after, the
+  grid), then writes them into your Engine DJ library after backing it up.
+  Engine DJ must be closed, and the track must be in its library and
+  analysed. Krate's hot cues replace Engine's for that track; memory cues
+  aren't saved (Engine DJ has none) and loops aren't touched. Restore the
+  backup from Backups if you change your mind. Saving to Rekordbox comes
+  later.
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -481,8 +487,7 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- Saving cues and beatgrids edited in Krate back to Rekordbox and Engine
-  DJ; renaming cues
+- Saving cues and beatgrids edited in Krate to Rekordbox; renaming cues
 - More mixing tools: crossfader, loops, quantize, editing
   beatgrids (in progress)
 - Filter and effects; keyboard shortcuts; DJ controller support; a

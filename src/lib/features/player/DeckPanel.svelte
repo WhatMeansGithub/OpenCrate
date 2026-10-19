@@ -10,6 +10,7 @@
     cueUp,
     decks,
     deleteCue,
+    flushEdits,
     hotCue,
     livePosition,
     load,
@@ -30,6 +31,7 @@
   import type { Cue } from "$lib/features/player/api";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import DeckGrid from "./DeckGrid.svelte";
+  import SaveToEngine from "./SaveToEngine.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
   import { formatKey } from "./keys";
@@ -71,6 +73,7 @@
       : [{ label: `Set hot cue ${letter(slot)} here`, action: () => setHotCue(deck, slot) }];
     menu = { x: e.clientX, y: e.clientY, items };
   }
+  let savingToEngine = $state(false);
   function editedMenu(e: MouseEvent) {
     if (!track) return;
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -78,6 +81,7 @@
       x: r.left,
       y: r.bottom + 4,
       items: [
+        { label: "Save to Engine DJ…", action: async () => { await flushEdits(deck); savingToEngine = true; }, hint: "Preview first; Engine's library is backed up" },
         { label: "Use the library's cues again", action: () => revertEdits(deck, "cues"), disabled: !track.edited.cues },
         { label: "Use the library's beatgrid again", action: () => revertEdits(deck, "beatgrid"), disabled: !track.edited.beatgrid },
       ],
@@ -259,6 +263,9 @@
     <DeckMix {deck} {mixing} />
   {/if}
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
+  {#if savingToEngine && track}
+    <SaveToEngine trackId={track.id} title={track.title} onclose={() => (savingToEngine = false)} />
+  {/if}
 </div>
 
 <style>

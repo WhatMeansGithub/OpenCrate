@@ -77,7 +77,11 @@
   /** One-line summary of what the sync after this backup did. */
   function syncLine(b: BackupInfo): string {
     const d = b.details;
-    if (!d) return b.manifest.reason === "before restore" ? "Taken before a restore" : "";
+    if (!d) {
+      if (b.manifest.reason === "before restore") return "Taken before a restore";
+      if (b.manifest.reason === "before saving Krate edits") return "Taken before saving cue / grid edits from Krate";
+      return "";
+    }
     const parts = [
       d.tracks_added.length && `${d.tracks_added.length} tracks added`,
       d.tracks_updated.length && `${d.tracks_updated.length} tracks updated`,

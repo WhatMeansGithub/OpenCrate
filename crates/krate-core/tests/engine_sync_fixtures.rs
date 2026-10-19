@@ -580,3 +580,143 @@ fn tidy_apply_and_undo_end_to_end() {
     assert_eq!(&std::fs::read(&picked[0].0).unwrap(), &originals[0]);
     check_engine_invariants(&engine_dj::database_path(&lib));
 }
+
+/// Saving cues and a grid edited in Krate into a copy of a real Engine
+/// library: hot cues replaced exactly (memory cues left out), grid written,
+/// MP3 offset applied, a stale preview refused, nothing else touched.
+#[test]
+fn save_krate_edits_into_engine_copy() {
+    use krate_core::convert::GridChange;
+    use krate_core::model::{BeatMarker, Cue};
+    let Some((_, engine)) = fixtures() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let before = engine_dj::parse(&lib).unwrap();
+    let analysed = |mp3: bool| {
+        before
+            .tracks
+            .iter()
+            .map(|(_, t)| t)
+            .find(|t| {
+                t.sample_rate_hz.is_some()
+                    && t.location.to_lowercase().ends_with(".mp3") == mp3
+                    && Path::new(&t.location).is_file()
+            })
+            .cloned()
+    };
+    let plain = analysed(false).expect("a non-MP3 analysed track");
+    let mp3 = analysed(true);
+
+    let cue = |slot: Option<u8>, ms: f64| Cue {
+        slot,
+        position_ms: ms,
+        name: String::new(),
+        color: None,
+    };
+    let grid = vec![BeatMarker {
+        position_ms: 100.0,
+        bpm: 125.0,
+        beats_per_bar: 4,
+        beat_number: 1,
+    }];
+    let mut edits = vec![
+        writer::PerformanceEdit {
+            location: plain.location.clone(),
+            cues: Some(vec![
+                cue(Some(0), 1000.0),
+                cue(Some(3), 2500.0),
+                cue(None, 4000.0),
+            ]),
+            beatgrid: Some(grid.clone()),
+        },
+        writer::PerformanceEdit {
+            location: "/not/in/engine.wav".into(),
+            cues: Some(vec![cue(Some(0), 1.0)]),
+            beatgrid: None,
+        },
+    ];
+    if let Some(m) = &mp3 {
+        edits.push(writer::PerformanceEdit {
+            location: m.location.clone(),
+            cues: Some(vec![cue(Some(1), 3000.0)]),
+            beatgrid: None,
+        });
+    }
+
+    let plan = writer::plan_edits(&lib, &edits).unwrap();
+    assert_eq!(plan.not_in_library, vec!["/not/in/engine.wav".to_string()]);
+    assert_eq!(plan.memory_cues_skipped, 1);
+    let first = &plan.tracks[0];
+    assert_eq!(first.hot_cues_after, 2);
+    assert_ne!(first.beatgrid, GridChange::Unchanged);
+
+    let backups = tmp.path().join("backups");
+    let target = Target::EngineDj {
+        library_dir: lib.clone(),
+    };
+    let proof = backup::create(&target, &backups, "test").unwrap();
+    // A preview that no longer matches is refused.
+    let mut stale = plan.clone();
+    stale.memory_cues_skipped = 99;
+    assert!(writer::apply_edits(&lib, &edits, &stale, &proof, &backups).is_err());
+    writer::apply_edits(&lib, &edits, &plan, &proof, &backups).unwrap();
+
+    let after = engine_dj::parse(&lib).unwrap();
+    let find = |loc: &str| {
+        after
+            .tracks
+            .iter()
+            .map(|(_, t)| t)
+            .find(|t| t.location == loc)
+            .unwrap()
+            .clone()
+    };
+    let t = find(&plain.location);
+    let mut hot: Vec<(u8, f64)> = t
+        .cues
+        .iter()
+        .filter_map(|c| c.slot.map(|s| (s, c.position_ms)))
+        .collect();
+    hot.sort_by_key(|h| h.0);
+    assert_eq!(hot.len(), 2, "{hot:?}");
+    assert_eq!(hot[0].0, 0);
+    assert!((hot[0].1 - 1000.0).abs() < 1.0, "{hot:?}");
+    assert_eq!(hot[1].0, 3);
+    assert!((hot[1].1 - 2500.0).abs() < 1.0, "{hot:?}");
+    let g = &t.beatgrid;
+    assert!(!g.is_empty());
+    assert!((g[0].bpm - 125.0).abs() < 0.01, "{g:?}");
+    // Engine's grid lands on our beat 100 ms + n beats.
+    let beat_ms = 60_000.0 / 125.0;
+    let off = ((g[0].position_ms - 100.0) / beat_ms).fract().abs();
+    assert!(off < 0.002 || off > 0.998, "{g:?}");
+
+    if let Some(m) = &mp3 {
+        // MP3: Engine's position is ours minus the encoder offset.
+        let t = find(&m.location);
+        let c = t.cues.iter().find(|c| c.slot == Some(1)).unwrap();
+        let rate = t.sample_rate_hz.unwrap() as f64;
+        let shift = 3000.0 - c.position_ms;
+        assert!(
+            (shift - 2292.0 / rate * 1000.0).abs() < 1.0
+                || (shift - 229.0 / rate * 1000.0).abs() < 1.0,
+            "shift {shift} ms"
+        );
+    }
+    // Nothing else changed: same tracks, other tracks' cues untouched.
+    assert_eq!(after.tracks.len(), before.tracks.len());
+    let untouched = before
+        .tracks
+        .iter()
+        .map(|(_, t)| t)
+        .find(|t| {
+            t.location != plain.location
+                && mp3.as_ref().is_none_or(|m| m.location != t.location)
+                && !t.cues.is_empty()
+        })
+        .unwrap();
+    assert_eq!(find(&untouched.location).cues, untouched.cues);
+    check_engine_invariants(&engine_dj::database_path(&lib));
+}

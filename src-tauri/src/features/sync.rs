@@ -68,9 +68,6 @@ pub async fn sync_apply(
     .await
 }
 
-/// How many backups to keep per library; older ones are pruned after a sync.
-pub(crate) const BACKUPS_TO_KEEP: usize = 20;
-
 pub(crate) fn engine_target(path: Option<String>) -> CmdResult<PathBuf> {
     match path {
         Some(p) => Ok(PathBuf::from(p)),

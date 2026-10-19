@@ -82,3 +82,6 @@ pub(crate) fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
         .map(|d| d.join("tag-backups"))
         .map_err(|e| CommandError(format!("no app data folder: {e}")))
 }
+
+/// How many backups to keep per library; older ones are pruned after writes.
+pub(crate) const BACKUPS_TO_KEEP: usize = 20;

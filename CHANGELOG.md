@@ -9,8 +9,9 @@
 - **Quantize (Q):** new cues snap to the beat; hot cue jumps keep the beat.
 - **Beatgrid editing (GRID):** move the grid, set the downbeat, change the
   tempo. Sync follows the edited grid.
-- Edits are saved in Krate for now (marked **EDITED**, with an undo); saving
-  them to Rekordbox and Engine DJ comes next.
+- Edits are saved in Krate (marked **EDITED**, with an undo), and
+  **Save to Engine DJ…** writes a track's hot cues and grid into Engine DJ,
+  previewed first and backed up. Saving to Rekordbox comes next.
 
 ### Fixes
 - On macOS Tahoe, the player's waveforms could fail to show, with the track

@@ -123,6 +123,8 @@ pub fn run() {
             features::player::mixer_models,
             features::player::audio_status,
             features::player::track_edits_save,
+            features::player::engine_edits_preview,
+            features::player::engine_edits_apply,
             features::player::deck_set_grid,
             features::player::audio_outputs,
             features::player::decks_state,
