@@ -493,6 +493,9 @@ Settings are grouped in a sidebar:
   section shows how many are cached and how much space they use. **Clear
   all** empties the cache; **Choose playlists…** clears only the covers of
   the playlists you tick (ticking a folder includes everything inside).
+  Each playlist and folder shows how much space its covers take, and the
+  button shows what clearing the ticked ones frees (tracks in several
+  playlists count once).
   Cleared covers are read from the files again as they come into view.
 - **Player & mixer:**
   - **Waveform frame rate:** the waveforms move as smoothly as your screen

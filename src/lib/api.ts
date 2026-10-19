@@ -312,6 +312,10 @@ export interface CacheStats {
   bytes: number;
 }
 export const artworkCacheStats = () => invoke<CacheStats>("artwork_cache_stats");
+/** Cached album art per playlist / folder of a library: [playlist id, bytes]. */
+export const artworkCacheUsage = (sourceId: number) => invoke<[number, number][]>("artwork_cache_usage", { sourceId });
+/** Cached album art of these playlists together (shared tracks once). */
+export const artworkCacheUsageOf = (playlists: number[]) => invoke<number>("artwork_cache_usage_of", { playlists });
 /** Clear cached album art: all (null) or these playlists' tracks; returns
  * the affected track ids (null = all). */
 export const artworkCacheClear = (playlists: number[] | null) =>

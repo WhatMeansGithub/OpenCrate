@@ -132,6 +132,33 @@ impl ArtworkCache {
         Ok(n)
     }
 
+    /// Space used per audio file: bytes keyed by the file-name prefix
+    /// [`ArtworkCache::usage_of`] looks up. One pass over the folder.
+    pub fn usage(&self) -> std::collections::HashMap<String, u64> {
+        let mut out = std::collections::HashMap::new();
+        if let Ok(entries) = fs::read_dir(&self.dir) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !ours(&name) {
+                    continue;
+                }
+                if let Some(prefix) = name.split('-').next() {
+                    *out.entry(prefix.to_string()).or_default() +=
+                        e.metadata().map_or(0, |m| m.len());
+                }
+            }
+        }
+        out
+    }
+
+    /// Bytes the cache holds for these audio files, from [`ArtworkCache::usage`].
+    pub fn usage_of(usage: &std::collections::HashMap<String, u64>, locations: &[String]) -> u64 {
+        locations
+            .iter()
+            .filter_map(|l| usage.get(&path_part(l)))
+            .sum()
+    }
+
     pub fn stats(&self) -> CacheStats {
         let mut s = CacheStats::default();
         if let Ok(entries) = fs::read_dir(&self.dir) {
@@ -185,6 +212,11 @@ mod tests {
         // A changed audio file doesn't get the old thumbnail.
         fs::write(&audio, b"audio with new artwork").unwrap();
         assert_eq!(cache.get(&a, 48), None);
+
+        // Space per file: a's two thumbnails (5 bytes each), b's marker.
+        let usage = cache.usage();
+        assert_eq!(ArtworkCache::usage_of(&usage, std::slice::from_ref(&a)), 10);
+        assert_eq!(ArtworkCache::usage_of(&usage, &[a.clone(), b.clone()]), 10);
 
         // Removing a file's thumbnails takes every size and version.
         assert_eq!(cache.remove(std::slice::from_ref(&a)).unwrap(), 2);

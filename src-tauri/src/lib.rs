@@ -82,6 +82,8 @@ pub fn run() {
             features::library::track_thumb,
             features::library::thumb_save,
             features::library::artwork_cache_stats,
+            features::library::artwork_cache_usage,
+            features::library::artwork_cache_usage_of,
             features::library::artwork_cache_clear,
             features::library::detect_libraries,
             features::library::found_libraries,

@@ -284,6 +284,40 @@ pub async fn artwork_cache_stats(
     blocking(move || Ok(cache.stats())).await
 }
 
+/// Cached album art per playlist and folder of a library: (playlist id,
+/// bytes), folders counting everything inside them.
+#[tauri::command]
+pub async fn artwork_cache_usage(app: AppHandle, source_id: i64) -> CmdResult<Vec<(i64, u64)>> {
+    let cache = artwork_cache(&app)?;
+    blocking(move || {
+        let usage = cache.usage();
+        let state = app.state::<AppState>();
+        let lib = locked(&state)?;
+        let mut out = Vec::new();
+        for p in lib.playlists(source_id)? {
+            let locations = lib.playlist_locations(&[p.id])?;
+            out.push((
+                p.id,
+                krate_core::audio::artwork_cache::ArtworkCache::usage_of(&usage, &locations),
+            ));
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Cached album art of these playlists and folders together (each audio
+/// file counted once): what clearing them would free.
+#[tauri::command]
+pub async fn artwork_cache_usage_of(app: AppHandle, playlists: Vec<i64>) -> CmdResult<u64> {
+    let cache = artwork_cache(&app)?;
+    blocking(move || {
+        let locations = locked(&app.state::<AppState>())?.playlist_locations(&playlists)?;
+        Ok(krate_core::audio::artwork_cache::ArtworkCache::usage_of(&cache.usage(), &locations))
+    })
+    .await
+}
+
 /// Clear cached album art: everything (`playlists` None), or the tracks in
 /// these playlists and folders. Returns the affected track ids (None = all),
 /// so the window can drop its copies too.

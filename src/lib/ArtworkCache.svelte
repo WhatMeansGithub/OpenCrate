@@ -2,15 +2,27 @@
   // Settings → Appearance → Album art: the thumbnail cache's size, and
   // clearing it, either all of it or for chosen playlists and folders.
   import { onMount } from "svelte";
-  import { artworkCacheStats, listPlaylists, listSources, type CacheStats, type PlaylistRow, type Source } from "$lib/api";
+  import { artworkCacheStats, artworkCacheUsage, artworkCacheUsageOf, listPlaylists, listSources, type CacheStats, type PlaylistRow, type Source } from "$lib/api";
   import { clearArtworkCache } from "$lib/artwork.svelte";
 
   let stats = $state<CacheStats | null>(null);
   let busy = $state(false);
   let message = $state("");
   let choosing = $state(false);
-  let libraries = $state<{ source: Source; rows: PlaylistRow[] }[]>([]);
+  let libraries = $state<{ source: Source; rows: PlaylistRow[]; bytes: Map<number, number> }[]>([]);
   let ticked = $state<Set<number>>(new Set());
+  // What clearing the ticked playlists frees (shared tracks counted once).
+  let tickedBytes = $state(0);
+  $effect(() => {
+    const ids = [...ticked];
+    if (ids.length === 0) {
+      tickedBytes = 0;
+      return;
+    }
+    artworkCacheUsageOf(ids)
+      .then((b) => (tickedBytes = b))
+      .catch(() => {});
+  });
 
   async function refresh() {
     stats = await artworkCacheStats().catch(() => null);
@@ -28,7 +40,12 @@
     ticked = new Set();
     try {
       const sources = await listSources();
-      libraries = await Promise.all(sources.map(async (source) => ({ source, rows: await listPlaylists(source.id) })));
+      libraries = await Promise.all(
+        sources.map(async (source) => {
+          const [rows, usage] = await Promise.all([listPlaylists(source.id), artworkCacheUsage(source.id)]);
+          return { source, rows, bytes: new Map(usage) };
+        }),
+      );
     } catch (e) {
       message = String(e);
     }
@@ -90,8 +107,11 @@
         {#each tree(lib.rows) as { row, depth } (row.id)}
           <label class="pl" style:padding-left="{8 + depth * 16}px">
             <input type="checkbox" checked={ticked.has(row.id)} onchange={(e) => toggle(row.id, e.currentTarget.checked)} />
-            <span class:folder={row.is_folder}>{row.name}</span>
-            {#if !row.is_folder}<span class="muted small">{row.track_count}</span>{/if}
+            <span class="name" class:folder={row.is_folder}>{row.name}</span>
+            {#if !row.is_folder}<span class="muted small">{row.track_count} tracks</span>{/if}
+            <span class="bytes" class:none={!lib.bytes.get(row.id)}>
+              {lib.bytes.get(row.id) ? size(lib.bytes.get(row.id) ?? 0) : "–"}
+            </span>
           </label>
         {:else}
           <p class="muted small pl">No playlists.</p>
@@ -100,7 +120,7 @@
     </div>
     <div class="row">
       <button class="reset" disabled={busy || ticked.size === 0} onclick={() => clear([...ticked])}>
-        Clear {ticked.size || ""} {ticked.size === 1 ? "playlist" : "playlists"}
+        Clear {ticked.size || ""} {ticked.size === 1 ? "playlist" : "playlists"}{#if tickedBytes} ({size(tickedBytes)}){/if}
       </button>
       <button class="link" onclick={() => (choosing = false)}>Cancel</button>
       <span class="muted small">Ticking a folder clears everything inside it.</span>
@@ -144,5 +164,20 @@
   }
   .folder {
     font-weight: 600;
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bytes {
+    margin-left: auto;
+    padding-left: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .bytes.none {
+    color: var(--muted);
   }
 </style>
