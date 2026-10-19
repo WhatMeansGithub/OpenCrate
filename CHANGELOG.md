@@ -5,6 +5,10 @@
 - **What's new** never pops up by itself any more: the update banner has a
   **See what's new** link, and after updating a small banner says so, with
   the same link. The notes link to the release on GitHub.
+- The sidebar keeps its open folders when you hide it or switch to another
+  screen and back.
+- After a library is re-imported (for example after Tidy), the sidebar
+  shows its current playlists instead of the old ones.
 
 ## 0.1.4
 
