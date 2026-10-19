@@ -5,24 +5,9 @@
   import { onDestroy, onMount } from "svelte";
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import {
-    appliedEntries,
-    cleanupApply,
-    djApps,
-    exportPendingPlaylist,
-    getSettings,
-    pushPendingToRekordbox,
-    setSettings,
-    type Settings,
-    stopApply,
-    type AppId,
-    type AppInfo,
-    tidyPending,
-    type ChangeSet,
-    type PendingTrack,
-    type SourceSpec,
-    type TrackFix,
-  } from "$lib/api";
+  import { djApps, getSettings, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
+import { appliedEntries } from "$lib/features/backups/api";
+import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";

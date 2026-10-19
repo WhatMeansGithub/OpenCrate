@@ -5,24 +5,10 @@
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import {
-    djApps,
-    engineRunning,
-    syncApply,
-    syncPreview,
-    syncSourcePlaylists,
-    type AppId,
-    type AppInfo,
-    type CueSelection,
-    type PlaylistOutline,
-    type SourceSpec,
-    type SyncMode,
-    type SyncOptions,
-    type SyncResult,
-    type SyncSummary,
-  } from "$lib/api";
+  import { djApps, type AppId, type AppInfo, type SourceSpec, type SyncSummary } from "$lib/api";
+import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSelection, type PlaylistOutline, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
-  import PlaylistPicker from "$lib/PlaylistPicker.svelte";
+  import PlaylistPicker from "$lib/features/sync/PlaylistPicker.svelte";
 
   interface Props {
     onshowbackups: () => void;

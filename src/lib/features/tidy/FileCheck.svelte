@@ -3,7 +3,8 @@
   import { track } from "$lib/status.svelte";
   import { onDestroy } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { healthCheck, type HealthReport, type SourceSpec } from "$lib/api";
+  import { type SourceSpec } from "$lib/api";
+import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
   import HealthReportView from "./HealthReportView.svelte";
 
   interface Props {

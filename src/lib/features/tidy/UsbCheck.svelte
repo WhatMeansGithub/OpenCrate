@@ -5,7 +5,7 @@
   import { onDestroy, onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { usbCheck, usbRemoveJunk, usbSticks, type JunkKind, type Stick, type UsbReport } from "$lib/api";
+  import { usbCheck, usbRemoveJunk, usbSticks, type JunkKind, type Stick, type UsbReport } from "$lib/features/tidy/api";
   import HealthReportView from "./HealthReportView.svelte";
 
   let sticks: Stick[] = $state([]);

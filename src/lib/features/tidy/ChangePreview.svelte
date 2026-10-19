@@ -1,7 +1,8 @@
 <script lang="ts">
   // Proposed changes with a checkbox per field change, plus per-field
   // toggles to include/exclude whole groups (e.g. all Comment changes).
-  import type { Field, TrackFix } from "$lib/api";
+  import type { Field } from "$lib/api";
+import type { TrackFix } from "$lib/features/tidy/api";
 
   interface Props {
     fixes: TrackFix[];

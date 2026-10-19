@@ -2,18 +2,13 @@
   // Virtualised track list: only the rows in view (plus a small buffer) are
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
-  import MiniWave from "$lib/MiniWave.svelte";
+  import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
-  import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/player/playback.svelte";
+  import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/features/player/playback.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
-  import { rowVars } from "$lib/rows";
-  import { COLUMN_MIN, layout, saveLayout } from "$lib/layout.svelte";
-  import {
-    queryTracks,
-    type SortColumn,
-    type TrackQuery,
-    type TrackRow,
-  } from "$lib/api";
+  import { rowVars } from "$lib/features/library/rows";
+  import { COLUMN_MIN, layout, saveLayout } from "$lib/features/library/layout.svelte";
+  import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
 
   interface Props {
     sourceId: number | null;

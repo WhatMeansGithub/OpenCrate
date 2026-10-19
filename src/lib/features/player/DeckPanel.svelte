@@ -26,7 +26,7 @@
     view,
     waveData,
   } from "./playback.svelte";
-  import type { Cue } from "$lib/api";
+  import type { Cue } from "$lib/features/player/api";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import DeckGrid from "./DeckGrid.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";

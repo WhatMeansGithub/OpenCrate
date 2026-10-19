@@ -1,7 +1,7 @@
 <script lang="ts">
   // Checkbox tree of playlists. `selected` holds paths (folder names then
   // the item's name); checking a folder selects everything inside it.
-  import type { PlaylistOutline } from "$lib/api";
+  import type { PlaylistOutline } from "$lib/features/sync/api";
   import Self from "./PlaylistPicker.svelte";
 
   interface Props {

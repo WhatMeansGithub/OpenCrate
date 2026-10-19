@@ -4,34 +4,20 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import {
-    detectLibraries,
-    getSettings,
-    newerLibrary,
-    openDownloads,
-    importEngineDj,
-    importRekordboxDb,
-    importRekordboxXml,
-    listSources,
-    refreshSources,
-    removeSource,
-    type DetectedLibraries,
-    type ImportSummary,
-    type Source,
-  } from "$lib/api";
-  import BackupsView from "$lib/BackupsView.svelte";
-  import CleanupView from "$lib/cleanup/CleanupView.svelte";
+  import { detectLibraries, getSettings, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import BackupsView from "$lib/features/backups/BackupsView.svelte";
+  import CleanupView from "$lib/features/tidy/CleanupView.svelte";
   import SettingsView from "$lib/SettingsView.svelte";
-  import TagChanges from "$lib/TagChanges.svelte";
-  import Sidebar from "$lib/Sidebar.svelte";
+  import TagChanges from "$lib/features/backups/TagChanges.svelte";
+  import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
-  import Player from "$lib/player/Player.svelte";
+  import Player from "$lib/features/player/Player.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import { startUpdates } from "$lib/updates.svelte";
-  import SyncView from "$lib/SyncView.svelte";
-  import TrackTable from "$lib/TrackTable.svelte";
-  import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/layout.svelte";
+  import SyncView from "$lib/features/sync/SyncView.svelte";
+  import TrackTable from "$lib/features/library/TrackTable.svelte";
+  import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/features/library/layout.svelte";
 
   type View = "library" | "sync" | "cleanup" | "backups" | "settings";
   let view: View = $state("library");

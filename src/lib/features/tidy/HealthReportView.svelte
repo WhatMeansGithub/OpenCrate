@@ -1,7 +1,7 @@
 <script lang="ts">
   // A health report, grouped by severity and issue type; click a type to
   // list its tracks.
-  import type { HealthReport, Severity } from "$lib/api";
+  import type { HealthReport, Severity } from "$lib/features/tidy/api";
 
   interface Props {
     report: HealthReport;

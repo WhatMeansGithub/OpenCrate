@@ -2,7 +2,8 @@
   // Genre / Artist cleanup: every value with its track count. Select one or
   // more, type the new name (empty = remove), preview, apply.
   import { track } from "$lib/status.svelte";
-  import { cleanupRename, cleanupValues, type Field, type SourceSpec, type TrackFix, type ValueCount } from "$lib/api";
+  import { type Field, type SourceSpec } from "$lib/api";
+import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$lib/features/tidy/api";
   import ChangePreview from "./ChangePreview.svelte";
 
   interface Props {

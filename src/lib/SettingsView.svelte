@@ -6,11 +6,11 @@
   import { applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
-  import { initMixer, reconnectAudio, setMixerModel, view } from "$lib/player/playback.svelte";
-  import { audioOutputs, type OutputDevice } from "$lib/api";
+  import { initMixer, reconnectAudio, setMixerModel, view } from "$lib/features/player/playback.svelte";
+  import { audioOutputs, type OutputDevice } from "$lib/features/player/api";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
   import { changesFor } from "$lib/whatsnew/changelog";
-  import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/rows";
+  import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
   import type { EqControls, PlayerStart, WaveformStyle } from "$lib/api";
   import type { UpdateMode } from "$lib/api";
 

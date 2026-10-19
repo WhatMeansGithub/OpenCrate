@@ -3,40 +3,8 @@
 // it while something plays and extrapolating between polls for smooth
 // drawing.
 import { ask } from "@tauri-apps/plugin-dialog";
-import {
-  deckLoad,
-  getSettings,
-  setSettings,
-  deckPause,
-  deckPlay,
-  deckScratchEnd,
-  deckScratchMove,
-  deckScratchStart,
-  deckSeek,
-  deckSetVolume,
-  deckSetTempo,
-  deckNudge,
-  deckSetKeylock,
-  deckSetKeyShift,
-  deckSetSync,
-  deckSetMaster,
-  deckSetEq,
-  decksState,
-  mixerModels,
-  type BeatMarker,
-  type EqControls,
-  type MixerModel,
-  type PlaybackTrack,
-  type PlayerLayout,
-  type Settings,
-  type WaveformStyle,
-  type Cue,
-  type Rgb,
-  trackArtwork,
-  audioStatus,
-  trackEditsSave,
-  deckSetGrid,
-} from "$lib/api";
+import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle, trackArtwork } from "$lib/api";
+import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Rgb, audioStatus, trackEditsSave, deckSetGrid } from "$lib/features/player/api";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
 import { shrink } from "$lib/artwork.svelte";

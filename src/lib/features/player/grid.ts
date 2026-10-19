@@ -1,7 +1,7 @@
 // Beatgrid editing. A grid is edited as a list of beats (time + which beat
 // of the bar), then stored compactly again as markers: one per stretch of
 // steady tempo, so a steady grid stays a single marker.
-import type { BeatMarker } from "$lib/api";
+import type { BeatMarker } from "$lib/features/player/api";
 
 export interface Beat {
   /** Position in ms. */

@@ -63,6 +63,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            // features
+            features::features,
+            features::set_feature_enabled,
             // app
             features::app::core_version,
             features::app::newer_library,

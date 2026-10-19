@@ -5,7 +5,8 @@
 //
 // All data here is plain (non-reactive) and typed arrays: reading from
 // Svelte's reactive state in a per-pixel loop is far too slow.
-import type { BeatMarker, Cue, Loop, WaveformStyle } from "$lib/api";
+import type { WaveformStyle } from "$lib/api";
+import type { BeatMarker, Cue, Loop } from "$lib/features/player/api";
 
 export const DETAIL_PER_SECOND = 150;
 

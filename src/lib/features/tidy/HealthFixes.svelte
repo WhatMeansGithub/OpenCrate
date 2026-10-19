@@ -4,7 +4,8 @@
   // its changes. Both columns scroll independently.
   import { track } from "$lib/status.svelte";
   import { untrack } from "svelte";
-  import { cleanupScan, type Fix, type SourceSpec, type TrackFix } from "$lib/api";
+  import { type SourceSpec } from "$lib/api";
+import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
   import ChangePreview from "./ChangePreview.svelte";
 
   interface Props {

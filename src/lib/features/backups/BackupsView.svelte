@@ -4,7 +4,7 @@
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { backupChanges, listBackups, restoreBackup, type BackupInfo, type LibraryDiff } from "$lib/api";
+  import { backupChanges, listBackups, restoreBackup, type BackupInfo, type LibraryDiff } from "$lib/features/backups/api";
 
   interface Props {
     /** Called after a restore, so imported libraries can refresh. */
