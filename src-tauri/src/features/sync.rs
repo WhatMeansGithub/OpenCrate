@@ -1,10 +1,12 @@
 //! Sync feature: Rekordbox → Engine DJ, and cue / grid edits made in
 //! Krate → Engine DJ, each with a preview.
 
+use krate_core::apps::AppId;
 use krate_core::backup::{self, Target};
 use krate_core::convert::engine_dj::{EditsSummary, PerformanceEdit};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
 use krate_core::library::EditedFile;
+use krate_core::parsers::rekordbox_db;
 use krate_core::parsers::{self, PlaylistOutline, SourceSpec};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -97,7 +99,7 @@ fn all_edits(app: &AppHandle) -> CmdResult<Vec<PerformanceEdit>> {
         .collect())
 }
 
-/// Saving Krate's edits into an Engine library: which one, and what would
+/// Saving Krate's edits into a DJ library: which one, and what would
 /// change for every edited track.
 #[derive(Debug, Clone, Serialize)]
 pub struct EditsPreview {
@@ -105,16 +107,46 @@ pub struct EditsPreview {
     pub summary: EditsSummary,
 }
 
-/// Preview saving all of Krate's cue / grid edits into an Engine library
-/// (`target` None = the one on this computer). Read-only.
+/// Where Krate's edits go: Engine DJ (local or a USB drive) or Rekordbox's
+/// `master.db`. `path` None = the one on this computer.
+fn edits_target(app: AppId, path: Option<String>) -> CmdResult<(PathBuf, Target)> {
+    match app {
+        AppId::EngineDj => {
+            let dir = engine_target(path)?;
+            Ok((dir.clone(), Target::EngineDj { library_dir: dir }))
+        }
+        AppId::RekordboxDb => {
+            let db = match path {
+                Some(p) => PathBuf::from(p),
+                None => rekordbox_db::detect().map(|l| l.db_path).ok_or_else(|| {
+                    CommandError("No Rekordbox library found on this computer".into())
+                })?,
+            };
+            Ok((db.clone(), Target::RekordboxDb { db_path: db }))
+        }
+        AppId::RekordboxXml => Err(CommandError(
+            "Krate doesn't write into Rekordbox XML files".into(),
+        )),
+    }
+}
+
+/// Preview saving all of Krate's cue / grid edits into a DJ library.
+/// Read-only.
 #[tauri::command]
-pub async fn edits_preview(app: AppHandle, target: Option<String>) -> CmdResult<EditsPreview> {
+pub async fn edits_preview(
+    app: AppHandle,
+    target_app: AppId,
+    target: Option<String>,
+) -> CmdResult<EditsPreview> {
     blocking(move || {
         let edits = all_edits(&app)?;
-        let dir = engine_target(target)?;
-        let summary = convert::engine_dj::plan_edits(&dir, &edits)?;
+        let (path, _) = edits_target(target_app, target)?;
+        let summary = match target_app {
+            AppId::RekordboxDb => convert::rekordbox_db::plan_cue_edits(&path, &edits)?,
+            _ => convert::engine_dj::plan_edits(&path, &edits)?,
+        };
         Ok(EditsPreview {
-            library: dir.to_string_lossy().into_owned(),
+            library: path.to_string_lossy().into_owned(),
             summary,
         })
     })
@@ -127,11 +159,12 @@ pub struct EditsResult {
     pub backup_dir: String,
 }
 
-/// Back up the Engine library, then save the edits of the `selected`
-/// files, after the user previewed them all as `expected`.
+/// Back up the DJ library, then save the edits of the `selected` files,
+/// after the user previewed them all as `expected`.
 #[tauri::command]
 pub async fn edits_apply(
     app: AppHandle,
+    target_app: AppId,
     target: Option<String>,
     selected: Vec<String>,
     expected: EditsSummary,
@@ -139,13 +172,16 @@ pub async fn edits_apply(
     let root = backups_root(&app)?;
     blocking(move || {
         let edits = all_edits(&app)?;
-        let dir = engine_target(target)?;
-        let target = Target::EngineDj {
-            library_dir: dir.clone(),
-        };
+        let (path, target) = edits_target(target_app, target)?;
         let proof = backup::create(&target, &root, "before saving Krate edits")?;
-        let summary =
-            convert::engine_dj::apply_edits(&dir, &edits, &selected, &expected, &proof, &root)?;
+        let summary = match target_app {
+            AppId::RekordboxDb => convert::rekordbox_db::apply_cue_edits(
+                &path, &edits, &selected, &expected, &proof, &root,
+            )?,
+            _ => {
+                convert::engine_dj::apply_edits(&path, &edits, &selected, &expected, &proof, &root)?
+            }
+        };
         // Housekeeping; a failure here mustn't fail the save.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
         Ok(EditsResult {

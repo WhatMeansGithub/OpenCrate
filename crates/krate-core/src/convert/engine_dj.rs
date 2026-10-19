@@ -139,16 +139,35 @@ pub struct EditsSummary {
     pub memory_cues_skipped: usize,
     /// Tracks whose MP3 offset was estimated (see `audio::mp3`).
     pub mp3_offsets_estimated: usize,
+    /// Rekordbox: files whose beatgrid edit isn't saved (grids go into
+    /// Rekordbox's analysis files, a later step).
+    #[serde(default)]
+    pub grids_not_saved: Vec<String>,
+    /// Rekordbox: cues whose colour has no confirmed Rekordbox colour
+    /// number, so they get Rekordbox's default (green for hot cues).
+    #[serde(default)]
+    pub colors_defaulted: usize,
+    /// Rekordbox: the library uses Cloud Library Sync.
+    #[serde(default)]
+    pub cloud_sync: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EditedTrack {
     pub title: String,
     pub location: String,
-    /// Hot cues in Engine before and after.
+    /// Hot cues in the DJ library before and after.
     pub hot_cues_before: usize,
     pub hot_cues_after: usize,
     pub beatgrid: GridChange,
+    /// Memory cues before and after (Rekordbox; Engine has none).
+    #[serde(default)]
+    pub memory_cues_before: usize,
+    #[serde(default)]
+    pub memory_cues_after: usize,
+    /// Hot loops replaced by a hot cue in the same slot (Rekordbox).
+    #[serde(default)]
+    pub loops_replaced: usize,
 }
 
 /// The sync options that saving edits uses: Krate's hot cues replace
@@ -243,6 +262,9 @@ fn compute_edits(
                 hot_cues_before: before,
                 hot_cues_after: after,
                 beatgrid: grid,
+                memory_cues_before: 0,
+                memory_cues_after: 0,
+                loops_replaced: 0,
             });
             updates.push((existing.id, perf));
         }

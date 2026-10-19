@@ -342,3 +342,270 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
     assert_eq!(tr.title, t.title);
     assert_eq!(tr.genre, t.genre);
 }
+
+/// The newest copy of the real library (with the most cue data), else the
+/// older fixture.
+fn cue_fixture() -> Option<PathBuf> {
+    let current = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-libraries/rekordbox-db-current/master.db");
+    if std::env::var_os("KRATE_MASTER_DB").is_none() && current.is_file() {
+        return Some(current);
+    }
+    fixture()
+}
+
+#[test]
+fn saves_krate_cue_edits_into_a_copy_of_master_db() {
+    use krate_core::convert::engine_dj::PerformanceEdit;
+    use krate_core::model::{BeatMarker, Cue, Rgb};
+    let Some(original) = cue_fixture() else {
+        eprintln!("no master.db fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&original, &db).unwrap();
+    let before = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let unique = |t: &&Track| {
+        !t.location.is_empty()
+            && before
+                .tracks
+                .iter()
+                .filter(|(_, o)| o.location.eq_ignore_ascii_case(&t.location))
+                .count()
+                == 1
+    };
+    let tracks: Vec<&Track> = before
+        .tracks
+        .iter()
+        .map(|(_, t)| t)
+        .filter(unique)
+        .collect();
+    // A: has hot cues (some get moved / removed); B: no cues at all.
+    let a = (*tracks
+        .iter()
+        .find(|t| t.cues.iter().filter(|c| c.slot.is_some()).count() >= 1)
+        .expect("a track with hot cues"))
+    .clone();
+    let b = (*tracks
+        .iter()
+        .find(|t| t.cues.is_empty() && t.loops.is_empty())
+        .unwrap())
+    .clone();
+    let untouched = tracks
+        .iter()
+        .find(|t| t.location != a.location && !t.cues.is_empty())
+        .map(|t| (*t).clone());
+
+    let cue = |slot: Option<u8>, ms: f64, name: &str, color: Option<Rgb>| Cue {
+        slot,
+        position_ms: ms,
+        name: name.into(),
+        color,
+    };
+    let green = Rgb {
+        r: 40,
+        g: 226,
+        b: 20,
+    };
+    let first_hot = a
+        .cues
+        .iter()
+        .find(|c| c.slot.is_some())
+        .unwrap()
+        .position_ms;
+    let edits = vec![
+        PerformanceEdit {
+            location: a.location.clone(),
+            cues: Some(vec![
+                cue(Some(0), first_hot + 500.0, "", Some(green)),
+                cue(
+                    Some(4),
+                    2000.0,
+                    "krate test",
+                    Some(Rgb {
+                        r: 255,
+                        g: 140,
+                        b: 0,
+                    }),
+                ),
+                cue(None, 3000.0, "", None),
+                cue(None, 4000.0, "", None),
+                cue(None, 4000.0, "", None), // a duplicate is written once
+            ]),
+            beatgrid: None,
+        },
+        PerformanceEdit {
+            location: b.location.clone(),
+            cues: Some(vec![
+                cue(
+                    Some(1),
+                    1234.0,
+                    "",
+                    Some(Rgb {
+                        r: 230,
+                        g: 40,
+                        b: 40,
+                    }),
+                ),
+                cue(None, 5000.0, "", None),
+            ]),
+            beatgrid: Some(vec![BeatMarker {
+                position_ms: 50.0,
+                bpm: 124.0,
+                beats_per_bar: 4,
+                beat_number: 1,
+            }]),
+        },
+        PerformanceEdit {
+            location: "/not/in/rekordbox.wav".into(),
+            cues: Some(vec![cue(Some(0), 1.0, "", None)]),
+            beatgrid: None,
+        },
+    ];
+
+    let plan = writer::plan_cue_edits(&db, &edits).unwrap();
+    assert_eq!(plan.not_in_library, ["/not/in/rekordbox.wav"]);
+    assert_eq!(plan.grids_not_saved, [b.location.clone()]);
+    assert_eq!(
+        plan.colors_defaulted, 1,
+        "red has no confirmed colour number"
+    );
+    assert!(!plan.cloud_sync);
+    assert_eq!(plan.tracks.len(), 2);
+    let pa = plan
+        .tracks
+        .iter()
+        .find(|t| t.location == a.location)
+        .unwrap();
+    assert_eq!((pa.hot_cues_after, pa.memory_cues_after), (2, 2));
+
+    let backups = tmp.path().join("backups");
+    let target = Target::RekordboxDb {
+        db_path: db.clone(),
+    };
+    let proof = backup::create(&target, &backups, "test").unwrap();
+    let counter_before = counter(&db);
+    let deleted_before: i64 = raw(&db)
+        .query_row(
+            "SELECT COUNT(*) FROM djmdCue WHERE rb_local_deleted = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let all: Vec<String> = edits.iter().map(|e| e.location.clone()).collect();
+    let mut stale = plan.clone();
+    stale.colors_defaulted = 9;
+    assert!(writer::apply_cue_edits(&db, &edits, &all, &stale, &proof, &backups).is_err());
+
+    // Only A is ticked; B waits.
+    let done = writer::apply_cue_edits(&db, &edits, &[a.location.clone()], &plan, &proof, &backups)
+        .unwrap();
+    assert_eq!(done.tracks.len(), 1);
+    let mid = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    assert_eq!(
+        track(&mid, &b.location).cues,
+        b.cues,
+        "unticked track untouched"
+    );
+    let again = writer::plan_cue_edits(&db, &edits).unwrap();
+    assert_eq!(again.tracks.len(), 1, "A is up to date now");
+    writer::apply_cue_edits(&db, &edits, &all, &again, &proof, &backups).unwrap();
+    assert!(
+        writer::plan_cue_edits(&db, &edits)
+            .unwrap()
+            .tracks
+            .is_empty()
+    );
+
+    // Read back the way Krate imports Rekordbox.
+    let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let ta = track(&after, &a.location);
+    let mut hot: Vec<(u8, i64, &str)> = ta
+        .cues
+        .iter()
+        .filter_map(|c| c.slot.map(|s| (s, c.position_ms as i64, c.name.as_str())))
+        .collect();
+    hot.sort();
+    assert_eq!(
+        hot,
+        [
+            (0, (first_hot + 500.0).round() as i64, ""),
+            (4, 2000, "krate test")
+        ]
+    );
+    let hot_e = ta.cues.iter().find(|c| c.slot == Some(4)).unwrap();
+    assert_eq!(
+        hot_e.color,
+        Some(Rgb {
+            r: 255,
+            g: 140,
+            b: 0
+        })
+    );
+    let memory: Vec<i64> = ta
+        .cues
+        .iter()
+        .filter(|c| c.slot.is_none())
+        .map(|c| c.position_ms as i64)
+        .collect();
+    assert_eq!(memory, [3000, 4000]);
+    // A's loops stay, except a hot loop in slot A or E.
+    let kept_loops: Vec<_> = a
+        .loops
+        .iter()
+        .filter(|l| !matches!(l.slot, Some(0) | Some(4)))
+        .cloned()
+        .collect();
+    assert_eq!(ta.loops, kept_loops);
+
+    let tb = track(&after, &b.location);
+    assert_eq!(tb.cues.len(), 2);
+    let hot_b = tb.cues.iter().find(|c| c.slot == Some(1)).unwrap();
+    assert_eq!(hot_b.position_ms, 1234.0);
+    assert_eq!(
+        hot_b.color,
+        Some(green),
+        "unconfirmed colour saved as default green"
+    );
+
+    if let Some(u) = untouched {
+        assert_eq!(track(&after, &u.location).cues, u.cues);
+    }
+    assert_eq!(after.tracks.len(), before.tracks.len());
+
+    // Bookkeeping: counter moved on, removed cues are marked deleted, the
+    // tracks' CueUpdated went up, and the database is intact.
+    assert!(counter(&db) > counter_before);
+    let conn = raw(&db);
+    let deleted_after: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM djmdCue WHERE rb_local_deleted = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let removed_hot = a
+        .cues
+        .iter()
+        .filter(|c| c.slot.is_some())
+        .count()
+        .saturating_sub(1);
+    assert!(deleted_after >= deleted_before + removed_hot as i64);
+    let cue_updated: String = conn
+        .query_row(
+            "SELECT CueUpdated FROM djmdContent WHERE FolderPath = ?1",
+            [&b.location],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(cue_updated, "1");
+    let max_usn: i64 = conn
+        .query_row("SELECT MAX(rb_local_usn) FROM djmdCue", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(max_usn <= counter(&db), true);
+    let check: String = conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}

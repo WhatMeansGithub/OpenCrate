@@ -205,15 +205,17 @@ fn hot_cue_slot(kind: i32) -> Option<u8> {
 /// exports. Only indexes confirmed by comparing a real library's
 /// `master.db` with its XML export are listed; unknown ones get no colour
 /// rather than a guessed one. Extend this as more pairs are confirmed.
+pub(crate) const CUE_COLORS: &[(i32, (u8, u8, u8))] = &[
+    (8, (69, 172, 219)),
+    (21, (60, 235, 80)),
+    (22, (40, 226, 20)),
+    (36, (255, 140, 0)),
+    (43, (255, 55, 111)),
+];
+
 fn cue_color(color_table_index: Option<i32>) -> Option<Rgb> {
-    let (r, g, b) = match color_table_index? {
-        8 => (69, 172, 219),
-        21 => (60, 235, 80),
-        22 => (40, 226, 20),
-        36 => (255, 140, 0),
-        43 => (255, 55, 111),
-        _ => return None,
-    };
+    let index = color_table_index?;
+    let &(_, (r, g, b)) = CUE_COLORS.iter().find(|(i, _)| *i == index)?;
     Some(Rgb { r, g, b })
 }
 

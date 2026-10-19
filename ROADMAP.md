@@ -105,14 +105,15 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 ### M1 — Finish what's in progress
 - [x] Save cues and beatgrids edited in Krate to Engine DJ (preview, backup, Engine closed, integrity check; hot cues replace Engine's, memory cues stay in Krate, loops untouched)
 - [x] Saving edits lives in Sync → Cue & grid edits: every edited track with its status in the chosen Engine library (local or USB), tick which to save; the deck's EDITED menu links there
-- [ ] Save them to Rekordbox: cues into `master.db` (`djmdCue`); then ANLZ files (beatgrid, USB cue copy) after a prototype on a copy and a test in Rekordbox + USB export
+- [x] Save cues to Rekordbox `master.db` (`djmdCue`): rows reused / inserted / marked deleted, `CueUpdated`, change counter, read-back check; colours only where the colour number is confirmed (else default green); Cloud Library Sync noted in the preview. **Needs the developer's test in Rekordbox + a USB export**
+- [ ] Save beatgrids to Rekordbox (ANLZ `.DAT`/`.EXT`), and the ANLZ cue copy if the USB test shows Rekordbox doesn't rebuild it; confirm more `ColorTableIndex` colours
 - [ ] Rename cues
 - [x] Startup: offer DJ libraries found on this computer that aren't in Krate yet (banner: add / not now / don't ask again; ignored list in Settings → General); new apps join through `apps::all`. Imported libraries also refresh when Krate's window gets focus
 - [x] Tidy: changes whose library value changed since the preview are left out and listed
 - [x] Track list: Format, Bitrate and Label columns; right-click the column headers to show or hide columns
 - [ ] Loops in the player: loop in / out, reloop / exit, auto beat loops (1/4 to 32 beats, quantized), halve / double; show and call the library's saved loops (Rekordbox hot cue and memory loops, Engine's 8 loop slots); set, delete and recolour saved loops (saved in Krate with undo, like cues); save them in Sync → Cue & grid edits (Engine: loops replace Engine's; Rekordbox: with the cue writer)
 - [ ] Merge the finished branches into `main` once approved (`tahoe-fixes` contains `minimize-default`, `library-layout`, `whats-new-banner`, `sidebar-state`, `cue-grid-editing`)
-- [ ] Detect Rekordbox Cloud Library Sync before writing to `master.db` and warn
+- [x] Detect Rekordbox Cloud Library Sync before writing cues to `master.db` and warn (Tidy's writes too: still to do)
 
 ### M2 — Safety and foundations still missing
 - [ ] CI size budget: fail the release build if the core installer exceeds 15 MB

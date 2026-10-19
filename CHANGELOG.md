@@ -14,7 +14,10 @@
   each would change in Engine DJ (or that it's up to date). Tick the tracks
   you want and save their hot cues and grids into your Engine library or an
   Engine USB drive, backed up first. The deck's **EDITED** menu takes you
-  there. Saving to Rekordbox comes next.
+  there.
+- **Save to Rekordbox:** the same screen saves hot cues and memory cues into
+  Rekordbox's library, backed up first (Rekordbox must be closed).
+  Beatgrids follow in a later version.
 
 ### Libraries
 - New **Format** column in the track list (MP3, AIFF, WAV, …), plus

@@ -81,7 +81,7 @@
       x: r.left,
       y: r.bottom + 4,
       items: [
-        { label: "Save edits to Engine DJ…", action: async () => { await flushEdits(deck); app?.show("sync", "edits"); }, hint: "Opens Sync → Cue & grid edits" },
+        { label: "Save edits to Engine DJ / Rekordbox…", action: async () => { await flushEdits(deck); app?.show("sync", "edits"); }, hint: "Opens Sync → Cue & grid edits" },
         { label: "Use the library's cues again", action: () => revertEdits(deck, "cues"), disabled: !track.edited.cues },
         { label: "Use the library's beatgrid again", action: () => revertEdits(deck, "beatgrid"), disabled: !track.edited.beatgrid },
       ],
