@@ -587,6 +587,14 @@ export const trackEditsSave = (trackId: number, edits: TrackEdits) =>
   invoke<void>("track_edits_save", { trackId, edits });
 export const deckSetGrid = (deck: number, grid: BeatMarker[], durationMs: number) =>
   invoke<void>("deck_set_grid", { deck, grid, durationMs });
+export interface AudioStatus {
+  running: boolean;
+  never_ran: boolean;
+  error: string | null;
+  uptime_ms: number;
+}
+/** Is the audio output running? null: the engine hasn't started yet. */
+export const audioStatus = () => invoke<AudioStatus | null>("audio_status");
 export const mixerModels = () => invoke<MixerModel[]>("mixer_models");
 export const decksState = () => invoke<DeckState[]>("decks_state");
 export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_start", { deck });

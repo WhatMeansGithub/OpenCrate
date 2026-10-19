@@ -115,7 +115,11 @@
     outline: 2px dashed var(--accent);
     outline-offset: 1px;
   }
+  /* Pinned to the box: the canvas's own pixel size must never feed back
+     into the layout (newer WebKit grows it a little every frame). */
   canvas {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;

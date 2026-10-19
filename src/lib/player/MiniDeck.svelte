@@ -74,7 +74,9 @@
     <span class="title" title="{d.loaded.track.title} – {d.loaded.track.artist}">
       <b>{d.loaded.track.title}</b> <span class="muted">{d.loaded.track.artist}</span>
     </span>
-    <canvas class="overview" bind:this={overview} onclick={jump} aria-label="Track overview: click to jump"></canvas>
+    <div class="overview-box">
+      <canvas class="overview" bind:this={overview} onclick={jump} aria-label="Track overview: click to jump"></canvas>
+    </div>
     <span class="time" bind:this={time}></span>
   </div>
 {/if}
@@ -128,10 +130,18 @@
   .muted {
     color: var(--muted);
   }
-  .overview {
+  /* The canvas is pinned to its box (see DeckWave). */
+  .overview-box {
+    position: relative;
     flex: 1;
     min-width: 60px;
     height: 18px;
+  }
+  .overview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     background: var(--bg);
     border-radius: 4px;
     cursor: pointer;

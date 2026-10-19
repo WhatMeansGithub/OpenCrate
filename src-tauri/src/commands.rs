@@ -1393,6 +1393,18 @@ pub fn deck_scratch_end(state: State<'_, AppState>, deck: usize) -> CmdResult<()
     with_engine(&state, |e| e.scratch_end(deck))
 }
 
+/// Is the audio output running? (None: the engine hasn't started yet.)
+#[tauri::command]
+pub fn audio_status(
+    state: State<'_, AppState>,
+) -> CmdResult<Option<krate_core::audio::engine::AudioStatus>> {
+    let guard = state
+        .engine
+        .lock()
+        .map_err(|_| CommandError("audio engine unavailable".into()))?;
+    Ok(guard.as_ref().map(|e| e.status()))
+}
+
 /// Every deck's position and play state (polled by the UI while playing).
 #[tauri::command]
 pub fn decks_state(

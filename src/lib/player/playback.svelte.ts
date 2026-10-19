@@ -33,6 +33,7 @@ import {
   type Cue,
   type Rgb,
   trackArtwork,
+  audioStatus,
   trackEditsSave,
   deckSetGrid,
 } from "$lib/api";
@@ -145,6 +146,8 @@ export const view = $state({
   minimizeElsewhere: false,
   /** Album art in the track list and on decks. */
   showArtwork: true,
+  /** Why there may be no sound ("" = fine), shown in the player. */
+  audioProblem: "",
   /** Quantize: new cues snap to the beat; hot cue jumps keep the beat. */
   quantize: readQuantize(),
   /** Track list row height (Settings → Appearance). */
@@ -170,6 +173,7 @@ export async function initMixer() {
     const [s, models] = await Promise.all([getSettings(), mixerModels()]);
     view.models = models;
     view.eqControls = s.eq_controls;
+    view.waveformStyle = s.waveform_style;
     view.showArtwork = s.show_artwork;
     view.rowHeight = s.row_height;
     view.mixerModel = s.mixer_model;
@@ -227,6 +231,26 @@ export function livePosition(d: DeckView, now = performance.now()): number {
 }
 
 let polling: ReturnType<typeof setInterval> | undefined;
+let polls = 0;
+
+/** While something plays, check the audio output really runs; explain if
+ * it doesn't (instead of a silent, frozen player). */
+export async function checkAudio() {
+  try {
+    const s = await audioStatus();
+    if (!s || s.running || s.uptime_ms < 1500) {
+      view.audioProblem = "";
+      return;
+    }
+    view.audioProblem = s.error
+      ? `The audio output reported a problem: ${s.error}. Try another device in Settings → Audio.`
+      : s.never_ran
+        ? "The audio output hasn't started, so there's no sound. Check the Mac's sound output, or pick a device in Settings → Audio."
+        : "The audio output stopped. Check the connected device, or pick another in Settings → Audio.";
+  } catch {
+    // Not important enough to report.
+  }
+}
 
 async function poll() {
   try {
@@ -238,11 +262,13 @@ async function poll() {
       d.playing = s.playing;
       d.positionMs = s.position_ms;
       d.polledAt = now;
-      d.tempo = s.tempo;
-      d.speed = s.speed;
+      // Never 0: that would stop the waveform and BPM display dead.
+      d.tempo = s.tempo > 0 ? s.tempo : 1;
+      d.speed = s.speed > 0 ? s.speed : d.tempo;
       d.beat = s.beat;
     });
     decks.forEach((d, i) => d.keySync && applyKeySync(i));
+    if (++polls % 20 === 0) void checkAudio();
     if (!decks.some((d) => d.playing || d.scratching)) stopPolling();
   } catch {
     stopPolling();
@@ -343,6 +369,7 @@ export async function play(deck: number) {
   d.playing = true;
   d.polledAt = performance.now();
   startPolling();
+  setTimeout(() => void checkAudio(), 1600);
 }
 
 export async function pause(deck: number) {

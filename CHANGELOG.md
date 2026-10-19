@@ -12,6 +12,14 @@
 - Edits are saved in Krate for now (marked **EDITED**, with an undo); saving
   them to Rekordbox and Engine DJ comes next.
 
+### Fixes
+- On macOS Tahoe, the player's waveforms could fail to show, with the track
+  overview filling the whole player. Fixed.
+- The waveform colours chosen in Settings (Tri-band, RGB) now apply from
+  the start, not only after visiting Settings.
+- If the audio output doesn't start or stops, the player now says so
+  (instead of showing "– BPM" and a frozen deck).
+
 ### Other
 
 - **What's new** never pops up by itself any more: the update banner has a

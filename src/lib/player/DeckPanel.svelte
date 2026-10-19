@@ -193,7 +193,9 @@
     {/if}
   </div>
 
-  <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>
+  <div class="overview-box">
+    <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>
+  </div>
 
   <div class="controls">
     <button
@@ -402,7 +404,15 @@
   .err {
     color: var(--danger);
   }
+  /* The canvas is pinned to its box (see DeckWave). */
+  .overview-box {
+    position: relative;
+    height: 24px;
+    min-width: 0;
+  }
   .overview {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;

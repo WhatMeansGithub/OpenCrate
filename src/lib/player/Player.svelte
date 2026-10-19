@@ -84,6 +84,9 @@
     {/if}
   </header>
 
+  {#if view.audioProblem}
+    <p class="audio-problem" role="alert">{view.audioProblem}</p>
+  {/if}
   {#if !view.minimized}
     {#if view.layout !== "double"}
       <div class="waves one"><DeckWave deck={0} /></div>
@@ -155,6 +158,14 @@
     display: flex;
     gap: 24px;
     min-width: 0;
+  }
+  .audio-problem {
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+    border: 1px solid var(--danger);
+    font-size: 12px;
   }
   .segmented {
     display: flex;
