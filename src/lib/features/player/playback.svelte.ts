@@ -266,6 +266,13 @@ export async function load(deck: number, trackId: number) {
   d.loading = true;
   d.error = "";
   try {
+    // Loading into the master deck: like a CDJ, the master role first
+    // passes to the other deck if it's synced or playing, so that deck
+    // keeps its tempo instead of following the new track.
+    if (view.master === deck) {
+      const other = decks.findIndex((o, i) => i !== deck && o.loaded && (o.sync || o.playing));
+      if (other >= 0) await setMaster(other);
+    }
     const loaded = await deckLoad(deck, trackId);
     const firstMemory = loaded.track.cues.find((c) => c.slot === null);
     waveData[deck] = {

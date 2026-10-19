@@ -250,7 +250,9 @@ With 2 decks you also get:
   or double the tempo (70 against 140 BPM) sync too.
 - **MASTER:** the deck that synced decks follow (lit orange). The first
   deck you load becomes the master; pressing SYNC with no master makes the
-  other deck the master.
+  other deck the master. Loading a new track into the master deck passes
+  the master to the other deck (if it's synced or playing), so that deck
+  keeps its tempo, as on CDJs.
 - **Phase meter** (the small bar next to MASTER): where this deck's beat
   falls against the master's. The dot sits in the middle (and turns green)
   when the beats line up; left means behind, right means ahead. It works

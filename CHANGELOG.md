@@ -1,5 +1,11 @@
 # What's new in Krate
 
+## 0.1.6
+
+### Fixes
+- Loading a new track into the master deck no longer changes the tempo of
+  the synced deck: the master passes to the other deck first, as on CDJs.
+
 ## 0.1.5
 
 ### Cues and beatgrids
