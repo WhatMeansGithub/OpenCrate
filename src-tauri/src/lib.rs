@@ -83,6 +83,10 @@ pub fn run() {
             // app
             features::app::power_status,
             features::app::core_version,
+            features::modules::modules_list,
+            features::modules::module_installed,
+            features::modules::module_install,
+            features::modules::module_remove,
             features::app::log_tail,
             features::app::log_from_ui,
             features::app::open_log_folder,

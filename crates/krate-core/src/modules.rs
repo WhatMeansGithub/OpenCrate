@@ -428,7 +428,9 @@ mod tests {
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap();
         let key = conf["plugins"]["updater"]["pubkey"].as_str().unwrap();
-        let text = base64::engine::general_purpose::STANDARD.decode(key).unwrap();
+        let text = base64::engine::general_purpose::STANDARD
+            .decode(key)
+            .unwrap();
         minisign_verify::PublicKey::decode(std::str::from_utf8(&text).unwrap()).unwrap();
     }
 

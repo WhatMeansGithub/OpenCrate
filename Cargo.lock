@@ -2219,6 +2219,8 @@ dependencies = [
  "krate-core",
  "log",
  "objc2",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
