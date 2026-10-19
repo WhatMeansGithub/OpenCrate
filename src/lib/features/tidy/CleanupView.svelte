@@ -8,7 +8,7 @@
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, getSettings, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
 import { appliedEntries } from "$lib/api";
-import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
+import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, tidyRekordboxCloudSync, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
@@ -65,6 +65,20 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   );
 
   const applyDisabled: string | null = null;
+
+  // Rekordbox with Cloud Library Sync passes Tidy's changes on to the
+  // user's other computers: say so before applying.
+  let cloudSync = $state(false);
+  $effect(() => {
+    const src = source;
+    if (!src || !writeRekordbox) {
+      cloudSync = false;
+      return;
+    }
+    tidyRekordboxCloudSync(src)
+      .then((on) => (cloudSync = on && source === src))
+      .catch(() => (cloudSync = false));
+  });
 
   // Tracks whose files Tidy already changed but the library doesn't show
   // yet (Rekordbox until "Reload Tag"); scans treat them as fixed.
@@ -210,6 +224,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
       </div>
+      {#if cloudSync}
+        <p class="cloud">
+          This Rekordbox library uses Cloud Library Sync: changes Krate writes into it go to your other computers the next
+          time Rekordbox syncs.
+        </p>
+      {/if}
     {/if}
   </header>
 
@@ -374,6 +394,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     width: 380px;
     max-width: 100%;
     flex: none;
+  }
+  .cloud {
+    flex-basis: 100%;
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: var(--warn, #e0a030);
   }
   .targets {
     flex-basis: 100%;

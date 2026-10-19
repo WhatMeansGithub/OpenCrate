@@ -36,11 +36,11 @@
       lastKey = "";
     }
     const pos = livePosition(d);
-    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${d.editRev}|${rendererVersion}|${document.documentElement.dataset.theme}`;
+    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${d.editRev}|${rendererVersion}|${document.documentElement.dataset.theme}|${d.loop?.start}|${d.loop?.end}|${d.looping}|${d.loopInMs}`;
     if (key === lastKey) return false; // nothing changed: no work this frame
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(canvas);
-    if (renderer) renderer.draw(ctx, w, h, ratio, pos, d.zoom, view.waveformStyle, d.cueMs, d.tempo);
+    if (renderer) renderer.draw(ctx, w, h, ratio, pos, d.zoom, view.waveformStyle, d.cueMs, d.tempo, { loop: d.loop, on: d.looping, inMs: d.loopInMs });
     else {
       ctx.fillStyle = "rgba(128,128,128,0.5)";
       ctx.fillRect(Math.round(w / 2) - 1, 0, 2, h);

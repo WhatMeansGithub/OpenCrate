@@ -39,6 +39,8 @@
   import DeckEq from "./DeckEq.svelte";
   import Cover from "./Cover.svelte";
   import DeckMix from "./DeckMix.svelte";
+  import DeckLoops from "./DeckLoops.svelte";
+  import DeckCues from "./DeckCues.svelte";
 
   interface Props {
     deck: number;
@@ -58,7 +60,8 @@
     c.color ? `rgb(${c.color.r},${c.color.g},${c.color.b})` : "#3ddc84";
   const bpm = $derived(track?.bpm ? track.bpm * d.tempo : null);
   const onMemory = $derived((d.positionMs, d.editRev, memoryHere(deck)));
-  const edited = $derived(track ? track.edited.cues || track.edited.beatgrid : false);
+  const edited = $derived(track ? track.edited.cues || track.edited.loops || track.edited.beatgrid : false);
+  const cueCount = $derived(track ? track.cues.length + track.loops.length : 0);
 
   // Right-click menus: a hot cue's colour / delete; reverting edits.
   let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
@@ -69,6 +72,7 @@
       ? [
           { label: `Delete hot cue ${letter(slot)}`, action: () => deleteCue(deck, hc) },
           { label: `Move hot cue ${letter(slot)} here`, action: () => setHotCue(deck, slot) },
+          { label: "Name it…", action: () => (d.cueList = true), hint: "In the cue list" },
           ...CUE_COLORS.map((c) => ({ label: `Colour: ${c.name}`, action: () => setCueColor(deck, hc, c.color) })),
         ]
       : [{ label: `Set hot cue ${letter(slot)} here`, action: () => setHotCue(deck, slot) }];
@@ -84,6 +88,7 @@
       items: [
         { label: "Save edits to Engine DJ / Rekordbox…", action: async () => { await flushEdits(deck); app?.show("sync", "edits"); }, hint: "Opens Sync → Cue & grid edits" },
         { label: "Use the library's cues again", action: () => revertEdits(deck, "cues"), disabled: !track.edited.cues },
+        { label: "Use the library's loops again", action: () => revertEdits(deck, "loops"), disabled: !track.edited.loops },
         { label: "Use the library's beatgrid again", action: () => revertEdits(deck, "beatgrid"), disabled: !track.edited.beatgrid },
       ],
     };
@@ -126,11 +131,11 @@
     }
     // The playhead moves about one pixel per second; redraw only then.
     const px = duration ? Math.round((pos / duration) * overview.clientWidth) : 0;
-    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${d.editRev}|${document.documentElement.dataset.theme}`;
+    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${d.editRev}|${document.documentElement.dataset.theme}|${d.loop?.start}|${d.loop?.end}|${d.looping}`;
     if (key === lastKey) return;
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(overview);
-    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle, d.editRev);
+    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle, d.editRev, { loop: d.loop, on: d.looping, inMs: null });
   }
   onMount(() => (frame = requestAnimationFrame(draw)));
   onDestroy(() => cancelAnimationFrame(frame));
@@ -182,7 +187,7 @@
       </span>
       {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{formatKey(key)}</span>{/if}
       {#if edited}
-        <button class="tag" onclick={editedMenu} title="Cues or beatgrid edited in Krate (saved in Krate, not in your DJ app). Click to undo.">EDITED</button>
+        <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited in Krate (saved in Krate, not in your DJ app yet). Click to save or undo.">EDITED</button>
       {/if}
     {/if}
     <span class="time" title="Elapsed / remaining">
@@ -236,6 +241,7 @@
       </button>
       <button onclick={() => callMemory(deck, 1)} disabled={!d.loaded} title="Next memory cue" aria-label="Next memory cue">▷</button>
     </div>
+    <DeckLoops {deck} />
     <button
       class="tog"
       class:on={view.quantize}
@@ -253,6 +259,15 @@
     >
       GRID
     </button>
+    <button
+      class="tog"
+      class:on={d.cueList}
+      disabled={!d.loaded}
+      onclick={() => (d.cueList = !d.cueList)}
+      title="The track's cues and saved loops: go to one, name it, change its colour, delete it"
+    >
+      CUES{#if cueCount}<span class="count">{cueCount}</span>{/if}
+    </button>
     <!-- One deck: the tempo tools share this row (two decks: own row). -->
     {#if !mixing && !d.gridEdit}<DeckMix {deck} inline />{/if}
     <div class="eqslot"><DeckEq {deck} /></div>
@@ -267,6 +282,7 @@
   {:else if mixing}
     <DeckMix {deck} {mixing} />
   {/if}
+  {#if d.cueList && d.loaded}<DeckCues {deck} />{/if}
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
 
@@ -304,6 +320,11 @@
     background: #ff5050;
     border-color: #ff5050;
     color: #fff;
+  }
+  .count {
+    margin-left: 4px;
+    font-weight: 500;
+    opacity: 0.75;
   }
   .tog.on {
     background: var(--accent);

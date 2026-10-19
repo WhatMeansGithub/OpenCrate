@@ -114,6 +114,7 @@ pub fn run() {
             features::tidy::cleanup_scan,
             features::tidy::tidy_pending,
             features::tidy::push_pending_to_rekordbox,
+            features::tidy::tidy_rekordbox_cloud_sync,
             features::tidy::export_pending_playlist,
             features::tidy::stop_apply,
             features::tidy::cleanup_values,

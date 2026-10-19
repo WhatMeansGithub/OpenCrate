@@ -514,6 +514,13 @@ fn uses_cloud_sync(conn: &Connection) -> Result<bool> {
     )?)
 }
 
+/// Whether the Rekordbox library at `db_path` uses Cloud Library Sync, so
+/// changes written to it travel to the user's other computers. Read-only.
+pub fn uses_cloud_library_sync(db_path: &Path) -> Result<bool> {
+    let conn = open(db_path, false)?;
+    uses_cloud_sync(&conn)
+}
+
 fn existing_cues(conn: &Connection, content_id: &str) -> Result<Vec<ExistingCue>> {
     let mut stmt = conn.prepare(
         "SELECT ID, Kind, InMsec, OutMsec, ColorTableIndex, COALESCE(Comment, '') \

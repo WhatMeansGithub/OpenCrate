@@ -75,6 +75,17 @@ pub async fn export_pending_playlist(
     .await
 }
 
+/// Whether the Rekordbox library Tidy writes into uses Cloud Library Sync
+/// (false without one). Read-only.
+#[tauri::command]
+pub async fn tidy_rekordbox_cloud_sync(source: SourceSpec) -> CmdResult<bool> {
+    blocking(move || match rekordbox_for(&source) {
+        Some(db) => Ok(convert::rekordbox_db::uses_cloud_library_sync(&db)?),
+        None => Ok(false),
+    })
+    .await
+}
+
 /// Write the changes waiting for "Reload Tag" straight into Rekordbox's
 /// database (after a backup).
 #[tauri::command]

@@ -20,6 +20,16 @@ export interface WaveData {
   beatgrid: BeatMarker[];
 }
 
+/** The deck's own loop: playing it (`on`) or ready for RELOOP; and a
+ * pending LOOP IN point. */
+export interface ActiveLoop {
+  loop: { start: number; end: number } | null;
+  on: boolean;
+  inMs: number | null;
+}
+
+const LOOP_ON = "#3ddc84";
+
 export interface Colors {
   text: string;
   muted: string;
@@ -182,6 +192,7 @@ export class WaveRenderer {
     style: WaveformStyle,
     cueMs: number,
     tempo = 1,
+    active: ActiveLoop | null = null,
   ) {
     const pxPerSec = w / (zoom * 2);
     const key = `${pxPerSec.toFixed(3)}|${h}|${ratio}|${style}`;
@@ -221,6 +232,20 @@ export class WaveRenderer {
       ctx.globalAlpha = 0.18;
       ctx.fillRect(xOf(l.start_ms), 0, xOf(l.end_ms) - xOf(l.start_ms), h);
       ctx.globalAlpha = 1;
+    }
+    if (active?.loop) {
+      const x0 = xOf(active.loop.start);
+      const x1 = xOf(active.loop.end);
+      ctx.fillStyle = active.on ? LOOP_ON : colors.muted;
+      ctx.globalAlpha = active.on ? 0.22 : 0.12;
+      ctx.fillRect(x0, 0, x1 - x0, h);
+      ctx.globalAlpha = 1;
+      ctx.fillRect(Math.round(x0), 0, 2, h);
+      ctx.fillRect(Math.round(x1) - 2, 0, 2, h);
+    }
+    if (active?.inMs != null) {
+      ctx.fillStyle = LOOP_ON;
+      ctx.fillRect(Math.round(xOf(active.inMs)), 0, 2, h);
     }
     drawBeats(ctx, this.data.beatgrid, fromMs, toMs, xOf, h, colors);
     for (const c of this.data.cues) {
@@ -305,7 +330,16 @@ export class OverviewRenderer {
   constructor(private data: WaveData) {}
 
   /** `rev` changes when the cues were edited (redraws the markers). */
-  draw(ctx: CanvasRenderingContext2D, w: number, h: number, ratio: number, posMs: number, style: WaveformStyle, rev = 0) {
+  draw(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    ratio: number,
+    posMs: number,
+    style: WaveformStyle,
+    rev = 0,
+    active: ActiveLoop | null = null,
+  ) {
     const key = `${w}|${h}|${ratio}|${style}|${rev}`;
     if (!this.image || key !== this.key) {
       const c = document.createElement("canvas");
@@ -320,6 +354,13 @@ export class OverviewRenderer {
         octx.fillStyle = cue.slot === null ? "#ff5050" : cue.color ? `rgb(${cue.color.r},${cue.color.g},${cue.color.b})` : "#3ddc84";
         octx.fillRect(x - 1, cue.slot === null ? h - 4 : 0, 2, 4);
       }
+      // Saved loops: a bar along the bottom.
+      for (const l of this.data.loops) {
+        const x0 = (l.start_ms / this.data.durationMs) * w;
+        const x1 = (l.end_ms / this.data.durationMs) * w;
+        octx.fillStyle = l.color ? `rgb(${l.color.r},${l.color.g},${l.color.b})` : "#ffb454";
+        octx.fillRect(x0, h - 3, Math.max(2, x1 - x0), 3);
+      }
       this.image = c;
       this.key = key;
     }
@@ -329,6 +370,13 @@ export class OverviewRenderer {
     ctx.fillStyle = colors.bg;
     ctx.globalAlpha = 0.5;
     ctx.fillRect(0, 0, played, h);
+    if (active?.loop) {
+      const x0 = (active.loop.start / this.data.durationMs) * w;
+      const x1 = (active.loop.end / this.data.durationMs) * w;
+      ctx.fillStyle = active.on ? LOOP_ON : colors.muted;
+      ctx.globalAlpha = active.on ? 0.45 : 0.25;
+      ctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
+    }
     ctx.globalAlpha = 1;
     ctx.fillStyle = colors.text;
     ctx.fillRect(Math.round(played) - 1, 0, 2, h);

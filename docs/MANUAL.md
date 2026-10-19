@@ -197,15 +197,34 @@ On a deck:
   bar lights in the cue's colour (with its name, if it has one) when the
   track has that hot cue; click it to jump there and play. Click an empty
   bar to set that hot cue where the deck is. Right-click a hot cue to delete
-  it, move it to where the deck is, or change its colour.
+  it, move it to where the deck is, change its colour, or name it.
 - **◁ MEMORY ▷:** **MEMORY** stores a memory cue where the deck is (when
   stopped, that spot also becomes the cue point). If there's already a
   memory cue there, it goes to it instead of adding a second one. ◁ and ▷
   jump to the previous or next memory cue and make it the cue point.
   Parked on a memory cue, the button reads **DELETE** and removes it.
-- **Q (quantize):** new hot cues and memory cues snap to the nearest beat,
-  and jumping to a hot cue while playing keeps the beat (it lands as far
-  past the cue as the deck was past its beat). Krate remembers the setting.
+- **Loops (IN · OUT · RELOOP · ½ · 4 · ×2):** **IN** marks where a loop
+  starts, **OUT** loops from there to where the deck is now (while looping,
+  OUT moves the loop's end). **EXIT** leaves a playing loop and plays on;
+  **RELOOP** goes back to its start and loops again. The number is the auto
+  loop: click it to loop that many beats from here (click again to leave
+  the loop); **½** and **×2** halve or double the playing loop, or pick a
+  smaller or bigger auto loop (1/4 to 32 beats). The loop shows as a green
+  area on the waveform and the overview (grey once you've left it). Loops
+  stay seamless with Master Tempo on. Jumping somewhere outside the loop
+  leaves it.
+- **Q (quantize):** new hot cues, memory cues and loop points snap to the
+  nearest beat, and jumping to a hot cue while playing keeps the beat (it
+  lands as far past the cue as the deck was past its beat). Krate
+  remembers the setting.
+- **CUES:** the track's cues and saved loops in time order (the number is
+  how many it has): hot cues A–H, memory cues (**MEM**) and loops with
+  their length. Click one to go there (stopped, it becomes the cue point; a
+  loop starts looping). Type in the name field to name it (Enter saves,
+  Esc cancels), click the colour square to change the colour, × deletes
+  it. **Save loop** keeps the deck's current loop with the track. Loops
+  from Rekordbox show the hot cue pad they sit on (**A ⟳**), Engine's their
+  loop pad (**L1**–**L8**). **Done** closes the list.
 - **GRID:** beatgrid tools, shown instead of the mixing tools: **‹ ›** move
   the grid 1 ms earlier or later (**« »** 10 ms), **Beat 1 here** makes the
   playhead the first beat of a bar, and the tempo box sets the grid's BPM
@@ -213,9 +232,10 @@ On a deck:
   Changing the tempo makes the grid steady, keeping the beat nearest the
   playhead in place. Sync and the phase meter follow the edited grid.
   **Done** goes back to the mixing tools.
-- **EDITED:** appears when a track's cues or grid were changed in Krate.
-  Edits are saved in Krate (for that audio file, in every library). Click
-  EDITED to go back to the library's own cues or grid, or choose **Save
+- **EDITED:** appears when a track's cues, loops or grid were changed in
+  Krate. Edits are saved in Krate (for that audio file, in every library).
+  Click EDITED to go back to the library's own cues, loops or grid, or
+  choose **Save
   edits to Engine DJ / Rekordbox…** to open Sync → Cue & grid edits (see
   [Saving cue and grid edits](#saving-cue-and-grid-edits)).
 - **Volume:** the deck's volume, in percent.
@@ -311,7 +331,8 @@ difference Rekordbox and Engine DJ have with some MP3 files.
 
 ### Saving cue and grid edits
 
-Hot cues, memory cues and beatgrids you change in Krate's player stay in
+Hot cues, memory cues, saved loops and beatgrids you change in Krate's
+player stay in
 Krate until you save them into your DJ library. Open **Sync → Cue & grid
 edits** (the number shows how many tracks you've edited), or click
 **EDITED** on a deck and choose **Save edits to Engine DJ / Rekordbox…**.
@@ -330,11 +351,15 @@ edits** (the number shows how many tracks you've edited), or click
 
 **Engine DJ:** Krate's hot cues replace Engine's for those tracks, and the
 beatgrid replaces Engine's. Memory cues stay in Krate (Engine DJ has
-none) and loops aren't touched.
+none). Loops saved in Krate replace Engine's, on its 8 loop pads (a loop
+keeps its pad, the others fill free pads in time order); if you didn't
+change a track's loops, Engine's stay.
 
 **Rekordbox:** Krate's hot cues and memory cues replace Rekordbox's for
-those tracks. Loops aren't touched, except a hot loop in a slot that now
-holds a Krate hot cue. Beatgrids aren't saved to Rekordbox yet (they live
+those tracks. Loops saved in Krate replace Rekordbox's: a hot loop keeps
+its pad unless a hot cue now sits there, other loops become memory loops.
+If you didn't change a track's loops, Rekordbox's stay, except a hot loop
+on a pad that now holds a Krate hot cue. Beatgrids aren't saved to Rekordbox yet (they live
 in Rekordbox's analysis files; that comes later). Cue colours Krate can
 match exactly are kept; others get Rekordbox's default green for now. If
 your library uses Cloud Library Sync, Krate says so: Rekordbox then sends
@@ -570,9 +595,8 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- Saving cues and beatgrids edited in Krate to Rekordbox; renaming cues
-- More mixing tools: crossfader, loops, quantize, editing
-  beatgrids (in progress)
+- Saving beatgrids edited in Krate to Rekordbox
+- More mixing tools: crossfader, beat jump
 - Filter and effects; keyboard shortcuts; DJ controller support; a
   headphone (cue) output
 - Editing playlists inside Krate
