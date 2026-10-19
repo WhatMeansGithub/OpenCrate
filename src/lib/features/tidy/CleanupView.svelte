@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Tidy: Health fixes, Genre and Artist cleanup, and File checks, for one
+  // Tidy: Smart fixes (tab id "health"), Genre and Artist cleanup, and
+  // Health file checks (tab id "files"), for one
   // library on this computer.
   import { setActivityText, track } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
@@ -192,10 +193,10 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   <header>
     <div class="picker" class:hidden={tab === "usb"}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
     <nav class="tabs">
-      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Health</button>
+      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
-      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
+      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
       <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
     {#if tab !== "usb" && settings}
@@ -418,7 +419,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     overflow-y: auto;
     padding: 16px 20px;
   }
-  /* Health manages its own two scrolling columns. */
+  /* Smart fixes manages its own two scrolling columns. */
   .body.split {
     overflow: hidden;
     display: flex;

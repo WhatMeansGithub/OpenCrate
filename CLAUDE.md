@@ -31,12 +31,12 @@ lengths, missing/corrupt files, oversized artwork, unsupported formats.
 
 ## Cleanup design (agreed)
 
-UI tab **Tidy** (modelled on Lexicon DJ's Cleanup), sections: **Health** (a
+UI tab **Tidy** (modelled on Lexicon DJ's Cleanup), sections: **Smart fixes** (a
 checklist of text fixes run together in a fixed order: repair mojibake, decode
 entities, remove promo text / URLs, replace characters with spaces, remove
 number prefixes, split artist from title, mix parentheses, fill remixer, fix
 casing, tidy spacing), **Genres** and **Artists** (values with counts;
-rename/merge/remove), and **Files** (read-only file checks: missing/empty/
+rename/merge/remove), and **Health** (read-only file checks: missing/empty/
 changed files, NFC/NFD path mismatches, `._` AppleDouble files, duplicates,
 unusual formats, oversized/odd artwork). Every fix previews first.
 

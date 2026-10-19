@@ -26,6 +26,8 @@
 
 ### Other
 - The waveform colours moved to Settings → Player & mixer.
+- Tidy's tabs have clearer names: **Health** (the text fixes) is now
+  **Smart fixes**, and **Files** (the file checks) is now **Health**.
 
 - **What's new** never pops up by itself any more: the update banner has a
   **See what's new** link, and after updating a small banner says so, with

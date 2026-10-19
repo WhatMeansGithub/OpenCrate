@@ -338,7 +338,7 @@ exports (they can be out of date) or USB sticks (those are exported
 copies: fix the library on your computer, then export again). USB sticks
 have their own check, see [USB stick](#usb-stick).
 
-### Health
+### Smart fixes
 
 A checklist of fixes that run together:
 
@@ -379,7 +379,7 @@ type a new name and click **Preview** to rename or merge them (e.g.
 "Deep house", "Deep-House" → "Deep House"). Leave the name empty to remove
 it from those tracks.
 
-### Files
+### Health
 
 **Check all files** reads every audio file (nothing is changed) and reports
 problems, grouped by how serious they are:

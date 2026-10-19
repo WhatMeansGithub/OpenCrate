@@ -76,9 +76,9 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [x] Fixture tests for every parser/writer (`crates/krate-core/tests/`, real libraries in git-ignored `test-libraries/`)
 
 **Tidy (library cleanup)**
-- [x] Health checklist (mojibake, entities, promo text, URLs, characters, track numbers, artist split, mix parentheses, remixer, casing, spacing) with preview, stop, stop-and-undo
+- [x] Smart fixes checklist (mojibake, entities, promo text, URLs, characters, track numbers, artist split, mix parentheses, remixer, casing, spacing) with preview, stop, stop-and-undo
 - [x] Genres and Artists: rename / merge / remove
-- [x] Files: missing/empty/changed files, NFC/NFD, `._` files, risky names, formats, ID3v2.2, artwork, duplicates (metadata), long paths, high sample rates
+- [x] Health (file checks): missing/empty/changed files, NFC/NFD, `._` files, risky names, formats, ID3v2.2, artwork, duplicates (metadata), long paths, high sample rates
 - [x] WAV RIFF INFO tags kept in step for Rekordbox; "Reload Tag" helper playlists (M3U8)
 - [x] Check USB stick: file system, contents, junk, track problems with export position; delete only selected junk
 

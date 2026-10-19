@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Health: tick the fixes you want, scan once, review the combined result,
+  // Smart fixes: tick the fixes you want, scan once, review the combined result,
   // choose which changes to keep. After a scan, click a fix to show only
   // its changes. Both columns scroll independently.
   import { track } from "$lib/status.svelte";
@@ -179,7 +179,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     applying = true;
     try {
       const names = fixList.filter((f) => enabled.has(f.id)).map((f) => f.title);
-      await onapply(fixes, selected, `Health: ${names.length > 3 ? `${names.length} fixes` : names.join(", ")}`);
+      await onapply(fixes, selected, `Smart fixes: ${names.length > 3 ? `${names.length} fixes` : names.join(", ")}`);
       await scan(true);
     } finally {
       applying = false;

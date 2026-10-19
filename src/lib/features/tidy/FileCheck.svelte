@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Files: check every audio file (read-only), then browse issues by type.
+  // Health: check every audio file (read-only), then browse issues by type.
   import { track } from "$lib/status.svelte";
   import { onDestroy } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
