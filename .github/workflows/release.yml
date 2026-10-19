@@ -165,6 +165,28 @@ jobs:
           owner: WhatMeansGithub
           repo: krate-releases
 
+      # Size budget: the installer must stay under 15 MB, so bloat can't
+      # slip in unnoticed (big parts belong in downloadable modules). A
+      # failing platform isn't published.
+      - name: Check installer size
+        shell: bash
+        run: |
+          set -euo pipefail
+          limit=$((15 * 1024 * 1024))
+          found=0
+          for f in target/*/release/bundle/dmg/*.dmg target/release/bundle/dmg/*.dmg \
+                   target/*/release/bundle/nsis/*-setup.exe target/release/bundle/nsis/*-setup.exe; do
+            [ -f "$f" ] || continue
+            found=1
+            size=$(wc -c < "$f" | tr -d ' ')
+            echo "$f: $((size / 1024)) KB (limit $((limit / 1024)) KB)"
+            if [ "$size" -gt "$limit" ]; then
+              echo "::error::$(basename "$f") is $((size / 1024 / 1024)) MB, over the 15 MB budget"
+              exit 1
+            fi
+          done
+          if [ "$found" != 1 ]; then echo "::error::No installer found to check"; exit 1; fi
+
       - if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v7
         with:
