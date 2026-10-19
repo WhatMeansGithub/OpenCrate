@@ -279,6 +279,10 @@ export async function load(deck: number, trackId: number) {
     beatsOf[deck] = expandGrid(loaded.track.beatgrid, loaded.duration_ms);
     if (loaded.track.edited.beatgrid) loaded.track.bpm = gridBpm(deck, 0) ?? loaded.track.bpm;
     d.loaded = { track: loaded.track, duration_ms: loaded.duration_ms };
+    // Repair edits saved with stacked duplicate memory cues (older Krate).
+    if (loaded.track.edited.cues && uniqueCues(loaded.track.cues).length < loaded.track.cues.length) {
+      commit(deck, { cues: loaded.track.cues });
+    }
     d.version += 1;
     d.gridEdit = false;
     void loadArt(deck, trackId, d.version);
@@ -606,7 +610,7 @@ function commit(deck: number, change: { cues?: Cue[]; beats?: Beat[] }) {
   if (!d.loaded || !data) return;
   const track = d.loaded.track;
   if (change.cues) {
-    track.cues = [...change.cues].sort((a, b) => a.position_ms - b.position_ms);
+    track.cues = uniqueCues([...change.cues].sort((a, b) => a.position_ms - b.position_ms));
     track.edited.cues = true;
     data.cues = track.cues;
   }
@@ -682,14 +686,34 @@ export function memoryHere(deck: number): Cue | null {
   return memories(d).find((c) => Math.abs(c.position_ms - pos) < 30) ?? null;
 }
 
-/** MEMORY: store a memory cue here (or delete the one the deck is on). */
-export function toggleMemoryCue(deck: number) {
+/** MEMORY: store a memory cue where the playhead is (snapped with
+ * quantize), or delete the one the deck is parked on. Paused, the new cue
+ * also becomes the cue point. Never stores a second cue on the same spot. */
+export async function toggleMemoryCue(deck: number) {
   const d = decks[deck];
   if (!d.loaded) return;
   const here = memoryHere(deck);
   if (here) return deleteCue(deck, here);
-  const pos = snap(deck, d.playing ? livePosition(d) : d.cueMs || livePosition(d));
-  commit(deck, { cues: [...d.loaded.track.cues, { slot: null, position_ms: pos, name: "", color: null }] });
+  const pos = snap(deck, livePosition(d));
+  const existing = memories(d).find((c) => Math.abs(c.position_ms - pos) < 30);
+  if (!existing) {
+    commit(deck, { cues: [...d.loaded.track.cues, { slot: null, position_ms: pos, name: "", color: null }] });
+  }
+  if (!d.playing) {
+    d.cueMs = existing?.position_ms ?? pos;
+    await seek(deck, d.cueMs);
+  }
+}
+
+/** Memory cues on the same spot (within 1 ms) only once; hot cues as they are. */
+function uniqueCues(cues: Cue[]): Cue[] {
+  const seen: number[] = [];
+  return cues.filter((c) => {
+    if (c.slot !== null) return true;
+    if (seen.some((p) => Math.abs(p - c.position_ms) < 1)) return false;
+    seen.push(c.position_ms);
+    return true;
+  });
 }
 
 /** CALL: jump to the previous / next memory cue and make it the cue point. */

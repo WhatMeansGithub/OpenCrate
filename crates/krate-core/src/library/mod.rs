@@ -577,6 +577,24 @@ pub struct TrackEdits {
     pub beatgrid: Option<Vec<crate::model::BeatMarker>>,
 }
 
+/// Memory cues on the same spot (within 1 ms) only once; hot cues as they
+/// are. Older Krate versions could store the same memory cue many times.
+fn unique_cues(cues: Vec<crate::model::Cue>) -> Vec<crate::model::Cue> {
+    let mut seen: Vec<f64> = Vec::new();
+    cues.into_iter()
+        .filter(|c| {
+            if c.slot.is_some() {
+                return true;
+            }
+            if seen.iter().any(|p| (p - c.position_ms).abs() < 1.0) {
+                return false;
+            }
+            seen.push(c.position_ms);
+            true
+        })
+        .collect()
+}
+
 /// One file's Krate edits, for listing them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EditedFile {
@@ -604,7 +622,9 @@ impl Library {
         };
         // A damaged entry is ignored rather than breaking playback.
         Ok(TrackEdits {
-            cues: cues.and_then(|j| serde_json::from_str(&j).ok()),
+            cues: cues
+                .and_then(|j| serde_json::from_str(&j).ok())
+                .map(unique_cues),
             beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
         })
     }
@@ -632,7 +652,9 @@ impl Library {
         for row in rows {
             let (location, cues, grid, updated_at, title, artist) = row?;
             let edits = TrackEdits {
-                cues: cues.and_then(|j| serde_json::from_str(&j).ok()),
+                cues: cues
+                    .and_then(|j| serde_json::from_str(&j).ok())
+                    .map(unique_cues),
                 beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
             };
             if edits.cues.is_none() && edits.beatgrid.is_none() {
@@ -817,6 +839,29 @@ mod tests {
         };
         lib.save_track_edits(path, &grid_only).unwrap();
         assert_eq!(lib.track_edits(path).unwrap(), grid_only);
+        // Stacked duplicate memory cues read back once.
+        let memory = |ms: f64| crate::model::Cue {
+            slot: None,
+            position_ms: ms,
+            name: String::new(),
+            color: None,
+        };
+        let dup = TrackEdits {
+            cues: Some(vec![
+                memory(500.0),
+                memory(500.0),
+                memory(500.4),
+                memory(900.0),
+            ]),
+            beatgrid: None,
+        };
+        lib.save_track_edits("/m/dup.mp3", &dup).unwrap();
+        assert_eq!(
+            lib.track_edits("/m/dup.mp3").unwrap().cues.unwrap().len(),
+            2
+        );
+        lib.save_track_edits("/m/dup.mp3", &TrackEdits::default())
+            .unwrap();
         assert_eq!(lib.all_track_edits().unwrap().len(), 1);
         assert_eq!(lib.all_track_edits().unwrap()[0].edits, grid_only);
         lib.save_track_edits(path, &TrackEdits::default()).unwrap();

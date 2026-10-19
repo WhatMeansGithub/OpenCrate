@@ -195,10 +195,11 @@ On a deck:
   track has that hot cue; click it to jump there and play. Click an empty
   bar to set that hot cue where the deck is. Right-click a hot cue to delete
   it, move it to where the deck is, or change its colour.
-- **◁ MEMORY ▷:** **MEMORY** stores a memory cue (at the cue point when
-  stopped, or where the deck is while playing). ◁ and ▷ jump to the
-  previous or next memory cue and make it the cue point. Parked on a memory
-  cue, the button reads **DELETE** and removes it.
+- **◁ MEMORY ▷:** **MEMORY** stores a memory cue where the deck is (when
+  stopped, that spot also becomes the cue point). If there's already a
+  memory cue there, it goes to it instead of adding a second one. ◁ and ▷
+  jump to the previous or next memory cue and make it the cue point.
+  Parked on a memory cue, the button reads **DELETE** and removes it.
 - **Q (quantize):** new hot cues and memory cues snap to the nearest beat,
   and jumping to a hot cue while playing keeps the beat (it lands as far
   past the cue as the deck was past its beat). Krate remembers the setting.

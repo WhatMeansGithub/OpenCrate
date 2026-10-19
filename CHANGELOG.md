@@ -28,6 +28,10 @@
   so changes made in Rekordbox or Engine DJ meanwhile show up.
 
 ### Fixes
+- **MEMORY** stored the same memory cue again on every press while the deck
+  was stopped (at the old cue point), so it seemed to do nothing. It now
+  stores the cue where the deck is, never twice on one spot, and tracks
+  with stacked copies are cleaned up.
 - Tidy no longer overwrites edits made in Rekordbox or Engine DJ after its
   preview: such changes are left out and listed.
 - On macOS Tahoe, the player's waveforms could fail to show, with the track
