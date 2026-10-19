@@ -293,6 +293,7 @@ pub async fn cleanup_apply(
         if !stale.is_empty() {
             set.note_stale(stale)?;
         }
+        log::info!("Tidy \"{label}\": {} files changed", set.entries.len());
         if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
             krate_core::cleanup::apply::undo(&set, targets())?;
             // Re-read it, now marked as undone.

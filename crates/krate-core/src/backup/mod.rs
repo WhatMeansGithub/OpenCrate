@@ -230,6 +230,7 @@ pub fn create(target: &Target, backups_root: &Path, reason: &str) -> Result<Back
                 &dir.join("manifest.json"),
                 &serde_json::to_vec_pretty(&manifest)?,
             )?;
+            log::info!("backup ({reason}) of {}: {}", target.id(), dir.display());
             Ok(BackupProof {
                 target: target.clone(),
                 dir,
@@ -483,6 +484,7 @@ pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<Restored> {
         }
     }
     let safety = create(target, backups_root, "before restore")?;
+    log::info!("restoring {} from {}", target.id(), backup.dir.display());
     let root = target.root();
     for f in &backup.manifest.files {
         let bytes = fs::read(backup.dir.join(&f.path))?;

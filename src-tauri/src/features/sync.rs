@@ -65,6 +65,7 @@ pub async fn sync_apply(
         let _ = backup::attach_details(&proof, &summary);
         // Pruning is housekeeping; a failure here mustn't fail the sync.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+        log::info!("sync into {} done", dir.display());
         Ok(SyncResult {
             summary,
             backup_dir: proof.dir().to_string_lossy().into_owned(),
@@ -185,6 +186,11 @@ pub async fn edits_apply(
         };
         // Housekeeping; a failure here mustn't fail the save.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+        log::info!(
+            "saved Krate edits of {} tracks into {}",
+            summary.tracks.len(),
+            path.display()
+        );
         Ok(EditsResult {
             summary,
             backup_dir: proof.dir().to_string_lossy().into_owned(),

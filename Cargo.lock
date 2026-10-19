@@ -2217,6 +2217,7 @@ name = "krate"
 version = "0.1.6"
 dependencies = [
  "krate-core",
+ "log",
  "objc2",
  "serde",
  "serde_json",
@@ -2234,6 +2235,7 @@ dependencies = [
  "cpal",
  "flate2",
  "lofty",
+ "log",
  "md-5",
  "percent-encoding",
  "quick-xml 0.42.0",

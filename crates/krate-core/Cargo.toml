@@ -10,6 +10,8 @@ edition.workspace = true
 cpal = "0.18"
 flate2 = "1"
 lofty = "0.25"
+# Logging facade (logging.rs); already built for Tauri.
+log = { version = "0.4", features = ["std"] }
 percent-encoding = "2"
 quick-xml = "0.42"
 rbox = "0.1.8"

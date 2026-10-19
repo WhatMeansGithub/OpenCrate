@@ -18,6 +18,7 @@ pub mod diff;
 pub mod error;
 pub mod health;
 pub mod library;
+pub mod logging;
 pub mod model;
 pub mod parsers;
 pub mod power;
