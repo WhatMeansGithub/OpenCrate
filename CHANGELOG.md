@@ -1,0 +1,59 @@
+# What's new in Krate
+
+## 0.1.4
+
+### Library
+- Resize columns by dragging the edge of their header, and move them by
+  dragging the header. Right-click the headers for **Reset columns**.
+- Column dividers in the header are easier to see.
+- The sidebar can be made wider or narrower by dragging its edge, or hidden
+  with **‹** (bring it back with the thin **›** strip).
+- A playlist's track count now sits in front of its name, leaving more room
+  for long names.
+
+### Player
+- The tempo fader looks and works like a deck's: a scale, a fader cap, a
+  click into place at 0 % and a green light when it's there.
+- The pitch bend buttons are labelled **SLOW** and **FAST**.
+- Play starts instantly: ▶ and the hot cues react when pressed (not on
+  release), and Master Tempo no longer adds a short silence at the start.
+
+### Updates
+- **What's new:** the update banner shows what changed before you install,
+  and Krate shows it once after updating (also in Settings → About).
+
+### Fixes
+- **Minimize on other screens** is now on for everyone who hadn't chosen
+  otherwise, as intended in 0.1.3.
+
+## 0.1.3
+
+- **Track list size:** a slider in Settings → Appearance makes rows smaller
+  (more tracks on screen) or larger, with a preview.
+- **Audio output:** choose where the decks play in Settings → Audio
+  (speakers, headphones, an audio interface or controller).
+- The player minimizes while Sync, Tidy, Backups or Settings is open.
+- If your library was opened by a newer Krate, Krate asks you to update
+  instead of quitting.
+
+## 0.1.2
+
+- **Two decks for mixing:** beat sync with a master deck, a phase meter,
+  pitch bend, tempo fader, Master Tempo (keylock), key shift and key sync.
+- **EQ modelled on real mixers:** Pioneer DJM-900NXS2, DJM-A9, DJM-V10,
+  AlphaTheta Euphonia, Allen & Heath Xone:92 and Xone:96, as knobs or kill
+  buttons.
+- Load tracks by dragging them onto a deck, from the right-click menu, or
+  by double-clicking.
+- Waveforms in Blue, Tri-band or RGB; scratch by dragging the waveform;
+  CDJ-style CUE; hot cues A–H.
+- Album art in the track list and on the decks.
+- The player can be minimized to one line.
+- Small waveforms behind track titles.
+
+## 0.1.1
+
+- Krate updates itself: it tells you about new versions (or installs them
+  automatically, if you prefer).
+- Settings are grouped in a sidebar.
+- The macOS download is no longer reported as damaged.

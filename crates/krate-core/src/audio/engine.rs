@@ -75,6 +75,8 @@ pub struct LoadedTrack {
     stretch: Stretch,
     /// Input buffer for the stretcher.
     input: Vec<f32>,
+    /// Output the stretcher produces while starting up (thrown away).
+    scratch: Vec<f32>,
 }
 
 /// A deck's state as seen from outside the audio thread.
@@ -308,6 +310,7 @@ fn prepare(audio: Arc<TrackAudio>, beats_ms: &[f64]) -> LoadedTrack {
         beats,
         stretch,
         input,
+        scratch: vec![0.0; CHUNK * 2],
     }
 }
 
@@ -446,11 +449,13 @@ impl Deck {
         let lat_in = stretch.input_latency() as f64;
         let lat_out = stretch.output_latency() as f64 * step;
         let capacity = track.input.len() / 2;
+        let pitch = 2f64.powf(self.key_shift / 12.0) * if self.keylock { 1.0 } else { speed };
+        stretch.set_transpose_factor((ratio * pitch) as f32, None);
         let read = match self.stretch_read {
             Some(r) => r,
             None => {
-                // Start afresh: feed the input just before the read point.
-                let read = (self.position + lat_in + lat_out).round();
+                // Start afresh: feed the input just before the read point...
+                let mut read = (self.position + lat_in).round();
                 let pre = (lat_in as usize).min(capacity);
                 fill(
                     &mut track.input[..pre * 2],
@@ -460,6 +465,20 @@ impl Deck {
                 stretch.reset();
                 stretch.seek(&track.input[..pre * 2], step);
                 self.stretch_carry = 0.0;
+                // ...and run through the stretcher's output delay now, so
+                // the sound starts the moment play is pressed (otherwise
+                // the first ~60 ms would be silent).
+                let mut left = stretch.output_latency();
+                while left > 0 {
+                    let k = left.min(CHUNK);
+                    self.stretch_carry += k as f64 * step;
+                    let count = (self.stretch_carry.floor() as usize).min(capacity);
+                    self.stretch_carry -= count as f64;
+                    fill(&mut track.input[..count * 2], &audio.samples, read as i64);
+                    stretch.process(&track.input[..count * 2], &mut track.scratch[..k * 2]);
+                    read += count as f64;
+                    left -= k;
+                }
                 read
             }
         };
@@ -467,8 +486,6 @@ impl Deck {
         let count = (self.stretch_carry.floor() as usize).min(capacity);
         self.stretch_carry -= count as f64;
         fill(&mut track.input[..count * 2], &audio.samples, read as i64);
-        let pitch = 2f64.powf(self.key_shift / 12.0) * if self.keylock { 1.0 } else { speed };
-        stretch.set_transpose_factor((ratio * pitch) as f32, None);
         stretch.process(&track.input[..count * 2], &mut *out);
         let read = read + count as f64;
         self.stretch_read = Some(read);
@@ -1040,5 +1057,46 @@ mod tests {
         tx.send(Command::ScratchEnd(0)).unwrap();
         m.render(&mut out, 2);
         assert!((pos(&m) - 500.0).abs() < 1.0, "{}", pos(&m));
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    /// Play must be instant: full level in the first 10 ms, with keylock
+    /// too (the stretcher's start-up delay is run through beforehand).
+    #[test]
+    fn sound_starts_immediately_with_and_without_keylock() {
+        let (tx, rx) = mpsc::channel();
+        let (trash, _t) = mpsc::channel();
+        let mut m = Mixer::new(44_100.0, rx, Arc::new(Default::default()), trash);
+        let rate = 44_100usize;
+        let samples: Vec<i16> = (0..rate * 4)
+            .flat_map(|i| {
+                let v = ((i as f32 * 220.0 * std::f32::consts::TAU / rate as f32).sin() * 16_000.0)
+                    as i16;
+                [v, v]
+            })
+            .collect();
+        let audio = TrackAudio {
+            sample_rate: 44_100,
+            samples,
+            detail: vec![],
+            bands: Default::default(),
+        };
+        tx.send(Command::Load(0, Box::new(prepare(Arc::new(audio), &[]))))
+            .unwrap();
+        for keylock in [false, true] {
+            tx.send(Command::Keylock(0, keylock)).unwrap();
+            tx.send(Command::Seek(0, 1000.0)).unwrap();
+            tx.send(Command::Play(0)).unwrap();
+            let mut out = vec![0.0f32; 2 * 8820];
+            m.render(&mut out, 2);
+            let rms = |a: &[f32]| (a.iter().map(|s| s * s).sum::<f32>() / a.len() as f32).sqrt();
+            let first = rms(&out[..2 * 441]);
+            assert!(first > 0.3, "keylock={keylock}: first 10 ms at {first}");
+            tx.send(Command::Pause(0)).unwrap();
+        }
     }
 }

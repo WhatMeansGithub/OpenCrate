@@ -636,6 +636,9 @@ pub struct Settings {
     pub row_height: u32,
     /// Audio output device id ("" = the system default).
     pub audio_output: String,
+    /// Library screen layout (sidebar width, column order and widths) as
+    /// JSON owned by the frontend; "" = defaults.
+    pub library_layout: String,
 }
 
 const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -654,11 +657,14 @@ const EQ_CONTROL_KINDS: &[&str] = &["knobs", "buttons"];
 const MIXER_MODEL: &str = "mixer_model";
 const PLAYER_START: &str = "player_start";
 const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
-const PLAYER_MINIMIZE_ELSEWHERE: &str = "player_minimize_elsewhere";
+// Stored under a new key: before 0.1.4 every settings save wrote "off" for
+// it, which would otherwise hide the new default (on) from existing users.
+const PLAYER_MINIMIZE_ELSEWHERE: &str = "minimize_other_screens";
 const PLAYER_MINIMIZED: &str = "player_minimized";
 const SHOW_ARTWORK: &str = "show_artwork";
 const ROW_HEIGHT: &str = "row_height";
 const AUDIO_OUTPUT: &str = "audio_output";
+const LIBRARY_LAYOUT: &str = "library_layout";
 const ROW_HEIGHTS: std::ops::RangeInclusive<u32> = 18..=40;
 const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
@@ -709,6 +715,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .filter(|h| ROW_HEIGHTS.contains(h))
         .unwrap_or(28);
     let audio_output = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default();
+    let library_layout = lib.setting(LIBRARY_LAYOUT)?.unwrap_or_default();
     Ok(Settings {
         file_backup_mode: mode,
         theme,
@@ -726,6 +733,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         show_artwork,
         row_height,
         audio_output,
+        library_layout,
     })
 }
 
@@ -756,6 +764,9 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
             "unknown waveform style {:?}",
             settings.waveform_style
         )));
+    }
+    if settings.library_layout.len() > 16_384 {
+        return Err(CommandError("library layout is too large".into()));
     }
     if !PLAYER_STARTS.contains(&settings.player_start.as_str()) {
         return Err(CommandError(format!(
@@ -812,6 +823,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(THEME, &settings.theme)?;
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
+    lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
     drop(lib);
     if let Ok(mut guard) = state.engine.lock() {
         if output_changed {

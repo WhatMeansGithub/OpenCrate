@@ -359,6 +359,8 @@ export interface Settings {
   row_height: number;
   /** Audio output device id ("" = the system default). */
   audio_output: string;
+  /** Library screen layout as JSON (see layout.svelte.ts); "" = defaults. */
+  library_layout: string;
 }
 
 export type WaveformStyle = "blue" | "triband" | "rgb";

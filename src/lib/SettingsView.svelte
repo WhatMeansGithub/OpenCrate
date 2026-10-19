@@ -8,11 +8,14 @@
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import { initMixer, reconnectAudio, setMixerModel, view } from "$lib/player/playback.svelte";
   import { audioOutputs, type OutputDevice } from "$lib/api";
+  import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
+  import { changesFor } from "$lib/whatsnew/changelog";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/rows";
   import type { EqControls, PlayerStart, WaveformStyle } from "$lib/api";
   import type { UpdateMode } from "$lib/api";
 
   let version = $state("");
+  let showChanges = $state(false);
   getVersion()
     .then((v) => (version = v))
     .catch(() => {});
@@ -411,7 +414,11 @@
           Free software under the GNU General Public License v3.0. The user manual is on the downloads page:
           github.com/WhatMeansGithub/krate-releases
         </p>
+        <button class="reset" onclick={() => (showChanges = true)}>What's new in this version</button>
       </section>
+      {#if showChanges}
+        <WhatsNew {version} notes={changesFor(version)} onclose={() => (showChanges = false)} />
+      {/if}
     {/if}
     {#if saved}<p class="saved">Saved.</p>{/if}
   </div>

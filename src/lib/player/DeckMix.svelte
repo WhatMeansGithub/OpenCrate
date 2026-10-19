@@ -3,6 +3,7 @@
   // master, nudge (hold), the tempo fader, keylock and key shift / key sync.
   import { decks, nudge, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, soundingKey, view } from "./playback.svelte";
   import { formatKey } from "./keys";
+  import PitchFader from "./PitchFader.svelte";
 
   interface Props {
     deck: number;
@@ -80,30 +81,29 @@
     </div>
   {/if}
 
-  <div class="nudge" role="group" aria-label="Nudge">
-    <button {...hold(-1)} class:on={d.nudging === -1} disabled={!d.loaded} title="Nudge: slow down while held" aria-label="Nudge slower">
-      ◀
-    </button>
-    <button {...hold(1)} class:on={d.nudging === 1} disabled={!d.loaded} title="Nudge: speed up while held" aria-label="Nudge faster">
-      ▶
-    </button>
+  <div class="captioned">
+    <div class="nudge" role="group" aria-label="Pitch bend">
+      <button {...hold(-1)} class:on={d.nudging === -1} disabled={!d.loaded} title="Pitch bend: slow down 4 % while held" aria-label="Bend slower">
+        <svg viewBox="0 0 12 10" width="12" height="10" aria-hidden="true"><path d="M6 1 L1 5 L6 9 Z M11 1 L6 5 L11 9 Z" fill="currentColor" /></svg>
+      </button>
+      <button {...hold(1)} class:on={d.nudging === 1} disabled={!d.loaded} title="Pitch bend: speed up 4 % while held" aria-label="Bend faster">
+        <svg viewBox="0 0 12 10" width="12" height="10" aria-hidden="true"><path d="M1 1 L6 5 L1 9 Z M6 1 L11 5 L6 9 Z" fill="currentColor" /></svg>
+      </button>
+    </div>
+    <span class="caption bend"><span>SLOW</span><span>FAST</span></span>
   </div>
 
-  <label class="tempo" title={following ? "Synced: the tempo follows the master" : "Tempo (double-click to reset)"}>
-    <span class="muted">Tempo</span>
-    <input
-      type="range"
-      min={-d.tempoRange}
-      max={d.tempoRange}
-      step="0.01"
+  <div class="captioned tempo">
+    <PitchFader
       value={pct}
+      range={d.tempoRange}
       disabled={!d.loaded || following}
-      oninput={(e) => setTempo(deck, 1 + +e.currentTarget.value / 100)}
-      ondblclick={() => setTempo(deck, 1)}
+      title={following ? "Synced: the tempo follows the master" : "Tempo: drag (Shift for fine), scroll or arrow keys; double-click for 0 %"}
+      onchange={(p) => setTempo(deck, 1 + p / 100)}
     />
-    <span class="pct">{signed(pct)}%</span>
-  </label>
-  <button class="range" onclick={nextRange} title="Tempo fader range">±{d.tempoRange}</button>
+    <span class="caption"><span>TEMPO</span><span class="pct" class:zero={Math.abs(pct) < 0.005}>{signed(pct)}%</span></span>
+  </div>
+  <button class="range" onclick={nextRange} title="Tempo fader range: ±8, ±16 or ±50 %">±{d.tempoRange}%</button>
 
   <button
     class="tog"
@@ -210,31 +210,51 @@
     gap: 2px;
   }
   .nudge button {
-    width: 24px;
+    width: 30px;
     height: 24px;
-    font-size: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     touch-action: none;
+  }
+  /* Controls with a small label underneath, like the EQ knobs. */
+  .captioned {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+  }
+  .caption {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 8px;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    line-height: 10px;
   }
   .nudge button.on {
     background: var(--accent-bg);
   }
   .tempo {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+    flex: 1;
     min-width: 0;
-    flex: 1;
+    max-width: 240px;
   }
-  .tempo input {
-    flex: 1;
-    min-width: 50px;
-    max-width: 160px;
+  .caption.bend {
+    justify-content: space-around;
+  }
+  .tempo .caption {
+    padding: 0 13px;
   }
   .pct {
-    flex: none;
-    width: 56px;
-    text-align: right;
+    font-size: 10px;
+    letter-spacing: 0;
+    color: var(--text);
     font-variant-numeric: tabular-nums;
+  }
+  .pct.zero {
+    color: #3ddc84;
   }
   .range {
     height: 20px;
