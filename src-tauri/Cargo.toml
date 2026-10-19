@@ -10,11 +10,20 @@ edition.workspace = true
 name = "krate_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Optional features: all on by default; a build can leave any out
+# (`--no-default-features --features ...`). See src/features/mod.rs.
+[features]
+default = ["player", "sync", "tidy", "usb"]
+player = ["krate-core/player"]
+sync = []
+tidy = []
+usb = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-krate-core = { path = "../crates/krate-core" }
+krate-core = { path = "../crates/krate-core", default-features = false }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
