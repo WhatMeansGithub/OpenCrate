@@ -262,13 +262,15 @@ pub fn plan_edits(library_dir: &Path, edits: &[PerformanceEdit]) -> Result<Edits
     Ok(compute_edits(&state, edits).0)
 }
 
-/// Save edits the user has previewed as `expected`. Same safety as
-/// [`apply`]: backup proof, Engine closed, one transaction, re-check against
-/// the preview, integrity check with automatic restore. Only `quickCues`
-/// and `beatData` of existing tracks change.
+/// Save the edits of the `selected` files (locations), after the user
+/// previewed all of `edits` as `expected`. Same safety as [`apply`]: backup
+/// proof, Engine closed, one transaction, re-check against the preview,
+/// integrity check with automatic restore. Only `quickCues` and `beatData`
+/// of existing tracks change. Returns the summary of what was written.
 pub fn apply_edits(
     library_dir: &Path,
     edits: &[PerformanceEdit],
+    selected: &[String],
     expected: &EditsSummary,
     proof: &BackupProof,
     backups_root: &Path,
@@ -292,9 +294,24 @@ pub fn apply_edits(
             "the Engine library changed since the preview; please preview again".into(),
         ));
     }
-    for (id, perf) in &updates {
-        write_performance(&tx, *id, perf)?;
+    // `updates` lines up with `summary.tracks`, one per changed track.
+    let selected: std::collections::HashSet<&str> = selected.iter().map(String::as_str).collect();
+    let mut written = EditsSummary {
+        mp3_offsets_estimated: 0,
+        memory_cues_skipped: 0,
+        ..summary
+    };
+    let mut kept = Vec::new();
+    for (t, (id, perf)) in std::mem::take(&mut written.tracks)
+        .into_iter()
+        .zip(&updates)
+    {
+        if selected.contains(t.location.as_str()) {
+            write_performance(&tx, *id, perf)?;
+            kept.push(t);
+        }
     }
+    written.tracks = kept;
     tx.commit()?;
     let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     if check != "ok" {
@@ -308,7 +325,7 @@ pub fn apply_edits(
             "integrity check failed after saving edits ({check}); the backup was restored"
         )));
     }
-    Ok(summary)
+    Ok(written)
 }
 
 /// New metadata for one track, matched to Engine by its file location.

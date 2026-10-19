@@ -660,8 +660,35 @@ fn save_krate_edits_into_engine_copy() {
     // A preview that no longer matches is refused.
     let mut stale = plan.clone();
     stale.memory_cues_skipped = 99;
-    assert!(writer::apply_edits(&lib, &edits, &stale, &proof, &backups).is_err());
-    writer::apply_edits(&lib, &edits, &plan, &proof, &backups).unwrap();
+    let all: Vec<String> = edits.iter().map(|e| e.location.clone()).collect();
+    assert!(writer::apply_edits(&lib, &edits, &all, &stale, &proof, &backups).is_err());
+    // Only the ticked track is written; the MP3 waits.
+    let done = writer::apply_edits(
+        &lib,
+        &edits,
+        &[plain.location.clone()],
+        &plan,
+        &proof,
+        &backups,
+    )
+    .unwrap();
+    assert_eq!(done.tracks.len(), 1);
+    assert_eq!(done.tracks[0].location, plain.location);
+    if let Some(m) = &mp3 {
+        let now = engine_dj::parse(&lib).unwrap();
+        let t = now
+            .tracks
+            .iter()
+            .map(|(_, t)| t)
+            .find(|t| t.location == m.location)
+            .unwrap();
+        assert_eq!(t.cues, m.cues, "unticked track left alone");
+        // Next preview: the saved track is up to date, the MP3 still pending.
+        let again = writer::plan_edits(&lib, &edits).unwrap();
+        assert!(again.tracks.iter().all(|t| t.location != plain.location));
+        assert_eq!(again.tracks.len(), 1);
+        writer::apply_edits(&lib, &edits, &all, &again, &proof, &backups).unwrap();
+    }
 
     let after = engine_dj::parse(&lib).unwrap();
     let find = |loc: &str| {

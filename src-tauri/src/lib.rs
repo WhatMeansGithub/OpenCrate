@@ -87,6 +87,9 @@ pub fn run() {
             features::sync::sync_source_playlists,
             features::sync::sync_preview,
             features::sync::sync_apply,
+            features::sync::edits_list,
+            features::sync::edits_preview,
+            features::sync::edits_apply,
             // backups
             features::backups::list_backups,
             features::backups::restore_backup,
@@ -123,8 +126,6 @@ pub fn run() {
             features::player::mixer_models,
             features::player::audio_status,
             features::player::track_edits_save,
-            features::player::engine_edits_preview,
-            features::player::engine_edits_apply,
             features::player::deck_set_grid,
             features::player::audio_outputs,
             features::player::decks_state,

@@ -570,6 +570,17 @@ pub struct TrackEdits {
     pub beatgrid: Option<Vec<crate::model::BeatMarker>>,
 }
 
+/// One file's Krate edits, for listing them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EditedFile {
+    pub location: String,
+    pub title: String,
+    pub artist: String,
+    /// When last edited (UTC, `YYYY-MM-DD HH:MM:SS`).
+    pub updated_at: String,
+    pub edits: TrackEdits,
+}
+
 impl Library {
     /// Krate's own edits for the file at `location`.
     pub fn track_edits(&self, location: &str) -> Result<TrackEdits> {
@@ -589,6 +600,52 @@ impl Library {
             cues: cues.and_then(|j| serde_json::from_str(&j).ok()),
             beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
         })
+    }
+
+    /// Every file with edits made in Krate, newest edit first, with a title
+    /// and artist from any library that has the file.
+    pub fn all_track_edits(&self) -> Result<Vec<EditedFile>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.location, e.cues, e.beatgrid, e.updated_at,
+                    (SELECT t.title FROM tracks t WHERE t.location = e.location LIMIT 1),
+                    (SELECT t.artist FROM tracks t WHERE t.location = e.location LIMIT 1)
+             FROM track_edits e ORDER BY e.updated_at DESC, e.location",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (location, cues, grid, updated_at, title, artist) = row?;
+            let edits = TrackEdits {
+                cues: cues.and_then(|j| serde_json::from_str(&j).ok()),
+                beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
+            };
+            if edits.cues.is_none() && edits.beatgrid.is_none() {
+                continue; // damaged entry: nothing usable
+            }
+            let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| {
+                Path::new(&location)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| location.clone())
+            });
+            out.push(EditedFile {
+                location,
+                title,
+                artist: artist.unwrap_or_default(),
+                updated_at,
+                edits,
+            });
+        }
+        Ok(out)
     }
 
     /// Store (or, with both parts None, forget) edits for a file.
@@ -753,8 +810,11 @@ mod tests {
         };
         lib.save_track_edits(path, &grid_only).unwrap();
         assert_eq!(lib.track_edits(path).unwrap(), grid_only);
+        assert_eq!(lib.all_track_edits().unwrap().len(), 1);
+        assert_eq!(lib.all_track_edits().unwrap()[0].edits, grid_only);
         lib.save_track_edits(path, &TrackEdits::default()).unwrap();
         assert_eq!(lib.track_edits(path).unwrap(), TrackEdits::default());
+        assert!(lib.all_track_edits().unwrap().is_empty());
     }
 
     use super::*;

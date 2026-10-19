@@ -321,7 +321,7 @@
   </div>
   {/if}
   {#each activeFeatures() as f (f.id)}
-    {#if f.panel}<f.panel page={view} />{/if}
+    {#if f.panel}<f.panel page={view} {ctx} />{/if}
   {/each}
   <StatusBar />
 </div>

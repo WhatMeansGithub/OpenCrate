@@ -3,7 +3,8 @@
   // controls. 2 decks: both waveforms stacked full-width (like Rekordbox),
   // the two decks' controls side by side below. Minimized: one line per
   // loaded deck with play/pause, title, time and overview.
-  import { onMount, untrack } from "svelte";
+  import { onMount, setContext, untrack } from "svelte";
+  import type { AppContext } from "$lib/features/types";
   import { getSettings, type PlayerLayout } from "$lib/api";
   import DeckPanel from "./DeckPanel.svelte";
   import DeckWave from "./DeckWave.svelte";
@@ -13,8 +14,14 @@
   interface Props {
     /** The screen that's open ("library", "sync", ...). */
     page: string;
+    ctx: AppContext;
   }
-  let { page }: Props = $props();
+  let { page, ctx }: Props = $props();
+  // For the decks' links to other screens (e.g. saving edits in Sync).
+  setContext<AppContext>("krate-app", {
+    refreshLibraries: () => ctx.refreshLibraries(),
+    show: (tab, section) => ctx.show(tab, section),
+  });
 
   onMount(() => {
     getSettings()

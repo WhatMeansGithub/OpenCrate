@@ -31,7 +31,7 @@ export interface FeatureUI {
   /** Pages in Settings (listed after the core ones). */
   settingsPages?: { id: string; name: string; hint: string; order: number; component: Component<SettingsPageProps> }[];
   /** Shown along the bottom of the window (gets the open tab's id). */
-  panel?: Component<{ page: string }>;
+  panel?: Component<{ page: string; ctx: AppContext }>;
   /** Runs once at startup while the feature is on (register hooks here). */
   init?: () => void;
 }

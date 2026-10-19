@@ -199,14 +199,9 @@ On a deck:
   **Done** goes back to the mixing tools.
 - **EDITED:** appears when a track's cues or grid were changed in Krate.
   Edits are saved in Krate (for that audio file, in every library). Click
-  EDITED to go back to the library's own cues or grid, or to **Save to
-  Engine DJ…**: Krate shows what changes (hot cues before → after, the
-  grid), then writes them into your Engine DJ library after backing it up.
-  Engine DJ must be closed, and the track must be in its library and
-  analysed. Krate's hot cues replace Engine's for that track; memory cues
-  aren't saved (Engine DJ has none) and loops aren't touched. Restore the
-  backup from Backups if you change your mind. Saving to Rekordbox comes
-  later.
+  EDITED to go back to the library's own cues or grid, or choose **Save
+  edits to Engine DJ…** to open Sync → Cue & grid edits (see
+  [Saving cue and grid edits](#saving-cue-and-grid-edits)).
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -266,6 +261,10 @@ Sync copies your Rekordbox playlists, tracks, cue points, loops and
 beatgrids into Engine DJ, so you can play the same library on Denon
 gear.
 
+Sync has two parts, switched at the top: **Libraries** (described here)
+and **Cue & grid edits** (saving what you changed in Krate's player; see
+below).
+
 1. **From:** your Rekordbox library (or a Rekordbox XML export).
    **To:** your Engine DJ library. Krate finds both automatically; use
    **Change…** to pick another location.
@@ -291,6 +290,29 @@ gear.
 
 Cue points line up exactly between the apps, including the small timing
 difference Rekordbox and Engine DJ have with some MP3 files.
+
+### Saving cue and grid edits
+
+Hot cues and beatgrids you change in Krate's player stay in Krate until you
+save them into your DJ library. Open **Sync → Cue & grid edits** (the
+number shows how many tracks you've edited), or click **EDITED** on a
+deck and choose **Save edits to Engine DJ…**.
+
+1. **To:** your Engine DJ library, found automatically. Use **Change…** to
+   pick another one, such as the `Engine Library` folder on a USB drive.
+2. The list shows every edited track: what you edited in Krate, and what
+   saving changes in that Engine library, for example "Hot cues 3 → 5,
+   grid replaced". **Up to date** means Engine already has exactly these.
+   **Not in this library** tracks need adding (or syncing) first; **Not
+   analysed in Engine yet** tracks need loading in Engine DJ once.
+3. Tick the tracks to save. Everything that would change starts ticked.
+4. Click **Save … tracks to Engine DJ**. Engine DJ must be closed. Krate
+   backs up the Engine library first; restore it from Backups if you
+   change your mind.
+
+Krate's hot cues replace Engine's for those tracks. Memory cues stay in
+Krate (Engine DJ has none) and loops aren't touched. Saving to Rekordbox
+comes later.
 
 ---
 

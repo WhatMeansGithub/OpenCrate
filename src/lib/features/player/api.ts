@@ -153,28 +153,3 @@ export const deckScratchMove = (deck: number, positionMs: number) =>
   invoke<void>("deck_scratch_move", { deck, positionMs });
 
 export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end", { deck });
-
-/** What saving a track's Krate edits into Engine DJ does. */
-export interface EditedTrack {
-  title: string;
-  location: string;
-  hot_cues_before: number;
-  hot_cues_after: number;
-  beatgrid: "unchanged" | "added" | "replaced";
-}
-export interface EditsSummary {
-  tracks: EditedTrack[];
-  not_in_library: string[];
-  not_analysed: string[];
-  memory_cues_skipped: number;
-  mp3_offsets_estimated: number;
-}
-export interface EnginePreview {
-  library: string;
-  summary: EditsSummary;
-}
-/** Preview saving a track's edits into Engine DJ (read-only). */
-export const engineEditsPreview = (trackId: number) => invoke<EnginePreview>("engine_edits_preview", { trackId });
-/** Save them (backed up first; Engine DJ must be closed). */
-export const engineEditsApply = (trackId: number, expected: EditsSummary) =>
-  invoke<EditsSummary>("engine_edits_apply", { trackId, expected });

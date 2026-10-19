@@ -1,11 +1,14 @@
-//! Sync feature: Rekordbox → Engine DJ, with preview.
+//! Sync feature: Rekordbox → Engine DJ, and cue / grid edits made in
+//! Krate → Engine DJ, each with a preview.
 
 use krate_core::backup::{self, Target};
+use krate_core::convert::engine_dj::{EditsSummary, PerformanceEdit};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
+use krate_core::library::EditedFile;
 use krate_core::parsers::{self, PlaylistOutline, SourceSpec};
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::state::*;
 use krate_core::parsers::engine_dj;
@@ -74,4 +77,81 @@ pub(crate) fn engine_target(path: Option<String>) -> CmdResult<PathBuf> {
         None => engine_dj::detect()
             .ok_or_else(|| CommandError("No Engine DJ library found on this computer".into())),
     }
+}
+
+/// Every track with cue / grid edits made in Krate.
+#[tauri::command]
+pub async fn edits_list(app: AppHandle) -> CmdResult<Vec<EditedFile>> {
+    blocking(move || Ok(locked(&app.state::<AppState>())?.all_track_edits()?)).await
+}
+
+fn all_edits(app: &AppHandle) -> CmdResult<Vec<PerformanceEdit>> {
+    let edits = locked(&app.state::<AppState>())?.all_track_edits()?;
+    Ok(edits
+        .into_iter()
+        .map(|e| PerformanceEdit {
+            location: e.location,
+            cues: e.edits.cues,
+            beatgrid: e.edits.beatgrid,
+        })
+        .collect())
+}
+
+/// Saving Krate's edits into an Engine library: which one, and what would
+/// change for every edited track.
+#[derive(Debug, Clone, Serialize)]
+pub struct EditsPreview {
+    pub library: String,
+    pub summary: EditsSummary,
+}
+
+/// Preview saving all of Krate's cue / grid edits into an Engine library
+/// (`target` None = the one on this computer). Read-only.
+#[tauri::command]
+pub async fn edits_preview(app: AppHandle, target: Option<String>) -> CmdResult<EditsPreview> {
+    blocking(move || {
+        let edits = all_edits(&app)?;
+        let dir = engine_target(target)?;
+        let summary = convert::engine_dj::plan_edits(&dir, &edits)?;
+        Ok(EditsPreview {
+            library: dir.to_string_lossy().into_owned(),
+            summary,
+        })
+    })
+    .await
+}
+
+#[derive(Debug, Serialize)]
+pub struct EditsResult {
+    pub summary: EditsSummary,
+    pub backup_dir: String,
+}
+
+/// Back up the Engine library, then save the edits of the `selected`
+/// files, after the user previewed them all as `expected`.
+#[tauri::command]
+pub async fn edits_apply(
+    app: AppHandle,
+    target: Option<String>,
+    selected: Vec<String>,
+    expected: EditsSummary,
+) -> CmdResult<EditsResult> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let edits = all_edits(&app)?;
+        let dir = engine_target(target)?;
+        let target = Target::EngineDj {
+            library_dir: dir.clone(),
+        };
+        let proof = backup::create(&target, &root, "before saving Krate edits")?;
+        let summary =
+            convert::engine_dj::apply_edits(&dir, &edits, &selected, &expected, &proof, &root)?;
+        // Housekeeping; a failure here mustn't fail the save.
+        let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+        Ok(EditsResult {
+            summary,
+            backup_dir: proof.dir().to_string_lossy().into_owned(),
+        })
+    })
+    .await
 }
