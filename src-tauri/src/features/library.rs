@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use krate_core::apps::FoundLibrary;
 use krate_core::library::{ImportSummary, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
 use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml};
@@ -45,6 +46,68 @@ pub fn detect_libraries() -> DetectedLibraries {
         rekordbox_db: rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned()),
         engine_dj: engine_dj::detect().map(|p| p.to_string_lossy().into_owned()),
     }
+}
+
+/// Where the libraries the user chose not to add are remembered (JSON).
+const IGNORED_LIBRARIES: &str = "ignored_libraries";
+
+fn ignored(state: &AppState) -> CmdResult<Vec<FoundLibrary>> {
+    let json = locked(state)?.setting(IGNORED_LIBRARIES)?;
+    // A damaged entry just means nothing is ignored.
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+fn save_ignored(state: &AppState, list: &[FoundLibrary]) -> CmdResult<()> {
+    let json = serde_json::to_string(list).map_err(|e| CommandError(e.to_string()))?;
+    Ok(locked(state)?.set_setting(IGNORED_LIBRARIES, &json)?)
+}
+
+/// DJ libraries on this computer that aren't in Krate yet and that the
+/// user hasn't chosen to ignore. Only checks that the files exist.
+#[tauri::command]
+pub async fn found_libraries(app: AppHandle) -> CmdResult<Vec<FoundLibrary>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut skip: Vec<String> = locked(&state)?
+            .sources()?
+            .into_iter()
+            .map(|s| s.path)
+            .collect();
+        skip.extend(ignored(&state)?.into_iter().map(|l| l.path));
+        Ok(krate_core::apps::found_libraries(&skip))
+    })
+    .await
+}
+
+/// Libraries the user chose not to be asked about again.
+#[tauri::command]
+pub fn ignored_libraries(state: State<'_, AppState>) -> CmdResult<Vec<FoundLibrary>> {
+    ignored(&state)
+}
+
+/// Don't offer these libraries at startup any more.
+#[tauri::command]
+pub fn ignore_libraries(state: State<'_, AppState>, libraries: Vec<FoundLibrary>) -> CmdResult<()> {
+    let mut list = ignored(&state)?;
+    for l in libraries {
+        if !list
+            .iter()
+            .any(|i| krate_core::apps::same_path(&i.path, &l.path))
+        {
+            list.push(l);
+        }
+    }
+    save_ignored(&state, &list)
+}
+
+/// Offer this library again (at the next startup).
+#[tauri::command]
+pub fn unignore_library(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let mut list = ignored(&state)?;
+    list.retain(|l| !krate_core::apps::same_path(&l.path, &path));
+    save_ignored(&state, &list)
 }
 
 /// Import (or re-import) an Engine Library folder; `path` defaults to the

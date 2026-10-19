@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, getSettings, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -15,6 +15,7 @@
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import { startUpdates } from "$lib/updates.svelte";
   import TrackTable from "$lib/features/library/TrackTable.svelte";
+  import FoundLibraries from "$lib/features/library/FoundLibraries.svelte";
   import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/features/library/layout.svelte";
 
   // "library", "settings", or a feature's id (its tab).
@@ -60,6 +61,31 @@
     } finally {
       refreshing = false;
     }
+  }
+
+  // Libraries on this computer that aren't in Krate yet (asked about once
+  // per session, unless the user chose "Don't ask again").
+  let found: FoundLibrary[] = $state([]);
+  function checkFound() {
+    foundLibraries()
+      .then((f) => (found = f))
+      .catch(() => {});
+  }
+  async function addFound(libs: FoundLibrary[]) {
+    for (const l of libs) {
+      // Each app's importer; a new app adds its line here.
+      if (l.app === "rekordbox_db") await runImport(() => importRekordboxDb(l.path));
+      else if (l.app === "engine_dj") await runImport(() => importEngineDj(l.path));
+    }
+  }
+
+  // Back in Krate's window: pick up changes made meanwhile in a DJ app
+  // (cheap: only libraries whose files changed are re-read).
+  let lastFocusCheck = 0;
+  function onWindowFocus() {
+    if (Date.now() - lastFocusCheck < 10_000) return;
+    lastFocusCheck = Date.now();
+    void refreshChanged();
   }
 
   // DJ libraries found in their default locations.
@@ -137,8 +163,12 @@
       .catch(() => {});
     loadSources()
       .catch((e) => (error = String(e)))
-      // After the first screen is up, bring database imports up to date.
-      .then(() => refreshChanged());
+      // After the first screen is up, bring database imports up to date,
+      // then look for libraries that aren't in Krate yet.
+      .then(() => refreshChanged())
+      .then(checkFound);
+    lastFocusCheck = Date.now();
+    window.addEventListener("focus", onWindowFocus);
     detectLibraries()
       .then((d) => (detected = d))
       .catch(() => {});
@@ -157,6 +187,8 @@
       await loadSources();
       selectedSource = summary.source.id;
       selectedPlaylist = null;
+      // Don't offer a library that was just added.
+      found = found.filter((l) => l.path !== summary.source.path);
     } catch (e) {
       error = String(e);
     } finally {
@@ -254,6 +286,9 @@
   </header>
   <UpdateBanner />
   <AfterUpdate />
+  {#if found.length && sources.length}
+    <FoundLibraries libraries={found} onadd={addFound} onclose={() => (found = [])} />
+  {/if}
 
   {#if error || notice}
     <div class="banner" class:error>

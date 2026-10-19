@@ -75,6 +75,10 @@ pub fn run() {
             // library
             features::library::import_rekordbox_xml,
             features::library::detect_libraries,
+            features::library::found_libraries,
+            features::library::ignored_libraries,
+            features::library::ignore_libraries,
+            features::library::unignore_library,
             features::library::import_rekordbox_db,
             features::library::import_engine_dj,
             features::library::refresh_sources,

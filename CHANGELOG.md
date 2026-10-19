@@ -16,6 +16,14 @@
   Engine USB drive, backed up first. The deck's **EDITED** menu takes you
   there. Saving to Rekordbox comes next.
 
+### Libraries
+- When Krate starts, it looks for DJ libraries on this computer that
+  aren't in Krate yet and offers to add them in a banner. **Not now** asks
+  again next time; **Don't ask again** stops it for those libraries
+  (undo in Settings → General).
+- Imported libraries also update when you switch back to Krate's window,
+  so changes made in Rekordbox or Engine DJ meanwhile show up.
+
 ### Fixes
 - Tidy no longer overwrites edits made in Rekordbox or Engine DJ after its
   preview: such changes are left out and listed.

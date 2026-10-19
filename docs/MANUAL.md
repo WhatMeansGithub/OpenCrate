@@ -104,8 +104,15 @@ Click **Import Rekordbox library** or **Import Engine DJ library** (later on, th
 folder somewhere else (for example on a USB drive).
 
 You can import several libraries; pick one in the sidebar. Imported
-libraries update themselves: every time Krate starts (and after a sync,
-Tidy or restore), it re-reads any library that changed.
+libraries update themselves: every time Krate starts, when you switch
+back to Krate's window, and after a sync, Tidy or restore, it re-reads
+any library that changed.
+
+Each time Krate starts, it also looks for DJ libraries on this computer
+that aren't in Krate yet. If it finds one, a banner at the top offers to
+add it (with several, tick the ones you want). **Not now** asks again next
+time; tick **Don't ask again** to stop being asked about it. You can undo
+that in Settings → General.
 
 ---
 
@@ -452,6 +459,9 @@ Settings are grouped in a sidebar:
   - **Don't check for updates.**
   - **Check now** looks right away. If you skipped a version, **Offer it
     again** brings it back.
+- **General → DJ libraries:** the libraries you chose not to be asked
+  about at startup. **Ask again** offers one again the next time Krate
+  starts.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Track list size:** a slider from smaller (more tracks on

@@ -3,7 +3,7 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { getSettings, setSettings, type Settings, type Theme, type UpdateMode } from "$lib/api";
+  import { getSettings, ignoredLibraries, setSettings, unignoreLibrary, type FoundLibrary, type Settings, type Theme, type UpdateMode } from "$lib/api";
   import { applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
@@ -30,7 +30,7 @@
     component?: Component<SettingsPageProps>;
   }
   const core: Page[] = [
-    { id: "general", name: "General", hint: "Updates", order: 10 },
+    { id: "general", name: "General", hint: "Updates, DJ libraries", order: 10 },
     { id: "appearance", name: "Appearance", hint: "Theme, list size, album art", order: 20 },
     { id: "about", name: "About", hint: "Version, licence", order: 90 },
   ];
@@ -57,7 +57,21 @@
   let error = $state("");
   let saved = $state(false);
 
+  // Libraries the user chose not to be asked about at startup.
+  let ignored: FoundLibrary[] = $state([]);
+  async function unignore(l: FoundLibrary) {
+    try {
+      await unignoreLibrary(l.path);
+      ignored = ignored.filter((i) => i.path !== l.path);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   onMount(async () => {
+    ignoredLibraries()
+      .then((l) => (ignored = l))
+      .catch(() => {});
     try {
       settings = await getSettings();
     } catch (e) {
@@ -156,6 +170,25 @@
             <button class="link" onclick={unskip}>Offer it again</button>
           {/if}
         </div>
+      </section>
+      <h3>DJ libraries</h3>
+      <section>
+        <p class="desc first">
+          When Krate starts, it looks for DJ libraries on this computer that aren't in Krate yet and offers to add them.
+          Libraries already in Krate are kept up to date automatically.
+        </p>
+        {#if ignored.length}
+          <p class="desc">You chose not to be asked about these:</p>
+          <ul class="ignored">
+            {#each ignored as l (l.path)}
+              <li>
+                <span><b>{l.name}</b> <span class="muted small" title={l.path}>{l.path}</span></span>
+                <button class="link" onclick={() => unignore(l)}>Ask again</button>
+              </li>
+            {/each}
+          </ul>
+          <p class="desc">Krate offers a library again the next time it starts.</p>
+        {/if}
       </section>
     {:else if current?.id === "appearance"}
       <h3>Theme</h3>
@@ -290,5 +323,23 @@
   }
   .content > * {
     max-width: 720px;
+  }
+  .ignored {
+    list-style: none;
+    padding: 0;
+    margin: 6px 0;
+  }
+  .ignored li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .ignored li > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

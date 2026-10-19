@@ -83,6 +83,40 @@ pub fn all() -> Vec<AppInfo> {
     ]
 }
 
+/// A library found in an app's default location on this computer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoundLibrary {
+    pub app: AppId,
+    /// The app's name, for display.
+    pub name: String,
+    pub path: String,
+}
+
+/// Libraries in the supported apps' default locations, except those in
+/// `skip` (already in Krate, or ignored by the user). Only checks whether
+/// the files exist; reads nothing from them.
+pub fn found_libraries(skip: &[String]) -> Vec<FoundLibrary> {
+    all()
+        .into_iter()
+        .filter_map(|a| {
+            let path = a.detected?;
+            (!skip.iter().any(|s| same_path(s, &path))).then_some(FoundLibrary {
+                app: a.id,
+                name: a.name,
+                path,
+            })
+        })
+        .collect()
+}
+
+/// Whether two library paths name the same place: `/` or `\`, a trailing
+/// separator and (as on the default macOS and Windows file systems) letter
+/// case don't matter.
+pub fn same_path(a: &str, b: &str) -> bool {
+    let key = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    key(a) == key(b)
+}
+
 /// Check that `path` holds a library of app `id` and return the canonical
 /// location Krate uses for it. Accepts reasonable nearby picks, e.g. the
 /// Engine `Database2` folder or `m.db` instead of `Engine Library`.
@@ -137,6 +171,19 @@ pub fn resolve(id: AppId, path: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_path_ignores_separators_case_and_trailing_slash() {
+        assert!(same_path(
+            "/Users/a/Music/Engine Library",
+            "/users/a/music/engine library/"
+        ));
+        assert!(same_path("C:\\Users\\a\\master.db", "c:/users/a/master.db"));
+        assert!(!same_path(
+            "/Volumes/USB/Engine Library",
+            "/Users/a/Music/Engine Library"
+        ));
+    }
 
     #[test]
     fn engine_library_is_found_from_nearby_picks() {

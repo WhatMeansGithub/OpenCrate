@@ -95,6 +95,20 @@ export interface DetectedLibraries {
 
 export const detectLibraries = () => invoke<DetectedLibraries>("detect_libraries");
 
+/** A library in a DJ app's default location on this computer. */
+export interface FoundLibrary {
+  app: AppId;
+  name: string;
+  path: string;
+}
+/** Libraries on this computer not in Krate yet (and not ignored). */
+export const foundLibraries = () => invoke<FoundLibrary[]>("found_libraries");
+export const ignoredLibraries = () => invoke<FoundLibrary[]>("ignored_libraries");
+/** Don't offer these at startup any more. */
+export const ignoreLibraries = (libraries: FoundLibrary[]) => invoke<void>("ignore_libraries", { libraries });
+/** Offer this library again at the next startup. */
+export const unignoreLibrary = (path: string) => invoke<void>("unignore_library", { path });
+
 /** Omit `path` to import the detected local Rekordbox library. */
 export const importRekordboxDb = (path?: string) =>
   invoke<ImportSummary>("import_rekordbox_db", { path: path ?? null });
