@@ -159,6 +159,7 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ### M4 — Playlist editing and more sync directions
 - [ ] Create, rename, reorder and delete playlists and folders inside Krate
+- [ ] Edit star ratings in Krate (click the stars in the track list, or a shortcut on the selected tracks), saved like Tidy's changes: Rekordbox `master.db` (`djmdContent.Rating`, as Rekordbox writes it), Engine DJ (`Track.rating`) and the audio file's tags (the rating frame each app reads), all backed up first; same path later for other track info (comment, genre, colour)
 - [ ] Sync Engine DJ → Rekordbox
 - [ ] Sync straight onto an Engine DJ USB stick, copying the music too
 - [ ] Custom tags and smart playlists (tags, BPM, key, energy, dates)

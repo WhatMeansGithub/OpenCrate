@@ -2,7 +2,7 @@
   // A deck's big scrolling waveform: drag to scratch, click to jump, zoom
   // in the corner. Redraws only when something visible changed.
   import { onDestroy, onMount } from "svelte";
-  import { FrameGate, countFrame, decks, fps, livePosition, scratchEnd, scratchMove, scratchStart, seek, view, waveData } from "./playback.svelte";
+  import { FrameGate, countFrame, decks, livePosition, scratchEnd, scratchMove, scratchStart, seek, view, waveData } from "./playback.svelte";
   import { WaveRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
 
@@ -21,9 +21,8 @@
 
   function draw(now: number) {
     frame = requestAnimationFrame(draw);
-    // Deck A's wave measures the frame rate (deck B's is drawn alike).
-    const drew = paint(now);
-    if (deck === 0) countFrame(now, drew);
+    // Every deck's wave feeds the one frame rate meter (in the player's header).
+    countFrame(now, paint(now));
   }
 
   /** Draw if a frame is due and something visible changed. */
@@ -93,11 +92,6 @@
 
 <div class="wave" use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
   <span class="letter">{String.fromCharCode(65 + deck)}</span>
-  {#if fps.show && deck === 0}
-    <span class="fps" title="Display refreshes per second / waveform frames drawn per second">
-      {fps.display} Hz · {fps.drawn} fps
-    </span>
-  {/if}
   <canvas
     bind:this={canvas}
     class:grabbing={d.scratching}
@@ -156,19 +150,6 @@
     padding: 0 5px;
     font-size: 11px;
     font-weight: 700;
-    pointer-events: none;
-  }
-  .fps {
-    position: absolute;
-    left: 6px;
-    bottom: 4px;
-    z-index: 1;
-    padding: 0 5px;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--panel) 85%, transparent);
-    color: var(--muted);
-    font-size: 10px;
-    font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
   .zoom {

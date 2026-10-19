@@ -10,7 +10,7 @@
   import DeckWave from "./DeckWave.svelte";
   import MiniDeck from "./MiniDeck.svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { decks, initMixer, pause, saveSettings, setLayout, setMaster, view } from "./playback.svelte";
+  import { decks, fps, initMixer, pause, saveSettings, setLayout, setMaster, view } from "./playback.svelte";
 
   interface Props {
     /** The screen that's open ("library", "sync", ...). */
@@ -99,6 +99,11 @@
         {/each}
       </div>
     {:else}
+      {#if fps.show}
+        <span class="fps" title="Display refreshes per second · waveform frames drawn per second (either deck)">
+          {fps.display} Hz · {fps.drawn} fps
+        </span>
+      {/if}
       <div class="segmented" role="group" aria-label="Player layout">
         {#each layouts as [id, name, hint] (id)}
           <button class:on={view.layout === id} onclick={() => chooseLayout(id)} title={hint}>{name}</button>
@@ -195,6 +200,13 @@
     background: color-mix(in srgb, var(--danger) 18%, transparent);
     border: 1px solid var(--danger);
     font-size: 12px;
+  }
+  .fps {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .segmented {
     display: flex;

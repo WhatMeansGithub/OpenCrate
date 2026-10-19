@@ -529,8 +529,8 @@ Settings are grouped in a sidebar:
     allows (up to 120 Hz on ProMotion MacBooks). **Always** caps it at 120
     or 60 fps; **On battery** sets a separate cap while unplugged (60 fps
     unless you change it). Lower caps use less power. **Show the frame
-    rate** shows the screen's rate and the frames drawn per second on deck
-    A's waveform.
+    rate** shows the screen's rate and the waveform frames drawn per second
+    (whichever deck is playing) next to the 1 deck / 2 decks buttons.
   - **Deck waveforms:** **Blue** (one colour), **Tri-band** (bass, mids
     and highs layered in blue, orange and white) or **RGB** (red = bass,
     green = mids, blue = highs).
