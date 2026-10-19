@@ -19,6 +19,9 @@
   change its colour or delete it, and save the deck's loop with the track.
 - Saved loops are saved to Engine DJ and Rekordbox in Sync → Cue & grid
   edits, like cues.
+- **Beatgrids edited in Krate can now be saved to Rekordbox** too (into
+  its analysis files, exactly as Rekordbox saves a grid edit, backed up
+  first).
 
 ### Other
 - **Album art loads right away:** Krate keeps small copies of the covers

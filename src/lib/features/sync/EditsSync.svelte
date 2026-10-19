@@ -74,7 +74,8 @@
     for (const t of s.tracks) m.set(t.location, { kind: "change", t });
     for (const l of s.not_in_library) m.set(l, { kind: "missing" });
     for (const l of s.not_analysed) m.set(l, { kind: "unanalysed" });
-    // Rekordbox: a grid-only edit has nothing to save yet.
+    // Rekordbox: a grid edit for a track Rekordbox hasn't analysed has
+    // nowhere to go (no analysis file).
     for (const l of s.grids_not_saved) if (!m.has(l)) m.set(l, { kind: "grid" });
     return m;
   });
@@ -182,7 +183,7 @@
     if (parts.length === 0) parts.push(f.edits.cues || f.edits.loops ? "Cues or loops changed" : "");
     if (t.loops_replaced) parts.push(`${plural(t.loops_replaced, "hot loop")} replaced`);
     if (t.beatgrid !== "unchanged") parts.push(gridWord[t.beatgrid]);
-    if (preview?.summary.grids_not_saved.includes(t.location)) parts.push("grid later");
+    if (preview?.summary.grids_not_saved.includes(t.location)) parts.push("grid not saved (not analysed in Rekordbox)");
     return parts.filter(Boolean).join(", ");
   }
 </script>
@@ -204,7 +205,10 @@
           Loops saved in Krate replace Rekordbox's: hot loops keep their pad, others become memory loops. Without loop
           edits, Rekordbox's loops stay, except a hot loop on a pad that now holds a Krate hot cue.
         </li>
-        <li>Beatgrids aren't saved to Rekordbox yet (they live in its analysis files; coming in a later step).</li>
+        <li>
+          The beatgrid replaces Rekordbox's, in the track's analysis files (backed up with the library). Tracks
+          Rekordbox hasn't analysed yet can't take a grid.
+        </li>
         <li>Colours Krate can match exactly are kept; others become Rekordbox's default green for now.</li>
       {:else}
         <li>Krate's hot cues <b>replace</b> Engine's for that track.</li>
@@ -247,7 +251,7 @@
     {:else if files.length === 0}
       <div class="empty">
         <p>No cue or grid edits yet.</p>
-        <p class="muted">Edit a track's hot cues or beatgrid in the player; it shows up here to save into Engine DJ.</p>
+        <p class="muted">Edit a track's cues, loops or beatgrid in the player; it shows up here to save into your DJ app.</p>
       </div>
     {:else}
       <div class="head">
@@ -308,7 +312,7 @@
                 {#if st.kind === "change"}
                   <span class="chg">{changeText(st.t, f)}</span>
                 {:else if st.kind === "grid"}
-                  <span class="muted" title="Saving beatgrids to Rekordbox comes in a later step">Only a grid edit (saved later)</span>
+                  <span class="warn" title="Analyse the track in Rekordbox first, then come back">Grid: not analysed in Rekordbox</span>
                 {:else if st.kind === "same"}
                   <span class="muted">Up to date</span>
                 {:else if st.kind === "missing"}

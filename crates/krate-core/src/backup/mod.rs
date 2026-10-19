@@ -119,6 +119,11 @@ impl Target {
     }
 }
 
+/// Analysis files (Rekordbox ANLZ) backed up together with a database
+/// backup, as a JSON list of [`files::FileSnapshot`]s in the backup folder.
+/// [`restore`] puts them back too.
+pub const ANLZ_LIST: &str = "anlz.json";
+
 /// One backed-up file, as recorded in the manifest.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BackupFile {
@@ -497,6 +502,35 @@ pub fn restore(backup: &BackupInfo, backups_root: &Path) -> Result<Restored> {
                     rel.display().to_string().replace('/', "_")
                 )),
             )?;
+        }
+    }
+    // Analysis files saved with this backup: keep today's versions in the
+    // safety backup (so this restore can be undone too), then put them back.
+    if let Ok(bytes) = fs::read(backup.dir.join(ANLZ_LIST)) {
+        let snaps: Vec<files::FileSnapshot> = serde_json::from_slice(&bytes)?;
+        let mut now: Vec<files::FileSnapshot> = fs::read(safety.dir.join(ANLZ_LIST))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        for (i, snap) in snaps.iter().enumerate() {
+            if snap.original.is_file() && !now.iter().any(|s| s.original == snap.original) {
+                let name = format!("restore-{i}-{}", now.len());
+                now.push(files::snapshot(
+                    &snap.original,
+                    &safety.dir.join("anlz"),
+                    &name,
+                    files::Mode::Full,
+                )?);
+            }
+        }
+        if !now.is_empty() {
+            write_atomically(
+                &safety.dir.join(ANLZ_LIST),
+                &serde_json::to_vec_pretty(&now)?,
+            )?;
+        }
+        for snap in &snaps {
+            files::restore(snap)?;
         }
     }
     let manifest_bytes = fs::read(safety.dir.join("manifest.json"))?;

@@ -359,9 +359,11 @@ change a track's loops, Engine's stay.
 those tracks. Loops saved in Krate replace Rekordbox's: a hot loop keeps
 its pad unless a hot cue now sits there, other loops become memory loops.
 If you didn't change a track's loops, Rekordbox's stay, except a hot loop
-on a pad that now holds a Krate hot cue. Beatgrids aren't saved to Rekordbox yet (they live
-in Rekordbox's analysis files; that comes later). Cue colours Krate can
-match exactly are kept; others get Rekordbox's default green for now. If
+on a pad that now holds a Krate hot cue. The beatgrid replaces
+Rekordbox's, in the track's analysis files, the same way Rekordbox saves
+a grid you move yourself; those files are backed up with the library and
+restored with it. A track Rekordbox hasn't analysed yet can't take a grid
+(the list says so). Cue colours Krate can match exactly are kept; others get Rekordbox's default green for now. If
 your library uses Cloud Library Sync, Krate says so: Rekordbox then sends
 the saved cues to your other computers when it next syncs.
 
@@ -595,7 +597,6 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- Saving beatgrids edited in Krate to Rekordbox
 - More mixing tools: crossfader, beat jump
 - Filter and effects; keyboard shortcuts; DJ controller support; a
   headphone (cue) output

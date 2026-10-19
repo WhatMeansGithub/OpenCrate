@@ -387,11 +387,56 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         .find(|t| t.cues.iter().filter(|c| c.slot.is_some()).count() >= 1)
         .expect("a track with hot cues"))
     .clone();
+    // B also needs analysis files (for the grid); only B's are copied
+    // next to the database copy.
+    let fixture_share = original.parent().unwrap().join("share");
+    let analysis = |t: &Track| -> Option<String> {
+        raw(&db)
+            .query_row(
+                "SELECT AnalysisDataPath FROM djmdContent WHERE FolderPath = ?1",
+                [&t.location],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+            .filter(|p| fixture_share.join(p.trim_start_matches('/')).is_file())
+    };
     let b = (*tracks
         .iter()
-        .find(|t| t.cues.is_empty() && t.loops.is_empty())
+        .find(|t| t.cues.is_empty() && t.loops.is_empty() && analysis(t).is_some())
         .unwrap())
     .clone();
+    let b_dat_rel = analysis(&b).unwrap();
+    let b_dat = tmp
+        .path()
+        .join("share")
+        .join(b_dat_rel.trim_start_matches('/'));
+    let b_dir = b_dat.parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&b_dir).unwrap();
+    for f in std::fs::read_dir(
+        fixture_share
+            .join(b_dat_rel.trim_start_matches('/'))
+            .parent()
+            .unwrap(),
+    )
+    .unwrap()
+    {
+        let f = f.unwrap().path();
+        std::fs::copy(&f, b_dir.join(f.file_name().unwrap())).unwrap();
+    }
+    let b_dat_before = std::fs::read(&b_dat).unwrap();
+    let b_ext = b_dat.with_extension("EXT");
+    let b_ext_before = std::fs::read(&b_ext).ok();
+    let analysis_updated = |db: &Path| -> i64 {
+        raw(db)
+            .query_row(
+                "SELECT CAST(COALESCE(AnalysisUpdated, '0') AS INTEGER) FROM djmdContent WHERE FolderPath = ?1",
+                [&b.location],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let b_analysis_before = analysis_updated(&db);
     let untouched = tracks
         .iter()
         .find(|t| t.location != a.location && !t.cues.is_empty())
@@ -485,7 +530,11 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
 
     let plan = writer::plan_cue_edits(&db, &edits).unwrap();
     assert_eq!(plan.not_in_library, ["/not/in/rekordbox.wav"]);
-    assert_eq!(plan.grids_not_saved, [b.location.clone()]);
+    assert!(
+        plan.grids_not_saved.is_empty(),
+        "{:?}",
+        plan.grids_not_saved
+    );
     assert_eq!(
         plan.colors_defaulted, 1,
         "red has no confirmed colour number"
@@ -504,6 +553,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         .find(|t| t.location == b.location)
         .unwrap();
     assert_eq!((pb.loops_before, pb.loops_after), (0, 2));
+    assert_eq!(pb.beatgrid, krate_core::convert::GridChange::Replaced);
 
     let backups = tmp.path().join("backups");
     let target = Target::RekordboxDb {
@@ -660,4 +710,57 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert_eq!(check, "ok");
+
+    // B's grid: in its analysis file, read back the way Krate imports
+    // Rekordbox; the extended grid emptied; checksums and counts updated.
+    let grid = &track(&after, &b.location).beatgrid;
+    assert!((grid[0].bpm - 124.0).abs() < 0.001, "{grid:?}");
+    assert!(
+        grid.iter().all(|m| (m.bpm - 124.0).abs() < 0.001),
+        "steady grid"
+    );
+    let first = krate_core::convert::rekordbox_anlz::read_grid(&std::fs::read(&b_dat).unwrap())
+        .unwrap()
+        .unwrap()
+        .1[0];
+    assert_eq!((first.time, first.tempo, first.beat_number), (50, 12400, 1));
+    let dat_now = std::fs::read(&b_dat).unwrap();
+    let md5: String = {
+        use md5::{Digest, Md5};
+        Md5::digest(&dat_now)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let (hash, size): (String, i64) = conn
+        .query_row(
+            "SELECT Hash, Size FROM contentFile WHERE Path = ?1",
+            [&b_dat_rel],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((hash, size), (md5, dat_now.len() as i64));
+    let files_changed = 1 + i64::from(
+        b_ext_before
+            .as_ref()
+            .is_some_and(|e| std::fs::read(&b_ext).unwrap() != *e),
+    );
+    assert_eq!(analysis_updated(&db), b_analysis_before + files_changed);
+    if let Some(ext0) = &b_ext_before {
+        let ext1 = std::fs::read(&b_ext).unwrap();
+        assert!(ext1.len() <= ext0.len());
+    }
+    drop(conn);
+
+    // Restoring the backup puts the analysis files back too.
+    let info = backup::list(&backups)
+        .unwrap()
+        .into_iter()
+        .find(|i| i.dir == proof.dir())
+        .unwrap();
+    backup::restore(&info, &backups).unwrap();
+    assert_eq!(std::fs::read(&b_dat).unwrap(), b_dat_before);
+    if let Some(ext0) = &b_ext_before {
+        assert_eq!(&std::fs::read(&b_ext).unwrap(), ext0);
+    }
 }
