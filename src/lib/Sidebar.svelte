@@ -9,8 +9,10 @@
     selectedPlaylist: number | null;
     onselect: (sourceId: number, playlistId: number | null) => void;
     onremove: (source: Source) => void;
+    /** Hide the sidebar. */
+    oncollapse?: () => void;
   }
-  let { sources, selectedSource, selectedPlaylist, onselect, onremove }: Props = $props();
+  let { sources, selectedSource, selectedPlaylist, onselect, onremove, oncollapse }: Props = $props();
 
   interface TreeNode {
     playlist: PlaylistRow;
@@ -63,7 +65,12 @@
 </script>
 
 <nav>
-  <h2>Libraries</h2>
+  <div class="head">
+    <h2>Libraries</h2>
+    {#if oncollapse}
+      <button class="collapse" onclick={oncollapse} title="Hide the sidebar" aria-label="Hide the sidebar">‹</button>
+    {/if}
+  </div>
   {#if sources.length === 0}
     <p class="empty">Nothing imported yet.</p>
   {/if}
@@ -124,6 +131,26 @@
     overflow-y: auto;
     padding: 8px 0;
     font-size: 13px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 6px;
+  }
+  .collapse {
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+    padding: 0 6px 2px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .collapse:hover {
+    color: var(--text);
+    background: var(--hover);
   }
   h2 {
     font-size: 11px;

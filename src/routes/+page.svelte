@@ -30,6 +30,7 @@
   import { startUpdates } from "$lib/updates.svelte";
   import SyncView from "$lib/SyncView.svelte";
   import TrackTable from "$lib/TrackTable.svelte";
+  import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/layout.svelte";
 
   type View = "library" | "sync" | "cleanup" | "backups" | "settings";
   let view: View = $state("library");
@@ -94,7 +95,41 @@
   // Library upgraded by a newer Krate: show only the update notice.
   let tooOld = $state(false);
 
+  // Sidebar: drag its edge to resize; past the minimum it collapses.
+  let resizing = $state(false);
+  function startResize(e: PointerEvent) {
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    resizing = true;
+    const left = (handle.parentElement as HTMLElement).getBoundingClientRect().left;
+    const move = (ev: PointerEvent) => {
+      const w = ev.clientX - left;
+      if (w < SIDEBAR_MIN - 60) {
+        layout.sidebarCollapsed = true;
+      } else {
+        layout.sidebarCollapsed = false;
+        layout.sidebarWidth = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
+      }
+    };
+    const up = () => {
+      resizing = false;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      saveLayout();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+  function setCollapsed(on: boolean) {
+    layout.sidebarCollapsed = on;
+    saveLayout();
+  }
+
   onMount(() => {
+    loadLayout();
     newerLibrary()
       .then((v) => (tooOld = v))
       .catch(() => {});
@@ -247,14 +282,32 @@
   {:else if view === "settings"}
     <div class="full"><SettingsView /></div>
   {:else}
-  <div class="main">
-    <Sidebar
-      {sources}
-      {selectedSource}
-      {selectedPlaylist}
-      onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
-      onremove={remove}
-    />
+  <div
+    class="main"
+    class:resizing
+    style:grid-template-columns={layout.sidebarCollapsed ? "14px 1fr" : `${layout.sidebarWidth}px 1fr`}
+  >
+    {#if layout.sidebarCollapsed}
+      <button class="sidebar-strip" onclick={() => setCollapsed(false)} title="Show the sidebar" aria-label="Show the sidebar">›</button>
+    {:else}
+      <div class="sidebar-wrap">
+        <Sidebar
+          {sources}
+          {selectedSource}
+          {selectedPlaylist}
+          onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
+          onremove={remove}
+          oncollapse={() => setCollapsed(true)}
+        />
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="sidebar-handle"
+          onpointerdown={startResize}
+          ondblclick={() => ((layout.sidebarWidth = SIDEBAR_DEFAULT), saveLayout())}
+          title="Drag to resize the sidebar (double-click: standard width)"
+        ></div>
+      </div>
+    {/if}
     <section>
       {#if sources.length === 0}
         <div class="welcome">
@@ -526,9 +579,48 @@
     grid-template-columns: 260px 1fr;
     min-height: 0;
   }
-  .main > :global(nav) {
+  .main.resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .sidebar-wrap {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
     border-right: 1px solid var(--border);
     background: var(--panel);
+  }
+  .sidebar-wrap > :global(nav) {
+    flex: 1;
+    min-width: 0;
+  }
+  .sidebar-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -4px;
+    width: 8px;
+    cursor: col-resize;
+    z-index: 5;
+    touch-action: none;
+  }
+  .sidebar-handle:hover,
+  .resizing .sidebar-handle {
+    background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+  }
+  .sidebar-strip {
+    border: none;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 14px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .sidebar-strip:hover {
+    color: var(--text);
+    background: var(--hover);
   }
   section {
     display: flex;

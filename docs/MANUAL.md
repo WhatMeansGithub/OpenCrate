@@ -111,7 +111,13 @@ Tidy or restore), it re-reads any library that changed.
   folders. Click a playlist to show its tracks; click the library name for
   all tracks.
 - The **search** box filters by title, artist, album, genre, label and comment.
-- Click a **column header** to sort.
+- Click a **column header** to sort. Drag a header to move its column,
+  and drag a header's right edge to make the column wider or narrower
+  (double-click the edge for the standard width). Right-click the headers
+  and choose **Reset columns** to go back to the standard layout.
+- Drag the **sidebar's right edge** to make it wider or narrower; drag it
+  far to the left, or click **‹** next to "Libraries", to hide it. Click
+  the thin strip with **›** to bring it back. Krate remembers the layout.
 - A faint **waveform** behind each title shows the track's shape at a
   glance (from Rekordbox's or Engine DJ's own analysis; tracks that haven't
   been analysed show none).

@@ -7,6 +7,7 @@
   import { TRACK_MIME, decks, loadAuto, loadInto, view } from "$lib/player/playback.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/rows";
+  import { COLUMN_MIN, layout, saveLayout } from "$lib/layout.svelte";
   import {
     queryTracks,
     type SortColumn,
@@ -48,8 +49,82 @@
     { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
     { key: "date_added", label: "Added", width: "92px", cell: (t) => t.date_added ?? "" },
   ];
-  // Album art gets its own narrow column (Settings → Appearance can hide it).
-  const gridTemplate = $derived((view.showArtwork ? "34px " : "") + columns.map((c) => c.width).join(" "));
+  // Columns in the user's order (drag headers), with the widths they set
+  // (drag a header's right edge). Album art gets its own narrow column
+  // (Settings → Appearance can hide it).
+  const ordered = $derived.by(() => {
+    const byKey = new Map(columns.map((c) => [c.key as string, c]));
+    const out: Column[] = [];
+    for (const k of layout.columnOrder) {
+      const c = byKey.get(k);
+      if (c) {
+        out.push(c);
+        byKey.delete(k);
+      }
+    }
+    return [...out, ...byKey.values()];
+  });
+  const gridTemplate = $derived(
+    (view.showArtwork ? "34px " : "") +
+      ordered.map((c) => (layout.columnWidths[c.key] ? `${layout.columnWidths[c.key]}px` : c.width)).join(" "),
+  );
+
+  // Resizing a column by its header's right edge.
+  let resizingCol: string | null = $state(null);
+  let swallowClick = false;
+  function startColumnResize(e: PointerEvent, key: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    const grip = e.currentTarget as HTMLElement;
+    const cell = grip.parentElement as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = cell.getBoundingClientRect().width;
+    resizingCol = key;
+    const move = (ev: PointerEvent) => {
+      layout.columnWidths[key] = Math.round(Math.max(COLUMN_MIN, startW + ev.clientX - startX));
+    };
+    const up = () => {
+      resizingCol = null;
+      swallowClick = true;
+      setTimeout(() => (swallowClick = false), 0);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      saveLayout();
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  }
+
+  // Moving a column by dragging its header.
+  const COLUMN_MIME = "application/x-krate-column";
+  let dropAt: { key: string; after: boolean } | null = $state(null);
+  function columnDragOver(e: DragEvent, key: string) {
+    if (!e.dataTransfer?.types.includes(COLUMN_MIME)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = { key, after: e.clientX > r.left + r.width / 2 };
+  }
+  function columnDrop(e: DragEvent) {
+    const moved = e.dataTransfer?.getData(COLUMN_MIME);
+    const target = dropAt;
+    dropAt = null;
+    if (!moved || !target || moved === target.key) return;
+    e.preventDefault();
+    const keys = ordered.map((c) => c.key as string).filter((k) => k !== moved);
+    const i = keys.indexOf(target.key);
+    keys.splice(target.after ? i + 1 : i, 0, moved);
+    layout.columnOrder = keys;
+    saveLayout();
+  }
+  function resetColumns() {
+    layout.columnOrder = [];
+    layout.columnWidths = {};
+    saveLayout();
+  }
 
   let sort: SortColumn = $state("title");
   let descending = $state(false);
@@ -172,22 +247,57 @@
 </script>
 
 <div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate} style={rowVars(ROW_HEIGHT)}>
-  <div class="header row" role="row">
+  <div
+    class="header row"
+    class:col-resizing={resizingCol !== null}
+    role="row"
+    tabindex="-1"
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      menu = { x: e.clientX, y: e.clientY, items: [{ label: "Reset columns", action: resetColumns, hint: "Standard order and widths" }] };
+    }}
+  >
     {#if playlistId !== null}
       <button class="cell num" class:active={sort === "position"} onclick={() => toggleSort("position")}>
         #
       </button>
     {/if}
     {#if view.showArtwork}<span class="cell art-head" aria-label="Album art"></span>{/if}
-    {#each columns as col (col.key)}
+    {#each ordered as col (col.key)}
       <button
         class="cell"
         class:right={col.align === "right"}
         class:active={sort === col.key}
-        onclick={() => toggleSort(col.key)}
+        class:drop-before={dropAt?.key === col.key && !dropAt.after}
+        class:drop-after={dropAt?.key === col.key && dropAt.after}
+        onclick={() => !swallowClick && toggleSort(col.key)}
+        draggable={resizingCol === null}
+        ondragstart={(e) => {
+          if (resizingCol !== null || !e.dataTransfer) return e.preventDefault();
+          e.dataTransfer.setData(COLUMN_MIME, col.key);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        ondragover={(e) => columnDragOver(e, col.key)}
+        ondragleave={() => dropAt?.key === col.key && (dropAt = null)}
+        ondrop={columnDrop}
+        ondragend={() => (dropAt = null)}
+        title="Click to sort, drag to move, drag the right edge to resize"
       >
         {col.label}
         {#if sort === col.key}<span class="arrow">{descending ? "▼" : "▲"}</span>{/if}
+        <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+        <span
+          class="grip"
+          class:on={resizingCol === col.key}
+          onpointerdown={(e) => startColumnResize(e, col.key)}
+          onclick={(e) => e.stopPropagation()}
+          ondblclick={(e) => {
+            e.stopPropagation();
+            delete layout.columnWidths[col.key];
+            saveLayout();
+          }}
+          title="Drag to resize (double-click: standard width)"
+        ></span>
       </button>
     {/each}
   </div>
@@ -243,7 +353,7 @@
             </span>
           {/if}
           {#if track}
-            {#each columns as col (col.key)}
+            {#each ordered as col (col.key)}
               {#if col.key === "title"}
                 <!-- The waveform sits faintly behind the title. -->
                 <span class="cell titled">
@@ -302,6 +412,32 @@
   }
   .header .cell.active {
     color: var(--text);
+  }
+  .header button.cell {
+    position: relative;
+  }
+  .header.col-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .grip {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    right: 0;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .grip:hover,
+  .grip.on {
+    background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+  }
+  .header .cell.drop-before {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .header .cell.drop-after {
+    box-shadow: inset -2px 0 0 var(--accent);
   }
   .arrow {
     font-size: 9px;
