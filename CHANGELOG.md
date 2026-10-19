@@ -14,6 +14,10 @@
   deck B (it used to keep playing out of sight).
 
 ### Other
+- **Album art loads right away:** Krate keeps small copies of the covers
+  instead of reading every audio file again at each start (the decks'
+  covers too). Settings → Appearance → Album art shows the cache and can
+  clear it, all of it or for chosen playlists.
 - The battery is shown in the top right corner on laptops: charge, a bolt
   while charging or a plug on the adapter, and the time left on battery or
   until full.

@@ -300,8 +300,23 @@ export interface Power {
 }
 export const powerStatus = () => invoke<Power>("power_status");
 
-/** A track's embedded cover image (empty if none). */
-export const trackArtwork = (trackId: number) => invoke<ArrayBuffer>("track_artwork", { trackId });
+/** A track's album art thumbnail at `size` px: the first byte is 1 (a
+ * cached JPEG follows), 0 (no artwork) or 2 (not cached: the full
+ * embedded image follows, to shrink and save with `thumbSave`). */
+export const trackThumb = (trackId: number, size: number) => invoke<ArrayBuffer>("track_thumb", { trackId, size });
+/** Keep a thumbnail in the cache (empty = the file has no artwork). */
+export const thumbSave = (trackId: number, size: number, jpeg: Uint8Array) =>
+  invoke<void>("thumb_save", { trackId, size, jpeg: Array.from(jpeg) });
+export interface CacheStats {
+  files: number;
+  bytes: number;
+}
+export const artworkCacheStats = () => invoke<CacheStats>("artwork_cache_stats");
+/** Clear cached album art: all (null) or these playlists' tracks; returns
+ * the affected track ids (null = all). */
+export const artworkCacheClear = (playlists: number[] | null) =>
+  invoke<number[] | null>("artwork_cache_clear", { playlists });
+
 
 /** True if Krate's database was upgraded by a newer Krate (this one runs
  * on an empty stand-in and must ask for an update). */

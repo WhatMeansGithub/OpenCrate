@@ -700,6 +700,54 @@ impl Library {
         Ok(())
     }
 
+    /// The audio files in these playlists, including everything inside
+    /// these folders (for clearing their album art from the cache).
+    pub fn playlist_locations(&self, playlist_ids: &[i64]) -> Result<Vec<String>> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE inside(id) AS (
+                 SELECT ?1
+                 UNION SELECT p.id FROM playlists p JOIN inside i ON p.parent_id = i.id
+             )
+             SELECT DISTINCT t.location FROM inside i
+             JOIN playlist_tracks pt ON pt.playlist_id = i.id
+             JOIN tracks t ON t.id = pt.track_id
+             WHERE t.location <> ''",
+        )?;
+        for id in playlist_ids {
+            for row in stmt.query_map([id], |r| r.get::<_, String>(0))? {
+                out.insert(row?);
+            }
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// The location of a track, or None if it isn't in the library.
+    pub fn track_location(&self, track_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT location FROM tracks WHERE id = ?1",
+                [track_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Track ids (in every library) for these audio files.
+    pub fn track_ids_for_locations(&self, locations: &[String]) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tracks WHERE location = ?1")?;
+        let mut out = Vec::new();
+        for l in locations {
+            for row in stmt.query_map([l], |r| r.get::<_, i64>(0))? {
+                out.push(row?);
+            }
+        }
+        Ok(out)
+    }
+
     /// A track with its cues, loops and beatgrid, for playback.
     pub fn playback_track(&self, id: i64) -> Result<PlaybackTrack> {
         use crate::model::{BeatMarker, Cue, Loop, SourceKind};
@@ -916,6 +964,23 @@ mod tests {
         assert_eq!(page.total, 3);
         assert_eq!(titles(&page), ["100% Gamma", "Alpha", "Beta"]);
         assert_eq!(page.rows[1].cue_count, 1);
+    }
+
+    #[test]
+    fn playlist_locations_include_folder_contents() {
+        let (lib, sid) = lib_with_sample();
+        let rows = lib.playlists(sid).unwrap();
+        let folder = rows.iter().find(|p| p.is_folder).unwrap().id;
+        let set = rows.iter().find(|p| !p.is_folder).unwrap().id;
+        let from_folder = lib.playlist_locations(&[folder]).unwrap();
+        assert_eq!(from_folder.len(), 2);
+        assert_eq!(lib.playlist_locations(&[set]).unwrap(), from_folder);
+        let ids = lib.track_ids_for_locations(&from_folder).unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(
+            lib.track_location(ids[0]).unwrap().as_deref(),
+            Some(from_folder[0].as_str())
+        );
     }
 
     #[test]

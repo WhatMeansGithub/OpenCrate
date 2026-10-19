@@ -229,15 +229,84 @@ pub fn query_tracks(state: State<'_, AppState>, query: TrackQuery) -> CmdResult<
     Ok(locked(&state)?.query_tracks(&query)?)
 }
 
-/// A track's embedded cover image as raw bytes (empty if none), for the
-/// player. Fetched separately so loading a track isn't slowed down.
+/// A track's album art thumbnail at `size` px, from the cache if it's
+/// there. The first byte says what follows: 1 = a cached JPEG thumbnail,
+/// 0 = the file has no artwork, 2 = not cached yet: the full embedded
+/// image follows (possibly empty), for the window to shrink and hand back
+/// through `thumb_save`.
 #[tauri::command]
-pub async fn track_artwork(app: AppHandle, track_id: i64) -> CmdResult<tauri::ipc::Response> {
+pub async fn track_thumb(
+    app: AppHandle,
+    track_id: i64,
+    size: u32,
+) -> CmdResult<tauri::ipc::Response> {
+    let cache = artwork_cache(&app)?;
     blocking(move || {
         let state = app.state::<AppState>();
-        let location = locked(&state)?.playback_track(track_id)?.location;
-        let bytes = krate_core::audio::artwork::embedded(Path::new(&location)).unwrap_or_default();
-        Ok(tauri::ipc::Response::new(bytes))
+        let Some(location) = locked(&state)?.track_location(track_id)? else {
+            return Ok(tauri::ipc::Response::new(vec![0]));
+        };
+        use krate_core::audio::artwork_cache::Cached;
+        let out = match cache.get(&location, size) {
+            Some(Cached::Image(jpeg)) => [vec![1], jpeg].concat(),
+            Some(Cached::NoArtwork) => vec![0],
+            None => {
+                let full =
+                    krate_core::audio::artwork::embedded(Path::new(&location)).unwrap_or_default();
+                [vec![2], full].concat()
+            }
+        };
+        Ok(tauri::ipc::Response::new(out))
+    })
+    .await
+}
+
+/// Keep a thumbnail the window made (empty = the file has no artwork).
+#[tauri::command]
+pub async fn thumb_save(app: AppHandle, track_id: i64, size: u32, jpeg: Vec<u8>) -> CmdResult<()> {
+    let cache = artwork_cache(&app)?;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if let Some(location) = locked(&state)?.track_location(track_id)? {
+            cache.put(&location, size, &jpeg)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// How many album art thumbnails are cached, and how much space they use.
+#[tauri::command]
+pub async fn artwork_cache_stats(
+    app: AppHandle,
+) -> CmdResult<krate_core::audio::artwork_cache::CacheStats> {
+    let cache = artwork_cache(&app)?;
+    blocking(move || Ok(cache.stats())).await
+}
+
+/// Clear cached album art: everything (`playlists` None), or the tracks in
+/// these playlists and folders. Returns the affected track ids (None = all),
+/// so the window can drop its copies too.
+#[tauri::command]
+pub async fn artwork_cache_clear(
+    app: AppHandle,
+    playlists: Option<Vec<i64>>,
+) -> CmdResult<Option<Vec<i64>>> {
+    let cache = artwork_cache(&app)?;
+    blocking(move || {
+        let Some(ids) = playlists else {
+            cache.clear()?;
+            return Ok(None);
+        };
+        let state = app.state::<AppState>();
+        let (locations, tracks) = {
+            let lib = locked(&state)?;
+            let locations = lib.playlist_locations(&ids)?;
+            let tracks = lib.track_ids_for_locations(&locations)?;
+            (locations, tracks)
+        };
+        cache.remove(&locations)?;
+        Ok(Some(tracks))
     })
     .await
 }

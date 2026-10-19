@@ -3,13 +3,13 @@
 // it while something plays and extrapolating between polls for smooth
 // drawing.
 import { ask } from "@tauri-apps/plugin-dialog";
-import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle, trackArtwork } from "$lib/api";
+import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
 import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Rgb, audioStatus, trackEditsSave, deckSetGrid } from "$lib/features/player/api";
 import { onBattery } from "$lib/power.svelte";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
 import { saveSettings } from "$lib/settings";
-import { shrink } from "$lib/artwork.svelte";
+import { loadThumb } from "$lib/artwork.svelte";
 import { bpmAt, expandGrid, nearestBeat, setDownbeat, shiftGrid, steadyGrid, toMarkers, type Beat } from "./grid";
 import { keySyncShift, parseKey, shiftKey, speedSemitones, type Key } from "./keys";
 
@@ -383,7 +383,7 @@ async function loadArt(deck: number, trackId: number, version: number) {
   if (d.artUrl) URL.revokeObjectURL(d.artUrl);
   d.artUrl = null;
   try {
-    const url = await shrink(await trackArtwork(trackId), 360);
+    const url = await loadThumb(trackId, 360);
     if (d.version === version) d.artUrl = url;
     else if (url) URL.revokeObjectURL(url);
   } catch {

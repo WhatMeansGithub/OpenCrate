@@ -9,6 +9,7 @@
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import { ui } from "$lib/ui.svelte";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
+  import ArtworkCache from "$lib/ArtworkCache.svelte";
   import { changesFor } from "$lib/whatsnew/changelog";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
   import { activeFeatures } from "$lib/features/state.svelte";
@@ -31,7 +32,7 @@
   }
   const core: Page[] = [
     { id: "general", name: "General", hint: "Updates, DJ libraries", order: 10 },
-    { id: "appearance", name: "Appearance", hint: "Theme, list size, album art", order: 20 },
+    { id: "appearance", name: "Appearance", hint: "Theme, list size, album art cache", order: 20 },
     { id: "about", name: "About", hint: "Version, licence", order: 90 },
   ];
   const pages = $derived(
@@ -249,6 +250,7 @@
             <span class="desc">A cover column in the track list and the cover next to each deck's title. Turn it off for a plainer list; Krate then doesn't read covers for the list at all.</span>
           </span>
         </label>
+        <ArtworkCache />
       </section>
     {:else if current?.id === "about"}
       <h3>About Krate</h3>

@@ -79,6 +79,10 @@ pub fn run() {
             features::settings::set_settings,
             // library
             features::library::import_rekordbox_xml,
+            features::library::track_thumb,
+            features::library::thumb_save,
+            features::library::artwork_cache_stats,
+            features::library::artwork_cache_clear,
             features::library::detect_libraries,
             features::library::found_libraries,
             features::library::ignored_libraries,
@@ -91,7 +95,6 @@ pub fn run() {
             features::library::remove_source,
             features::library::list_playlists,
             features::library::query_tracks,
-            features::library::track_artwork,
             // sync
             features::sync::sync_source_playlists,
             features::sync::sync_preview,

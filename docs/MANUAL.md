@@ -487,7 +487,13 @@ Settings are grouped in a sidebar:
   screen) to larger, with a preview; the list follows as you drag.
   **Reset** goes back to the standard size.
 - **Appearance → Album art:** show or hide covers in the track list and on
-  the decks.
+  the decks. Krate keeps small copies of the covers (in your computer's
+  cache folder), so they appear right away instead of being read from the
+  audio files each time; a changed cover is picked up automatically. The
+  section shows how many are cached and how much space they use. **Clear
+  all** empties the cache; **Choose playlists…** clears only the covers of
+  the playlists you tick (ticking a folder includes everything inside).
+  Cleared covers are read from the files again as they come into view.
 - **Player & mixer:**
   - **Waveform frame rate:** the waveforms move as smoothly as your screen
     allows (up to 120 Hz on ProMotion MacBooks). **Always** caps it at 120
