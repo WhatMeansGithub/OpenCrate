@@ -2,7 +2,7 @@
   // A deck's controls: track info, the whole-track overview (click to jump)
   // and transport: CUE, play, hot cues, volume.
   import { onDestroy, onMount } from "svelte";
-  import { cueDown, cueUp, decks, livePosition, load, seek, setVolume, soundingKey, togglePlay, view, waveData } from "./playback.svelte";
+  import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, soundingKey, togglePlay, view, waveData } from "./playback.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
   import { formatKey } from "./keys";
@@ -21,6 +21,11 @@
   const d = $derived(decks[deck]);
   const track = $derived(d.loaded?.track ?? null);
   const letter = (slot: number) => String.fromCharCode(65 + slot);
+  // Hot cues A-H as a strip of bars, lit in their colour when set (like
+  // the pads on a CDJ or SC6000).
+  const hotCues = $derived(Array.from({ length: 8 }, (_, slot) => track?.cues.find((c) => c.slot === slot) ?? null));
+  const cueColor = (c: { color: { r: number; g: number; b: number } | null }) =>
+    c.color ? `rgb(${c.color.r},${c.color.g},${c.color.b})` : "#3ddc84";
   const bpm = $derived(track?.bpm ? track.bpm * d.tempo : null);
   const key = $derived(soundingKey(deck));
 
@@ -75,6 +80,20 @@
 </script>
 
 <div class="panel" use:deckDrop={deck}>
+  <div class="hotcues" role="group" aria-label="Hot cues">
+    {#each hotCues as hc, slot (slot)}
+      <button
+        class="hc"
+        class:set={hc}
+        style={hc ? `--hc: ${cueColor(hc)}` : ""}
+        disabled={!hc}
+        onclick={() => hc && hotCue(deck, hc.position_ms)}
+        title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)}) - click to jump and play` : `Hot cue ${letter(slot)}: not set`}
+      >
+        {letter(slot)}{#if hc?.name}<span class="hcname">{hc.name}</span>{/if}
+      </button>
+    {/each}
+  </div>
   <div class="info">
     <span class="letter">{letter(deck)}</span>
     {#if track && view.showArtwork}<Cover url={d.artUrl} />{/if}
@@ -146,10 +165,53 @@
   }
   .panel {
     display: grid;
-    grid-template-rows: auto 24px auto auto;
+    grid-template-rows: auto auto 24px auto auto;
     gap: 6px;
     min-width: 0;
     font-size: 13px;
+  }
+  .hotcues {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 3px;
+  }
+  .hc {
+    height: 14px;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    font: inherit;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 12px;
+    text-align: left;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .hc:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .hc.set {
+    background: var(--hc);
+    border-color: var(--hc);
+    color: #000;
+    cursor: pointer;
+    box-shadow: 0 0 6px color-mix(in srgb, var(--hc) 55%, transparent);
+  }
+  .hc.set:hover {
+    filter: brightness(1.15);
+  }
+  .hc.set:active {
+    filter: brightness(0.9);
+  }
+  .hcname {
+    font-weight: 500;
+    margin-left: 5px;
   }
   .info {
     display: flex;

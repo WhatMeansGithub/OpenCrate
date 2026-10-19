@@ -167,6 +167,9 @@ On a deck:
   first memory cue; if it has none, where the sound starts (snapped to the
   nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
+- **Hot cues A–H:** the thin bars at the top of each deck's controls. A
+  bar lights in the cue's colour (with its name, if it has one) when the
+  track has that hot cue; click it to jump there and play.
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -434,7 +437,7 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- More mixing tools: hot cue buttons, crossfader, loops, quantize, editing
+- More mixing tools: setting and deleting hot cues, crossfader, loops, quantize, editing
   beatgrids (in progress)
 - Filter and effects; keyboard shortcuts; DJ controller support; a
   headphone (cue) output

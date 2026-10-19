@@ -231,7 +231,8 @@
     max-width: 160px;
   }
   .pct {
-    width: 48px;
+    flex: none;
+    width: 56px;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
