@@ -15,7 +15,22 @@ export const layout = $state({
   columnOrder: [] as string[],
   /** Widths in px of columns the user resized. */
   columnWidths: {} as Record<string, number>,
+  /** Hidden column keys (null = the standard set, see DEFAULT_HIDDEN). */
+  hiddenColumns: null as string[] | null,
 });
+
+/** Columns that start hidden (right-click the column headers to show them). */
+export const DEFAULT_HIDDEN = ["bitrate", "label"];
+
+export function hiddenColumns(): string[] {
+  return layout.hiddenColumns ?? DEFAULT_HIDDEN;
+}
+
+export function setColumnShown(key: string, shown: boolean) {
+  const rest = hiddenColumns().filter((k) => k !== key);
+  layout.hiddenColumns = shown ? rest : [...rest, key];
+  saveLayout();
+}
 
 let loaded = false;
 
@@ -28,6 +43,8 @@ export async function loadLayout() {
         layout.sidebarWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, saved.sidebarWidth));
       layout.sidebarCollapsed = saved.sidebarCollapsed === true;
       if (Array.isArray(saved.columnOrder)) layout.columnOrder = saved.columnOrder.filter((k: unknown) => typeof k === "string");
+      if (Array.isArray(saved.hiddenColumns))
+        layout.hiddenColumns = saved.hiddenColumns.filter((k: unknown) => typeof k === "string");
       if (saved.columnWidths && typeof saved.columnWidths === "object") {
         for (const [k, v] of Object.entries(saved.columnWidths)) {
           if (typeof v === "number" && v >= COLUMN_MIN) layout.columnWidths[k] = Math.round(v);

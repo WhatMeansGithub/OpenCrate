@@ -59,6 +59,9 @@ export type SortColumn =
   | "year"
   | "rating"
   | "date_added"
+  | "format"
+  | "bitrate"
+  | "label"
   | "position";
 
 export interface TrackQuery {

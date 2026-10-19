@@ -83,6 +83,10 @@ pub enum SortColumn {
     Year,
     Rating,
     DateAdded,
+    /// File format ("MP3 File", "AIFF File", ...).
+    Format,
+    Bitrate,
+    Label,
     /// Playlist order; only meaningful when filtering by playlist.
     Position,
 }
@@ -100,6 +104,9 @@ impl SortColumn {
             SortColumn::Year => "t.year",
             SortColumn::Rating => "t.rating",
             SortColumn::DateAdded => "t.date_added",
+            SortColumn::Format => "t.file_kind COLLATE NOCASE",
+            SortColumn::Bitrate => "t.bitrate_kbps",
+            SortColumn::Label => "t.label COLLATE NOCASE",
             SortColumn::Position => "pt.position",
         }
     }

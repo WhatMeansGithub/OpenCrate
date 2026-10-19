@@ -8,7 +8,7 @@
   import { ui } from "$lib/ui.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/features/library/rows";
-  import { COLUMN_MIN, layout, saveLayout } from "$lib/features/library/layout.svelte";
+  import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
   import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
 
   interface Props {
@@ -44,7 +44,15 @@
     { key: "rating", label: "Rating", width: "92px", cell: (t) => (t.rating ? "★".repeat(t.rating) : "") },
     { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
     { key: "date_added", label: "Added", width: "92px", cell: (t) => t.date_added ?? "" },
+    { key: "format", label: "Format", width: "60px", cell: (t) => formatName(t.file_kind) },
+    { key: "bitrate", label: "Bitrate", width: "72px", align: "right", cell: (t) => (t.bitrate_kbps ? `${t.bitrate_kbps} kbps` : "") },
+    { key: "label", label: "Label", width: "minmax(80px, 1fr)", cell: (t) => t.label },
   ];
+  // "MP3 File" → "MP3"; Engine calls some AIFF files "AIF File".
+  function formatName(kind: string): string {
+    const name = kind.replace(/ File$/i, "").toUpperCase();
+    return name === "AIF" ? "AIFF" : name;
+  }
   // Columns in the user's order (drag headers), with the widths they set
   // (drag a header's right edge). Album art gets its own narrow column
   // (Settings → Appearance can hide it).
@@ -58,7 +66,7 @@
         byKey.delete(k);
       }
     }
-    return [...out, ...byKey.values()];
+    return [...out, ...byKey.values()].filter((c) => c.key === "title" || !hiddenColumns().includes(c.key));
   });
   const gridTemplate = $derived(
     (ui.showArtwork ? "34px " : "") +
@@ -119,6 +127,7 @@
   function resetColumns() {
     layout.columnOrder = [];
     layout.columnWidths = {};
+    layout.hiddenColumns = null;
     saveLayout();
   }
 
@@ -244,7 +253,21 @@
     tabindex="-1"
     oncontextmenu={(e) => {
       e.preventDefault();
-      menu = { x: e.clientX, y: e.clientY, items: [{ label: "Reset columns", action: resetColumns, hint: "Standard order and widths" }] };
+      // Show / hide columns (Title always stays), then reset.
+      const hidden = hiddenColumns();
+      menu = {
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          ...columns
+            .filter((c) => c.key !== "title")
+            .map((c) => ({
+              label: `${hidden.includes(c.key) ? "\u2003" : "✓\u2002"}${c.label}`,
+              action: () => setColumnShown(c.key, hidden.includes(c.key)),
+            })),
+          { label: "Reset columns", action: resetColumns, hint: "Standard columns, order and widths" },
+        ],
+      };
     }}
   >
     {#if playlistId !== null}

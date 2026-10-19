@@ -109,6 +109,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [ ] Rename cues
 - [x] Startup: offer DJ libraries found on this computer that aren't in Krate yet (banner: add / not now / don't ask again; ignored list in Settings → General); new apps join through `apps::all`. Imported libraries also refresh when Krate's window gets focus
 - [x] Tidy: changes whose library value changed since the preview are left out and listed
+- [x] Track list: Format, Bitrate and Label columns; right-click the column headers to show or hide columns
 - [ ] Loops in the player: loop in / out, reloop / exit, auto beat loops (1/4 to 32 beats, quantized), halve / double; show and call the library's saved loops (Rekordbox hot cue and memory loops, Engine's 8 loop slots); set, delete and recolour saved loops (saved in Krate with undo, like cues); save them in Sync → Cue & grid edits (Engine: loops replace Engine's; Rekordbox: with the cue writer)
 - [ ] Merge the finished branches into `main` once approved (`tahoe-fixes` contains `minimize-default`, `library-layout`, `whats-new-banner`, `sidebar-state`, `cue-grid-editing`)
 - [ ] Detect Rekordbox Cloud Library Sync before writing to `master.db` and warn
@@ -152,6 +153,8 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [ ] Ask the developer to test on real hardware before marking anything here done
 
 ### M7 — Library health, round two
+- [ ] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
+- [ ] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
 - [ ] Online lookup: AcoustID + MusicBrainz + Cover Art Archive, Discogs (user token), iTunes artwork; respect rate limits
 - [ ] Shrink embedded artwork for players
 - [ ] Relink missing files (fingerprint when available, metadata otherwise)
