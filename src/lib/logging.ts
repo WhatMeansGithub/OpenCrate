@@ -25,6 +25,10 @@ export function watchErrors() {
     const reason = e.reason instanceof Error ? e.reason.message : String(e.reason);
     void logFromUi("warn", `unhandled: ${reason}`);
   });
+  // How long the window took to come up (startup speed, for bug reports).
+  const ready = () => void logFromUi("info", `window ready in ${Math.round(performance.now())} ms`);
+  if (document.readyState === "complete") ready();
+  else window.addEventListener("load", ready, { once: true });
   document.addEventListener("securitypolicyviolation", (e) => {
     void logFromUi("warn", `blocked by the security policy: ${e.effectiveDirective} ${e.blockedURI || "(inline)"}`);
   });
