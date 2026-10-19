@@ -83,6 +83,10 @@ pub enum SortColumn {
     Year,
     Rating,
     DateAdded,
+    /// File format ("MP3 File", "AIFF File", ...).
+    Format,
+    Bitrate,
+    Label,
     /// Playlist order; only meaningful when filtering by playlist.
     Position,
 }
@@ -100,6 +104,9 @@ impl SortColumn {
             SortColumn::Year => "t.year",
             SortColumn::Rating => "t.rating",
             SortColumn::DateAdded => "t.date_added",
+            SortColumn::Format => "t.file_kind COLLATE NOCASE",
+            SortColumn::Bitrate => "t.bitrate_kbps",
+            SortColumn::Label => "t.label COLLATE NOCASE",
             SortColumn::Position => "pt.position",
         }
     }
@@ -552,9 +559,147 @@ pub struct PlaybackTrack {
     pub cues: Vec<crate::model::Cue>,
     pub loops: Vec<crate::model::Loop>,
     pub beatgrid: Vec<crate::model::BeatMarker>,
+    /// Which of `cues` / `beatgrid` come from edits made in Krate.
+    pub edited: EditedParts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct EditedParts {
+    pub cues: bool,
+    pub beatgrid: bool,
+}
+
+/// Cues and beatgrid edited in Krate for one audio file (None = not edited:
+/// the DJ library's own data applies).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TrackEdits {
+    pub cues: Option<Vec<crate::model::Cue>>,
+    pub beatgrid: Option<Vec<crate::model::BeatMarker>>,
+}
+
+/// Memory cues on the same spot (within 1 ms) only once; hot cues as they
+/// are. Older Krate versions could store the same memory cue many times.
+fn unique_cues(cues: Vec<crate::model::Cue>) -> Vec<crate::model::Cue> {
+    let mut seen: Vec<f64> = Vec::new();
+    cues.into_iter()
+        .filter(|c| {
+            if c.slot.is_some() {
+                return true;
+            }
+            if seen.iter().any(|p| (p - c.position_ms).abs() < 1.0) {
+                return false;
+            }
+            seen.push(c.position_ms);
+            true
+        })
+        .collect()
+}
+
+/// One file's Krate edits, for listing them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EditedFile {
+    pub location: String,
+    pub title: String,
+    pub artist: String,
+    /// When last edited (UTC, `YYYY-MM-DD HH:MM:SS`).
+    pub updated_at: String,
+    pub edits: TrackEdits,
 }
 
 impl Library {
+    /// Krate's own edits for the file at `location`.
+    pub fn track_edits(&self, location: &str) -> Result<TrackEdits> {
+        let row: Option<(Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT cues, beatgrid FROM track_edits WHERE location = ?1",
+                [location],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((cues, grid)) = row else {
+            return Ok(TrackEdits::default());
+        };
+        // A damaged entry is ignored rather than breaking playback.
+        Ok(TrackEdits {
+            cues: cues
+                .and_then(|j| serde_json::from_str(&j).ok())
+                .map(unique_cues),
+            beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
+        })
+    }
+
+    /// Every file with edits made in Krate, newest edit first, with a title
+    /// and artist from any library that has the file.
+    pub fn all_track_edits(&self) -> Result<Vec<EditedFile>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.location, e.cues, e.beatgrid, e.updated_at,
+                    (SELECT t.title FROM tracks t WHERE t.location = e.location LIMIT 1),
+                    (SELECT t.artist FROM tracks t WHERE t.location = e.location LIMIT 1)
+             FROM track_edits e ORDER BY e.updated_at DESC, e.location",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (location, cues, grid, updated_at, title, artist) = row?;
+            let edits = TrackEdits {
+                cues: cues
+                    .and_then(|j| serde_json::from_str(&j).ok())
+                    .map(unique_cues),
+                beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
+            };
+            if edits.cues.is_none() && edits.beatgrid.is_none() {
+                continue; // damaged entry: nothing usable
+            }
+            let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| {
+                Path::new(&location)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| location.clone())
+            });
+            out.push(EditedFile {
+                location,
+                title,
+                artist: artist.unwrap_or_default(),
+                updated_at,
+                edits,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Store (or, with both parts None, forget) edits for a file.
+    pub fn save_track_edits(&mut self, location: &str, edits: &TrackEdits) -> Result<()> {
+        if edits.cues.is_none() && edits.beatgrid.is_none() {
+            self.conn
+                .execute("DELETE FROM track_edits WHERE location = ?1", [location])?;
+            return Ok(());
+        }
+        let cues = edits.cues.as_ref().map(serde_json::to_string).transpose()?;
+        let grid = edits
+            .beatgrid
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        self.conn.execute(
+            "INSERT INTO track_edits (location, cues, beatgrid, updated_at)
+             VALUES (?1, ?2, ?3, datetime('now'))
+             ON CONFLICT(location) DO UPDATE SET
+               cues = excluded.cues, beatgrid = excluded.beatgrid, updated_at = excluded.updated_at",
+            rusqlite::params![location, cues, grid],
+        )?;
+        Ok(())
+    }
+
     /// A track with its cues, loops and beatgrid, for playback.
     pub fn playback_track(&self, id: i64) -> Result<PlaybackTrack> {
         use crate::model::{BeatMarker, Cue, Loop, SourceKind};
@@ -641,6 +786,7 @@ impl Library {
             cues,
             loops,
             beatgrid,
+            edited: EditedParts::default(),
         })
     }
 }
@@ -663,6 +809,66 @@ fn escape_like(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn track_edits_round_trip_and_clear() {
+        use crate::model::{BeatMarker, Cue};
+        let mut lib = Library::open_in_memory().unwrap();
+        let path = "/music/a.mp3";
+        assert_eq!(lib.track_edits(path).unwrap(), TrackEdits::default());
+        let edits = TrackEdits {
+            cues: Some(vec![Cue {
+                slot: Some(0),
+                position_ms: 1234.5,
+                name: "Drop".into(),
+                color: None,
+            }]),
+            beatgrid: Some(vec![BeatMarker {
+                position_ms: 12.0,
+                bpm: 128.0,
+                beats_per_bar: 4,
+                beat_number: 1,
+            }]),
+        };
+        lib.save_track_edits(path, &edits).unwrap();
+        assert_eq!(lib.track_edits(path).unwrap(), edits);
+        // Only the grid edited.
+        let grid_only = TrackEdits {
+            cues: None,
+            ..edits.clone()
+        };
+        lib.save_track_edits(path, &grid_only).unwrap();
+        assert_eq!(lib.track_edits(path).unwrap(), grid_only);
+        // Stacked duplicate memory cues read back once.
+        let memory = |ms: f64| crate::model::Cue {
+            slot: None,
+            position_ms: ms,
+            name: String::new(),
+            color: None,
+        };
+        let dup = TrackEdits {
+            cues: Some(vec![
+                memory(500.0),
+                memory(500.0),
+                memory(500.4),
+                memory(900.0),
+            ]),
+            beatgrid: None,
+        };
+        lib.save_track_edits("/m/dup.mp3", &dup).unwrap();
+        assert_eq!(
+            lib.track_edits("/m/dup.mp3").unwrap().cues.unwrap().len(),
+            2
+        );
+        lib.save_track_edits("/m/dup.mp3", &TrackEdits::default())
+            .unwrap();
+        assert_eq!(lib.all_track_edits().unwrap().len(), 1);
+        assert_eq!(lib.all_track_edits().unwrap()[0].edits, grid_only);
+        lib.save_track_edits(path, &TrackEdits::default()).unwrap();
+        assert_eq!(lib.track_edits(path).unwrap(), TrackEdits::default());
+        assert!(lib.all_track_edits().unwrap().is_empty());
+    }
+
     use super::*;
     use crate::parsers::rekordbox_xml;
 

@@ -31,12 +31,12 @@ lengths, missing/corrupt files, oversized artwork, unsupported formats.
 
 ## Cleanup design (agreed)
 
-UI tab **Tidy** (modelled on Lexicon DJ's Cleanup), sections: **Health** (a
+UI tab **Tidy** (modelled on Lexicon DJ's Cleanup), sections: **Smart fixes** (a
 checklist of text fixes run together in a fixed order: repair mojibake, decode
 entities, remove promo text / URLs, replace characters with spaces, remove
 number prefixes, split artist from title, mix parentheses, fill remixer, fix
 casing, tidy spacing), **Genres** and **Artists** (values with counts;
-rename/merge/remove), and **Files** (read-only file checks: missing/empty/
+rename/merge/remove), and **Health** (read-only file checks: missing/empty/
 changed files, NFC/NFD path mismatches, `._` AppleDouble files, duplicates,
 unusual formats, oversized/odd artwork). Every fix previews first.
 
@@ -101,12 +101,19 @@ crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
   src/audio/            Waveform generation, FFmpeg conversion
   src/error.rs          The crate's single Error enum + Result alias
 src-tauri/              Thin Tauri shell: window, IPC commands, bundling config
-  src/commands.rs       #[tauri::command] fns - call into krate-core, nothing more
+  src/state.rs          AppState, CommandError, shared helpers
+  src/features/         One file per feature (#[tauri::command] fns - call into
+                        krate-core, nothing more)
+  src/lib.rs            Setup + the command list, grouped per feature
   tauri.conf.json       App/window/bundle config
   capabilities/         Permissions granted to the webview (keep minimal)
 src/                    SvelteKit frontend
-  lib/api.ts            Typed wrappers for every IPC command (only place that calls invoke)
-  routes/               Pages
+  lib/api.ts            Shared IPC wrappers and types (library, settings, app)
+  lib/features/<name>/  One folder per feature: components, api.ts (its IPC
+                        wrappers), feature.ts (tab / settings pages / panel /
+                        init hooks); features/index.ts lists them
+  lib/ui.svelte.ts      Display state shared by features
+  routes/               Pages (builds tabs and panels from the feature list)
 ```
 
 ## Commands
@@ -162,9 +169,27 @@ cargo fmt --all            # Rust formatting
   SQLite native lib may be linked, so `rusqlite` is held at 0.35. Bump both
   together. Krate's own DB is unencrypted, i.e. plain SQLite.
 
+**Features (modular by design)**
+- Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
+  and `src/lib/features/<name>/`. Today's features (library, player, sync,
+  tidy, USB, backups) are all core: always built in and on (measured: they
+  add ~3 MB uncompressed and do no work until used).
+- Features don't import each other. They depend only on core (`$lib/api`,
+  `$lib/ui.svelte`, the library feature) and plug in through hooks:
+  `feature.ts` (tab, settings pages, bottom panel, `init`), and the
+  library's track actions (`features/library/actions.ts`).
+- Removing a feature = delete its two folders/files, its line in
+  `features/index.ts` and its block in `lib.rs`.
+- Only big parts become optional, as downloadable modules: cloud/server
+  sync, store integrations (Bandcamp/Beatport), analysis engines and ML
+  models, FFmpeg. They're separate programs, signed and checksummed (see
+  ROADMAP M2).
+
 **Frontend**
 - Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript strict.
-- All backend calls go through `src/lib/api.ts`; IPC types mirror Rust structs.
+- Backend calls go through `api.ts` files only (`src/lib/api.ts` for shared
+  ones, `src/lib/features/<name>/api.ts` per feature); IPC types mirror Rust
+  structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
 **Development data**
@@ -181,6 +206,8 @@ cargo fmt --all            # Rust formatting
 
 **Git**
 - Small, focused commits with imperative messages ("Add Rekordbox XML parser").
+- No "Co-Authored-By" or other AI attribution lines in commit messages or
+  PR descriptions.
 - **`main` only changes when the developer explicitly approves it.** Every
   feature or fix gets its own branch off `main` (e.g. `metadata-lookup`),
   pushed to GitHub. Never merge into `main`, push to `main` or tag a

@@ -1,0 +1,100 @@
+// IPC wrappers for the sync feature (see $lib/api.ts for shared ones).
+import { invoke } from "@tauri-apps/api/core";
+import type { AppId, SourceSpec, SyncSummary } from "$lib/api";
+
+export interface PlaylistOutline {
+  name: string;
+  is_folder: boolean;
+  track_count: number;
+  children: PlaylistOutline[];
+}
+
+export type SyncMode = "merge" | "rewrite";
+
+export type CueSelection = "hot_only" | "memory_only" | "both";
+
+export interface SyncOptions {
+  mode: SyncMode;
+  cues: CueSelection;
+  keep_duplicate_cues: boolean;
+  overwrite_performance: boolean;
+  lock_beatgrids: boolean;
+  /** Playlist paths (folders then name); empty = whole library. */
+  playlists: string[][];
+}
+
+export interface SyncResult {
+  summary: SyncSummary;
+  backup_dir: string;
+}
+
+export const syncSourcePlaylists = (source: SourceSpec) =>
+  invoke<PlaylistOutline[]>("sync_source_playlists", { source });
+
+export const engineRunning = () => invoke<boolean>("engine_running");
+
+export const syncPreview = (source: SourceSpec, target: string | null, options: SyncOptions) =>
+  invoke<SyncSummary>("sync_preview", { source, target, options });
+
+export const syncApply = (
+  source: SourceSpec,
+  target: string | null,
+  options: SyncOptions,
+  expected: SyncSummary,
+) => invoke<SyncResult>("sync_apply", { source, target, options, expected });
+
+// ---- Cue / grid edits made in Krate → Engine DJ ----
+
+/** One file's edits made in Krate (only what the list needs). */
+export interface EditedFile {
+  location: string;
+  title: string;
+  artist: string;
+  /** UTC, "YYYY-MM-DD HH:MM:SS". */
+  updated_at: string;
+  edits: { cues: { slot: number | null }[] | null; beatgrid: unknown[] | null };
+}
+
+/** What saving a track's edits into Engine DJ changes. */
+export interface EditedTrack {
+  title: string;
+  location: string;
+  hot_cues_before: number;
+  hot_cues_after: number;
+  beatgrid: "unchanged" | "added" | "replaced";
+  /** Rekordbox only (Engine has no memory cues). */
+  memory_cues_before: number;
+  memory_cues_after: number;
+  /** Hot loops replaced by a hot cue in the same slot (Rekordbox). */
+  loops_replaced: number;
+}
+export interface EditsSummary {
+  /** Tracks Engine has differently (the rest are up to date). */
+  tracks: EditedTrack[];
+  not_in_library: string[];
+  not_analysed: string[];
+  memory_cues_skipped: number;
+  mp3_offsets_estimated: number;
+  /** Rekordbox: files whose grid edit isn't saved yet (a later step). */
+  grids_not_saved: string[];
+  /** Rekordbox: cues saved in the default colour (no confirmed match). */
+  colors_defaulted: number;
+  /** Rekordbox: the library uses Cloud Library Sync. */
+  cloud_sync: boolean;
+}
+export interface EditsPreview {
+  library: string;
+  summary: EditsSummary;
+}
+export interface EditsResult {
+  summary: EditsSummary;
+  backup_dir: string;
+}
+
+export const editsList = () => invoke<EditedFile[]>("edits_list");
+/** Compare every edited track with a DJ library (path null = this computer's). Read-only. */
+export const editsPreview = (targetApp: AppId, target: string | null) =>
+  invoke<EditsPreview>("edits_preview", { targetApp, target });
+/** Save the selected tracks' edits (backed up first; the DJ app must be closed). */
+export const editsApply = (targetApp: AppId, target: string | null, selected: string[], expected: EditsSummary) =>
+  invoke<EditsResult>("edits_apply", { targetApp, target, selected, expected });

@@ -112,6 +112,244 @@ pub fn apply(
     Ok(plan.summary)
 }
 
+// ---------------------------------------------------------------------------
+// Saving cues and beatgrids edited in Krate
+// ---------------------------------------------------------------------------
+
+/// Cues and/or a beatgrid edited in Krate for one audio file. Positions are
+/// on Krate's timeline (the decoded audio, as Rekordbox counts it); the MP3
+/// offset to Engine's timeline is applied here. `None` = leave as is.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PerformanceEdit {
+    pub location: String,
+    pub cues: Option<Vec<crate::model::Cue>>,
+    pub beatgrid: Option<Vec<BeatMarker>>,
+}
+
+/// What saving edits into Engine does (or did), per track.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct EditsSummary {
+    pub tracks: Vec<EditedTrack>,
+    /// Files that aren't in this Engine library (nothing written for them).
+    pub not_in_library: Vec<String>,
+    /// In the library but not analysed by Engine yet (no sample rate, so
+    /// cues can't be placed): analyse them in Engine first.
+    pub not_analysed: Vec<String>,
+    /// Memory cues left out (Engine DJ has none; they stay in Krate).
+    pub memory_cues_skipped: usize,
+    /// Tracks whose MP3 offset was estimated (see `audio::mp3`).
+    pub mp3_offsets_estimated: usize,
+    /// Rekordbox: files whose beatgrid edit isn't saved (grids go into
+    /// Rekordbox's analysis files, a later step).
+    #[serde(default)]
+    pub grids_not_saved: Vec<String>,
+    /// Rekordbox: cues whose colour has no confirmed Rekordbox colour
+    /// number, so they get Rekordbox's default (green for hot cues).
+    #[serde(default)]
+    pub colors_defaulted: usize,
+    /// Rekordbox: the library uses Cloud Library Sync.
+    #[serde(default)]
+    pub cloud_sync: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EditedTrack {
+    pub title: String,
+    pub location: String,
+    /// Hot cues in the DJ library before and after.
+    pub hot_cues_before: usize,
+    pub hot_cues_after: usize,
+    pub beatgrid: GridChange,
+    /// Memory cues before and after (Rekordbox; Engine has none).
+    #[serde(default)]
+    pub memory_cues_before: usize,
+    #[serde(default)]
+    pub memory_cues_after: usize,
+    /// Hot loops replaced by a hot cue in the same slot (Rekordbox).
+    #[serde(default)]
+    pub loops_replaced: usize,
+}
+
+/// The sync options that saving edits uses: Krate's hot cues replace
+/// Engine's exactly; memory cues aren't written (Engine has none).
+fn edit_options() -> SyncOptions {
+    SyncOptions {
+        mode: SyncMode::Merge,
+        cues: CueSelection::HotOnly,
+        keep_duplicate_cues: true,
+        overwrite_performance: true,
+        lock_beatgrids: false,
+        playlists: Vec::new(),
+    }
+}
+
+fn compute_edits(
+    state: &TargetState,
+    edits: &[PerformanceEdit],
+) -> (EditsSummary, Vec<(i64, Performance)>) {
+    let options = edit_options();
+    let mut summary = EditsSummary::default();
+    let mut updates = Vec::new();
+    for edit in edits {
+        let Some(&ti) = state.by_path.get(&path_key(&edit.location)) else {
+            summary.not_in_library.push(edit.location.clone());
+            continue;
+        };
+        let existing = &state.tracks[ti];
+        let Some(rate) = existing.sample_rate else {
+            summary.not_analysed.push(edit.location.clone());
+            continue;
+        };
+        let track = Track {
+            location: edit.location.clone(),
+            cues: edit.cues.clone().unwrap_or_default(),
+            beatgrid: edit.beatgrid.clone().unwrap_or_default(),
+            ..Track::default()
+        };
+        let mp3_offset = mp3_offset_samples(&track);
+        let offset = mp3_offset.map(|o| o.0).unwrap_or(0.0);
+        let mut perf = Performance::default();
+
+        let old_cues = existing.quick_cues.clone().unwrap_or_default();
+        let before = old_cues.hot_cues.len();
+        let mut after = before;
+        if let Some(cues) = &edit.cues {
+            summary.memory_cues_skipped += cues.iter().filter(|c| c.slot.is_none()).count();
+            let placed = place_cues(&[], &wanted_cues(&track, &options), rate, offset, true);
+            after = placed.len();
+            if placed != old_cues.hot_cues {
+                let quick = QuickCues {
+                    hot_cues: placed,
+                    slot_count: old_cues.slot_count.max(8),
+                    ..old_cues.clone()
+                };
+                perf.quick_cues = blobs::compress(&blobs::encode_quick_cues(&quick)).ok();
+            }
+        }
+
+        let mut grid = GridChange::Unchanged;
+        if edit.beatgrid.as_ref().is_some_and(|g| !g.is_empty()) {
+            let length_s = if existing.length_s > 0 {
+                existing.length_s
+            } else {
+                length_seconds(&track)
+            };
+            if let Some(new) = beat_data(&track, rate, offset, length_s) {
+                let had = existing
+                    .beat
+                    .as_ref()
+                    .is_some_and(|b| !b.adjusted_grid.is_empty());
+                let same = existing
+                    .beat
+                    .as_ref()
+                    .is_some_and(|b| b.adjusted_grid == new.adjusted_grid);
+                if !same {
+                    grid = if had {
+                        GridChange::Replaced
+                    } else {
+                        GridChange::Added
+                    };
+                    perf.beat_data = blobs::compress(&blobs::encode_beat_data(&new)).ok();
+                }
+            }
+        }
+
+        if perf.quick_cues.is_some() || perf.beat_data.is_some() {
+            summary.mp3_offsets_estimated += usize::from(mp3_offset.is_some_and(|o| o.1));
+            summary.tracks.push(EditedTrack {
+                title: existing.title.clone(),
+                location: edit.location.clone(),
+                hot_cues_before: before,
+                hot_cues_after: after,
+                beatgrid: grid,
+                memory_cues_before: 0,
+                memory_cues_after: 0,
+                loops_replaced: 0,
+            });
+            updates.push((existing.id, perf));
+        }
+    }
+    (summary, updates)
+}
+
+/// Preview saving Krate's cue and grid edits into an Engine library.
+/// Read-only.
+pub fn plan_edits(library_dir: &Path, edits: &[PerformanceEdit]) -> Result<EditsSummary> {
+    let conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let state = TargetState::read(&conn, library_dir)?;
+    Ok(compute_edits(&state, edits).0)
+}
+
+/// Save the edits of the `selected` files (locations), after the user
+/// previewed all of `edits` as `expected`. Same safety as [`apply`]: backup
+/// proof, Engine closed, one transaction, re-check against the preview,
+/// integrity check with automatic restore. Only `quickCues` and `beatData`
+/// of existing tracks change. Returns the summary of what was written.
+pub fn apply_edits(
+    library_dir: &Path,
+    edits: &[PerformanceEdit],
+    selected: &[String],
+    expected: &EditsSummary,
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<EditsSummary> {
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let state = TargetState::read(&tx, library_dir)?;
+    let (summary, updates) = compute_edits(&state, edits);
+    if &summary != expected {
+        return Err(Error::Unsupported(
+            "the Engine library changed since the preview; please preview again".into(),
+        ));
+    }
+    // `updates` lines up with `summary.tracks`, one per changed track.
+    let selected: std::collections::HashSet<&str> = selected.iter().map(String::as_str).collect();
+    let mut written = EditsSummary {
+        mp3_offsets_estimated: 0,
+        memory_cues_skipped: 0,
+        ..summary
+    };
+    let mut kept = Vec::new();
+    for (t, (id, perf)) in std::mem::take(&mut written.tracks)
+        .into_iter()
+        .zip(&updates)
+    {
+        if selected.contains(t.location.as_str()) {
+            write_performance(&tx, *id, perf)?;
+            kept.push(t);
+        }
+    }
+    written.tracks = kept;
+    tx.commit()?;
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after saving edits ({check}); the backup was restored"
+        )));
+    }
+    Ok(written)
+}
+
 /// New metadata for one track, matched to Engine by its file location.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MetadataUpdate {

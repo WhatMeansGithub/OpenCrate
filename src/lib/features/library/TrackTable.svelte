@@ -1,0 +1,533 @@
+<script lang="ts">
+  // Virtualised track list: only the rows in view (plus a small buffer) are
+  // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
+  // 50k-track library costs the same as a 50-track one.
+  import MiniWave from "$lib/features/library/MiniWave.svelte";
+  import { thumbs, wantThumbs } from "$lib/artwork.svelte";
+  import { TRACK_MIME, runPrimaryTrackAction, trackMenu } from "./actions";
+  import { ui } from "$lib/ui.svelte";
+  import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
+  import { rowVars } from "$lib/features/library/rows";
+  import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
+  import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+
+  interface Props {
+    sourceId: number | null;
+    playlistId: number | null;
+    search: string;
+    /** Bumped when the library was re-imported, to reload rows. */
+    revision: number;
+  }
+  let { sourceId, playlistId, search, revision }: Props = $props();
+
+  // Row height comes from Settings → Appearance → Track list size.
+  const ROW_HEIGHT = $derived(ui.rowHeight);
+  const PAGE_SIZE = 200;
+  const OVERSCAN = 10;
+
+  interface Column {
+    key: SortColumn;
+    label: string;
+    width: string;
+    cell: (t: TrackRow) => string;
+    align?: "right";
+  }
+
+  const columns: Column[] = [
+    { key: "title", label: "Title", width: "minmax(180px, 3fr)", cell: (t) => t.title },
+    { key: "artist", label: "Artist", width: "minmax(140px, 2fr)", cell: (t) => t.artist },
+    { key: "album", label: "Album", width: "minmax(100px, 1.5fr)", cell: (t) => t.album },
+    { key: "genre", label: "Genre", width: "minmax(80px, 1fr)", cell: (t) => t.genre },
+    { key: "bpm", label: "BPM", width: "64px", align: "right", cell: (t) => (t.bpm ? t.bpm.toFixed(1) : "") },
+    { key: "key", label: "Key", width: "52px", cell: (t) => t.musical_key ?? "" },
+    { key: "duration", label: "Time", width: "60px", align: "right", cell: (t) => formatTime(t.duration_ms) },
+    { key: "rating", label: "Rating", width: "92px", cell: (t) => (t.rating ? "★".repeat(t.rating) : "") },
+    { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
+    { key: "date_added", label: "Added", width: "92px", cell: (t) => t.date_added ?? "" },
+    { key: "format", label: "Format", width: "70px", cell: (t) => formatName(t.file_kind) },
+    { key: "bitrate", label: "Bitrate", width: "72px", align: "right", cell: (t) => (t.bitrate_kbps ? `${t.bitrate_kbps} kbps` : "") },
+    { key: "label", label: "Label", width: "minmax(80px, 1fr)", cell: (t) => t.label },
+  ];
+  // "MP3 File" → "MP3"; Engine calls some AIFF files "AIF File".
+  function formatName(kind: string): string {
+    const name = kind.replace(/ File$/i, "").toUpperCase();
+    return name === "AIF" ? "AIFF" : name;
+  }
+  // Columns in the user's order (drag headers), with the widths they set
+  // (drag a header's right edge). Album art gets its own narrow column
+  // (Settings → Appearance can hide it).
+  const ordered = $derived.by(() => {
+    const byKey = new Map(columns.map((c) => [c.key as string, c]));
+    const out: Column[] = [];
+    for (const k of layout.columnOrder) {
+      const c = byKey.get(k);
+      if (c) {
+        out.push(c);
+        byKey.delete(k);
+      }
+    }
+    return [...out, ...byKey.values()].filter((c) => c.key === "title" || !hiddenColumns().includes(c.key));
+  });
+  const gridTemplate = $derived(
+    (ui.showArtwork ? "34px " : "") +
+      ordered.map((c) => (layout.columnWidths[c.key] ? `${layout.columnWidths[c.key]}px` : c.width)).join(" "),
+  );
+
+  // Resizing a column by its header's right edge.
+  let resizingCol: string | null = $state(null);
+  let swallowClick = false;
+  function startColumnResize(e: PointerEvent, key: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    const grip = e.currentTarget as HTMLElement;
+    const cell = grip.parentElement as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = cell.getBoundingClientRect().width;
+    resizingCol = key;
+    const move = (ev: PointerEvent) => {
+      layout.columnWidths[key] = Math.round(Math.max(COLUMN_MIN, startW + ev.clientX - startX));
+    };
+    const up = () => {
+      resizingCol = null;
+      swallowClick = true;
+      setTimeout(() => (swallowClick = false), 0);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      saveLayout();
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  }
+
+  // Moving a column by dragging its header.
+  const COLUMN_MIME = "application/x-krate-column";
+  let dropAt: { key: string; after: boolean } | null = $state(null);
+  function columnDragOver(e: DragEvent, key: string) {
+    if (!e.dataTransfer?.types.includes(COLUMN_MIME)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = { key, after: e.clientX > r.left + r.width / 2 };
+  }
+  function columnDrop(e: DragEvent) {
+    const moved = e.dataTransfer?.getData(COLUMN_MIME);
+    const target = dropAt;
+    dropAt = null;
+    if (!moved || !target || moved === target.key) return;
+    e.preventDefault();
+    const keys = ordered.map((c) => c.key as string).filter((k) => k !== moved);
+    const i = keys.indexOf(target.key);
+    keys.splice(target.after ? i + 1 : i, 0, moved);
+    layout.columnOrder = keys;
+    saveLayout();
+  }
+  function resetColumns() {
+    layout.columnOrder = [];
+    layout.columnWidths = {};
+    layout.hiddenColumns = null;
+    saveLayout();
+  }
+
+  let sort: SortColumn = $state("title");
+  let descending = $state(false);
+  let total = $state(0);
+  let error = $state("");
+  // Fetched pages, keyed by page index. A plain Map inside $state is
+  // reactive in Svelte 5 when reassigned, so we replace it on change.
+  let pages = $state(new Map<number, TrackRow[]>());
+  let selectedId: number | null = $state(null);
+
+  let viewport: HTMLDivElement | undefined = $state();
+  let scrollTop = $state(0);
+  let viewportHeight = $state(600);
+
+  // Inside a playlist, default to playlist order.
+  $effect(() => {
+    sort = playlistId !== null ? "position" : "title";
+    descending = false;
+  });
+
+  // Each distinct query gets a generation number; responses from an older
+  // generation (e.g. the user kept typing) are ignored.
+  let generation = 0;
+  const loading = new Set<number>();
+
+  function baseQuery(): Omit<TrackQuery, "offset" | "limit"> {
+    return { source_id: sourceId, playlist_id: playlistId, search, sort, descending };
+  }
+
+  // Re-run from scratch whenever the query inputs change.
+  $effect(() => {
+    void revision;
+    const q = baseQuery();
+    generation += 1;
+    loading.clear();
+    pages = new Map();
+    total = 0;
+    error = "";
+    if (viewport) viewport.scrollTop = 0;
+    scrollTop = 0;
+    void loadPage(0, q, generation);
+  });
+
+  async function loadPage(index: number, q: ReturnType<typeof baseQuery>, gen: number) {
+    if (loading.has(index)) return;
+    loading.add(index);
+    try {
+      const page = await queryTracks({ ...q, offset: index * PAGE_SIZE, limit: PAGE_SIZE });
+      if (gen !== generation) return;
+      total = page.total;
+      const next = new Map(pages);
+      next.set(index, page.rows);
+      pages = next;
+    } catch (e) {
+      if (gen === generation) error = String(e);
+    } finally {
+      if (gen === generation) loading.delete(index);
+    }
+  }
+
+  const firstVisible = $derived(Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN));
+  const lastVisible = $derived(
+    Math.min(total - 1, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN),
+  );
+
+  // Fetch any pages the visible range needs.
+  $effect(() => {
+    if (total === 0) return;
+    const q = baseQuery();
+    const gen = generation;
+    for (let p = Math.floor(firstVisible / PAGE_SIZE); p <= Math.floor(lastVisible / PAGE_SIZE); p++) {
+      if (!pages.has(p)) void loadPage(p, q, gen);
+    }
+  });
+
+  const visibleRows = $derived.by(() => {
+    const out: { index: number; track: TrackRow | undefined }[] = [];
+    for (let i = firstVisible; i <= lastVisible; i++) {
+      out.push({ index: i, track: pages.get(Math.floor(i / PAGE_SIZE))?.[i % PAGE_SIZE] });
+    }
+    return out;
+  });
+
+  // Album art for the rows in view, once scrolling pauses.
+  $effect(() => {
+    if (!ui.showArtwork) return;
+    const ids = visibleRows.flatMap((r) => (r.track ? [r.track.id] : []));
+    const timer = setTimeout(() => wantThumbs(ids), 120);
+    return () => clearTimeout(timer);
+  });
+
+  function toggleSort(key: SortColumn) {
+    if (sort === key) {
+      descending = !descending;
+    } else {
+      sort = key;
+      descending = false;
+    }
+  }
+
+  function formatTime(ms: number | null): string {
+    if (!ms) return "";
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  // Right-click menu on a track.
+  let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
+  // Items come from other features (e.g. the player's "Load to Deck").
+  function openMenu(x: number, y: number, trackId: number) {
+    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId) }));
+    if (items.length > 0) menu = { x, y, items };
+  }
+</script>
+
+<div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate} style={rowVars(ROW_HEIGHT)}>
+  <div
+    class="header row"
+    class:col-resizing={resizingCol !== null}
+    role="row"
+    tabindex="-1"
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      // Show / hide columns (Title always stays), then reset.
+      const hidden = hiddenColumns();
+      menu = {
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          ...columns
+            .filter((c) => c.key !== "title")
+            .map((c) => ({
+              label: `${hidden.includes(c.key) ? "\u2003" : "✓\u2002"}${c.label}`,
+              action: () => setColumnShown(c.key, hidden.includes(c.key)),
+            })),
+          { label: "Reset columns", action: resetColumns, hint: "Standard columns, order and widths" },
+        ],
+      };
+    }}
+  >
+    {#if playlistId !== null}
+      <button class="cell num" class:active={sort === "position"} onclick={() => toggleSort("position")}>
+        #
+      </button>
+    {/if}
+    {#if ui.showArtwork}<span class="cell art-head" aria-label="Album art"></span>{/if}
+    {#each ordered as col (col.key)}
+      <button
+        class="cell"
+        class:right={col.align === "right"}
+        class:active={sort === col.key}
+        class:drop-before={dropAt?.key === col.key && !dropAt.after}
+        class:drop-after={dropAt?.key === col.key && dropAt.after}
+        onclick={() => !swallowClick && toggleSort(col.key)}
+        draggable={resizingCol === null}
+        ondragstart={(e) => {
+          if (resizingCol !== null || !e.dataTransfer) return e.preventDefault();
+          e.dataTransfer.setData(COLUMN_MIME, col.key);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        ondragover={(e) => columnDragOver(e, col.key)}
+        ondragleave={() => dropAt?.key === col.key && (dropAt = null)}
+        ondrop={columnDrop}
+        ondragend={() => (dropAt = null)}
+        title="Click to sort, drag to move, drag the right edge to resize"
+      >
+        {col.label}
+        {#if sort === col.key}<span class="arrow">{descending ? "▼" : "▲"}</span>{/if}
+        <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+        <span
+          class="grip"
+          class:on={resizingCol === col.key}
+          onpointerdown={(e) => startColumnResize(e, col.key)}
+          onclick={(e) => e.stopPropagation()}
+          ondblclick={(e) => {
+            e.stopPropagation();
+            delete layout.columnWidths[col.key];
+            saveLayout();
+          }}
+          title="Drag to resize (double-click: standard width)"
+        ></span>
+      </button>
+    {/each}
+  </div>
+
+  <div
+    class="viewport"
+    bind:this={viewport}
+    bind:clientHeight={viewportHeight}
+    onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+  >
+    {#if error}
+      <p class="message error">{error}</p>
+    {:else if total === 0}
+      <p class="message">{search ? "No tracks match your search." : "No tracks here yet."}</p>
+    {/if}
+    <div class="spacer" style:height="{total * ROW_HEIGHT}px">
+      {#each visibleRows as { index, track } (index)}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="row"
+          class:odd={index % 2 === 1}
+          class:selected={track && track.id === selectedId}
+          style:transform="translateY({index * ROW_HEIGHT}px)"
+          role="row"
+          tabindex="-1"
+          aria-selected={track !== undefined && track.id === selectedId}
+          onclick={() => track && ((selectedId = track.id), (ui.selectedTrackId = track.id))}
+          ondblclick={() => track && runPrimaryTrackAction(track.id)}
+          draggable={track !== undefined}
+          ondragstart={(e) => {
+            if (!track || !e.dataTransfer) return;
+            e.dataTransfer.setData(TRACK_MIME, String(track.id));
+            e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
+            e.dataTransfer.effectAllowed = "copy";
+          }}
+          oncontextmenu={(e) => {
+            if (!track) return;
+            e.preventDefault();
+            selectedId = track.id;
+            ui.selectedTrackId = track.id;
+            openMenu(e.clientX, e.clientY, track.id);
+          }}
+          title={track?.location}
+        >
+          {#if playlistId !== null}
+            <span class="cell num">{index + 1}</span>
+          {/if}
+          {#if track && ui.showArtwork}
+            <span class="cell artcell">
+              <span class="art">
+                {#if thumbs.get(track.id)}<img src={thumbs.get(track.id)} alt="" draggable="false" />{/if}
+              </span>
+            </span>
+          {/if}
+          {#if track}
+            {#each ordered as col (col.key)}
+              {#if col.key === "title"}
+                <!-- The waveform sits faintly behind the title. -->
+                <span class="cell titled">
+                  {#if track.waveform}<MiniWave values={track.waveform} />{/if}
+                  <span class="label">{col.cell(track)}</span>
+                </span>
+              {:else}
+                <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
+              {/if}
+            {/each}
+          {/if}
+        </div>
+      {/each}
+    </div>
+  </div>
+  {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
+</div>
+
+<style>
+  .table {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+    font-size: 13px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: var(--grid);
+    height: var(--row-h);
+    font-size: var(--row-font);
+    align-items: center;
+  }
+  .header.row {
+    height: 28px;
+    font-size: 13px;
+  }
+  .numbered .row {
+    grid-template-columns: 44px var(--grid);
+  }
+  .header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex: none;
+  }
+  .header .cell {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    height: 100%;
+  }
+  .header .cell.active {
+    color: var(--text);
+  }
+  .header button.cell {
+    position: relative;
+  }
+  .header.col-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+  /* Always-visible divider at each header's right edge; it's also the
+     handle for resizing (wider hit area than the line). */
+  .grip {
+    position: absolute;
+    top: 5px;
+    bottom: 5px;
+    right: 0;
+    width: 9px;
+    cursor: col-resize;
+    touch-action: none;
+    background: linear-gradient(90deg, transparent 6px, var(--border) 6px, var(--border) 8px, transparent 8px);
+  }
+  .grip:hover,
+  .grip.on {
+    top: 2px;
+    bottom: 2px;
+    background: linear-gradient(90deg, transparent 5px, var(--accent) 5px, var(--accent) 8px, transparent 8px);
+  }
+  .header .cell.drop-before {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .header .cell.drop-after {
+    box-shadow: inset -2px 0 0 var(--accent);
+  }
+  .arrow {
+    font-size: 9px;
+    margin-left: 4px;
+  }
+  .cell {
+    padding: 0 8px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .titled {
+    position: relative;
+  }
+  .titled .label {
+    position: relative;
+  }
+  /* Album art: an empty square for tracks without a cover. */
+  .artcell {
+    display: flex;
+    align-items: center;
+    padding: 0 0 0 10px;
+  }
+  .art {
+    position: relative;
+    display: block;
+    width: var(--row-art);
+    height: var(--row-art);
+    border-radius: 3px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--border) 45%, transparent);
+  }
+  .art img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .right {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .num {
+    color: var(--muted);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .viewport {
+    flex: 1;
+    overflow-y: auto;
+    position: relative;
+  }
+  .spacer {
+    position: relative;
+  }
+  .spacer .row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    cursor: default;
+  }
+  .row.odd {
+    background: var(--stripe);
+  }
+  .row.selected {
+    background: var(--accent-bg);
+  }
+  .message {
+    position: absolute;
+    inset: 40px 0 auto;
+    text-align: center;
+    color: var(--muted);
+  }
+  .error {
+    color: var(--danger);
+  }
+</style>

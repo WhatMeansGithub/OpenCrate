@@ -56,6 +56,8 @@ enum Command {
     KeyShift(usize, f64),
     /// Beat sync: follow the master deck's tempo and beats.
     Sync(usize, bool),
+    /// New beats (ms) for the loaded track, after editing its grid.
+    Beats(usize, Vec<f64>),
     Master(Option<usize>),
     /// EQ knob (band index from the top) at -1..1.
     Eq(usize, usize, f64),
@@ -79,8 +81,13 @@ pub struct LoadedTrack {
     scratch: Vec<f32>,
 }
 
+/// Memory the audio thread hands off to be freed elsewhere.
+enum Garbage {
+    Track(#[allow(dead_code)] Box<LoadedTrack>),
+    Beats(#[allow(dead_code)] Vec<f64>),
+}
+
 /// A deck's state as seen from outside the audio thread.
-#[derive(Default)]
 struct Shared {
     /// Position in ms, stored as f64 bits (as are the other numbers).
     position_ms: AtomicU64,
@@ -91,6 +98,62 @@ struct Shared {
     beat: AtomicU64,
     playing: AtomicBool,
     loaded: AtomicBool,
+}
+
+impl Default for Shared {
+    /// Normal speed until the audio thread reports (a 0 here would read as
+    /// "stopped dead" in the UI if the output never runs).
+    fn default() -> Self {
+        let one = 1f64.to_bits();
+        Shared {
+            position_ms: AtomicU64::new(0),
+            duration_ms: AtomicU64::new(0),
+            tempo: AtomicU64::new(one),
+            speed: AtomicU64::new(one),
+            beat: AtomicU64::new(f64::NAN.to_bits()),
+            playing: AtomicBool::new(false),
+            loaded: AtomicBool::new(false),
+        }
+    }
+}
+
+/// Is the audio output actually running? The callback stamps the time; the
+/// stream's error handler records what went wrong.
+pub struct Health {
+    started: std::time::Instant,
+    /// ms since `started` of the last callback (0 = never).
+    last_callback_ms: AtomicU64,
+    error: std::sync::Mutex<String>,
+}
+
+impl Default for Health {
+    fn default() -> Self {
+        Health {
+            started: std::time::Instant::now(),
+            last_callback_ms: AtomicU64::new(0),
+            error: std::sync::Mutex::new(String::new()),
+        }
+    }
+}
+
+impl Health {
+    fn beat(&self) {
+        let ms = self.started.elapsed().as_millis() as u64;
+        self.last_callback_ms.store(ms.max(1), Ordering::Relaxed);
+    }
+}
+
+/// What the UI needs to know about the audio output.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AudioStatus {
+    /// The output asked for audio within the last second and a half.
+    pub running: bool,
+    /// The output never asked for audio since the engine started.
+    pub never_ran: bool,
+    /// The last error the audio system reported, if any.
+    pub error: Option<String>,
+    /// How long the engine has been running, in ms.
+    pub uptime_ms: u64,
 }
 
 impl Shared {
@@ -147,6 +210,7 @@ pub fn beats_from_grid(grid: &[BeatMarker], duration_ms: f64) -> Vec<f64> {
 pub struct Engine {
     commands: Sender<Command>,
     decks: Arc<[Shared; DECKS]>,
+    health: Arc<Health>,
     /// Dropping this ends the thread that keeps the audio stream alive.
     _stop: Sender<()>,
 }
@@ -161,26 +225,31 @@ impl Engine {
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
         let shared = decks.clone();
+        let health = Arc::new(Health::default());
+        let stream_health = health.clone();
         // Some platforms don't let an audio stream move between threads,
         // so one thread creates it and keeps it alive until `stop` drops.
         std::thread::Builder::new()
             .name("krate-audio".into())
-            .spawn(move || match open_stream(rx, shared, output.as_deref()) {
-                Ok(stream) => {
-                    let _ = ready_tx.send(Ok(()));
-                    let _ = stop_rx.recv(); // blocks until the Engine is dropped
-                    drop(stream);
-                }
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e));
-                }
-            })?;
+            .spawn(
+                move || match open_stream(rx, shared, output.as_deref(), stream_health) {
+                    Ok(stream) => {
+                        let _ = ready_tx.send(Ok(()));
+                        let _ = stop_rx.recv(); // blocks until the Engine is dropped
+                        drop(stream);
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                    }
+                },
+            )?;
         ready_rx
             .recv()
             .map_err(|_| Error::Unsupported("the audio thread didn't start".into()))??;
         Ok(Engine {
             commands,
             decks,
+            health,
             _stop: stop_tx,
         })
     }
@@ -245,6 +314,11 @@ impl Engine {
         Self::check(deck)?;
         self.send(Command::Sync(deck, on))
     }
+    /// Replace the loaded track's beats (ms, see `beats_from_grid`).
+    pub fn set_beats(&self, deck: usize, beats_ms: Vec<f64>) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Beats(deck, beats_ms))
+    }
     pub fn set_master(&self, deck: Option<usize>) -> Result<()> {
         if let Some(d) = deck {
             Self::check(d)?;
@@ -273,6 +347,24 @@ impl Engine {
     pub fn scratch_end(&self, deck: usize) -> Result<()> {
         Self::check(deck)?;
         self.send(Command::ScratchEnd(deck))
+    }
+
+    /// Whether the audio output is running (see `AudioStatus`).
+    pub fn status(&self) -> AudioStatus {
+        let now = self.health.started.elapsed().as_millis() as u64;
+        let last = self.health.last_callback_ms.load(Ordering::Relaxed);
+        let error = self
+            .health
+            .error
+            .lock()
+            .map(|e| e.clone())
+            .unwrap_or_default();
+        AudioStatus {
+            running: last > 0 && now.saturating_sub(last) < 1500,
+            never_ran: last == 0,
+            error: (!error.is_empty()).then_some(error),
+            uptime_ms: now,
+        }
     }
 
     pub fn state(&self, deck: usize) -> Result<DeckState> {
@@ -526,9 +618,11 @@ struct Mixer {
     output_rate: f64,
     commands: Receiver<Command>,
     shared: Arc<[Shared; DECKS]>,
-    /// Unloaded tracks go here to be freed off the audio thread.
-    trash: Sender<Box<LoadedTrack>>,
+    /// Unloaded tracks etc. go here to be freed off the audio thread.
+    trash: Sender<Garbage>,
     mix: Vec<f32>,
+    /// Stamped on every callback (None in tests).
+    health: Option<Arc<Health>>,
 }
 
 impl Mixer {
@@ -536,7 +630,7 @@ impl Mixer {
         output_rate: f64,
         commands: Receiver<Command>,
         shared: Arc<[Shared; DECKS]>,
-        trash: Sender<Box<LoadedTrack>>,
+        trash: Sender<Garbage>,
     ) -> Self {
         Mixer {
             decks: std::array::from_fn(|_| Deck::new(output_rate)),
@@ -546,6 +640,7 @@ impl Mixer {
             shared,
             trash,
             mix: vec![0.0; CHUNK * 2],
+            health: None,
         }
     }
 
@@ -556,7 +651,7 @@ impl Mixer {
                     let d = &mut self.decks[i];
                     Shared::store(&self.shared[i].duration_ms, track.audio.duration_ms());
                     if let Some(old) = d.track.replace(track) {
-                        let _ = self.trash.send(old);
+                        let _ = self.trash.send(Garbage::Track(old));
                     }
                     d.position = 0.0;
                     d.playing = false;
@@ -567,7 +662,7 @@ impl Mixer {
                 Command::Unload(i) => {
                     let d = &mut self.decks[i];
                     if let Some(old) = d.track.take() {
-                        let _ = self.trash.send(old);
+                        let _ = self.trash.send(Garbage::Track(old));
                     }
                     d.playing = false;
                     d.position = 0.0;
@@ -611,6 +706,15 @@ impl Mixer {
                     if on && d.playing {
                         self.snap_to_master(i);
                     }
+                }
+                Command::Beats(i, mut beats) => {
+                    if let Some(t) = self.decks[i].track.as_mut() {
+                        let per_ms = t.audio.sample_rate as f64 / 1000.0;
+                        beats.iter_mut().for_each(|b| *b *= per_ms);
+                        std::mem::swap(&mut t.beats, &mut beats);
+                    }
+                    // The old list is freed off the audio thread.
+                    let _ = self.trash.send(Garbage::Beats(beats));
                 }
                 Command::Master(m) => self.master = m,
                 Command::Eq(i, band, knob) => self.decks[i].eq.set_knob(band, knob),
@@ -710,6 +814,9 @@ impl Mixer {
 
     /// Fill `out` (interleaved, `channels` per frame) with the mix.
     fn render<T: Sample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize) {
+        if let Some(h) = &self.health {
+            h.beat();
+        }
         self.apply_commands();
         for block in out.chunks_mut(CHUNK * channels) {
             let n = block.len() / channels;
@@ -788,6 +895,7 @@ fn open_stream(
     commands: Receiver<Command>,
     shared: Arc<[Shared; DECKS]>,
     output: Option<&str>,
+    health: Arc<Health>,
 ) -> Result<cpal::Stream> {
     let host = cpal::default_host();
     let chosen = output
@@ -799,17 +907,18 @@ fn open_stream(
     let config = device
         .default_output_config()
         .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
-    let (trash, trash_rx) = mpsc::channel::<Box<LoadedTrack>>();
+    let (trash, trash_rx) = mpsc::channel::<Garbage>();
     // Frees unloaded tracks (tens of MB) away from the audio thread.
     std::thread::Builder::new()
         .name("krate-audio-free".into())
         .spawn(move || while trash_rx.recv().is_ok() {})?;
-    let mixer = Mixer::new(config.sample_rate() as f64, commands, shared, trash);
+    let mut mixer = Mixer::new(config.sample_rate() as f64, commands, shared, trash);
+    mixer.health = Some(health.clone());
     let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => build::<f32>(&device, config.into(), mixer),
-        cpal::SampleFormat::I16 => build::<i16>(&device, config.into(), mixer),
-        cpal::SampleFormat::I32 => build::<i32>(&device, config.into(), mixer),
-        cpal::SampleFormat::U16 => build::<u16>(&device, config.into(), mixer),
+        cpal::SampleFormat::F32 => build::<f32>(&device, config.into(), mixer, health),
+        cpal::SampleFormat::I16 => build::<i16>(&device, config.into(), mixer, health),
+        cpal::SampleFormat::I32 => build::<i32>(&device, config.into(), mixer, health),
+        cpal::SampleFormat::U16 => build::<u16>(&device, config.into(), mixer, health),
         other => Err(Error::Unsupported(format!(
             "audio output format {other} isn't supported"
         ))),
@@ -824,13 +933,19 @@ fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut mixer: Mixer,
+    health: Arc<Health>,
 ) -> Result<cpal::Stream> {
     let channels = config.channels as usize;
     device
         .build_output_stream(
             config,
             move |data: &mut [T], _: &cpal::OutputCallbackInfo| mixer.render(data, channels),
-            |e| eprintln!("audio output error: {e}"),
+            move |e| {
+                eprintln!("audio output error: {e}");
+                if let Ok(mut last) = health.error.lock() {
+                    *last = e.to_string();
+                }
+            },
             None,
         )
         .map_err(|e| Error::Unsupported(format!("audio output: {e}")))

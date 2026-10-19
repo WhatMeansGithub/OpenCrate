@@ -4,38 +4,33 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import {
-    detectLibraries,
-    getSettings,
-    newerLibrary,
-    openDownloads,
-    importEngineDj,
-    importRekordboxDb,
-    importRekordboxXml,
-    listSources,
-    refreshSources,
-    removeSource,
-    type DetectedLibraries,
-    type ImportSummary,
-    type Source,
-  } from "$lib/api";
-  import BackupsView from "$lib/BackupsView.svelte";
-  import CleanupView from "$lib/cleanup/CleanupView.svelte";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
-  import TagChanges from "$lib/TagChanges.svelte";
-  import Sidebar from "$lib/Sidebar.svelte";
+  import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
-  import Player from "$lib/player/Player.svelte";
+  import { activeFeatures, loadFeatures } from "$lib/features/state.svelte";
+  import type { AppContext } from "$lib/features/types";
+  import { loadUi } from "$lib/ui.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import { startUpdates } from "$lib/updates.svelte";
-  import SyncView from "$lib/SyncView.svelte";
-  import TrackTable from "$lib/TrackTable.svelte";
-  import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/layout.svelte";
+  import TrackTable from "$lib/features/library/TrackTable.svelte";
+  import FoundLibraries from "$lib/features/library/FoundLibraries.svelte";
+  import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, layout, loadLayout, saveLayout } from "$lib/features/library/layout.svelte";
 
-  type View = "library" | "sync" | "cleanup" | "backups" | "settings";
-  let view: View = $state("library");
-  let backupsSection: "libraries" | "tags" = $state("libraries");
+  // "library", "settings", or a feature's id (its tab).
+  let view = $state("library");
+  let section = $state<string | undefined>(undefined);
+  const tabs = $derived(
+    activeFeatures()
+      .filter((f) => f.tab)
+      .sort((a, b) => a.tab!.order - b.tab!.order),
+  );
+  const openTab = $derived(tabs.find((f) => f.id === view));
+  function show(tab: string, sec?: string) {
+    view = tab;
+    section = sec;
+  }
 
   let sources: Source[] = $state([]);
   let selectedSource: number | null = $state(null);
@@ -66,6 +61,31 @@
     } finally {
       refreshing = false;
     }
+  }
+
+  // Libraries on this computer that aren't in Krate yet (asked about once
+  // per session, unless the user chose "Don't ask again").
+  let found: FoundLibrary[] = $state([]);
+  function checkFound() {
+    foundLibraries()
+      .then((f) => (found = f))
+      .catch(() => {});
+  }
+  async function addFound(libs: FoundLibrary[]) {
+    for (const l of libs) {
+      // Each app's importer; a new app adds its line here.
+      if (l.app === "rekordbox_db") await runImport(() => importRekordboxDb(l.path));
+      else if (l.app === "engine_dj") await runImport(() => importEngineDj(l.path));
+    }
+  }
+
+  // Back in Krate's window: pick up changes made meanwhile in a DJ app
+  // (cheap: only libraries whose files changed are re-read).
+  let lastFocusCheck = 0;
+  function onWindowFocus() {
+    if (Date.now() - lastFocusCheck < 10_000) return;
+    lastFocusCheck = Date.now();
+    void refreshChanged();
   }
 
   // DJ libraries found in their default locations.
@@ -107,7 +127,9 @@
     const move = (ev: PointerEvent) => {
       const w = ev.clientX - left;
       if (w < SIDEBAR_MIN - 60) {
+        // Collapsed: the handle disappears, so end the drag here.
         layout.sidebarCollapsed = true;
+        up();
       } else {
         layout.sidebarCollapsed = false;
         layout.sidebarWidth = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
@@ -129,15 +151,24 @@
     saveLayout();
   }
 
+  /** What feature screens can ask of the app. */
+  const ctx: AppContext = { refreshLibraries: () => refreshChanged(), show };
+
   onMount(() => {
+    loadUi();
+    loadFeatures();
     loadLayout();
     newerLibrary()
       .then((v) => (tooOld = v))
       .catch(() => {});
     loadSources()
       .catch((e) => (error = String(e)))
-      // After the first screen is up, bring database imports up to date.
-      .then(() => refreshChanged());
+      // After the first screen is up, bring database imports up to date,
+      // then look for libraries that aren't in Krate yet.
+      .then(() => refreshChanged())
+      .then(checkFound);
+    lastFocusCheck = Date.now();
+    window.addEventListener("focus", onWindowFocus);
     detectLibraries()
       .then((d) => (detected = d))
       .catch(() => {});
@@ -156,6 +187,8 @@
       await loadSources();
       selectedSource = summary.source.id;
       selectedPlaylist = null;
+      // Don't offer a library that was just added.
+      found = found.filter((l) => l.path !== summary.source.path);
     } catch (e) {
       error = String(e);
     } finally {
@@ -218,11 +251,11 @@
   <header>
     <h1>Krate</h1>
     <nav class="tabs">
-      <button class:on={view === "library"} onclick={() => (view = "library")}>Library</button>
-      <button class:on={view === "sync"} onclick={() => (view = "sync")}>Sync</button>
-      <button class:on={view === "cleanup"} onclick={() => (view = "cleanup")}>Tidy</button>
-      <button class:on={view === "backups"} onclick={() => (view = "backups")}>Backups</button>
-      <button class:on={view === "settings"} onclick={() => (view = "settings")}>Settings</button>
+      <button class:on={view === "library"} onclick={() => show("library")}>Library</button>
+      {#each tabs as f (f.id)}
+        <button class:on={view === f.id} onclick={() => show(f.id)}>{f.tab?.label}</button>
+      {/each}
+      <button class:on={view === "settings"} onclick={() => show("settings")}>Settings</button>
     </nav>
     {#if view === "library"}
     <input
@@ -252,6 +285,10 @@
     {/if}
   </header>
   <UpdateBanner />
+  <AfterUpdate />
+  {#if found.length && sources.length}
+    <FoundLibraries libraries={found} onadd={addFound} onclose={() => (found = [])} />
+  {/if}
 
   {#if error || notice}
     <div class="banner" class:error>
@@ -260,26 +297,8 @@
     </div>
   {/if}
 
-  {#if view === "sync"}
-    <div class="full"><SyncView onshowbackups={() => (view = "backups")} onsynced={refreshChanged} /></div>
-  {:else if view === "cleanup"}
-    <div class="full">
-      <CleanupView onchanged={refreshChanged} onshowbackups={() => ((view = "backups"), (backupsSection = "tags"))} />
-    </div>
-  {:else if view === "backups"}
-    <div class="full backups">
-      <nav class="subtabs">
-        <button class:on={backupsSection === "libraries"} onclick={() => (backupsSection = "libraries")}>Libraries</button>
-        <button class:on={backupsSection === "tags"} onclick={() => (backupsSection = "tags")}>Tag changes</button>
-      </nav>
-      <div class="sub">
-        {#if backupsSection === "libraries"}
-          <BackupsView onrestored={refreshChanged} />
-        {:else}
-          <TagChanges onchanged={refreshChanged} />
-        {/if}
-      </div>
-    </div>
+  {#if openTab?.tab}
+    <div class="full"><openTab.tab.component {ctx} {section} /></div>
   {:else if view === "settings"}
     <div class="full"><SettingsView /></div>
   {:else}
@@ -288,27 +307,28 @@
     class:resizing
     style:grid-template-columns={layout.sidebarCollapsed ? "14px 1fr" : `${layout.sidebarWidth}px 1fr`}
   >
+    <!-- Collapsing only hides the sidebar, so open folders and the scroll
+         position are still there when it comes back. -->
     {#if layout.sidebarCollapsed}
       <button class="sidebar-strip" onclick={() => setCollapsed(false)} title="Show the sidebar" aria-label="Show the sidebar">›</button>
-    {:else}
-      <div class="sidebar-wrap">
-        <Sidebar
-          {sources}
-          {selectedSource}
-          {selectedPlaylist}
-          onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
-          onremove={remove}
-          oncollapse={() => setCollapsed(true)}
-        />
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div
-          class="sidebar-handle"
-          onpointerdown={startResize}
-          ondblclick={() => ((layout.sidebarWidth = SIDEBAR_DEFAULT), saveLayout())}
-          title="Drag to resize the sidebar (double-click: standard width)"
-        ></div>
-      </div>
     {/if}
+    <div class="sidebar-wrap" class:hidden={layout.sidebarCollapsed}>
+      <Sidebar
+        {sources}
+        {selectedSource}
+        {selectedPlaylist}
+        onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
+        onremove={remove}
+        oncollapse={() => setCollapsed(true)}
+      />
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="sidebar-handle"
+        onpointerdown={startResize}
+        ondblclick={() => ((layout.sidebarWidth = SIDEBAR_DEFAULT), saveLayout())}
+        title="Drag to resize the sidebar (double-click: standard width)"
+      ></div>
+    </div>
     <section>
       {#if sources.length === 0}
         <div class="welcome">
@@ -335,10 +355,11 @@
     </section>
   </div>
   {/if}
-  <Player page={view} />
+  {#each activeFeatures() as f (f.id)}
+    {#if f.panel}<f.panel page={view} {ctx} />{/if}
+  {/each}
   <StatusBar />
 </div>
-<AfterUpdate />
 {/if}
 
 {#snippet otherImports(label: string)}
@@ -427,35 +448,6 @@
     color: var(--text);
   }
   .full {
-    flex: 1;
-    min-height: 0;
-  }
-  .full.backups {
-    display: flex;
-    flex-direction: column;
-  }
-  .subtabs {
-    display: flex;
-    gap: 2px;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
-  }
-  .subtabs button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
-    font-size: 13px;
-    padding: 4px 12px;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-  .subtabs button.on {
-    background: var(--accent-bg);
-    color: var(--text);
-  }
-  .sub {
     flex: 1;
     min-height: 0;
   }
@@ -592,6 +584,9 @@
     min-height: 0;
     border-right: 1px solid var(--border);
     background: var(--panel);
+  }
+  .sidebar-wrap.hidden {
+    display: none;
   }
   .sidebar-wrap > :global(nav) {
     flex: 1;

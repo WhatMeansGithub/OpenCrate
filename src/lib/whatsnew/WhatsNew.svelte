@@ -2,7 +2,7 @@
   // "What's new" pop-up: the changes in a version, from the update server
   // (before updating) or the bundled changelog (after).
   import { render } from "./changelog";
-  import { openDownloads } from "$lib/api";
+  import { openDownloads, openRelease } from "$lib/api";
 
   interface Props {
     version: string;
@@ -42,7 +42,12 @@
         <p class="muted">No notes for this version.</p>
       {/if}
     </div>
-    <footer><button class="primary" onclick={onclose}>OK</button></footer>
+    <footer>
+      <button class="link" onclick={() => openRelease(version)} title="Opens the release page in your browser">
+        View this release on GitHub ↗
+      </button>
+      <button class="primary" onclick={onclose}>OK</button>
+    </footer>
   </div>
 </div>
 
@@ -114,9 +119,22 @@
   .muted {
     color: var(--muted);
   }
+  .link {
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
   footer {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
     padding: 10px 18px 14px;
   }
   .primary {

@@ -22,7 +22,7 @@
         <strong>Installing Krate {updates.version}…</strong>
       {/if}
       {#if updates.notes}
-        <button class="link notes" onclick={() => (showNotes = true)}>What's new?</button>
+        <button class="link notes" onclick={() => (showNotes = true)}>See what's new</button>
       {/if}
     </div>
     <div class="actions">

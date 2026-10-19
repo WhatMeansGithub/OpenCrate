@@ -1,0 +1,243 @@
+//! Library feature: importing DJ libraries, browsing tracks and playlists.
+
+use std::path::{Path, PathBuf};
+
+use krate_core::apps::FoundLibrary;
+use krate_core::library::{ImportSummary, PlaylistRow, Source, TrackPage, TrackQuery};
+use krate_core::model::SourceKind;
+use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+
+use crate::state::*;
+
+/// Import (or re-import) a Rekordbox XML export. The file is only read.
+///
+/// `async` + `spawn_blocking` keeps parsing off the main thread so the UI
+/// stays responsive. The closure is `move`, so it takes ownership of
+/// `path` and `app` - it may outlive this function's stack frame.
+#[tauri::command]
+pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = PathBuf::from(&path);
+        let parsed = rekordbox_xml::parse_file(&file)?;
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.clone());
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed, None)?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// DJ libraries found in their default locations on this computer.
+#[derive(Debug, Serialize)]
+pub struct DetectedLibraries {
+    pub rekordbox_db: Option<String>,
+    pub engine_dj: Option<String>,
+}
+
+#[tauri::command]
+pub fn detect_libraries() -> DetectedLibraries {
+    DetectedLibraries {
+        rekordbox_db: rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned()),
+        engine_dj: engine_dj::detect().map(|p| p.to_string_lossy().into_owned()),
+    }
+}
+
+/// Where the libraries the user chose not to add are remembered (JSON).
+const IGNORED_LIBRARIES: &str = "ignored_libraries";
+
+fn ignored(state: &AppState) -> CmdResult<Vec<FoundLibrary>> {
+    let json = locked(state)?.setting(IGNORED_LIBRARIES)?;
+    // A damaged entry just means nothing is ignored.
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+fn save_ignored(state: &AppState, list: &[FoundLibrary]) -> CmdResult<()> {
+    let json = serde_json::to_string(list).map_err(|e| CommandError(e.to_string()))?;
+    Ok(locked(state)?.set_setting(IGNORED_LIBRARIES, &json)?)
+}
+
+/// DJ libraries on this computer that aren't in Krate yet and that the
+/// user hasn't chosen to ignore. Only checks that the files exist.
+#[tauri::command]
+pub async fn found_libraries(app: AppHandle) -> CmdResult<Vec<FoundLibrary>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut skip: Vec<String> = locked(&state)?
+            .sources()?
+            .into_iter()
+            .map(|s| s.path)
+            .collect();
+        skip.extend(ignored(&state)?.into_iter().map(|l| l.path));
+        Ok(krate_core::apps::found_libraries(&skip))
+    })
+    .await
+}
+
+/// Libraries the user chose not to be asked about again.
+#[tauri::command]
+pub fn ignored_libraries(state: State<'_, AppState>) -> CmdResult<Vec<FoundLibrary>> {
+    ignored(&state)
+}
+
+/// Don't offer these libraries at startup any more.
+#[tauri::command]
+pub fn ignore_libraries(state: State<'_, AppState>, libraries: Vec<FoundLibrary>) -> CmdResult<()> {
+    let mut list = ignored(&state)?;
+    for l in libraries {
+        if !list
+            .iter()
+            .any(|i| krate_core::apps::same_path(&i.path, &l.path))
+        {
+            list.push(l);
+        }
+    }
+    save_ignored(&state, &list)
+}
+
+/// Offer this library again (at the next startup).
+#[tauri::command]
+pub fn unignore_library(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let mut list = ignored(&state)?;
+    list.retain(|l| !krate_core::apps::same_path(&l.path, &path));
+    save_ignored(&state, &list)
+}
+
+/// Import (or re-import) an Engine Library folder; `path` defaults to the
+/// detected one. The database is opened read-only.
+#[tauri::command]
+pub async fn import_engine_dj(app: AppHandle, path: Option<String>) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = match path {
+            Some(p) => PathBuf::from(p),
+            None => engine_dj::detect().ok_or_else(|| {
+                CommandError("No Engine DJ library found on this computer".into())
+            })?,
+        };
+        // Fingerprint before parsing: if Engine writes in between, the next
+        // refresh sees a change and re-imports.
+        let fingerprint = parsers::fingerprint(SourceKind::EngineDj, &dir);
+        let parsed = engine_dj::parse(&dir)?;
+        let path = dir.to_string_lossy().into_owned();
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(
+            SourceKind::EngineDj,
+            &path,
+            "Engine DJ",
+            &parsed,
+            fingerprint.as_deref(),
+        )?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// Import (or re-import) Rekordbox's `master.db`. `path` defaults to the
+/// detected library. Reads a temporary snapshot; the original is only
+/// copied, never opened.
+#[tauri::command]
+pub async fn import_rekordbox_db(app: AppHandle, path: Option<String>) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let location = match path {
+            Some(p) => rekordbox_db::Location::from_db_path(&PathBuf::from(p)),
+            None => rekordbox_db::detect().ok_or_else(|| {
+                CommandError("No Rekordbox library found on this computer".into())
+            })?,
+        };
+        let fingerprint = parsers::fingerprint(SourceKind::RekordboxDb, &location.db_path);
+        let parsed = rekordbox_db::parse(&location)?;
+        let path = location.db_path.to_string_lossy().into_owned();
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(
+            SourceKind::RekordboxDb,
+            &path,
+            "Rekordbox",
+            &parsed,
+            fingerprint.as_deref(),
+        )?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// Re-import every database library (Rekordbox, Engine DJ) whose files
+/// changed since Krate last imported it. XML imports are left alone.
+/// Returns the libraries that were refreshed.
+#[tauri::command]
+pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let sources = locked(&state)?.sources()?;
+        let mut refreshed = Vec::new();
+        for source in sources {
+            let path = PathBuf::from(&source.path);
+            let Some(now) = parsers::fingerprint(source.kind, &path) else {
+                continue; // XML, or the library is gone (e.g. drive unplugged)
+            };
+            if source.fingerprint.as_deref() == Some(now.as_str()) {
+                continue;
+            }
+            // Parse without holding the lock, so browsing stays responsive.
+            let parsed = match source.kind {
+                SourceKind::RekordboxDb => {
+                    rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&path))?
+                }
+                SourceKind::EngineDj => engine_dj::parse(&path)?,
+                SourceKind::RekordboxXml => continue,
+            };
+            let mut lib = locked(&state)?;
+            refreshed.push(lib.import(
+                source.kind,
+                &source.path,
+                &source.name,
+                &parsed,
+                Some(&now),
+            )?);
+        }
+        Ok(refreshed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn list_sources(state: State<'_, AppState>) -> CmdResult<Vec<Source>> {
+    Ok(locked(&state)?.sources()?)
+}
+
+/// Removes an import from Krate. The DJ app's own files are not touched.
+#[tauri::command]
+pub fn remove_source(state: State<'_, AppState>, source_id: i64) -> CmdResult<()> {
+    Ok(locked(&state)?.remove_source(source_id)?)
+}
+
+#[tauri::command]
+pub fn list_playlists(state: State<'_, AppState>, source_id: i64) -> CmdResult<Vec<PlaylistRow>> {
+    Ok(locked(&state)?.playlists(source_id)?)
+}
+
+#[tauri::command]
+pub fn query_tracks(state: State<'_, AppState>, query: TrackQuery) -> CmdResult<TrackPage> {
+    Ok(locked(&state)?.query_tracks(&query)?)
+}
+
+/// A track's embedded cover image as raw bytes (empty if none), for the
+/// player. Fetched separately so loading a track isn't slowed down.
+#[tauri::command]
+pub async fn track_artwork(app: AppHandle, track_id: i64) -> CmdResult<tauri::ipc::Response> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let location = locked(&state)?.playback_track(track_id)?.location;
+        let bytes = krate_core::audio::artwork::embedded(Path::new(&location)).unwrap_or_default();
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}

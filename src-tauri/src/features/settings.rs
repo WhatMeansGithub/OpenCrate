@@ -1,0 +1,256 @@
+//! Settings: every option, read and saved in Krate's database.
+
+use serde::Serialize;
+use tauri::State;
+
+use crate::state::*;
+
+/// App settings, as shown on the Settings screen.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct Settings {
+    /// How audio files are backed up before Krate changes their tags.
+    pub file_backup_mode: krate_core::backup::files::Mode,
+    /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
+    pub theme: String,
+    /// Write Tidy's changes straight into Rekordbox's database (with a
+    /// backup), instead of leaving them for Rekordbox's "Reload Tag".
+    pub write_rekordbox_db: bool,
+    /// Keep Engine DJ's library in step with Tidy's changes.
+    pub write_engine_db: bool,
+    /// "auto" (install updates), "notify" (ask) or "off" (don't check).
+    pub update_mode: String,
+    /// An update version the user chose to skip ("" = none).
+    pub skipped_update: String,
+    /// Deck waveform colours: "blue", "triband" or "rgb".
+    pub waveform_style: String,
+    /// "simple", "single" or "double".
+    pub player_layout: String,
+    /// EQ shown as "knobs" or kill "buttons".
+    pub eq_controls: String,
+    /// Mixer whose EQ the decks model (`audio::eq::MODELS` id).
+    pub mixer_model: String,
+    /// Player at startup: "maximized", "minimized" or "remember".
+    pub player_start: String,
+    /// Minimize the player while Sync, Tidy, Backups or Settings is open.
+    pub player_minimize_elsewhere: bool,
+    /// Whether the player was minimized last (for "remember").
+    pub player_minimized: bool,
+    /// Album art in the track list and on decks.
+    pub show_artwork: bool,
+    /// Track list row height in pixels (smaller fits more tracks).
+    pub row_height: u32,
+    /// Audio output device id ("" = the system default).
+    pub audio_output: String,
+    /// Library screen layout (sidebar width, column order and widths) as
+    /// JSON owned by the frontend; "" = defaults.
+    pub library_layout: String,
+}
+
+pub(crate) const FILE_BACKUP_MODE: &str = "file_backup_mode";
+
+pub(crate) const THEME: &str = "theme";
+
+pub(crate) const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
+
+pub(crate) const WRITE_ENGINE_DB: &str = "write_engine_db";
+
+pub(crate) const UPDATE_MODE: &str = "update_mode";
+
+pub(crate) const UPDATE_MODES: &[&str] = &["auto", "notify", "off"];
+
+pub(crate) const SKIPPED_UPDATE: &str = "skipped_update";
+
+pub(crate) const WAVEFORM_STYLE: &str = "waveform_style";
+
+pub(crate) const WAVEFORM_STYLES: &[&str] = &["blue", "triband", "rgb"];
+
+pub(crate) const PLAYER_LAYOUT: &str = "player_layout";
+
+pub(crate) const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double"];
+
+pub(crate) const EQ_CONTROLS: &str = "eq_controls";
+
+pub(crate) const EQ_CONTROL_KINDS: &[&str] = &["knobs", "buttons"];
+
+pub(crate) const MIXER_MODEL: &str = "mixer_model";
+
+pub(crate) const PLAYER_START: &str = "player_start";
+
+pub(crate) const PLAYER_STARTS: &[&str] = &["maximized", "minimized", "remember"];
+
+// Stored under a new key: before 0.1.4 every settings save wrote "off" for
+// it, which would otherwise hide the new default (on) from existing users.
+pub(crate) const PLAYER_MINIMIZE_ELSEWHERE: &str = "minimize_other_screens";
+
+pub(crate) const PLAYER_MINIMIZED: &str = "player_minimized";
+
+pub(crate) const SHOW_ARTWORK: &str = "show_artwork";
+
+// Since 0.1.5 (default 24 px). Before, every settings save wrote the old
+// default (28) as if chosen; only a different size is carried over.
+pub(crate) const ROW_HEIGHT: &str = "list_row_height";
+
+pub(crate) const OLD_ROW_HEIGHT: &str = "row_height";
+
+pub(crate) const ROW_HEIGHT_DEFAULT: u32 = 24;
+
+pub(crate) const AUDIO_OUTPUT: &str = "audio_output";
+
+pub(crate) const LIBRARY_LAYOUT: &str = "library_layout";
+
+pub(crate) const ROW_HEIGHTS: std::ops::RangeInclusive<u32> = 18..=40;
+
+pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
+    let lib = locked(&state)?;
+    let mode = match lib.setting(FILE_BACKUP_MODE)?.as_deref() {
+        Some("full") => krate_core::backup::files::Mode::Full,
+        _ => krate_core::backup::files::Mode::Tags,
+    };
+    let theme = lib
+        .setting(THEME)?
+        .filter(|t| THEMES.contains(&t.as_str()))
+        .unwrap_or_else(|| "dark".to_string());
+    // On unless turned off.
+    let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
+    let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
+    let update_mode = lib
+        .setting(UPDATE_MODE)?
+        .filter(|m| UPDATE_MODES.contains(&m.as_str()))
+        .unwrap_or_else(|| "notify".to_string());
+    let skipped_update = lib.setting(SKIPPED_UPDATE)?.unwrap_or_default();
+    let waveform_style = lib
+        .setting(WAVEFORM_STYLE)?
+        .filter(|s| WAVEFORM_STYLES.contains(&s.as_str()))
+        .unwrap_or_else(|| "blue".to_string());
+    let player_layout = lib
+        .setting(PLAYER_LAYOUT)?
+        .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
+        .unwrap_or_else(|| "single".to_string());
+    let eq_controls = lib
+        .setting(EQ_CONTROLS)?
+        .filter(|s| EQ_CONTROL_KINDS.contains(&s.as_str()))
+        .unwrap_or_else(|| "knobs".to_string());
+    let mixer_model = crate::features::player::saved_mixer_model(&lib)?
+        .id
+        .to_string();
+    let player_start = lib
+        .setting(PLAYER_START)?
+        .filter(|s| PLAYER_STARTS.contains(&s.as_str()))
+        .unwrap_or_else(|| "maximized".to_string());
+    // On unless turned off.
+    let player_minimize_elsewhere = lib.setting(PLAYER_MINIMIZE_ELSEWHERE)?.as_deref() != Some("0");
+    let player_minimized = lib.setting(PLAYER_MINIMIZED)?.as_deref() == Some("1");
+    // On unless turned off.
+    let show_artwork = lib.setting(SHOW_ARTWORK)?.as_deref() != Some("0");
+    let parse = |v: Option<String>| {
+        v.and_then(|v| v.parse::<u32>().ok())
+            .filter(|h| ROW_HEIGHTS.contains(h))
+    };
+    let row_height = match parse(lib.setting(ROW_HEIGHT)?) {
+        Some(h) => h,
+        None => parse(lib.setting(OLD_ROW_HEIGHT)?)
+            .filter(|h| *h != 28)
+            .unwrap_or(ROW_HEIGHT_DEFAULT),
+    };
+    let audio_output = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default();
+    let library_layout = lib.setting(LIBRARY_LAYOUT)?.unwrap_or_default();
+    Ok(Settings {
+        file_backup_mode: mode,
+        theme,
+        write_rekordbox_db,
+        write_engine_db,
+        update_mode,
+        skipped_update,
+        waveform_style,
+        player_layout,
+        eq_controls,
+        mixer_model,
+        player_start,
+        player_minimize_elsewhere,
+        player_minimized,
+        show_artwork,
+        row_height,
+        audio_output,
+        library_layout,
+    })
+}
+
+#[tauri::command]
+pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+    let value = match settings.file_backup_mode {
+        krate_core::backup::files::Mode::Full => "full",
+        krate_core::backup::files::Mode::Tags => "tags",
+    };
+    if !PLAYER_LAYOUTS.contains(&settings.player_layout.as_str()) {
+        return Err(CommandError(format!(
+            "unknown player layout {:?}",
+            settings.player_layout
+        )));
+    }
+    if !WAVEFORM_STYLES.contains(&settings.waveform_style.as_str()) {
+        return Err(CommandError(format!(
+            "unknown waveform style {:?}",
+            settings.waveform_style
+        )));
+    }
+    if settings.library_layout.len() > 16_384 {
+        return Err(CommandError("library layout is too large".into()));
+    }
+    if !PLAYER_STARTS.contains(&settings.player_start.as_str()) {
+        return Err(CommandError(format!(
+            "unknown player start {:?}",
+            settings.player_start
+        )));
+    }
+    if !EQ_CONTROL_KINDS.contains(&settings.eq_controls.as_str()) {
+        return Err(CommandError(format!(
+            "unknown EQ controls {:?}",
+            settings.eq_controls
+        )));
+    }
+    let mixer_model = crate::features::player::check_mixer_model(&settings.mixer_model)?;
+    if !UPDATE_MODES.contains(&settings.update_mode.as_str()) {
+        return Err(CommandError(format!(
+            "unknown update mode {:?}",
+            settings.update_mode
+        )));
+    }
+    if !THEMES.contains(&settings.theme.as_str()) {
+        return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
+    }
+    let mut lib = locked(&state)?;
+    lib.set_setting(FILE_BACKUP_MODE, value)?;
+    let flag = |on: bool| if on { "1" } else { "0" };
+    lib.set_setting(WRITE_REKORDBOX_DB, flag(settings.write_rekordbox_db))?;
+    lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
+    lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
+    lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
+    lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;
+    lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
+    lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
+    lib.set_setting(MIXER_MODEL, &mixer_model)?;
+    lib.set_setting(PLAYER_START, &settings.player_start)?;
+    lib.set_setting(
+        PLAYER_MINIMIZE_ELSEWHERE,
+        flag(settings.player_minimize_elsewhere),
+    )?;
+    lib.set_setting(PLAYER_MINIMIZED, flag(settings.player_minimized))?;
+    lib.set_setting(SHOW_ARTWORK, flag(settings.show_artwork))?;
+    lib.set_setting(
+        ROW_HEIGHT,
+        &settings
+            .row_height
+            .clamp(*ROW_HEIGHTS.start(), *ROW_HEIGHTS.end())
+            .to_string(),
+    )?;
+    lib.set_setting(THEME, &settings.theme)?;
+    let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
+    lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
+    lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
+    drop(lib);
+    crate::features::player::settings_saved(&state, &mixer_model, output_changed)?;
+    Ok(())
+}
