@@ -141,13 +141,13 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [x] Detect Rekordbox Cloud Library Sync before writing cues to `master.db` and warn (Tidy too)
 
 ### M2 — Safety and foundations still missing
-- [ ] CI size budget: fail the release build if the core installer exceeds 15 MB
+- [x] CI size budget: fail the release build if the core installer exceeds 15 MB
 - [x] Feature structure: each feature in its own folder (Rust + UI), self-registering (tabs, settings pages, panels, hooks), no cross-feature imports; `commands.rs` split per feature
-- [ ] Module system: modules are separate programs/data; catalogue (`modules.json` in `krate-releases`: version, per-platform URL, size, SHA-256, minimum app version), signed with Krate's key; download on first use, verify, install to the app data folder, remove from Settings → Modules; graceful fallback ("Download module (N MB)") (needed before M3/M5)
+- [x] Module system: modules are separate programs/data; catalogue (`modules.json` in `krate-releases`: version, per-platform URL, size, SHA-256, minimum app version), signed with Krate's key; download on first use, verify, install to the app data folder, remove from Settings → Modules; graceful fallback ("Download module (N MB)", `NeedsModule.svelte`) (needed before M3/M5). Publishing a module: sign the archive and `modules.json` with `tauri signer sign` (same key as updates), upload `modules.json` + `modules.json.sig` to `krate-releases`
 - [x] Release workflow: each platform is published as soon as its build finishes (alpha only; revert at beta, see Release stages)
-- [ ] Structured logging to a file, with "Copy log" in Settings → About for bug reports
-- [ ] Automated restore round-trip test: back up → modify → restore → verify identical
-- [ ] Set a real CSP in `tauri.conf.json` (currently `null`)
+- [x] Structured logging to a file, with "Copy log" in Settings → About for bug reports
+- [x] Automated restore round-trip test: back up → modify → restore → verify identical
+- [x] Set a real CSP in `tauri.conf.json` (violations are logged)
 
 ### M3 — Analysis module (last blocker for replacing Rekordbox)
 - [ ] Evaluate engines (Essentia, libKeyFinder, aubio, others) on accuracy, size and licence; report before choosing
@@ -159,6 +159,7 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ### M4 — Playlist editing and more sync directions
 - [ ] Create, rename, reorder and delete playlists and folders inside Krate
+- [ ] Edit star ratings in Krate (click the stars in the track list, or a shortcut on the selected tracks), saved like Tidy's changes: Rekordbox `master.db` (`djmdContent.Rating`, as Rekordbox writes it), Engine DJ (`Track.rating`) and the audio file's tags (the rating frame each app reads), all backed up first; same path later for other track info (comment, genre, colour)
 - [ ] Sync Engine DJ → Rekordbox
 - [ ] Sync straight onto an Engine DJ USB stick, copying the music too
 - [ ] Custom tags and smart playlists (tags, BPM, key, energy, dates)

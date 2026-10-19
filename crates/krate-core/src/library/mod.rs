@@ -320,6 +320,11 @@ impl Library {
 
         let source = read_source(&tx, source_id)?;
         tx.commit()?;
+        log::info!(
+            "imported {name} ({}): {} tracks, {playlists} playlists",
+            kind.as_str(),
+            parsed.tracks.len()
+        );
         Ok(ImportSummary {
             source,
             tracks: parsed.tracks.len(),

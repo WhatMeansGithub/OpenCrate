@@ -1,7 +1,7 @@
 //! App-level commands: version, update notices, links, which DJ apps run.
 
 use krate_core::convert::{self};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::state::*;
 
@@ -57,6 +57,58 @@ pub async fn power_status() -> CmdResult<krate_core::power::Power> {
 #[tauri::command]
 pub fn core_version() -> &'static str {
     krate_core::VERSION
+}
+
+/// Krate's log file (development builds keep their own).
+pub(crate) fn log_path(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
+    let name = if cfg!(debug_assertions) {
+        "krate-dev.log"
+    } else {
+        "krate.log"
+    };
+    Ok(app
+        .path()
+        .app_log_dir()
+        .map_err(|e| CommandError(e.to_string()))?
+        .join(name))
+}
+
+/// The end of the log, for "Copy log" (bug reports): Krate's version and
+/// the system first, then the last 256 KB.
+#[tauri::command]
+pub async fn log_tail(app: AppHandle) -> CmdResult<String> {
+    let path = log_path(&app)?;
+    let version = app.package_info().version.to_string();
+    blocking(move || {
+        let body = krate_core::logging::tail(&path, 256 * 1024)?;
+        Ok(format!(
+            "Krate {version} ({} {})\n{body}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ))
+    })
+    .await
+}
+
+/// Record something the window noticed (an error in the page, a blocked
+/// resource) in the log.
+#[tauri::command]
+pub fn log_from_ui(level: String, message: String) {
+    let message: String = message.chars().take(2000).collect();
+    match level.as_str() {
+        "error" => log::error!(target: "krate::ui", "{message}"),
+        "warn" => log::warn!(target: "krate::ui", "{message}"),
+        _ => log::info!(target: "krate::ui", "{message}"),
+    }
+}
+
+/// Show the log file's folder in Finder / Explorer.
+#[tauri::command]
+pub fn open_log_folder(app: AppHandle) -> CmdResult<()> {
+    let path = log_path(&app)?;
+    let dir = path.parent().unwrap_or(&path);
+    open_in_browser(&dir.to_string_lossy());
+    Ok(())
 }
 
 /// The DJ apps Krate supports, with their default libraries detected.

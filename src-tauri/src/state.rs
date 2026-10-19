@@ -33,10 +33,17 @@ pub struct AppState {
 }
 
 /// Errors as the frontend sees them: a plain message. Tauri requires a
-/// command's error type to be `Serialize`.
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
+/// command's error type to be `Serialize`; every error shown to the user
+/// passes through here, so this is also where it's logged.
+#[derive(Debug)]
 pub struct CommandError(pub(crate) String);
+
+impl Serialize for CommandError {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        log::warn!("{}", self.0);
+        s.serialize_str(&self.0)
+    }
+}
 
 /// Lets `?` turn any core error into a `CommandError`.
 impl From<krate_core::Error> for CommandError {

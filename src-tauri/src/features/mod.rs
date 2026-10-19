@@ -7,6 +7,7 @@
 pub mod app;
 pub mod backups;
 pub mod library;
+pub mod modules;
 pub mod player;
 pub mod settings;
 pub mod sync;

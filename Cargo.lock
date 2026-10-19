@@ -2214,10 +2214,13 @@ dependencies = [
 
 [[package]]
 name = "krate"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "krate-core",
+ "log",
  "objc2",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
@@ -2229,12 +2232,15 @@ dependencies = [
 
 [[package]]
 name = "krate-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
+ "base64 0.22.1",
  "cpal",
  "flate2",
  "lofty",
+ "log",
  "md-5",
+ "minisign-verify",
  "percent-encoding",
  "quick-xml 0.42.0",
  "rbox",
@@ -2246,6 +2252,7 @@ dependencies = [
  "signalsmith-stretch",
  "symphonia",
  "sysinfo",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",

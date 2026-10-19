@@ -10,6 +10,8 @@
   import { ui } from "$lib/ui.svelte";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
   import ArtworkCache from "$lib/ArtworkCache.svelte";
+  import ModulesSettings from "$lib/modules/ModulesSettings.svelte";
+  import { logTail, openLogFolder } from "$lib/logging";
   import { changesFor } from "$lib/whatsnew/changelog";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
   import { activeFeatures } from "$lib/features/state.svelte";
@@ -17,6 +19,15 @@
 
   let version = $state("");
   let showChanges = $state(false);
+  let logNote = $state("");
+  async function copyLog() {
+    try {
+      await navigator.clipboard.writeText(await logTail());
+      logNote = "Copied. Paste it into your bug report.";
+    } catch (e) {
+      logNote = `Couldn't copy the log: ${e}`;
+    }
+  }
   getVersion()
     .then((v) => (version = v))
     .catch(() => {});
@@ -33,7 +44,8 @@
   const core: Page[] = [
     { id: "general", name: "General", hint: "Updates, DJ libraries", order: 10 },
     { id: "appearance", name: "Appearance", hint: "Theme, list size, album art cache", order: 20 },
-    { id: "about", name: "About", hint: "Version, licence", order: 90 },
+    { id: "modules", name: "Modules", hint: "Optional downloads", order: 80 },
+    { id: "about", name: "About", hint: "Version, licence, log", order: 90 },
   ];
   const pages = $derived(
     [...core, ...activeFeatures().flatMap((f) => f.settingsPages ?? [])].sort((a, b) => a.order - b.order),
@@ -252,6 +264,9 @@
         </label>
         <ArtworkCache />
       </section>
+    {:else if current?.id === "modules"}
+      <h3>Modules</h3>
+      <ModulesSettings />
     {:else if current?.id === "about"}
       <h3>About Krate</h3>
       <section>
@@ -262,6 +277,18 @@
         </p>
         <button class="reset" onclick={() => (showChanges = true)}>What's new in this version</button>
       </section>
+      <h3>Reporting a problem</h3>
+      <section>
+        <p class="desc first">
+          Krate keeps a log of what it did (imports, syncs, saves, backups) and of any errors. It holds file paths but no
+          passwords. Copy it into a bug report so problems can be traced.
+        </p>
+        <div class="row">
+          <button class="reset" onclick={copyLog}>Copy log</button>
+          <button class="reset" onclick={() => openLogFolder().catch((e) => (logNote = String(e)))}>Show log file</button>
+          {#if logNote}<span class="desc">{logNote}</span>{/if}
+        </div>
+      </section>
       {#if showChanges}
         <WhatsNew {version} notes={changesFor(version)} onclose={() => (showChanges = false)} />
       {/if}
@@ -271,6 +298,12 @@
 </div>
 
 <style>
+  .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   /* Sidebar of categories; the content scrolls on its own. */
   .settings {
     display: grid;

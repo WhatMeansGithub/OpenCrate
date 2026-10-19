@@ -208,10 +208,22 @@ let ticks = 0;
 let drawn = 0;
 let meterFrom = 0;
 let lastLog = 0;
-/** Count a display refresh (`didDraw`: the main waveform was redrawn). */
+/** The display refresh being counted, and whether a waveform drew in it. */
+let frameAt = -1;
+let frameDrawn = false;
+/** Called by every deck's waveform on every display refresh (`didDraw`:
+ * it was redrawn). Both decks share one refresh (same `now`), so it's
+ * counted once, and as drawn if either deck drew. */
 export function countFrame(now: number, didDraw: boolean) {
-  ticks += 1;
-  if (didDraw) drawn += 1;
+  if (now !== frameAt) {
+    frameAt = now;
+    frameDrawn = false;
+    ticks += 1;
+  }
+  if (didDraw && !frameDrawn) {
+    frameDrawn = true;
+    drawn += 1;
+  }
   if (!meterFrom) meterFrom = now;
   const span = now - meterFrom;
   if (span < 1000) return;

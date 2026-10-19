@@ -41,6 +41,9 @@ pub enum Error {
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
+    #[error("module: {0}")]
+    Module(String),
+
     #[error("Krate library database is newer (v{found}) than this app supports (v{supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 }

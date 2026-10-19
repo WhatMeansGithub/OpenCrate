@@ -38,6 +38,22 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            // The log comes first, so everything after it can be recorded.
+            // Development builds keep their own.
+            let log_name = if cfg!(debug_assertions) {
+                "krate-dev.log"
+            } else {
+                "krate.log"
+            };
+            if let Ok(dir) = app.path().app_log_dir() {
+                let _ = krate_core::logging::init(&dir.join(log_name));
+            }
+            log::info!(
+                "Krate {} starting ({} {})",
+                app.package_info().version,
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
             // Krate's own database lives in the per-user app data folder,
             // e.g. ~/Library/Application Support/app.krate.desktop on macOS.
             // Opening it is a few milliseconds, so it's fine at startup.
@@ -67,6 +83,13 @@ pub fn run() {
             // app
             features::app::power_status,
             features::app::core_version,
+            features::modules::modules_list,
+            features::modules::module_installed,
+            features::modules::module_install,
+            features::modules::module_remove,
+            features::app::log_tail,
+            features::app::log_from_ui,
+            features::app::open_log_folder,
             features::app::newer_library,
             features::app::open_downloads,
             features::app::open_release,
