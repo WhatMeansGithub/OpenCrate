@@ -62,6 +62,7 @@ pub fn run() {
             commands::core_version,
             commands::newer_library,
             commands::open_downloads,
+            commands::open_release,
             commands::import_rekordbox_xml,
             commands::detect_libraries,
             commands::import_rekordbox_db,

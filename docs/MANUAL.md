@@ -56,10 +56,11 @@ These builds aren't signed yet, so the first launch needs one extra step:
 
 Krate updates itself. When a new version is out, a blue banner at the top
 offers it: **Download update**, then **Restart and update**. Or choose
-**Skip this version** or **Later**. **What's new?** in the banner shows
-what changed in that version before you install it, and after updating
-Krate shows it once more (any time later: Settings → About → **What's new
-in this version**). Updates are signed, and Krate only
+**Skip this version** or **Later**. **See what's new** in the banner shows
+what changed in that version before you install it; the pop-up links to
+the release on GitHub. After updating, a small banner says so, again with
+**See what's new** (any time later: Settings → About → **What's new in
+this version**). Updates are signed, and Krate only
 installs updates that come from Krate's own releases. Krate never restarts
 by itself, and you can't restart while it's writing to a library. How Krate
 handles updates is set in [Settings](#settings).

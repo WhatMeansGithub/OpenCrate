@@ -587,3 +587,5 @@ export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end",
 export const newerLibrary = () => invoke<boolean>("newer_library");
 /** Open the downloads page in the browser. */
 export const openDownloads = () => invoke<void>("open_downloads");
+/** Open a version's release page on GitHub in the browser. */
+export const openRelease = (version: string) => invoke<void>("open_release", { version });

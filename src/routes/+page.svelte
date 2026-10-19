@@ -252,6 +252,7 @@
     {/if}
   </header>
   <UpdateBanner />
+  <AfterUpdate />
 
   {#if error || notice}
     <div class="banner" class:error>
@@ -338,7 +339,6 @@
   <Player page={view} />
   <StatusBar />
 </div>
-<AfterUpdate />
 {/if}
 
 {#snippet otherImports(label: string)}

@@ -195,7 +195,6 @@ jobs:
           # The banner's "What's new": this version's CHANGELOG.md section.
           awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' krate/CHANGELOG.md > changes.md
           [ -s changes.md ] || echo "See the release notes." > changes.md
-          printf '\nFull release notes: https://github.com/%s/releases/tag/%s\n' "$RELEASES_REPO" "$TAG" >> changes.md
           jq -n --arg v "$version" --rawfile n changes.md \
             --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
             '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json

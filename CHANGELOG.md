@@ -1,5 +1,11 @@
 # What's new in Krate
 
+## 0.1.5
+
+- **What's new** never pops up by itself any more: the update banner has a
+  **See what's new** link, and after updating a small banner says so, with
+  the same link. The notes link to the release on GitHub.
+
 ## 0.1.4
 
 ### Library

@@ -72,16 +72,39 @@ pub fn newer_library(state: State<'_, AppState>) -> bool {
     state.newer_library
 }
 
+const RELEASES: &str = "https://github.com/WhatMeansGithub/krate-releases/releases";
+
+fn open_in_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 /// Open the downloads page in the default browser.
 #[tauri::command]
 pub fn open_downloads() {
-    const URL: &str = "https://github.com/WhatMeansGithub/krate-releases/releases/latest";
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(URL).spawn();
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(URL).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(URL).spawn();
+    open_in_browser(&format!("{RELEASES}/latest"));
+}
+
+/// Open the GitHub release of `version` (e.g. "0.1.4") in the browser.
+/// Only version-like text is accepted, so this can't open other pages.
+#[tauri::command]
+pub fn open_release(version: String) -> CmdResult<()> {
+    let valid = !version.is_empty()
+        && version.len() <= 32
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    if !valid {
+        return Err(CommandError(format!("not a version: {version:?}")));
+    }
+    // Searching by version finds the release whatever its tag suffix
+    // (v0.1.4-alpha, v0.2.0, ...).
+    open_in_browser(&format!("{RELEASES}?q=v{version}&expanded=true"));
+    Ok(())
 }
 
 #[tauri::command]
