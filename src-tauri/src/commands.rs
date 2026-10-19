@@ -1199,6 +1199,16 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
                 b.position_ms += shift;
             }
         }
+        // Cues and grids edited in Krate (already on this timeline) win.
+        let edits = locked(&state)?.track_edits(&track.location)?;
+        if let Some(cues) = edits.cues {
+            track.cues = cues;
+            track.edited.cues = true;
+        }
+        if let Some(grid) = edits.beatgrid {
+            track.beatgrid = grid;
+            track.edited.beatgrid = true;
+        }
         let duration_ms = audio.duration_ms();
         let detail = audio.detail.clone();
         let bands = audio.bands.clone();
@@ -1225,6 +1235,31 @@ pub async fn track_artwork(app: AppHandle, track_id: i64) -> CmdResult<tauri::ip
         Ok(tauri::ipc::Response::new(bytes))
     })
     .await
+}
+
+/// Save the cues and beatgrid edited in Krate for a track's audio file
+/// (None = use the DJ library's own again). Only Krate's database changes.
+#[tauri::command]
+pub fn track_edits_save(
+    state: State<'_, AppState>,
+    track_id: i64,
+    edits: krate_core::library::TrackEdits,
+) -> CmdResult<()> {
+    let mut lib = locked(&state)?;
+    let location = lib.playback_track(track_id)?.location;
+    Ok(lib.save_track_edits(&location, &edits)?)
+}
+
+/// A deck's track got a new beatgrid: sync follows it from now on.
+#[tauri::command]
+pub fn deck_set_grid(
+    state: State<'_, AppState>,
+    deck: usize,
+    grid: Vec<krate_core::model::BeatMarker>,
+    duration_ms: f64,
+) -> CmdResult<()> {
+    let beats = krate_core::audio::engine::beats_from_grid(&grid, duration_ms);
+    with_engine(&state, |e| e.set_beats(deck, beats))
 }
 
 #[tauri::command]

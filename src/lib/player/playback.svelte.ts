@@ -30,11 +30,16 @@ import {
   type PlayerLayout,
   type Settings,
   type WaveformStyle,
+  type Cue,
+  type Rgb,
   trackArtwork,
+  trackEditsSave,
+  deckSetGrid,
 } from "$lib/api";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
 import { shrink } from "$lib/artwork.svelte";
+import { bpmAt, expandGrid, nearestBeat, setDownbeat, shiftGrid, steadyGrid, toMarkers, type Beat } from "./grid";
 import { keySyncShift, parseKey, shiftKey, speedSemitones, type Key } from "./keys";
 
 export { DETAIL_PER_SECOND };
@@ -84,6 +89,10 @@ export interface DeckView {
   eq: number[];
   /** Album art (object URL), once read. */
   artUrl: string | null;
+  /** Bumped when cues or the grid were edited (views redraw). */
+  editRev: number;
+  /** Beatgrid editing tools shown. */
+  gridEdit: boolean;
 }
 
 function emptyDeck(): DeckView {
@@ -112,6 +121,8 @@ function emptyDeck(): DeckView {
     beat: null,
     eq: [0, 0, 0, 0],
     artUrl: null,
+    editRev: 0,
+    gridEdit: false,
   };
 }
 
@@ -134,9 +145,19 @@ export const view = $state({
   minimizeElsewhere: false,
   /** Album art in the track list and on decks. */
   showArtwork: true,
+  /** Quantize: new cues snap to the beat; hot cue jumps keep the beat. */
+  quantize: readQuantize(),
   /** Track list row height (Settings → Appearance). */
   rowHeight: 24,
 });
+
+function readQuantize(): boolean {
+  try {
+    return localStorage.getItem("krate-quantize") !== "0";
+  } catch {
+    return true;
+  }
+}
 
 /** The EQ model the decks use (null until loaded). */
 export function currentModel(): MixerModel | null {
@@ -279,8 +300,11 @@ export async function load(deck: number, trackId: number) {
       loops: loaded.track.loops,
       beatgrid: loaded.track.beatgrid,
     };
+    beatsOf[deck] = expandGrid(loaded.track.beatgrid, loaded.duration_ms);
+    if (loaded.track.edited.beatgrid) loaded.track.bpm = gridBpm(deck, 0) ?? loaded.track.bpm;
     d.loaded = { track: loaded.track, duration_ms: loaded.duration_ms };
     d.version += 1;
+    d.gridEdit = false;
     void loadArt(deck, trackId, d.version);
     d.playing = false;
     d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
@@ -379,8 +403,17 @@ export async function cueUp(deck: number) {
   await seek(deck, d.cueMs);
 }
 
-/** Hot cue: jump there and play (as on a CDJ). */
+/** Hot cue: jump there and play (as on a CDJ). With quantize on and the
+ * deck playing, the jump keeps the beat: it lands as far past the cue as
+ * the deck was past its last beat. */
 export async function hotCue(deck: number, ms: number) {
+  const d = decks[deck];
+  const beats = beatsOf[deck];
+  if (view.quantize && d.playing && beats.length > 1) {
+    const pos = livePosition(d);
+    const k = nearestBeat(beats, pos);
+    ms += pos - beats[k].t;
+  }
   await seek(deck, ms);
   if (!decks[deck].playing) await play(deck);
 }
@@ -549,4 +582,190 @@ export async function setMixerModel(id: string) {
       if (decks[i].eq[b] !== 0) await setEq(i, b, 0);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Editing cues and beatgrids (saved in Krate only)
+// ---------------------------------------------------------------------------
+
+/** Every beat of each deck's grid (kept out of reactive state). */
+const beatsOf: Beat[][] = [[], []];
+
+/** Hot cue colours, A-H (like Rekordbox's defaults). */
+export const CUE_COLORS: { name: string; color: Rgb }[] = [
+  { name: "Green", color: { r: 40, g: 226, b: 20 } },
+  { name: "Red", color: { r: 230, g: 40, b: 40 } },
+  { name: "Orange", color: { r: 255, g: 140, b: 0 } },
+  { name: "Yellow", color: { r: 230, g: 210, b: 0 } },
+  { name: "Aqua", color: { r: 16, g: 177, b: 255 } },
+  { name: "Blue", color: { r: 48, g: 90, b: 255 } },
+  { name: "Purple", color: { r: 145, g: 75, b: 255 } },
+  { name: "Pink", color: { r: 255, g: 55, b: 170 } },
+];
+
+export function setQuantize(on: boolean) {
+  view.quantize = on;
+  try {
+    localStorage.setItem("krate-quantize", on ? "1" : "0");
+  } catch {
+    // Session only.
+  }
+}
+
+/** `ms` snapped to the nearest beat when quantize is on. */
+function snap(deck: number, ms: number): number {
+  const beats = beatsOf[deck];
+  if (!view.quantize || beats.length === 0) return ms;
+  return beats[nearestBeat(beats, ms)].t;
+}
+
+const saveTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined];
+
+/** Apply edited cues and/or grid to a deck, redraw, and save them to
+ * Krate's database shortly after. */
+function commit(deck: number, change: { cues?: Cue[]; beats?: Beat[] }) {
+  const d = decks[deck];
+  const data = waveData[deck];
+  if (!d.loaded || !data) return;
+  const track = d.loaded.track;
+  if (change.cues) {
+    track.cues = [...change.cues].sort((a, b) => a.position_ms - b.position_ms);
+    track.edited.cues = true;
+    data.cues = track.cues;
+  }
+  if (change.beats) {
+    beatsOf[deck] = change.beats;
+    track.beatgrid = toMarkers(change.beats);
+    track.edited.beatgrid = true;
+    data.beatgrid = track.beatgrid;
+    track.bpm = gridBpm(deck, livePosition(d)) ?? track.bpm;
+    void deckSetGrid(deck, track.beatgrid, d.loaded.duration_ms);
+  }
+  d.editRev += 1;
+  clearTimeout(saveTimers[deck]);
+  const trackId = track.id;
+  saveTimers[deck] = setTimeout(() => {
+    void trackEditsSave(trackId, {
+      cues: track.edited.cues ? track.cues : null,
+      beatgrid: track.edited.beatgrid ? track.beatgrid : null,
+    });
+  }, 300);
+}
+
+/** The grid's tempo near `ms`, rounded to 0.01 BPM. */
+function gridBpm(deck: number, ms: number): number | null {
+  const bpm = bpmAt(beatsOf[deck], ms);
+  return bpm === null ? null : Math.round(bpm * 100) / 100;
+}
+
+/** Set hot cue `slot` (0-7) where the deck is now. */
+export function setHotCue(deck: number, slot: number) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  const cues = d.loaded.track.cues.filter((c) => c.slot !== slot);
+  cues.push({ slot, position_ms: snap(deck, livePosition(d)), name: "", color: CUE_COLORS[slot % 8].color });
+  commit(deck, { cues });
+}
+
+export function deleteCue(deck: number, cue: Cue) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  commit(deck, { cues: d.loaded.track.cues.filter((c) => c !== cue) });
+}
+
+export function setCueColor(deck: number, cue: Cue, color: Rgb) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  commit(deck, { cues: d.loaded.track.cues.map((c) => (c === cue ? { ...c, color } : c)) });
+}
+
+export function renameCue(deck: number, cue: Cue, name: string) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  commit(deck, { cues: d.loaded.track.cues.map((c) => (c === cue ? { ...c, name } : c)) });
+}
+
+const memories = (d: DeckView) => (d.loaded?.track.cues ?? []).filter((c) => c.slot === null);
+
+/** The memory cue the deck is parked on (within 30 ms), if any. */
+export function memoryHere(deck: number): Cue | null {
+  const d = decks[deck];
+  const pos = livePosition(d);
+  return memories(d).find((c) => Math.abs(c.position_ms - pos) < 30) ?? null;
+}
+
+/** MEMORY: store a memory cue here (or delete the one the deck is on). */
+export function toggleMemoryCue(deck: number) {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  const here = memoryHere(deck);
+  if (here) return deleteCue(deck, here);
+  const pos = snap(deck, d.playing ? livePosition(d) : d.cueMs || livePosition(d));
+  commit(deck, { cues: [...d.loaded.track.cues, { slot: null, position_ms: pos, name: "", color: null }] });
+}
+
+/** CALL: jump to the previous / next memory cue and make it the cue point. */
+export async function callMemory(deck: number, direction: -1 | 1) {
+  const d = decks[deck];
+  const pos = livePosition(d);
+  const list = memories(d).map((c) => c.position_ms);
+  const target = direction > 0 ? list.find((t) => t > pos + 30) : list.reverse().find((t) => t < pos - 30);
+  if (target === undefined) return;
+  d.cueMs = target;
+  if (d.playing) await pause(deck);
+  await seek(deck, target);
+}
+
+// Beatgrid tools
+
+function beatsForEdit(deck: number): Beat[] | null {
+  const d = decks[deck];
+  if (!d.loaded) return null;
+  if (beatsOf[deck].length > 1) return beatsOf[deck];
+  // No grid yet: start one from the track's BPM, or 120.
+  return steadyGrid([], livePosition(d), d.loaded.track.bpm || 120, d.loaded.duration_ms);
+}
+
+/** Move the grid earlier (negative) or later by `ms`. */
+export function gridShift(deck: number, ms: number) {
+  const beats = beatsForEdit(deck);
+  if (beats) commit(deck, { beats: shiftGrid(beats, ms) });
+}
+
+/** Make the playhead a downbeat (beat 1 of a bar). */
+export function gridDownbeatHere(deck: number) {
+  const beats = beatsForEdit(deck);
+  if (beats) commit(deck, { beats: setDownbeat(beats, livePosition(decks[deck])) });
+}
+
+/** Set a steady tempo, keeping the beat nearest the playhead in place. */
+export function gridSetBpm(deck: number, bpm: number) {
+  const d = decks[deck];
+  const beats = beatsForEdit(deck);
+  if (!beats || !d.loaded || !(bpm >= 40 && bpm <= 300)) return;
+  commit(deck, { beats: steadyGrid(beats, livePosition(d), bpm, d.loaded.duration_ms) });
+}
+
+/** The tempo the grid has at the playhead. */
+export function gridBpmHere(deck: number): number | null {
+  return gridBpm(deck, livePosition(decks[deck]));
+}
+
+/** Go back to the DJ library's own cues or grid (forgets Krate's edits). */
+export async function revertEdits(deck: number, part: "cues" | "beatgrid") {
+  const d = decks[deck];
+  if (!d.loaded) return;
+  const track = d.loaded.track;
+  clearTimeout(saveTimers[deck]);
+  await trackEditsSave(track.id, {
+    cues: part === "cues" || !track.edited.cues ? null : track.cues,
+    beatgrid: part === "beatgrid" || !track.edited.beatgrid ? null : track.beatgrid,
+  });
+  // Reload with the library's data, where the deck was.
+  const pos = livePosition(d);
+  const cue = d.cueMs;
+  if (d.playing) await pause(deck);
+  await load(deck, track.id);
+  d.cueMs = cue;
+  await seek(deck, pos);
 }

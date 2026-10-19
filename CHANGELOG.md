@@ -2,6 +2,18 @@
 
 ## 0.1.5
 
+### Cues and beatgrids
+- **Set hot cues:** click an empty hot cue bar; right-click a hot cue to
+  delete it, move it or change its colour.
+- **Memory cues:** ◁ MEMORY ▷ stores, deletes and jumps between memory cues.
+- **Quantize (Q):** new cues snap to the beat; hot cue jumps keep the beat.
+- **Beatgrid editing (GRID):** move the grid, set the downbeat, change the
+  tempo. Sync follows the edited grid.
+- Edits are saved in Krate for now (marked **EDITED**, with an undo); saving
+  them to Rekordbox and Engine DJ comes next.
+
+### Other
+
 - **What's new** never pops up by itself any more: the update banner has a
   **See what's new** link, and after updating a small banner says so, with
   the same link. The notes link to the release on GitHub.

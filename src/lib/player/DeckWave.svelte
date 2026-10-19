@@ -28,7 +28,7 @@
       lastKey = "";
     }
     const pos = livePosition(d);
-    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${rendererVersion}|${document.documentElement.dataset.theme}`;
+    const key = `${pos.toFixed(1)}|${canvas.clientWidth}|${canvas.clientHeight}|${d.zoom}|${view.waveformStyle}|${d.cueMs}|${d.tempo.toFixed(4)}|${d.editRev}|${rendererVersion}|${document.documentElement.dataset.theme}`;
     if (key === lastKey) return; // nothing changed: no work this frame
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(canvas);

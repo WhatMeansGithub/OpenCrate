@@ -56,6 +56,8 @@ enum Command {
     KeyShift(usize, f64),
     /// Beat sync: follow the master deck's tempo and beats.
     Sync(usize, bool),
+    /// New beats (ms) for the loaded track, after editing its grid.
+    Beats(usize, Vec<f64>),
     Master(Option<usize>),
     /// EQ knob (band index from the top) at -1..1.
     Eq(usize, usize, f64),
@@ -77,6 +79,12 @@ pub struct LoadedTrack {
     input: Vec<f32>,
     /// Output the stretcher produces while starting up (thrown away).
     scratch: Vec<f32>,
+}
+
+/// Memory the audio thread hands off to be freed elsewhere.
+enum Garbage {
+    Track(#[allow(dead_code)] Box<LoadedTrack>),
+    Beats(#[allow(dead_code)] Vec<f64>),
 }
 
 /// A deck's state as seen from outside the audio thread.
@@ -244,6 +252,11 @@ impl Engine {
     pub fn set_sync(&self, deck: usize, on: bool) -> Result<()> {
         Self::check(deck)?;
         self.send(Command::Sync(deck, on))
+    }
+    /// Replace the loaded track's beats (ms, see `beats_from_grid`).
+    pub fn set_beats(&self, deck: usize, beats_ms: Vec<f64>) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Beats(deck, beats_ms))
     }
     pub fn set_master(&self, deck: Option<usize>) -> Result<()> {
         if let Some(d) = deck {
@@ -526,8 +539,8 @@ struct Mixer {
     output_rate: f64,
     commands: Receiver<Command>,
     shared: Arc<[Shared; DECKS]>,
-    /// Unloaded tracks go here to be freed off the audio thread.
-    trash: Sender<Box<LoadedTrack>>,
+    /// Unloaded tracks etc. go here to be freed off the audio thread.
+    trash: Sender<Garbage>,
     mix: Vec<f32>,
 }
 
@@ -536,7 +549,7 @@ impl Mixer {
         output_rate: f64,
         commands: Receiver<Command>,
         shared: Arc<[Shared; DECKS]>,
-        trash: Sender<Box<LoadedTrack>>,
+        trash: Sender<Garbage>,
     ) -> Self {
         Mixer {
             decks: std::array::from_fn(|_| Deck::new(output_rate)),
@@ -556,7 +569,7 @@ impl Mixer {
                     let d = &mut self.decks[i];
                     Shared::store(&self.shared[i].duration_ms, track.audio.duration_ms());
                     if let Some(old) = d.track.replace(track) {
-                        let _ = self.trash.send(old);
+                        let _ = self.trash.send(Garbage::Track(old));
                     }
                     d.position = 0.0;
                     d.playing = false;
@@ -567,7 +580,7 @@ impl Mixer {
                 Command::Unload(i) => {
                     let d = &mut self.decks[i];
                     if let Some(old) = d.track.take() {
-                        let _ = self.trash.send(old);
+                        let _ = self.trash.send(Garbage::Track(old));
                     }
                     d.playing = false;
                     d.position = 0.0;
@@ -611,6 +624,15 @@ impl Mixer {
                     if on && d.playing {
                         self.snap_to_master(i);
                     }
+                }
+                Command::Beats(i, mut beats) => {
+                    if let Some(t) = self.decks[i].track.as_mut() {
+                        let per_ms = t.audio.sample_rate as f64 / 1000.0;
+                        beats.iter_mut().for_each(|b| *b *= per_ms);
+                        std::mem::swap(&mut t.beats, &mut beats);
+                    }
+                    // The old list is freed off the audio thread.
+                    let _ = self.trash.send(Garbage::Beats(beats));
                 }
                 Command::Master(m) => self.master = m,
                 Command::Eq(i, band, knob) => self.decks[i].eq.set_knob(band, knob),
@@ -799,7 +821,7 @@ fn open_stream(
     let config = device
         .default_output_config()
         .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
-    let (trash, trash_rx) = mpsc::channel::<Box<LoadedTrack>>();
+    let (trash, trash_rx) = mpsc::channel::<Garbage>();
     // Frees unloaded tracks (tens of MB) away from the audio thread.
     std::thread::Builder::new()
         .name("krate-audio-free".into())

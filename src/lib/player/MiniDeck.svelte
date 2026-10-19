@@ -44,11 +44,11 @@
       lastKey = "";
     }
     const px = duration ? Math.round((pos / duration) * overview.clientWidth) : 0;
-    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${document.documentElement.dataset.theme}`;
+    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${d.editRev}|${document.documentElement.dataset.theme}`;
     if (key === lastKey) return;
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(overview);
-    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle);
+    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle, d.editRev);
   }
   onMount(() => (frame = requestAnimationFrame(draw)));
   onDestroy(() => cancelAnimationFrame(frame));

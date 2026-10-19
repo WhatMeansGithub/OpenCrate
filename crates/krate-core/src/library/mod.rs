@@ -552,9 +552,68 @@ pub struct PlaybackTrack {
     pub cues: Vec<crate::model::Cue>,
     pub loops: Vec<crate::model::Loop>,
     pub beatgrid: Vec<crate::model::BeatMarker>,
+    /// Which of `cues` / `beatgrid` come from edits made in Krate.
+    pub edited: EditedParts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct EditedParts {
+    pub cues: bool,
+    pub beatgrid: bool,
+}
+
+/// Cues and beatgrid edited in Krate for one audio file (None = not edited:
+/// the DJ library's own data applies).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TrackEdits {
+    pub cues: Option<Vec<crate::model::Cue>>,
+    pub beatgrid: Option<Vec<crate::model::BeatMarker>>,
 }
 
 impl Library {
+    /// Krate's own edits for the file at `location`.
+    pub fn track_edits(&self, location: &str) -> Result<TrackEdits> {
+        let row: Option<(Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT cues, beatgrid FROM track_edits WHERE location = ?1",
+                [location],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((cues, grid)) = row else {
+            return Ok(TrackEdits::default());
+        };
+        // A damaged entry is ignored rather than breaking playback.
+        Ok(TrackEdits {
+            cues: cues.and_then(|j| serde_json::from_str(&j).ok()),
+            beatgrid: grid.and_then(|j| serde_json::from_str(&j).ok()),
+        })
+    }
+
+    /// Store (or, with both parts None, forget) edits for a file.
+    pub fn save_track_edits(&mut self, location: &str, edits: &TrackEdits) -> Result<()> {
+        if edits.cues.is_none() && edits.beatgrid.is_none() {
+            self.conn
+                .execute("DELETE FROM track_edits WHERE location = ?1", [location])?;
+            return Ok(());
+        }
+        let cues = edits.cues.as_ref().map(serde_json::to_string).transpose()?;
+        let grid = edits
+            .beatgrid
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        self.conn.execute(
+            "INSERT INTO track_edits (location, cues, beatgrid, updated_at)
+             VALUES (?1, ?2, ?3, datetime('now'))
+             ON CONFLICT(location) DO UPDATE SET
+               cues = excluded.cues, beatgrid = excluded.beatgrid, updated_at = excluded.updated_at",
+            rusqlite::params![location, cues, grid],
+        )?;
+        Ok(())
+    }
+
     /// A track with its cues, loops and beatgrid, for playback.
     pub fn playback_track(&self, id: i64) -> Result<PlaybackTrack> {
         use crate::model::{BeatMarker, Cue, Loop, SourceKind};
@@ -641,6 +700,7 @@ impl Library {
             cues,
             loops,
             beatgrid,
+            edited: EditedParts::default(),
         })
     }
 }
@@ -663,6 +723,40 @@ fn escape_like(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn track_edits_round_trip_and_clear() {
+        use crate::model::{BeatMarker, Cue};
+        let mut lib = Library::open_in_memory().unwrap();
+        let path = "/music/a.mp3";
+        assert_eq!(lib.track_edits(path).unwrap(), TrackEdits::default());
+        let edits = TrackEdits {
+            cues: Some(vec![Cue {
+                slot: Some(0),
+                position_ms: 1234.5,
+                name: "Drop".into(),
+                color: None,
+            }]),
+            beatgrid: Some(vec![BeatMarker {
+                position_ms: 12.0,
+                bpm: 128.0,
+                beats_per_bar: 4,
+                beat_number: 1,
+            }]),
+        };
+        lib.save_track_edits(path, &edits).unwrap();
+        assert_eq!(lib.track_edits(path).unwrap(), edits);
+        // Only the grid edited.
+        let grid_only = TrackEdits {
+            cues: None,
+            ..edits.clone()
+        };
+        lib.save_track_edits(path, &grid_only).unwrap();
+        assert_eq!(lib.track_edits(path).unwrap(), grid_only);
+        lib.save_track_edits(path, &TrackEdits::default()).unwrap();
+        assert_eq!(lib.track_edits(path).unwrap(), TrackEdits::default());
+    }
+
     use super::*;
     use crate::parsers::rekordbox_xml;
 

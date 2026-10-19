@@ -105,6 +105,16 @@ const MIGRATIONS: &[&str] = &[
     // so existing tracks get theirs.
     "ALTER TABLE tracks ADD COLUMN waveform BLOB;
      UPDATE sources SET fingerprint = NULL;",
+    // 5: cues and beatgrids edited in Krate's player, per audio file (so
+    // they survive re-imports and apply to the file in every library).
+    // JSON on Krate's timeline (as decoded = Rekordbox's); NULL = the DJ
+    // library's own data is used.
+    "CREATE TABLE track_edits (
+        location   TEXT PRIMARY KEY,
+        cues       TEXT,
+        beatgrid   TEXT,
+        updated_at TEXT NOT NULL
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

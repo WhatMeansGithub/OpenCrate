@@ -513,6 +513,8 @@ export interface PlaybackTrack {
   cues: Cue[];
   loops: Loop[];
   beatgrid: BeatMarker[];
+  /** Which parts come from edits made in Krate. */
+  edited: { cues: boolean; beatgrid: boolean };
 }
 export interface DeckLoaded {
   track: PlaybackTrack;
@@ -575,6 +577,16 @@ export interface OutputDevice {
   is_default: boolean;
 }
 export const audioOutputs = () => invoke<OutputDevice[]>("audio_outputs");
+/** Cues / beatgrid edited in Krate for a track's file (null = the DJ
+ * library's own). */
+export interface TrackEdits {
+  cues: Cue[] | null;
+  beatgrid: BeatMarker[] | null;
+}
+export const trackEditsSave = (trackId: number, edits: TrackEdits) =>
+  invoke<void>("track_edits_save", { trackId, edits });
+export const deckSetGrid = (deck: number, grid: BeatMarker[], durationMs: number) =>
+  invoke<void>("deck_set_grid", { deck, grid, durationMs });
 export const mixerModels = () => invoke<MixerModel[]>("mixer_models");
 export const decksState = () => invoke<DeckState[]>("decks_state");
 export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_start", { deck });

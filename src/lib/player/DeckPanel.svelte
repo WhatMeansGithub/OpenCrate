@@ -1,8 +1,34 @@
 <script lang="ts">
-  // A deck's controls: track info, the whole-track overview (click to jump)
-  // and transport: CUE, play, hot cues, volume.
+  // A deck's controls: hot cues (click an empty one to set it, right-click
+  // to change it), track info, the overview (click to jump), transport with
+  // memory cues and quantize, EQ, volume, and the mixing or grid tools.
   import { onDestroy, onMount } from "svelte";
-  import { cueDown, cueUp, decks, hotCue, livePosition, load, seek, setVolume, soundingKey, togglePlay, view, waveData } from "./playback.svelte";
+  import {
+    CUE_COLORS,
+    callMemory,
+    cueDown,
+    cueUp,
+    decks,
+    deleteCue,
+    hotCue,
+    livePosition,
+    load,
+    memoryHere,
+    revertEdits,
+    seek,
+    setCueColor,
+    setHotCue,
+    setQuantize,
+    setVolume,
+    soundingKey,
+    toggleMemoryCue,
+    togglePlay,
+    view,
+    waveData,
+  } from "./playback.svelte";
+  import type { Cue } from "$lib/api";
+  import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
+  import DeckGrid from "./DeckGrid.svelte";
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
   import { formatKey } from "./keys";
@@ -27,6 +53,35 @@
   const cueColor = (c: { color: { r: number; g: number; b: number } | null }) =>
     c.color ? `rgb(${c.color.r},${c.color.g},${c.color.b})` : "#3ddc84";
   const bpm = $derived(track?.bpm ? track.bpm * d.tempo : null);
+  const onMemory = $derived((d.positionMs, d.editRev, memoryHere(deck)));
+  const edited = $derived(track ? track.edited.cues || track.edited.beatgrid : false);
+
+  // Right-click menus: a hot cue's colour / delete; reverting edits.
+  let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
+  function cueMenu(e: MouseEvent, slot: number, hc: Cue | null) {
+    e.preventDefault();
+    if (!d.loaded) return;
+    const items: MenuItem[] = hc
+      ? [
+          { label: `Delete hot cue ${letter(slot)}`, action: () => deleteCue(deck, hc) },
+          { label: `Move hot cue ${letter(slot)} here`, action: () => setHotCue(deck, slot) },
+          ...CUE_COLORS.map((c) => ({ label: `Colour: ${c.name}`, action: () => setCueColor(deck, hc, c.color) })),
+        ]
+      : [{ label: `Set hot cue ${letter(slot)} here`, action: () => setHotCue(deck, slot) }];
+    menu = { x: e.clientX, y: e.clientY, items };
+  }
+  function editedMenu(e: MouseEvent) {
+    if (!track) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = {
+      x: r.left,
+      y: r.bottom + 4,
+      items: [
+        { label: "Use the library's cues again", action: () => revertEdits(deck, "cues"), disabled: !track.edited.cues },
+        { label: "Use the library's beatgrid again", action: () => revertEdits(deck, "beatgrid"), disabled: !track.edited.beatgrid },
+      ],
+    };
+  }
   const key = $derived(soundingKey(deck));
 
   function fmt(ms: number) {
@@ -63,11 +118,11 @@
     }
     // The playhead moves about one pixel per second; redraw only then.
     const px = duration ? Math.round((pos / duration) * overview.clientWidth) : 0;
-    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${document.documentElement.dataset.theme}`;
+    const key = `${px}|${overview.clientWidth}|${overview.clientHeight}|${view.waveformStyle}|${rendererVersion}|${d.editRev}|${document.documentElement.dataset.theme}`;
     if (key === lastKey) return;
     lastKey = key;
     const { ctx, w, h, ratio } = prepareCanvas(overview);
-    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle);
+    renderer?.draw(ctx, w, h, ratio, pos, view.waveformStyle, d.editRev);
   }
   onMount(() => (frame = requestAnimationFrame(draw)));
   onDestroy(() => cancelAnimationFrame(frame));
@@ -86,10 +141,13 @@
         class="hc"
         class:set={hc}
         style={hc ? `--hc: ${cueColor(hc)}` : ""}
-        disabled={!hc}
-        onpointerdown={(e) => e.button === 0 && hc && hotCue(deck, hc.position_ms)}
-        onclick={(e) => e.detail === 0 && hc && hotCue(deck, hc.position_ms)}
-        title={hc ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)}) - click to jump and play` : `Hot cue ${letter(slot)}: not set`}
+        disabled={!d.loaded}
+        onpointerdown={(e) => e.button === 0 && (hc ? hotCue(deck, hc.position_ms) : setHotCue(deck, slot))}
+        onclick={(e) => e.detail === 0 && (hc ? hotCue(deck, hc.position_ms) : setHotCue(deck, slot))}
+        oncontextmenu={(e) => cueMenu(e, slot, hc)}
+        title={hc
+          ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)}): click to jump and play, right-click to change`
+          : `Hot cue ${letter(slot)}: click to set it here`}
       >
         {letter(slot)}{#if hc?.name}<span class="hcname">{hc.name}</span>{/if}
       </button>
@@ -115,6 +173,9 @@
         <b class:changed={d.tempo !== 1}>{bpm ? bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span>
       </span>
       {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{formatKey(key)}</span>{/if}
+      {#if edited}
+        <button class="tag" onclick={editedMenu} title="Cues or beatgrid edited in Krate (saved in Krate, not in your DJ app). Click to undo.">EDITED</button>
+      {/if}
     {/if}
     <span class="time" title="Elapsed / remaining">
       <span bind:this={elapsed}>0:00.0</span>
@@ -152,6 +213,36 @@
       onclick={(e) => e.detail === 0 && togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
       {d.playing ? "❚❚" : "▶"}
     </button>
+    <div class="memory" role="group" aria-label="Memory cues">
+      <button onclick={() => callMemory(deck, -1)} disabled={!d.loaded} title="Previous memory cue" aria-label="Previous memory cue">◁</button>
+      <button
+        class="mem"
+        class:del={onMemory}
+        onclick={() => toggleMemoryCue(deck)}
+        disabled={!d.loaded}
+        title={onMemory ? "Delete this memory cue" : "Store a memory cue here (the cue point when stopped)"}
+      >
+        {onMemory ? "DELETE" : "MEMORY"}
+      </button>
+      <button onclick={() => callMemory(deck, 1)} disabled={!d.loaded} title="Next memory cue" aria-label="Next memory cue">▷</button>
+    </div>
+    <button
+      class="tog"
+      class:on={view.quantize}
+      onclick={() => setQuantize(!view.quantize)}
+      title="Quantize: new cues snap to the nearest beat, and hot cue jumps keep the beat"
+    >
+      Q
+    </button>
+    <button
+      class="tog"
+      class:on={d.gridEdit}
+      disabled={!d.loaded}
+      onclick={() => (d.gridEdit = !d.gridEdit)}
+      title="Edit the beatgrid: move it, set the downbeat, change the tempo"
+    >
+      GRID
+    </button>
     <div class="eqslot"><DeckEq {deck} /></div>
     <label class="vol" title="Deck volume">
       <span class="muted">Volume</span>
@@ -159,7 +250,12 @@
       <span class="pct">{Math.round(d.volume * 100)}%</span>
     </label>
   </div>
-  <DeckMix {deck} {mixing} />
+  {#if d.gridEdit}
+    <DeckGrid {deck} />
+  {:else}
+    <DeckMix {deck} {mixing} />
+  {/if}
+  {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
 
 <style>
@@ -174,6 +270,44 @@
     gap: 6px;
     min-width: 0;
     font-size: 13px;
+  }
+  .memory {
+    display: flex;
+    gap: 2px;
+  }
+  .memory button,
+  .tog {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    flex: none;
+  }
+  .mem {
+    min-width: 62px;
+    color: #ff6b6b;
+  }
+  .mem.del {
+    background: #ff5050;
+    border-color: #ff5050;
+    color: #fff;
+  }
+  .tog.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+  .tag {
+    flex: none;
+    height: 18px;
+    padding: 0 6px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    border-color: var(--accent);
+    color: var(--accent);
+    background: none;
   }
   .hotcues {
     display: grid;
@@ -200,6 +334,13 @@
   .hc:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  .hc:not(.set):not(:disabled) {
+    cursor: pointer;
+  }
+  .hc:not(.set):not(:disabled):hover {
+    border-color: var(--accent);
+    color: var(--text);
   }
   .hc.set {
     background: var(--hc);

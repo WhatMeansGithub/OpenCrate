@@ -180,7 +180,27 @@ On a deck:
 - **▶ / ❚❚:** play and pause.
 - **Hot cues A–H:** the thin bars at the top of each deck's controls. A
   bar lights in the cue's colour (with its name, if it has one) when the
-  track has that hot cue; click it to jump there and play.
+  track has that hot cue; click it to jump there and play. Click an empty
+  bar to set that hot cue where the deck is. Right-click a hot cue to delete
+  it, move it to where the deck is, or change its colour.
+- **◁ MEMORY ▷:** **MEMORY** stores a memory cue (at the cue point when
+  stopped, or where the deck is while playing). ◁ and ▷ jump to the
+  previous or next memory cue and make it the cue point. Parked on a memory
+  cue, the button reads **DELETE** and removes it.
+- **Q (quantize):** new hot cues and memory cues snap to the nearest beat,
+  and jumping to a hot cue while playing keeps the beat (it lands as far
+  past the cue as the deck was past its beat). Krate remembers the setting.
+- **GRID:** beatgrid tools, shown instead of the mixing tools: **‹ ›** move
+  the grid 1 ms earlier or later (**« »** 10 ms), **Beat 1 here** makes the
+  playhead the first beat of a bar, and the tempo box sets the grid's BPM
+  (type a value and press Enter, or use − / + for 0.01 BPM, **½** / **×2**).
+  Changing the tempo makes the grid steady, keeping the beat nearest the
+  playhead in place. Sync and the phase meter follow the edited grid.
+  **Done** goes back to the mixing tools.
+- **EDITED:** appears when a track's cues or grid were changed in Krate.
+  Edits are saved in Krate (for that audio file, in every library) and are
+  not written to Rekordbox or Engine DJ yet. Click EDITED to go back to the
+  library's own cues or grid.
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -461,7 +481,9 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- More mixing tools: setting and deleting hot cues, crossfader, loops, quantize, editing
+- Saving cues and beatgrids edited in Krate back to Rekordbox and Engine
+  DJ; renaming cues
+- More mixing tools: crossfader, loops, quantize, editing
   beatgrids (in progress)
 - Filter and effects; keyboard shortcuts; DJ controller support; a
   headphone (cue) output

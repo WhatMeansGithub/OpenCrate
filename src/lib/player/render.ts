@@ -303,8 +303,9 @@ export class OverviewRenderer {
 
   constructor(private data: WaveData) {}
 
-  draw(ctx: CanvasRenderingContext2D, w: number, h: number, ratio: number, posMs: number, style: WaveformStyle) {
-    const key = `${w}|${h}|${ratio}|${style}`;
+  /** `rev` changes when the cues were edited (redraws the markers). */
+  draw(ctx: CanvasRenderingContext2D, w: number, h: number, ratio: number, posMs: number, style: WaveformStyle, rev = 0) {
+    const key = `${w}|${h}|${ratio}|${style}|${rev}`;
     if (!this.image || key !== this.key) {
       const c = document.createElement("canvas");
       c.width = Math.round(w * ratio);
