@@ -238,8 +238,11 @@ cargo fmt --all            # Rust formatting
 - To release: bump the version in `src-tauri/tauri.conf.json`, `Cargo.toml`
   (workspace) and `package.json` (numeric, e.g. `0.2.0`), make sure
   `CHANGELOG.md` has a `## 0.2.0` section, merge to `main`,
-  then tag `v0.2.0` or `v0.2.0-alpha`. The workflow refuses a tag that
-  doesn't match the version.
+  then tag `v0.2.0-alpha` (alpha stage: always `-alpha`). The workflow
+  refuses a tag that doesn't match the version. During alpha each
+  platform is published as soon as its build finishes; at beta this goes
+  back to all-at-once (ROADMAP "Release stages"). If one build fails, fix
+  it and use "Re-run failed jobs" so the other platforms aren't rebuilt.
 - Self-updates: `tauri-plugin-updater` reads `latest.json` from the
   downloads repo's `main` branch (written by the workflow's publish job,
   only after a release is public). Update packages are signed with the key

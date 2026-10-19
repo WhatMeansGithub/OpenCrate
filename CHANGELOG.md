@@ -33,6 +33,9 @@
 - The battery is shown in the top right corner on laptops: charge, a bolt
   while charging or a plug on the adapter, and the time left on battery or
   until full.
+- Updates come out for each system as soon as it's built, so Macs no
+  longer wait for the Windows build. If you check for updates in between,
+  Krate says the download for your computer isn't ready yet.
 
 ### Fixes
 - The track list's column headings scroll sideways with the list, so they
