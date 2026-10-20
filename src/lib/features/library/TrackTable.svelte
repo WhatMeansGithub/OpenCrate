@@ -142,6 +142,30 @@
   let pages = $state(new Map<number, TrackRow[]>());
   let selectedId: number | null = $state(null);
 
+  // ---- Reordering a playlist by dragging tracks ----
+  /** The dragged row (in this list) and the row it's over. */
+  let dragIndex: number | null = $state(null);
+  let dropIndex: number | null = $state(null);
+  const reorderable = $derived.by(() => playlistId !== null && sourceId !== null && sort === "position" && !descending);
+  const trackAt = (i: number) => pages.get(Math.floor(i / PAGE_SIZE))?.[i % PAGE_SIZE];
+
+  async function dropOnRow(target: number) {
+    const from = dragIndex;
+    dragIndex = dropIndex = null;
+    if (from === null || from === target || playlistId === null || sourceId === null) return;
+    const moving = trackAt(from);
+    if (!moving) return;
+    // Dragged down: below the target; dragged up: above it.
+    const before = from < target ? trackAt(target + 1)?.location : trackAt(target)?.location;
+    const [source, list] = [sourceId, playlistId];
+    const path = await playlistPath(list);
+    await savePlaylistEdits(
+      source,
+      [{ kind: "move_tracks", path, locations: [moving.location], before: before ?? undefined }],
+      "Moved in playlist",
+    );
+  }
+
   const ratingOf = (t: TrackRow) =>
     (sourceId !== null ? ratingOverrides[key(sourceId, t.location)] : undefined) ?? t.rating ?? 0;
 
@@ -388,9 +412,24 @@
             if (!track || !e.dataTransfer) return;
             e.dataTransfer.setData(TRACK_MIME, String(track.id));
             e.dataTransfer.setData(LOCATION_MIME, track.location);
+            dragIndex = index;
             e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
             e.dataTransfer.effectAllowed = "copy";
           }}
+          ondragover={(e) => {
+            if (!reorderable || dragIndex === null) return;
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            dropIndex = index;
+          }}
+          ondrop={(e) => {
+            if (!reorderable || dragIndex === null) return;
+            e.preventDefault();
+            void dropOnRow(index);
+          }}
+          ondragend={() => (dragIndex = dropIndex = null)}
+          class:drop-below={dropIndex === index && dragIndex !== null && dragIndex < index}
+          class:drop-above={dropIndex === index && dragIndex !== null && dragIndex > index}
           oncontextmenu={(e) => {
             if (!track) return;
             e.preventDefault();
@@ -580,6 +619,12 @@
   }
   .row.odd {
     background: var(--stripe);
+  }
+  .row.drop-below {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .row.drop-above {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
   .stars {
     display: flex;

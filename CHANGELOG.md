@@ -5,7 +5,9 @@
 ### New
 - **Edit playlists in Krate:** create playlists and folders, rename and
   delete them, drag tracks onto a playlist and remove them again, in
-  Rekordbox's library or Engine DJ (right-click in the sidebar).
+  Rekordbox's library or Engine DJ (hover for **+**, or right-click in
+  the sidebar). Drag playlists and folders to reorganise them, and drag
+  tracks to reorder a playlist.
 - **Playlists in two-way sync:** playlists you make, fill, reorder or
   rename in Engine DJ now come back to Rekordbox when you sync.
 - **Star ratings:** click the stars in the track list, or press 1–5 on the

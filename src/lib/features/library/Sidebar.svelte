@@ -89,8 +89,33 @@
   /** The small box asking for a name. */
   let nameBox: { x: number; y: number; title: string; value: string; done: (name: string) => void } | null =
     $state(null);
-  /** The playlist a dragged track is over ("<source>:<path>"). */
+  /** The row a dragged track or playlist is over ("<source>:<path>"). */
   let dropOver = $state("");
+  /** The playlist or folder being dragged. */
+  let dragging: { sourceId: number; path: string } | null = $state(null);
+  /** Can the dragged playlist go into or below the row at `path`? Not into
+   * another library, onto itself, or into its own folders. */
+  const canMoveTo = (source: Source, path: string) =>
+    dragging !== null &&
+    dragging.sourceId === source.id &&
+    path !== dragging.path &&
+    !path.startsWith(`${dragging.path} / `);
+
+  /** Drop the dragged playlist: into a folder (first), below a playlist,
+   * or at the top of the library (`path` ""). */
+  function dropPlaylist(source: Source, path: string, isFolder: boolean) {
+    const moving = dragging;
+    // Check before forgetting the drag (`canMoveTo` looks at it).
+    const allowed = moving !== null && (path === "" ? moving.sourceId === source.id : canMoveTo(source, path));
+    dragging = null;
+    dropOver = "";
+    if (!moving || !allowed) return;
+    const name = moving.path.split(" / ").pop() ?? moving.path;
+    const parent = isFolder || path === "" ? path : path.includes(" / ") ? path.slice(0, path.lastIndexOf(" / ")) : "";
+    const after = isFolder || path === "" ? undefined : path;
+    if (isFolder) expanded = new Set(expanded).add(folderKey(source, path));
+    void save(source, [{ kind: "move", path: moving.path, parent, after }], `Moved ${name}`);
+  }
 
   const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj";
   const join = (parent: string, name: string) => (parent ? `${parent} / ${name}` : name);
@@ -181,7 +206,19 @@
       <div
         class="item"
         class:selected={selectedSource === source.id && selectedPlaylist === null}
+        class:drop={dropOver === `${source.id}:`}
         oncontextmenu={(e) => sourceMenu(e, source)}
+        ondragover={(e) => {
+          if (dragging?.sourceId !== source.id) return;
+          e.preventDefault();
+          dropOver = `${source.id}:`;
+        }}
+        ondragleave={() => dropOver === `${source.id}:` && (dropOver = "")}
+        ondrop={(e) => {
+          if (dragging?.sourceId !== source.id) return;
+          e.preventDefault();
+          dropPlaylist(source, "", false);
+        }}
       >
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source)}>
           {expanded.has(key) ? "▾" : "▸"}
@@ -226,14 +263,34 @@
       class:drop={dropOver === dropKey}
       style:padding-left="{depth * 14}px"
       oncontextmenu={(e) => nodeMenu(e, source, path, p)}
+      draggable={editable(source)}
+      ondragstart={(e) => {
+        dragging = { sourceId: source.id, path };
+        if (e.dataTransfer) {
+          e.dataTransfer.setData("text/plain", path);
+          e.dataTransfer.effectAllowed = "move";
+        }
+      }}
+      ondragend={() => ((dragging = null), (dropOver = ""))}
       ondragover={(e) => {
+        if (dragging) {
+          if (!canMoveTo(source, path)) return;
+          e.preventDefault();
+          dropOver = dropKey;
+          return;
+        }
         if (p.is_folder || !editable(source) || !e.dataTransfer?.types.includes(LOCATION_MIME)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         dropOver = dropKey;
       }}
       ondragleave={() => dropOver === dropKey && (dropOver = "")}
-      ondrop={(e) => !p.is_folder && dropTracks(e, source, path)}
+      ondrop={(e) => {
+        if (dragging) {
+          e.preventDefault();
+          dropPlaylist(source, path, p.is_folder);
+        } else if (!p.is_folder) dropTracks(e, source, path);
+      }}
     >
       {#if p.is_folder}
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key)}>

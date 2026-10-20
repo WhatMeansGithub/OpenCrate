@@ -1103,6 +1103,42 @@ fn playlist_path_edits_into_master_db_copy() {
         })
         .unwrap();
     assert_eq!(order, ["First", "Peak", "Below Peak"]);
+    // Drag to reorganise: move a playlist and reorder tracks.
+    let after = edit(vec![
+        P::Move {
+            path: "Krate / First".into(),
+            parent: "Krate".into(),
+            after: Some("Krate / Below Peak".into()),
+        },
+        P::AddTracks {
+            path: "Krate / Peak".into(),
+            locations: vec![locs[0].clone()],
+        },
+        P::MoveTracks {
+            path: "Krate / Peak".into(),
+            locations: vec![locs[0].clone()],
+            before: Some(locs[1].clone()),
+        },
+    ]);
+    assert_eq!(tracks_of(&after, "Krate", "Peak"), locs);
+    let names: Vec<String> = after
+        .playlists
+        .iter()
+        .find_map(|n| match n {
+            PlaylistNode::Folder { name, children } if name == "Krate" => Some(
+                children
+                    .iter()
+                    .map(|c| match c {
+                        PlaylistNode::Playlist { name, .. } | PlaylistNode::Folder { name, .. } => {
+                            name.clone()
+                        }
+                    })
+                    .collect::<Vec<String>>(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(names, ["Peak", "Below Peak", "First"]);
     edit(vec![P::Delete {
         path: "Krate".into(),
     }]);

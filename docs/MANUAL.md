@@ -143,7 +143,10 @@ that in Settings → General.
   it at the end). Right-click a playlist or folder to **Rename…** or
   **Delete…** it (its tracks stay in the collection). Drag tracks from the
   list onto a playlist to add them; inside a playlist, right-click a track
-  for **Remove from playlist**. Changes are saved into that library
+  for **Remove from playlist**. **Drag to reorganise:** drag a playlist
+  or folder onto a playlist to put it right below, onto a folder to put
+  it inside, or onto the library name to put it at the top; inside a
+  playlist sorted by **#**, drag a track up or down to move it. Changes are saved into that library
   (backed up first; the app must be closed), and into your other
   libraries too if it's the primary library (Settings → Sync).
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and

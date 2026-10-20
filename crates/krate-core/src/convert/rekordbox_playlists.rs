@@ -57,6 +57,13 @@ pub enum PlaylistEdit {
     Delete {
         playlist: PlaylistRef,
     },
+    /// Move a playlist or folder into `parent` (None = top level), right
+    /// below `after` (else first).
+    Move {
+        playlist: PlaylistRef,
+        parent: Option<PlaylistRef>,
+        after: Option<PlaylistRef>,
+    },
     /// A playlist's tracks, by file location, in order.
     SetTracks {
         playlist: PlaylistRef,
@@ -135,10 +142,18 @@ fn new_id(tx: &Transaction) -> Result<String> {
 
 /// Renumber `parent`'s children 1..n in their current order (with `skip`
 /// left out), giving rows whose Seq changes a new usn.
+/// Where an entry goes among its siblings.
+enum Place {
+    /// 1-based position.
+    At(usize),
+    /// Right below this sibling (counted without the entry itself).
+    After(String),
+}
+
 fn resequence(
     tx: &Transaction,
     parent: &str,
-    insert_at: Option<(usize, &str)>,
+    insert_at: Option<(Place, &str)>,
     counter: &mut Counter,
     now: &str,
 ) -> Result<()> {
@@ -149,9 +164,13 @@ fn resequence(
         stmt.query_map([parent], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<std::result::Result<_, _>>()?
     };
-    if let Some((pos, id)) = insert_at {
+    if let Some((place, id)) = insert_at {
         ids.retain(|(i, _)| i != id);
-        let at = pos.saturating_sub(1).min(ids.len());
+        let at = match place {
+            Place::At(pos) => pos.saturating_sub(1),
+            Place::After(a) => ids.iter().position(|(i, _)| *i == a).map_or(0, |i| i + 1),
+        }
+        .min(ids.len());
         ids.insert(at, (id.to_string(), -1));
     }
     for (n, (id, seq)) in ids.iter().enumerate() {
@@ -197,18 +216,25 @@ fn update_xml(db_path: &Path, changes: &XmlChanges, now_ms: i64) -> Result<()> {
     for (id, parent, folder, new) in &changes.touched {
         let h = hex(id);
         let marker = format!("<NODE Id=\"{h}\" ");
-        let parent_hex = parent.as_deref().map(hex).unwrap_or_else(|| "0".into());
+        // "root" (a move to the top level) is ParentId 0.
+        let parent_hex = match parent.as_deref() {
+            None | Some("root") => "0".to_string(),
+            Some(p) => hex(p),
+        };
         if let Some(line) = lines.iter_mut().find(|l| l.contains(&marker)) {
-            // Keep everything but the timestamp.
-            if let Some(start) = line.find("Timestamp=\"") {
-                let rest = &line[start + 11..];
-                if let Some(end) = rest.find('"') {
-                    *line = format!(
-                        "{}Timestamp=\"{now_ms}\"{}",
-                        &line[..start],
-                        &rest[end + 1..]
-                    );
+            // Keep everything but the timestamp (and, for a move, the parent).
+            let set = |line: &mut String, attr: &str, value: &str| {
+                let key = format!("{attr}=\"");
+                if let Some(start) = line.find(&key) {
+                    let rest = &line[start + key.len()..];
+                    if let Some(end) = rest.find('"') {
+                        *line = format!("{}{key}{value}\"{}", &line[..start], &rest[end + 1..]);
+                    }
                 }
+            };
+            set(line, "Timestamp", &now_ms.to_string());
+            if parent.is_some() {
+                set(line, "ParentId", &parent_hex);
             }
         } else if *new && let Some(close) = lines.iter().position(|l| l.trim() == "</PLAYLISTS>") {
             lines.insert(
@@ -282,6 +308,8 @@ pub fn apply_path_edits(
             .collect::<std::result::Result<_, _>>()?)
     };
     let mut created: Vec<String> = Vec::new();
+    // Each playlist's tracks as this batch changes them, by path.
+    let mut lists: HashMap<String, Vec<String>> = HashMap::new();
     let reference = |path: &str, created: &[String]| -> Result<PlaylistRef> {
         if created.iter().any(|c| c == path) {
             Ok(PlaylistRef::New(path.to_string()))
@@ -327,11 +355,54 @@ pub fn apply_path_edits(
             P::Delete { path } => out.push(PlaylistEdit::Delete {
                 playlist: reference(path, &created)?,
             }),
+            P::Move {
+                path,
+                parent,
+                after,
+            } => out.push(PlaylistEdit::Move {
+                playlist: reference(path, &created)?,
+                parent: if parent.is_empty() {
+                    None
+                } else {
+                    Some(reference(parent, &created)?)
+                },
+                after: match after {
+                    Some(a) => Some(reference(a, &created)?),
+                    None => None,
+                },
+            }),
+            P::MoveTracks {
+                path,
+                locations,
+                before,
+            } => {
+                let r = reference(path, &created)?;
+                // The playlist as earlier edits in this batch left it.
+                let mut tracks = match lists.remove(path) {
+                    Some(t) => t,
+                    None => match &r {
+                        PlaylistRef::Id(id) => current(id)?,
+                        PlaylistRef::New(_) => Vec::new(),
+                    },
+                };
+                crate::convert::move_before(&mut tracks, locations, before.as_ref(), |l| {
+                    path_key(l)
+                });
+                lists.insert(path.clone(), tracks.clone());
+                out.push(PlaylistEdit::SetTracks {
+                    playlist: r,
+                    locations: tracks,
+                });
+            }
             P::AddTracks { path, locations } | P::RemoveTracks { path, locations } => {
                 let r = reference(path, &created)?;
-                let mut tracks = match &r {
-                    PlaylistRef::Id(id) => current(id)?,
-                    PlaylistRef::New(_) => Vec::new(),
+                // The playlist as earlier edits in this batch left it.
+                let mut tracks = match lists.remove(path) {
+                    Some(t) => t,
+                    None => match &r {
+                        PlaylistRef::Id(id) => current(id)?,
+                        PlaylistRef::New(_) => Vec::new(),
+                    },
                 };
                 let keys: std::collections::HashSet<String> =
                     locations.iter().map(|l| path_key(l)).collect();
@@ -347,6 +418,7 @@ pub fn apply_path_edits(
                 } else {
                     tracks.retain(|l| !keys.contains(&path_key(l)));
                 }
+                lists.insert(path.clone(), tracks.clone());
                 out.push(PlaylistEdit::SetTracks {
                     playlist: r,
                     locations: tracks,
@@ -449,25 +521,12 @@ pub fn apply_playlist_edits(
                          VALUES (?1, 0, ?2, NULL, ?3, ?4, NULL, ?5, 0, 0, 0, 0, NULL, ?6, ?7, ?7)",
                         params![id, name, i64::from(*folder), parent_id, uuid, counter.next(), now],
                     )?;
-                    // Right below `after` (its place now), else at `position`.
-                    let position = match after {
-                        Some(a) => {
-                            let a = resolve(a, &result.created)?;
-                            tx.query_row("SELECT Seq FROM djmdPlaylist WHERE ID = ?1", [&a], |r| {
-                                r.get::<_, i64>(0)
-                            })
-                            .optional()?
-                            .map(|seq| seq as usize + 1)
-                        }
-                        None => *position,
+                    // Right below `after`, else at `position` (first by default).
+                    let place = match after {
+                        Some(a) => Place::After(resolve(a, &result.created)?),
+                        None => Place::At(position.unwrap_or(1)),
                     };
-                    resequence(
-                        &tx,
-                        &parent_id,
-                        Some((position.unwrap_or(1), &id)),
-                        &mut counter,
-                        &now,
-                    )?;
+                    resequence(&tx, &parent_id, Some((place, &id)), &mut counter, &now)?;
                     let parent_opt = (parent_id != "root").then(|| parent_id.clone());
                     xml.touched
                         .push((id.clone(), parent_opt.clone(), *folder, true));
@@ -514,6 +573,54 @@ pub fn apply_playlist_edits(
                     }
                     resequence(&tx, &parent, None, &mut counter, &now)?;
                     deleted.extend(gone);
+                }
+                PlaylistEdit::Move {
+                    playlist,
+                    parent,
+                    after,
+                } => {
+                    let id = resolve(playlist, &result.created)?;
+                    let old_parent = parent_of(&tx, &id)?;
+                    let new_parent = match parent {
+                        Some(p) => resolve(p, &result.created)?,
+                        None => "root".to_string(),
+                    };
+                    // Not into itself or one of its own folders.
+                    let mut up = new_parent.clone();
+                    while up != "root" {
+                        if up == id {
+                            return Err(Error::Unsupported(
+                                "a folder can't go inside itself".into(),
+                            ));
+                        }
+                        up = parent_of(&tx, &up)?;
+                    }
+                    if new_parent != "root" {
+                        let attr: i64 = tx.query_row(
+                            "SELECT Attribute FROM djmdPlaylist WHERE ID = ?1",
+                            [&new_parent],
+                            |r| r.get(0),
+                        )?;
+                        if attr != 1 {
+                            return Err(Error::Unsupported(
+                                "playlists can only go into folders".into(),
+                            ));
+                        }
+                    }
+                    tx.execute(
+                        "UPDATE djmdPlaylist SET ParentID = ?1, rb_local_usn = ?2, updated_at = ?3 WHERE ID = ?4",
+                        params![new_parent, counter.next(), now, id],
+                    )?;
+                    let place = match after {
+                        Some(a) => Place::After(resolve(a, &result.created)?),
+                        None => Place::At(1),
+                    };
+                    resequence(&tx, &new_parent, Some((place, &id)), &mut counter, &now)?;
+                    if old_parent != new_parent {
+                        resequence(&tx, &old_parent, None, &mut counter, &now)?;
+                    }
+                    xml.touched
+                        .push((id.clone(), Some(new_parent.clone()), false, false));
                 }
                 PlaylistEdit::SetTracks {
                     playlist,

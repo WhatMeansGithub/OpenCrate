@@ -420,26 +420,7 @@ pub fn apply_path_edits(
     let state = TargetState::read(&tx, library_dir)?;
     let now = now_unix();
     // Saved playlists by path.
-    let mut by_path: HashMap<String, i64> = HashMap::new();
-    let lists: HashMap<i64, &TargetList> = state
-        .lists
-        .iter()
-        .filter(|l| l.persisted)
-        .map(|l| (l.id, l))
-        .collect();
-    for l in lists.values() {
-        let mut names = vec![l.title.as_str()];
-        let mut parent = l.parent;
-        while let Some(p) = lists.get(&parent) {
-            names.push(p.title.as_str());
-            parent = p.parent;
-            if names.len() > 64 {
-                break;
-            }
-        }
-        names.reverse();
-        by_path.insert(names.join(" / "), l.id);
-    }
+    let mut by_path = engine_paths(&tx)?;
     let find = |by_path: &HashMap<String, i64>, path: &str| -> Result<i64> {
         by_path
             .get(path)
@@ -473,6 +454,63 @@ pub fn apply_path_edits(
                 let id = find(&by_path, path)?;
                 delete_list_tree(&tx, &state, id)?;
                 by_path.retain(|p, _| p != path && !p.starts_with(&format!("{path} / ")));
+            }
+            P::Move {
+                path,
+                parent,
+                after,
+            } => {
+                let id = find(&by_path, path)?;
+                let to = if parent.is_empty() {
+                    0
+                } else {
+                    find(&by_path, parent)?
+                };
+                // Not into itself or one of its own folders.
+                let mut up = to;
+                while up != 0 {
+                    if up == id {
+                        return Err(Error::Unsupported("a folder can't go inside itself".into()));
+                    }
+                    up = tx.query_row(
+                        "SELECT IFNULL(parentListId, 0) FROM Playlist WHERE id = ?1",
+                        [up],
+                        |r| r.get(0),
+                    )?;
+                }
+                let after_id = match after {
+                    Some(a) => Some(find(&by_path, a)?),
+                    None => None,
+                };
+                move_list(&tx, id, to, after_id, now).map_err(|e| match e {
+                    Error::Sqlite(rusqlite::Error::SqliteFailure(f, _))
+                        if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+                    {
+                        Error::Unsupported(
+                            "that folder already has a playlist with this name".into(),
+                        )
+                    }
+                    other => other,
+                })?;
+                by_path = engine_paths(&tx)?;
+            }
+            P::MoveTracks {
+                path,
+                locations,
+                before,
+            } => {
+                let id = find(&by_path, path)?;
+                let mut current: Vec<i64> = chain_order(&read_entities(&tx, &state.uuid, id)?)
+                    .iter()
+                    .filter(|e| e.local && e.membership == 0)
+                    .map(|e| e.track)
+                    .collect();
+                let track_id =
+                    |l: &String| state.by_path.get(&path_key(l)).map(|&i| state.tracks[i].id);
+                let moving: Vec<i64> = locations.iter().filter_map(track_id).collect();
+                let before_id = before.as_ref().and_then(track_id);
+                crate::convert::move_before(&mut current, &moving, before_id.as_ref(), |t| *t);
+                set_direct_entries(&tx, &state.uuid, id, &current, SyncMode::Rewrite, now)?;
             }
             P::AddTracks { path, locations } | P::RemoveTracks { path, locations } => {
                 let id = find(&by_path, path)?;
@@ -519,6 +557,78 @@ pub fn apply_path_edits(
         library_dir.display(),
         edits.len()
     );
+    Ok(())
+}
+
+/// Engine's saved playlists by path ("Folder / Name") → id.
+fn engine_paths(tx: &Transaction) -> Result<HashMap<String, i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT id, IFNULL(title, ''), IFNULL(parentListId, 0) FROM Playlist WHERE isPersisted = 1",
+    )?;
+    let rows: HashMap<i64, (String, i64)> = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = HashMap::new();
+    for (&id, (title, parent)) in &rows {
+        let mut names = vec![title.as_str()];
+        let mut p = *parent;
+        while let Some((t, pp)) = rows.get(&p) {
+            names.push(t.as_str());
+            p = *pp;
+            if names.len() > 64 {
+                break;
+            }
+        }
+        names.reverse();
+        out.insert(names.join(" / "), id);
+    }
+    Ok(out)
+}
+
+/// Move list `id` into `parent` (0 = top level), right below `after` (else
+/// first). Lists are a chain per parent (`nextListId`, 0 = last) with
+/// (parentListId, nextListId) unique, so the links change in an order that
+/// never repeats one: park the moving list's link on a value no list uses,
+/// close the gap it leaves, then link it in.
+fn move_list(tx: &Transaction, id: i64, parent: i64, after: Option<i64>, now: i64) -> Result<()> {
+    let (old_parent, next): (i64, i64) = tx.query_row(
+        "SELECT IFNULL(parentListId, 0), IFNULL(nextListId, 0) FROM Playlist WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if after == Some(id) {
+        return Ok(());
+    }
+    // 1. Out of its old place.
+    tx.execute(
+        "UPDATE Playlist SET nextListId = ?1 WHERE id = ?2",
+        params![-(1_000_000_000 + id), id],
+    )?;
+    tx.execute(
+        "UPDATE Playlist SET nextListId = ?1 WHERE IFNULL(parentListId, 0) = ?2 AND nextListId = ?3 AND id != ?4",
+        params![next, old_parent, id, id],
+    )?;
+    // 2. Into the new one.
+    let new_next: i64 = match after {
+        Some(a) => {
+            let a_next: i64 = tx.query_row("SELECT IFNULL(nextListId, 0) FROM Playlist WHERE id = ?1", [a], |r| r.get(0))?;
+            tx.execute("UPDATE Playlist SET nextListId = ?1 WHERE id = ?2", params![id, a])?;
+            a_next
+        }
+        None => tx
+            .query_row(
+                "SELECT id FROM Playlist WHERE IFNULL(parentListId, 0) = ?1 AND id != ?2
+                 AND id NOT IN (SELECT nextListId FROM Playlist WHERE IFNULL(parentListId, 0) = ?1 AND id != ?2)",
+                params![parent, id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0),
+    };
+    tx.execute(
+        "UPDATE Playlist SET parentListId = ?1, nextListId = ?2, lastEditTime = ?3 WHERE id = ?4",
+        params![parent, new_next, now, id],
+    )?;
     Ok(())
 }
 

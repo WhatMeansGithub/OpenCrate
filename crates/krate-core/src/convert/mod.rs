@@ -91,10 +91,44 @@ pub enum PathEdit {
         path: String,
         locations: Vec<String>,
     },
+    /// Move a playlist or folder into the folder `parent` ("" = top
+    /// level), right below the sibling `after` (else first).
+    Move {
+        path: String,
+        parent: String,
+        #[serde(default)]
+        after: Option<String>,
+    },
+    /// Move tracks inside a playlist to right before the track `before`
+    /// (None = to the end), keeping their order.
+    MoveTracks {
+        path: String,
+        locations: Vec<String>,
+        #[serde(default)]
+        before: Option<String>,
+    },
     RemoveTracks {
         path: String,
         locations: Vec<String>,
     },
+}
+
+/// Move the items of `list` that are in `moving` (compared by `key`) to
+/// right before `before` (or the end), in their current order.
+pub fn move_before<T: Clone + PartialEq, K: PartialEq>(
+    list: &mut Vec<T>,
+    moving: &[T],
+    before: Option<&T>,
+    key: impl Fn(&T) -> K,
+) {
+    let moving_keys: Vec<K> = moving.iter().map(&key).collect();
+    let (moved, mut rest): (Vec<T>, Vec<T>) =
+        list.drain(..).partition(|x| moving_keys.contains(&key(x)));
+    let at = before
+        .and_then(|b| rest.iter().position(|x| key(x) == key(b)))
+        .unwrap_or(rest.len());
+    rest.splice(at..at, moved);
+    *list = rest;
 }
 
 /// The parent folder of a playlist path ("" at the top) and its name.

@@ -137,7 +137,9 @@ export type PathEdit =
   | { kind: "rename"; path: string; name: string }
   | { kind: "delete"; path: string }
   | { kind: "add_tracks"; path: string; locations: string[] }
-  | { kind: "remove_tracks"; path: string; locations: string[] };
+  | { kind: "remove_tracks"; path: string; locations: string[] }
+  | { kind: "move"; path: string; parent: string; after?: string }
+  | { kind: "move_tracks"; path: string; locations: string[]; before?: string };
 
 export interface PlaylistsSaved {
   saved_in: string[];

@@ -1478,6 +1478,75 @@ fn playlist_edits_into_engine_copy() {
         find(&after, "Krate", "Peak").unwrap(),
         std::slice::from_ref(&b)
     );
+    // Drag to reorganise: playlists and tracks.
+    let names_in = |l: &krate_core::model::ParsedLibrary, folder: &str| -> Vec<String> {
+        l.playlists
+            .iter()
+            .find_map(|n| match n {
+                PlaylistNode::Folder { name, children } if name == folder => Some(
+                    children
+                        .iter()
+                        .map(|c| match c {
+                            PlaylistNode::Playlist { name, .. }
+                            | PlaylistNode::Folder { name, .. } => name.clone(),
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let after = edit(vec![
+        P::Create {
+            path: "Krate / Two".into(),
+            folder: false,
+            after: None,
+        },
+        P::Create {
+            path: "Krate / Three".into(),
+            folder: false,
+            after: None,
+        },
+        P::AddTracks {
+            path: "Krate / Peak".into(),
+            locations: vec![a.clone()],
+        },
+    ]);
+    assert_eq!(names_in(&after, "Krate"), ["Peak", "Two", "Three"]);
+    let after = edit(vec![
+        P::Move {
+            path: "Krate / Three".into(),
+            parent: "Krate".into(),
+            after: Some("Krate / Peak".into()),
+        },
+        P::MoveTracks {
+            path: "Krate / Peak".into(),
+            locations: vec![a.clone()],
+            before: Some(b.clone()),
+        },
+    ]);
+    assert_eq!(names_in(&after, "Krate"), ["Peak", "Three", "Two"]);
+    assert_eq!(
+        find(&after, "Krate", "Peak").unwrap(),
+        [a.clone(), b.clone()]
+    );
+    let after = edit(vec![P::Move {
+        path: "Krate / Two".into(),
+        parent: "".into(),
+        after: None,
+    }]);
+    assert_eq!(names_in(&after, "Krate"), ["Peak", "Three"]);
+    assert!(
+        matches!(&after.playlists[0], PlaylistNode::Playlist { name, .. } if name == "Two"),
+        "moved to the top"
+    );
+    let after = edit(vec![P::Delete { path: "Two".into() }]);
+    assert!(
+        !after
+            .playlists
+            .iter()
+            .any(|n| matches!(n, PlaylistNode::Playlist { name, .. } if name == "Two"))
+    );
     let after = edit(vec![P::Delete {
         path: "Krate".into(),
     }]);
