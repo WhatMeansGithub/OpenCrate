@@ -42,7 +42,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         "{:?}",
         first.summary.skipped
     );
-    let done = stick::export(first, &backups, |_, _| {}).unwrap();
+    let done = stick::export(&first, &backups, |_, _| {}).unwrap();
     assert_eq!(done.summary.tracks, 3);
     assert!(done.onelibrary, "{:?}", done.onelibrary_error);
     assert!(
@@ -54,7 +54,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     let second = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house)).unwrap();
     assert_eq!(second.summary.kept_from_stick, std::slice::from_ref(&dnb));
     assert!(second.summary.dropped_from_stick.is_empty());
-    let done = stick::export(second, &backups, |_, _| {}).unwrap();
+    let done = stick::export(&second, &backups, |_, _| {}).unwrap();
     assert!(done.backup_dir.is_some());
 
     // Both formats read back with both playlists.
@@ -70,4 +70,54 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         assert_eq!(lists, [dnb.clone(), house.clone()], "{name}");
         assert!(back.tracks.len() >= 13, "{name}: {}", back.tracks.len());
     }
+
+    // Engine DJ on the same stick: an (empty) Engine Library gets the
+    // playlists, its tracks pointing at the music the Rekordbox export
+    // copied (one copy of each file on the stick).
+    let engine_fixture =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-libraries/engine/Database2");
+    if !engine_fixture.join("m.db").is_file() {
+        return;
+    }
+    let db2 = stick::engine_dir(&usb).join("Database2");
+    std::fs::create_dir_all(&db2).unwrap();
+    for f in ["m.db"] {
+        std::fs::copy(engine_fixture.join(f), db2.join(f)).unwrap();
+    }
+    rusqlite::Connection::open(db2.join("m.db"))
+        .unwrap()
+        .execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             DELETE FROM PlaylistEntity; DELETE FROM PreparelistEntity; DELETE FROM PerformanceData;
+             DELETE FROM Track; DELETE FROM Playlist; DELETE FROM Smartlist; DELETE FROM Pack;
+             DELETE FROM AlbumArt; DELETE FROM sqlite_sequence;",
+        )
+        .unwrap();
+    assert!(stick::has_engine(&usb));
+    let both = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house)).unwrap();
+    let done = stick::export_engine(
+        &lib,
+        &both,
+        std::slice::from_ref(&house),
+        &backups,
+        false,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(done.tracks_added.len(), 10);
+    assert_eq!(
+        done.playlists_created.len(),
+        2,
+        "folder + playlist: {:?}",
+        done.playlists_created
+    );
+    let engine = krate_core::parsers::engine_dj::parse(&stick::engine_dir(&usb)).unwrap();
+    let contents = usb.join("Contents");
+    assert!(
+        engine
+            .tracks
+            .iter()
+            .all(|(_, t)| t.location.starts_with(contents.to_str().unwrap())),
+        "Engine's tracks are the stick's copies"
+    );
 }

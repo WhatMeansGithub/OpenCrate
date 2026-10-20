@@ -160,6 +160,222 @@ pub fn plan(
     })
 }
 
+impl StickPlan {
+    /// Each exported track's file on the computer and its place on the
+    /// stick (`/Contents/...`).
+    pub fn music(&self) -> Vec<(PathBuf, String)> {
+        self.plan
+            .tracks
+            .iter()
+            .map(|t| (t.source.clone(), t.device.usb_path.clone()))
+            .collect()
+    }
+}
+
+// ---- Engine DJ on the stick ----
+//
+// The stick's `Engine Library` gets the same playlists through Krate's
+// Engine sync (Merge: nothing on the stick is removed; MP3 cue offset;
+// grids locked), its tracks pointing at the music under `/Contents` on the
+// stick: the files the Rekordbox export copied, or copied here when only
+// Engine DJ is written. The stick needs an Engine Library already (Engine
+// DJ creates one); creating it from scratch isn't done yet.
+
+/// The stick's Engine DJ library folder.
+pub fn engine_dir(stick: &Path) -> PathBuf {
+    stick.join("Engine Library")
+}
+
+/// Whether the stick has an Engine DJ library to write into.
+pub fn has_engine(stick: &Path) -> bool {
+    crate::parsers::engine_dj::database_path(&engine_dir(stick)).is_file()
+}
+
+/// `lib` cut down to the playlists `paths` and their tracks, with each
+/// track's location moved by `relocate` (path key → new location); tracks
+/// not in it are left out.
+fn subset(
+    lib: &ParsedLibrary,
+    paths: &[String],
+    relocate: &std::collections::HashMap<String, String>,
+) -> ParsedLibrary {
+    use crate::model::PlaylistNode;
+    use crate::sync::identity::path_key;
+    let wanted: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
+    let mut index: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut tracks = Vec::new();
+    fn walk(
+        nodes: &[PlaylistNode],
+        prefix: &str,
+        wanted: &BTreeSet<&str>,
+        lib: &ParsedLibrary,
+        relocate: &std::collections::HashMap<String, String>,
+        index: &mut std::collections::HashMap<usize, usize>,
+        tracks: &mut Vec<(String, crate::model::Track)>,
+    ) -> Vec<PlaylistNode> {
+        let mut out = Vec::new();
+        for n in nodes {
+            match n {
+                PlaylistNode::Folder { name, children } => {
+                    let kids = walk(
+                        children,
+                        &format!("{prefix}{name}{SEP}"),
+                        wanted,
+                        lib,
+                        relocate,
+                        index,
+                        tracks,
+                    );
+                    if !kids.is_empty() {
+                        out.push(PlaylistNode::Folder {
+                            name: name.clone(),
+                            children: kids,
+                        });
+                    }
+                }
+                PlaylistNode::Playlist { name, tracks: list }
+                    if wanted.contains(format!("{prefix}{name}").as_str()) =>
+                {
+                    let mut mine = Vec::new();
+                    for &i in list {
+                        let (id, t) = &lib.tracks[i];
+                        let Some(new) = relocate.get(&path_key(&t.location)) else {
+                            continue;
+                        };
+                        let at = *index.entry(i).or_insert_with(|| {
+                            let mut t = t.clone();
+                            t.location = new.clone();
+                            tracks.push((id.clone(), t));
+                            tracks.len() - 1
+                        });
+                        mine.push(at);
+                    }
+                    out.push(PlaylistNode::Playlist {
+                        name: name.clone(),
+                        tracks: mine,
+                    });
+                }
+                PlaylistNode::Playlist { .. } => {}
+            }
+        }
+        out
+    }
+    let playlists = walk(
+        &lib.playlists,
+        "",
+        &wanted,
+        lib,
+        relocate,
+        &mut index,
+        &mut tracks,
+    );
+    ParsedLibrary { tracks, playlists }
+}
+
+/// Copy `from` to `to` (a temporary file renamed into place), unless a file
+/// of the same size is there already. Returns whether it copied.
+fn copy_music(from: &Path, to: &Path) -> Result<bool> {
+    let size = std::fs::metadata(from)?.len();
+    if std::fs::metadata(to).is_ok_and(|m| m.len() == size) {
+        return Ok(false);
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = to.with_extension("krate-copy");
+    std::fs::copy(from, &tmp)?;
+    std::fs::File::open(&tmp)?.sync_all()?;
+    std::fs::rename(&tmp, to)?;
+    Ok(true)
+}
+
+/// What writing the stick's Engine DJ library would cover, for the
+/// preview.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EnginePreview {
+    /// The stick has an Engine Library to write into.
+    pub has_library: bool,
+    pub playlists: Vec<String>,
+    pub tracks: usize,
+}
+
+/// The Engine DJ part of an export of `chosen`, for the preview.
+pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) -> EnginePreview {
+    let relocate = plan
+        .music()
+        .into_iter()
+        .map(|(source, usb)| {
+            (
+                crate::sync::identity::path_key(&source.to_string_lossy()),
+                usb,
+            )
+        })
+        .collect();
+    let sub = subset(lib, chosen, &relocate);
+    EnginePreview {
+        has_library: has_engine(&plan.plan.device),
+        playlists: chosen.to_vec(),
+        tracks: sub.tracks.len(),
+    }
+}
+
+/// Write the playlists `chosen` (of the planned export) into the stick's
+/// Engine DJ library. With `copy`, the music is copied to the stick first
+/// (when the Rekordbox export didn't just do it). The Engine database is
+/// backed up first; Engine DJ must be closed.
+pub fn export_engine(
+    lib: &ParsedLibrary,
+    plan: &StickPlan,
+    chosen: &[String],
+    backups_root: &Path,
+    copy: bool,
+    progress: impl Fn(usize, usize),
+) -> Result<crate::convert::SyncSummary> {
+    use crate::backup::{self, Target};
+    use crate::convert::engine_dj;
+    let stick = plan.plan.device.clone();
+    let dir = engine_dir(&stick);
+    if !has_engine(&stick) {
+        return Err(Error::Unsupported(
+            "this stick has no Engine DJ library yet: plug it in with Engine DJ open once, so Engine DJ sets one up".into(),
+        ));
+    }
+    let music = plan.music();
+    let mut relocate = std::collections::HashMap::new();
+    for (n, (source, usb)) in music.iter().enumerate() {
+        let on_stick = stick.join(usb.trim_start_matches('/'));
+        if copy {
+            copy_music(source, &on_stick)?;
+            progress(n + 1, music.len());
+        }
+        relocate.insert(
+            crate::sync::identity::path_key(&source.to_string_lossy()),
+            on_stick.to_string_lossy().into_owned(),
+        );
+    }
+    let sub = subset(lib, chosen, &relocate);
+    let options = crate::convert::SyncOptions {
+        lock_beatgrids: true,
+        ..Default::default()
+    };
+    let summary = engine_dj::plan(&sub, &dir, &options)?;
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: dir.clone(),
+        },
+        backups_root,
+        "before stick export",
+    )?;
+    let done = engine_dj::apply(&sub, &dir, &options, &summary, &proof, backups_root)?;
+    log::info!(
+        "stick export to {} (Engine DJ): {} tracks added, {} playlists created",
+        dir.display(),
+        done.tracks_added.len(),
+        done.playlists_created.len()
+    );
+    Ok(done)
+}
+
 /// Copy the stick's current database files into `backups_root/sticks/
 /// <name>/<time>`, so a bad export can be put back.
 fn backup_stick(stick: &Path, backups_root: &Path) -> Result<Option<PathBuf>> {
@@ -208,7 +424,7 @@ impl<F: Fn(usize, usize) + Sync> baken_core::Progress for Progress<F> {
 /// Back up the stick's database, then export. `progress(done, total)` is
 /// called from worker threads as files finish.
 pub fn export(
-    plan: StickPlan,
+    plan: &StickPlan,
     backups_root: &Path,
     progress: impl Fn(usize, usize) + Sync,
 ) -> Result<StickResult> {
@@ -229,7 +445,7 @@ pub fn export(
         report.onelibrary_written
     );
     Ok(StickResult {
-        summary: plan.summary,
+        summary: plan.summary.clone(),
         copied: report.copied,
         kept: report.kept,
         analysis_files: report.anlz_files,

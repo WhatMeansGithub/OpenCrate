@@ -1,5 +1,12 @@
 # What's new in Krate
 
+## 0.1.11
+
+### New
+- **USB stick export for Engine DJ too:** choose Rekordbox, Engine DJ or
+  both. Engine DJ gets the same playlists in the stick's Engine library,
+  using the same music files on the stick.
+
 ## 0.1.10
 
 ### New

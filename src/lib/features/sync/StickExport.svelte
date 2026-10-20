@@ -14,8 +14,8 @@
     syncSourcePlaylists,
     type Drive,
     type PlaylistOutline,
-    type StickResult,
-    type StickSummary,
+    type StickOutcome,
+    type StickPreview,
   } from "./api";
 
   let source: SourceSpec | null = $state(null);
@@ -23,8 +23,10 @@
   let stick = $state("");
   let outline: PlaylistOutline[] = $state([]);
   let selected: string[][] = $state([]);
-  let preview: StickSummary | null = $state(null);
-  let result: StickResult | null = $state(null);
+  let preview: StickPreview | null = $state(null);
+  let result: StickOutcome | null = $state(null);
+  let toRekordbox = $state(true);
+  let toEngine = $state(false);
   let busy = $state("");
   let error = $state("");
   let progress: { done: number; total: number } | null = $state(null);
@@ -65,8 +67,13 @@
 
   // Changing what to export invalidates the preview.
   $effect(() => {
-    void [stick, chosen];
+    void [stick, chosen, toRekordbox, toEngine];
     preview = null;
+  });
+  const drive = $derived(drives.find((d) => d.root === stick));
+  // Engine DJ needs a library on the stick already.
+  $effect(() => {
+    if (drive && !drive.engine) toEngine = false;
   });
 
   async function runPreview() {
@@ -75,7 +82,10 @@
     error = "";
     result = null;
     try {
-      preview = await track("Preparing the stick export…", stickExportPreview(source, stick, chosen));
+      preview = await track(
+        "Preparing the stick export…",
+        stickExportPreview(source, stick, chosen, toRekordbox, toEngine),
+      );
     } catch (e) {
       error = String(e);
     } finally {
@@ -107,9 +117,8 @@
   <form class="options" onsubmit={(e) => (e.preventDefault(), runPreview())}>
     <h2>Export to a USB stick</h2>
     <p class="hint">
-      Copies playlists from Rekordbox's library on this computer to a stick, with the music, cues, loops and grids,
-      in both Rekordbox formats: for older players (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before firmware 3.30) and newer
-      ones (CDJ-3000X, XDJ-AZ, OPUS-QUAD).
+      Copies playlists from Rekordbox's library on this computer to a stick, with the music, cues, loops and grids:
+      for Pioneer players (both Rekordbox formats, older and newer players) and/or Denon players (Engine DJ).
     </p>
     <label class="row">
       <span>Stick</span>
@@ -122,6 +131,21 @@
       </select>
       <button type="button" class="secondary" onclick={loadDrives}>Refresh</button>
     </label>
+    <h3>Write for</h3>
+    <label class="check">
+      <input type="checkbox" bind:checked={toRekordbox} />
+      Rekordbox (Pioneer players)
+    </label>
+    <label class="check">
+      <input type="checkbox" bind:checked={toEngine} disabled={!drive?.engine} />
+      Engine DJ (Denon players)
+    </label>
+    {#if drive && !drive.engine}
+      <p class="hint">
+        This stick has no Engine DJ library yet. Plug it in with Engine DJ open once, so Engine DJ sets one up, then
+        refresh.
+      </p>
+    {/if}
     <h3>Playlists</h3>
     <div class="picker">
       {#if outline.length}
@@ -130,7 +154,7 @@
         <p class="muted">Loading playlists…</p>
       {/if}
     </div>
-    <button class="primary" type="submit" disabled={!stick || !chosen.length || busy !== ""}>
+    <button class="primary" type="submit" disabled={!stick || !chosen.length || (!toRekordbox && !toEngine) || busy !== ""}>
       {busy || `Preview export (${chosen.length})`}
     </button>
   </form>
@@ -139,41 +163,69 @@
     {#if error}<p class="banner error">{error}</p>{/if}
     {#if result}
       <h2>Exported to {stickName}</h2>
-      <ul class="stats">
-        <li><b>{result.summary.playlists.length}</b> playlists</li>
-        <li><b>{result.summary.tracks}</b> tracks ({result.copied} copied, {result.kept} already there)</li>
-      </ul>
-      {#if !result.onelibrary}
-        <p class="banner warn">
-          The database for newer players couldn't be written{result.onelibrary_error ? `: ${result.onelibrary_error}` : ""}.
-          Older players can use the stick.
-        </p>
+      {#if result.rekordbox}
+        {@const r = result.rekordbox}
+        <h3>Rekordbox</h3>
+        <ul class="stats">
+          <li><b>{r.summary.playlists.length}</b> playlists</li>
+          <li><b>{r.summary.tracks}</b> tracks ({r.copied} copied, {r.kept} already there)</li>
+        </ul>
+        {#if !r.onelibrary}
+          <p class="banner warn">
+            The database for newer players couldn't be written{r.onelibrary_error ? `: ${r.onelibrary_error}` : ""}. Older
+            players can use the stick.
+          </p>
+        {/if}
+        {#if r.backup_dir}<p class="hint">The stick's previous Rekordbox database was backed up: <code>{r.backup_dir}</code></p>{/if}
       {/if}
-      {#if result.backup_dir}<p class="hint">The stick's previous database was backed up: <code>{result.backup_dir}</code></p>{/if}
+      {#if result.engine}
+        {@const e = result.engine}
+        <h3>Engine DJ</h3>
+        <ul class="stats">
+          <li><b>{e.tracks_added.length}</b> tracks added</li>
+          <li><b>{e.tracks_updated.length}</b> updated</li>
+          <li><b>{e.playlists_created.length}</b> playlists created</li>
+          <li><b>{e.playlists_changed.length}</b> changed</li>
+        </ul>
+        {#if e.skipped.length}<p class="hint">{e.skipped.length} tracks left out.</p>{/if}
+      {/if}
       <p class="hint">Eject the stick before unplugging it.</p>
     {:else if preview}
       <h2>Preview</h2>
-      <ul class="stats">
-        <li><b>{preview.playlists.length}</b> playlists</li>
-        <li><b>{preview.tracks}</b> tracks</li>
-        {#if preview.skipped.length}<li><b>{preview.skipped.length}</b> left out</li>{/if}
-      </ul>
-      {#if preview.kept_from_stick.length}
+      {#if preview.rekordbox}
+        {@const r = preview.rekordbox}
+        <h3>Rekordbox</h3>
+        <ul class="stats">
+          <li><b>{r.playlists.length}</b> playlists</li>
+          <li><b>{r.tracks}</b> tracks</li>
+          {#if r.skipped.length}<li><b>{r.skipped.length}</b> left out</li>{/if}
+        </ul>
+        {#if r.kept_from_stick.length}
+          <p class="hint">Already on the stick and exported again from your library: {r.kept_from_stick.join(", ")}.</p>
+        {/if}
+        {#if r.dropped_from_stick.length}
+          <p class="banner warn">
+            These playlists on the stick aren't in your library, so they'll leave the stick's Rekordbox list (their music
+            stays on the stick): {r.dropped_from_stick.join(", ")}.
+          </p>
+        {/if}
+        {#if r.skipped.length}
+          <details>
+            <summary>Left out ({r.skipped.length})</summary>
+            <ul>{#each r.skipped as [name, why]}<li>{name} <span class="muted">— {why}</span></li>{/each}</ul>
+          </details>
+        {/if}
+      {/if}
+      {#if preview.engine}
+        <h3>Engine DJ</h3>
+        <ul class="stats">
+          <li><b>{preview.engine.playlists.length}</b> playlists</li>
+          <li><b>{preview.engine.tracks}</b> tracks</li>
+        </ul>
         <p class="hint">
-          Already on the stick and exported again from your library: {preview.kept_from_stick.join(", ")}.
+          Added to the stick's Engine DJ library (nothing on it is removed), using the same music files on the stick.
+          Engine DJ must be closed.
         </p>
-      {/if}
-      {#if preview.dropped_from_stick.length}
-        <p class="banner warn">
-          These playlists on the stick aren't in your library, so they'll leave the stick's list (their music stays on
-          the stick): {preview.dropped_from_stick.join(", ")}.
-        </p>
-      {/if}
-      {#if preview.skipped.length}
-        <details>
-          <summary>Left out ({preview.skipped.length})</summary>
-          <ul>{#each preview.skipped as [name, why]}<li>{name} <span class="muted">— {why}</span></li>{/each}</ul>
-        </details>
       {/if}
       {#if busy && progress}
         <progress max={progress.total} value={progress.done}></progress>
@@ -214,6 +266,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .row select {
     flex: 1;
