@@ -1108,3 +1108,69 @@ fn sync_memory_writes_keeps_and_asks() {
     assert_eq!(summary.two_way.target_changes_kept, 0);
     assert_eq!(summary.two_way.source_changes, 0);
 }
+
+/// Undo a whole sync: the Engine library is back byte for byte, and the
+/// sync memory is as it was before the run.
+#[test]
+fn undo_a_whole_sync() {
+    use krate_core::sync::{LibraryRef, Side, record_run, runs};
+    let Some((rb, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let source = rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&rb)).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let db = engine_dj::database_path(&lib);
+    let backups = tmp.path().join("backups");
+    let mut krate = krate_core::library::Library::open_in_memory().unwrap();
+    let from = LibraryRef::new("rekordbox_db", &rb);
+    let to = LibraryRef::new("engine_dj", &lib);
+    // Memory from an earlier sync (before this one adds 27 tracks).
+    let engine_before = engine_dj::parse(&lib).unwrap();
+    record_run(
+        &mut krate,
+        Side::new(&from, &source),
+        Side::new(&to, &engine_before),
+        None,
+        None,
+    )
+    .unwrap();
+    let baselines =
+        |k: &mut krate_core::library::Library| krate_core::sync::state::all_baselines(k).unwrap();
+    let memory_before = baselines(&mut krate);
+    let file_before = std::fs::read(&db).unwrap();
+
+    let run = runs::start(&mut krate, "test").unwrap();
+    let options = SyncOptions::default();
+    let summary = writer::plan(&source, &lib, &options).unwrap();
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "before sync",
+    )
+    .unwrap();
+    runs::add_backup(&mut krate, run, "Engine DJ", proof.dir()).unwrap();
+    writer::apply(&source, &lib, &options, &summary, &proof, &backups).unwrap();
+    let after = engine_dj::parse(&lib).unwrap();
+    record_run(
+        &mut krate,
+        Side::new(&from, &source),
+        Side::new(&to, &after),
+        None,
+        Some(run),
+    )
+    .unwrap();
+    runs::finish(&mut krate, run, true, Some(&summary)).unwrap();
+    assert_ne!(std::fs::read(&db).unwrap(), file_before);
+    assert_ne!(baselines(&mut krate), memory_before);
+
+    runs::undo(&mut krate, run, &backups).unwrap();
+    assert_eq!(std::fs::read(&db).unwrap(), file_before, "Engine restored");
+    assert_eq!(baselines(&mut krate), memory_before, "memory restored");
+    let listed = runs::list(&mut krate, 5).unwrap();
+    assert_eq!(listed[0].status, "undone");
+    assert!(!listed[0].undoable);
+}

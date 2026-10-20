@@ -9,6 +9,7 @@
 pub mod identity;
 pub mod merge;
 pub mod reverse;
+pub mod runs;
 pub mod state;
 
 use std::collections::HashSet;
@@ -107,6 +108,18 @@ pub fn record_after_sync(
     target: Side,
     scope: Option<&HashSet<String>>,
 ) -> Result<Vec<LinkReport>> {
+    record_run(library, source, target, scope, None)
+}
+
+/// [`record_after_sync`] as part of sync run `run` (see `runs`): the
+/// baselines it replaces are kept, so undoing the run can put them back.
+pub fn record_run(
+    library: &mut Library,
+    source: Side,
+    target: Side,
+    scope: Option<&HashSet<String>>,
+    run: Option<i64>,
+) -> Result<Vec<LinkReport>> {
     let tx = library.conn_mut().transaction()?;
     let mut reports = Vec::new();
     let mut only: Option<HashSet<i64>> = None;
@@ -130,6 +143,7 @@ pub fn record_after_sync(
             side.parsed,
             only.as_ref(),
             &side.skip,
+            run,
         )?;
         log::info!(
             "sync memory for {} {}: {} linked, {} new, {} probably moved",

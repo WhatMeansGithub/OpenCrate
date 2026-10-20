@@ -1,5 +1,12 @@
 # What's new in Krate
 
+## 0.1.9
+
+### New
+- **Undo a whole sync.** Sync → Recent syncs lists your last syncs;
+  **Undo this sync** puts every library the most recent one wrote (Engine
+  DJ, and Rekordbox with two-way) back as it was, in one step.
+
 ## 0.1.8
 
 ### New
