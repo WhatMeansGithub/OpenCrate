@@ -885,7 +885,7 @@ fn save_krate_edits_into_engine_copy() {
 fn sync_memory_writes_keeps_and_asks() {
     use krate_core::cleanup::Field;
     use krate_core::convert::engine_dj::MetadataUpdate;
-    use krate_core::sync::merge::{self, Resolution, Rules, Side as Pick};
+    use krate_core::sync::merge::{self, Resolution, Rule, Rules, Side as Pick};
     use krate_core::sync::state::Group;
     use krate_core::sync::{LibraryRef, Side, record_after_sync};
 
@@ -906,43 +906,70 @@ fn sync_memory_writes_keeps_and_asks() {
     let mut krate = krate_core::library::Library::open_in_memory().unwrap();
 
     // One sync + its memory, as the app does it.
-    let sync = |krate: &mut krate_core::library::Library, resolutions: Vec<Resolution>| {
-        let source = read_rb();
-        let target = engine_dj::parse(&lib).unwrap();
-        let mut options = SyncOptions {
-            resolutions,
-            ..SyncOptions::default()
-        };
-        options.memory = merge::compare(
-            krate,
-            &from,
-            &source,
-            &to,
-            &target,
-            &Rules::default(),
-            &options.resolutions,
-            false,
-        )
-        .unwrap();
-        let summary = writer::plan(&source, &lib, &options).unwrap();
-        let proof = backup::create(
-            &Target::EngineDj {
-                library_dir: lib.clone(),
-            },
-            &backups,
-            "test",
-        )
-        .unwrap();
-        writer::apply(&source, &lib, &options, &summary, &proof, &backups).unwrap();
-        let after = engine_dj::parse(&lib).unwrap();
-        let mut s = Side::new(&from, &source);
-        s.skip = options.memory.skip_source.clone();
-        let mut t = Side::new(&to, &after);
-        t.skip = options.memory.skip_target.clone();
-        record_after_sync(krate, s, t, None).unwrap();
-        summary
+    // "Ask me" for everything, to see the conflicts.
+    let ask = Rules {
+        tags: Rule::Ask,
+        rating: Rule::Ask,
+        cues: Rule::Ask,
+        loops: Rule::Ask,
+        grid: Rule::Ask,
     };
-    sync(&mut krate, Vec::new());
+    let sync =
+        |krate: &mut krate_core::library::Library, resolutions: Vec<Resolution>, two_way: bool| {
+            let mut source = read_rb();
+            let target = engine_dj::parse(&lib).unwrap();
+            let mut options = SyncOptions {
+                resolutions,
+                two_way,
+                ..SyncOptions::default()
+            };
+            let mode = merge::Mode {
+                allow_removals: false,
+                two_way,
+            };
+            options.memory = merge::compare(
+                krate,
+                &from,
+                &source,
+                &to,
+                &target,
+                &ask,
+                &options.resolutions,
+                mode,
+            )
+            .unwrap();
+            let reverse = krate_core::sync::reverse::plan(&options.memory, &source, &target);
+            let summary = writer::plan(&source, &lib, &options).unwrap();
+            let proof = backup::create(
+                &Target::EngineDj {
+                    library_dir: lib.clone(),
+                },
+                &backups,
+                "test",
+            )
+            .unwrap();
+            writer::apply(&source, &lib, &options, &summary, &proof, &backups).unwrap();
+            if !reverse.is_empty() {
+                let proof = backup::create(
+                    &Target::RekordboxDb {
+                        db_path: rb.clone(),
+                    },
+                    &backups,
+                    "test",
+                )
+                .unwrap();
+                krate_core::sync::reverse::apply(&rb, &reverse, &proof, &backups).unwrap();
+                source = read_rb();
+            }
+            let after = engine_dj::parse(&lib).unwrap();
+            let mut s = Side::new(&from, &source);
+            s.skip = options.memory.skip_source.clone();
+            let mut t = Side::new(&to, &after);
+            t.skip = options.memory.skip_target.clone();
+            record_after_sync(krate, s, t, None).unwrap();
+            summary
+        };
+    sync(&mut krate, Vec::new(), false);
 
     // Three tracks both libraries have.
     let engine_titles = |lib: &Path| -> HashMap<String, String> {
@@ -1012,7 +1039,7 @@ fn sync_memory_writes_keeps_and_asks() {
     .unwrap();
 
     // The preview: one change written, one kept, one conflict.
-    let summary = sync(&mut krate, Vec::new());
+    let summary = sync(&mut krate, Vec::new(), false);
     let tw = &summary.two_way;
     eprintln!("{tw:#?}");
     assert_eq!(tw.source_changes, 1, "A's new title goes to Engine");
@@ -1035,15 +1062,15 @@ fn sync_memory_writes_keeps_and_asks() {
         group: Group::Tags,
         keep: Pick::Source,
     };
-    let summary = sync(&mut krate, vec![pick]);
+    let summary = sync(&mut krate, vec![pick], false);
     assert_eq!(summary.two_way.conflicts.len(), 1);
     assert_eq!(
         engine_titles(&lib)[&c.0.to_lowercase()],
         format!("{} (RB)", c.1)
     );
     // Settled: only B's Engine change is still waiting (for Engine →
-    // Rekordbox, step 4).
-    let summary = sync(&mut krate, Vec::new());
+    // Rekordbox).
+    let summary = sync(&mut krate, Vec::new(), false);
     assert!(
         summary.two_way.conflicts.is_empty(),
         "{:#?}",
@@ -1051,4 +1078,33 @@ fn sync_memory_writes_keeps_and_asks() {
     );
     assert_eq!(summary.two_way.source_changes, 0);
     assert_eq!(summary.two_way.target_changes_kept, 1);
+
+    // Two-way: B's Engine title goes into Rekordbox, only that field, and
+    // afterwards both libraries agree.
+    let genre_before = read_rb()
+        .tracks
+        .into_iter()
+        .find(|(_, t)| t.location == b.0)
+        .unwrap()
+        .1
+        .genre;
+    let summary = sync(&mut krate, Vec::new(), true);
+    assert_eq!(
+        summary.two_way.copied_back.len(),
+        1,
+        "{:#?}",
+        summary.two_way
+    );
+    let b_rb = read_rb()
+        .tracks
+        .into_iter()
+        .find(|(_, t)| t.location == b.0)
+        .unwrap()
+        .1;
+    assert_eq!(b_rb.title, format!("{} (EN)", b.1));
+    assert_eq!(b_rb.genre, genre_before, "other fields untouched");
+    let summary = sync(&mut krate, Vec::new(), true);
+    assert!(summary.two_way.copied_back.is_empty());
+    assert_eq!(summary.two_way.target_changes_kept, 0);
+    assert_eq!(summary.two_way.source_changes, 0);
 }

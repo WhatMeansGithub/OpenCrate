@@ -37,9 +37,10 @@ pub const SYNCED: [Group; 5] = [
 #[serde(rename_all = "snake_case")]
 pub enum Rule {
     /// List it in the preview; nothing is written until the user picks.
-    #[default]
     Ask,
-    /// The library that changed the track most recently wins.
+    /// The library that changed the track most recently wins (asks when
+    /// an app doesn't say when). The default: syncing needs no choices.
+    #[default]
     Newest,
     /// The library synced from always wins.
     Source,
@@ -102,12 +103,20 @@ pub struct Conflict {
     pub choice: Option<Side>,
 }
 
+/// Groups a two-way sync can copy from the target back into the source.
+/// Loops stay one-way for now: Engine's loop pads don't map cleanly onto
+/// Rekordbox's hot and memory loops.
+pub const REVERSIBLE: [Group; 4] = [Group::Tags, Group::Rating, Group::Cues, Group::Grid];
+
 /// What the sync memory found, for the preview.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TwoWayReport {
     /// Changes made in the source since the last sync, written now.
     pub source_changes: usize,
+    /// Two-way: changes made in the target, copied back into the source
+    /// ("Title · rating").
+    pub copied_back: Vec<String>,
     /// Changes made in the target since the last sync, kept as they are.
     pub target_changes_kept: usize,
     /// Cue or loop removals in the source not passed on (automatic sync
@@ -128,6 +137,33 @@ pub struct TrackPlan {
     pub write: Vec<Group>,
     /// Leave these alone in the target.
     pub keep: Vec<Group>,
+    /// With `Group::Tags` in `write`: the fields that changed (names as in
+    /// the tags JSON: "title", "artist", …); only these are written.
+    pub tag_fields: Vec<String>,
+}
+
+/// The track info fields that differ between two tags values (JSON from
+/// `Group::Tags`), e.g. `["title"]`.
+pub fn changed_tag_fields(before: &str, after: &str) -> Vec<String> {
+    let (Ok(serde_json::Value::Object(b)), Ok(serde_json::Value::Object(a))) =
+        (serde_json::from_str(before), serde_json::from_str(after))
+    else {
+        return Vec::new();
+    };
+    a.iter()
+        .filter(|(k, v)| b.get(*k) != Some(*v))
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
+/// One track's changes to copy back into the source.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Reverse {
+    /// The target track's id.
+    pub target_id: String,
+    pub groups: Vec<Group>,
+    /// With `Group::Tags`: the fields the target changed.
+    pub tag_fields: Vec<String>,
 }
 
 /// The sync memory's plan, handed to a writer (`SyncOptions::memory`).
@@ -139,6 +175,9 @@ pub struct Memory {
     /// Baselines to leave as they are after the sync, per library.
     pub skip_source: HashSet<(i64, Group)>,
     pub skip_target: HashSet<(i64, Group)>,
+    /// Two-way: what to copy from the target track back into the source
+    /// track, by the source track's location (`identity::path_key`).
+    pub reverse: HashMap<String, Reverse>,
 }
 
 impl Memory {
@@ -171,6 +210,17 @@ fn has_removals(group: Group, before: &str, after: &str) -> bool {
     match (b, a) {
         (Some(b), Some(a)) => !b.is_subset(&a),
         _ => false,
+    }
+}
+
+fn group_label(g: Group) -> &'static str {
+    match g {
+        Group::Tags => "info",
+        Group::Rating => "rating",
+        Group::Cues => "cues",
+        Group::Loops => "loops",
+        Group::Grid => "grid",
+        Group::File => "file",
     }
 }
 
@@ -228,9 +278,19 @@ fn library_id(tx: &rusqlite::Transaction, lib: &LibraryRef) -> Result<Option<i64
         .optional()?)
 }
 
+/// How a sync runs, for [`compare`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mode {
+    /// Pass removed cues and loops on (automatic sync only).
+    pub allow_removals: bool,
+    /// Also copy the target's changes back into the source.
+    pub two_way: bool,
+}
+
 /// Compare both libraries with their baselines and plan the sync from
-/// `source` into `target`. Read-only: linking runs in a transaction
-/// that's rolled back (the real links are recorded after the sync).
+/// `source` into `target` (and back, with `mode.two_way`). Read-only:
+/// linking runs in a transaction that's rolled back (the real links are
+/// recorded after the sync).
 #[allow(clippy::too_many_arguments)]
 pub fn compare(
     library: &mut Library,
@@ -240,8 +300,10 @@ pub fn compare(
     target: &ParsedLibrary,
     rules: &Rules,
     resolutions: &[Resolution],
-    allow_removals: bool,
+    mode: Mode,
 ) -> Result<Memory> {
+    let allow_removals = mode.allow_removals;
+    let back = |g: Group| mode.two_way && REVERSIBLE.contains(&g);
     let mut memory = Memory::default();
     let tx = library.conn_mut().transaction()?;
     // Only libraries synced before have baselines to compare with.
@@ -253,10 +315,10 @@ pub fn compare(
         return Ok(memory); // first sync between these: nothing to compare
     };
 
-    let mut target_by_linked: HashMap<i64, &Track> = HashMap::new();
+    let mut target_by_linked: HashMap<i64, (&String, &Track)> = HashMap::new();
     for (id, t) in &target.tracks {
         if let Some(&l) = target_links.get(id) {
-            target_by_linked.insert(l, t);
+            target_by_linked.insert(l, (id, t));
         }
     }
     let picked: HashMap<(String, Group), Side> = resolutions
@@ -268,11 +330,13 @@ pub fn compare(
         let Some(&linked) = source_links.get(id) else {
             continue;
         };
-        let Some(t) = target_by_linked.get(&linked) else {
+        let Some(&(target_id, t)) = target_by_linked.get(&linked) else {
             continue;
         };
         let key = path_key(&s.location);
         let mut plan = TrackPlan::default();
+        let mut reverse = Vec::new();
+        let mut reverse_fields = Vec::new();
         for g in SYNCED {
             let (Some(sb), Some(tb)) = (
                 state::baseline(&tx, source_lib, linked, g)?,
@@ -291,13 +355,23 @@ pub fn compare(
                         memory.report.removals_not_passed_on += 1;
                     } else {
                         plan.write.push(g);
+                        if g == Group::Tags {
+                            plan.tag_fields = changed_tag_fields(&sb, &sv);
+                        }
                         memory.report.source_changes += 1;
                     }
                 }
                 (false, true) => {
                     plan.keep.push(g);
-                    memory.skip_target.insert((linked, g));
-                    memory.report.target_changes_kept += 1;
+                    if back(g) {
+                        reverse.push(g);
+                        if g == Group::Tags {
+                            reverse_fields = changed_tag_fields(&tb, &tv);
+                        }
+                    } else {
+                        memory.skip_target.insert((linked, g));
+                        memory.report.target_changes_kept += 1;
+                    }
                 }
                 (true, true) if sv == tv => {} // both made the same change
                 (true, true) => {
@@ -335,13 +409,25 @@ pub fn compare(
                     }
                     match (rule, choice) {
                         (Rule::Combine, _) => {}
-                        (_, Some(Side::Source)) => plan.write.push(g),
+                        (_, Some(Side::Source)) => {
+                            plan.write.push(g);
+                            if g == Group::Tags {
+                                plan.tag_fields = changed_tag_fields(&sb, &sv);
+                            }
+                        }
                         (_, Some(Side::Target)) => {
-                            // The target's version stays and is still to be
-                            // carried the other way; the source's change is
-                            // settled.
+                            // The target's version stays; two-way copies it
+                            // into the source, else it's still to be carried
+                            // the other way.
                             plan.keep.push(g);
-                            memory.skip_target.insert((linked, g));
+                            if back(g) {
+                                reverse.push(g);
+                                if g == Group::Tags {
+                                    reverse_fields = changed_tag_fields(&tb, &tv);
+                                }
+                            } else {
+                                memory.skip_target.insert((linked, g));
+                            }
                         }
                         (_, None) => {
                             // Undecided: nothing is written, and both changes
@@ -353,6 +439,21 @@ pub fn compare(
                     }
                 }
             }
+        }
+        if !reverse.is_empty() {
+            let what: Vec<&str> = reverse.iter().map(|g| group_label(*g)).collect();
+            memory
+                .report
+                .copied_back
+                .push(format!("{} · {}", name(t), what.join(", ")));
+            memory.reverse.insert(
+                key.clone(),
+                Reverse {
+                    target_id: target_id.clone(),
+                    groups: reverse,
+                    tag_fields: reverse_fields,
+                },
+            );
         }
         if plan != TrackPlan::default() {
             memory.tracks.insert(key, plan);
@@ -412,6 +513,14 @@ mod tests {
         Setup { library, rb, en }
     }
 
+    const ASK: Rules = Rules {
+        tags: Rule::Ask,
+        rating: Rule::Ask,
+        cues: Rule::Ask,
+        loops: Rule::Ask,
+        grid: Rule::Ask,
+    };
+
     fn run(
         s: &mut Setup,
         a: &Track,
@@ -428,7 +537,10 @@ mod tests {
             &lib(b.clone()),
             &rules,
             picks,
-            removals,
+            Mode {
+                allow_removals: removals,
+                two_way: false,
+            },
         )
         .unwrap()
     }
@@ -449,7 +561,7 @@ mod tests {
             &a,
             &Rules::default(),
             &[],
-            false,
+            Mode::default(),
         )
         .unwrap();
         assert_eq!(m, Memory::default());
@@ -468,7 +580,7 @@ mod tests {
         a.rating = Some(5); // changed in Rekordbox
         let mut b = track("/Music/a.mp3");
         b.title = "Song (Edit)".into(); // changed in Engine
-        let m = run(&mut s, &a, &b, Rules::default(), &[], false);
+        let m = run(&mut s, &a, &b, ASK, &[], false);
         let plan = m.plan_for("/music/A.mp3").unwrap();
         assert_eq!(plan.write, [Group::Rating]);
         assert_eq!(plan.keep, [Group::Tags]);
@@ -495,7 +607,7 @@ mod tests {
         b.edited_at = Some(100);
 
         // Ask: listed, nothing written, both remembered.
-        let m = run(&mut s, &a, &b, Rules::default(), &[], false);
+        let m = run(&mut s, &a, &b, ASK, &[], false);
         assert_eq!(m.report.conflicts.len(), 1);
         assert_eq!(m.report.conflicts[0].source, "★★★★★");
         assert_eq!(m.plan_for("/Music/a.mp3").unwrap().keep, [Group::Rating]);
@@ -507,16 +619,12 @@ mod tests {
             group: Group::Rating,
             keep: Side::Source,
         };
-        let m = run(&mut s, &a, &b, Rules::default(), &[pick], false);
+        let m = run(&mut s, &a, &b, ASK, &[pick], false);
         assert_eq!(m.report.conflicts[0].choice, Some(Side::Source));
         assert_eq!(m.plan_for("/Music/a.mp3").unwrap().write, [Group::Rating]);
 
-        // Newest: Rekordbox edited it later.
-        let newest = Rules {
-            rating: Rule::Newest,
-            ..Rules::default()
-        };
-        let m = run(&mut s, &a, &b, newest, &[], false);
+        // Newest (the default): Rekordbox edited it later.
+        let m = run(&mut s, &a, &b, Rules::default(), &[], false);
         assert!(m.report.conflicts.is_empty());
         assert_eq!(m.report.settled_by_rule, 1);
         assert_eq!(m.plan_for("/Music/a.mp3").unwrap().write, [Group::Rating]);
@@ -528,10 +636,47 @@ mod tests {
         let mut a = track("/Music/a.mp3");
         a.cues.clear(); // removed in Rekordbox
         let b = track("/Music/a.mp3");
-        let m = run(&mut s, &a, &b, Rules::default(), &[], false);
+        let m = run(&mut s, &a, &b, ASK, &[], false);
         assert!(m.plan_for("/Music/a.mp3").is_none());
         assert_eq!(m.report.removals_not_passed_on, 1);
-        let m = run(&mut s, &a, &b, Rules::default(), &[], true);
+        let m = run(&mut s, &a, &b, ASK, &[], true);
         assert_eq!(m.plan_for("/Music/a.mp3").unwrap().write, [Group::Cues]);
+    }
+
+    #[test]
+    fn two_way_copies_target_changes_back() {
+        let mut s = synced();
+        let a = track("/Music/a.mp3");
+        let mut b = track("/Music/a.mp3");
+        b.title = "Song (Edit)".into(); // changed in Engine
+        b.loops.push(Loop {
+            slot: Some(0),
+            start_ms: 0.0,
+            end_ms: 1000.0,
+            name: String::new(),
+            color: None,
+        });
+        let mode = Mode {
+            allow_removals: false,
+            two_way: true,
+        };
+        let m = compare(
+            &mut s.library,
+            &s.rb,
+            &lib(a),
+            &s.en,
+            &lib(b),
+            &Rules::default(),
+            &[],
+            mode,
+        )
+        .unwrap();
+        let r = &m.reverse[&path_key("/Music/a.mp3")];
+        assert_eq!(r.groups, [Group::Tags]);
+        assert_eq!(r.tag_fields, ["title"], "only the changed field");
+        assert_eq!(m.report.copied_back, ["Artist – Song (Edit) · info"]);
+        // Loops stay one-way: kept and remembered.
+        assert_eq!(m.report.target_changes_kept, 1);
+        assert_eq!(m.skip_target.len(), 1);
     }
 }

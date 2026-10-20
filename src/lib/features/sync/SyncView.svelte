@@ -31,6 +31,9 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
   let keepDuplicates = $state(false);
   let overwrite = $state(false);
   let lockGrids = $state(true);
+  // Copy changes made in Engine back into Rekordbox (Rekordbox's own
+  // library only, not an XML export).
+  let twoWay = $state(true);
 
   // ---- State ----
   let outline: PlaylistOutline[] = $state([]);
@@ -79,6 +82,7 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
     overwrite_performance: overwrite,
     lock_beatgrids: lockGrids,
     playlists: scope === "full" ? [] : selected,
+    two_way: twoWay && fromApp === "rekordbox_db",
   });
   const options: SyncOptions = $derived({ ...baseOptions, resolutions });
   const fromName = $derived(apps.find((a) => a.id === fromApp)?.name ?? "the source");
@@ -203,6 +207,16 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
         source are removed.
       {/if}
     </p>
+    {#if fromApp === "rekordbox_db"}
+      <label class="check">
+        <input type="checkbox" bind:checked={twoWay} />
+        Two-way: also copy changes made in {toName} back into {fromName}
+      </label>
+      <p class="hint">
+        Track info, ratings, hot cues and beatgrids changed in {toName} since the last sync go back into {fromName}
+        (backed up first; {fromName} must be closed). Loops and new playlists only go one way for now.
+      </p>
+    {/if}
 
     <h3>Cues & beatgrids</h3>
     <label class="row">
@@ -252,7 +266,7 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
       {#if running}
         <p class="banner error">Engine DJ is open. Close it before syncing.</p>
       {/if}
-      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length === 0}
+      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length === 0}
         <p class="muted">Everything is already in sync. Nothing to do.</p>
       {:else}
         {@render summaryView(preview)}
@@ -287,6 +301,13 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
       {#if tw.removals_not_passed_on}{count(tw.removals_not_passed_on, "track")} had cues or loops removed in {fromName}; they stay in {toName} (only automatic sync passes removals on).{/if}
       {#if tw.settled_by_rule}{count(tw.settled_by_rule, "conflict")} settled by your rules in Settings → Sync.{/if}
     </p>
+  {/if}
+  {#if tw.copied_back.length}
+    <details open>
+      <summary>Copied back into {fromName} ({tw.copied_back.length})</summary>
+      <p class="hint">Changed in {toName} since the last sync. {fromName} must be closed.</p>
+      <ul>{#each tw.copied_back as c}<li>{c}</li>{/each}</ul>
+    </details>
   {/if}
   {#if tw.conflicts.length}
     <details open>

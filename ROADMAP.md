@@ -171,7 +171,7 @@ Rekordbox and Engine DJ without known ways to lose data:
   - [ ] Lossy round-trips: when a target can't hold something (memory cues in Engine DJ, hot cues beyond its slots, colours outside its palette, loop types), the writer translates down, the preview warns, and the baseline records what was actually written, so the next sync doesn't read the missing data as a deletion or a change. Krate's own model keeps the full version (principle 4)
   - [ ] Undo a whole sync: each sync run gets a run ID that every backup it makes carries (in the backup manifest); Backups shows the run as one entry, and "Undo this sync" restores all of its backups (each app closed) and resets the baseline to before the run
   - [ ] Fixture tests in `crates/krate-core/tests/` for every case: change on one side, on both sides, deletion, never there, lossy target, moved file, undo
-- [ ] Sync Engine DJ → Rekordbox, on the groundwork above
+- [~] Sync Engine DJ → Rekordbox, on the groundwork above. Done 2026-10-20 as a **Two-way** option of the Rekordbox → Engine sync (on by default): Engine's changes since the last sync to track info (only the changed fields), ratings (new `rekordbox_db::update_ratings`, written like a track info edit), hot cues (MP3 offset converted back; Rekordbox memory cues kept) and beatgrids go into `master.db`, with its own backup; Rekordbox closed checked before anything is written (`sync::reverse`). Default conflict rule is now Newest change. Still to do: loops back to Rekordbox, new tracks and playlists into Rekordbox, year/key into Rekordbox, a check of Rekordbox's own rating edits against `update_ratings`
 - [ ] Sync straight onto an Engine DJ USB stick, copying the music too
 - [ ] Custom tags and smart playlists (tags, BPM, key, energy, dates)
 

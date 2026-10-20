@@ -163,6 +163,8 @@ export interface SyncConflict {
 /** What changed where since the last sync (two-way sync memory). */
 export interface TwoWayReport {
   source_changes: number;
+  /** Two-way: target changes copied back into the source ("Title · rating"). */
+  copied_back: string[];
   target_changes_kept: number;
   removals_not_passed_on: number;
   settled_by_rule: number;

@@ -20,8 +20,8 @@
     { id: "grid", name: "Beatgrid" },
   ];
   const choices: { id: SyncRule; name: string; only?: SyncGroup[] }[] = [
+    { id: "newest", name: "Newest change wins (recommended)" },
     { id: "ask", name: "Ask me" },
-    { id: "newest", name: "Newest change wins" },
     { id: "source", name: "The library I sync from wins" },
     { id: "target", name: "The library I sync into wins" },
     { id: "combine", name: "Keep both (add to free slots)", only: ["cues", "loops"] },
@@ -51,8 +51,8 @@
 <section>
   <p class="desc first">
     Krate remembers what each library held after the last sync. If a track's info, cues or grid changed in both since
-    then, this decides which version is kept. “Newest” uses the time each app last edited the track; when that's unknown,
-    Krate asks.
+    then, this decides which version is kept. “Newest” (the default) uses the time each app last edited the track; when that's
+    unknown, Krate asks.
   </p>
   {#if error}<p class="desc">{error}</p>{/if}
   {#if rules}

@@ -23,6 +23,8 @@ export interface SyncOptions {
   playlists: string[][];
   /** The user's picks for conflicts in the preview. */
   resolutions: Resolution[];
+  /** Also copy the target's changes back into the source. */
+  two_way: boolean;
 }
 
 export interface Resolution {

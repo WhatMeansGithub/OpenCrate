@@ -330,21 +330,24 @@ Cue points line up exactly between the apps, including the small timing
 difference Rekordbox and Engine DJ have with some MP3 files.
 
 **Syncing again.** Krate remembers what both libraries held after each
-sync, so the next one knows what you changed where since then (for
-track info, ratings, cues, loops and beatgrids):
+sync, so the next one knows what you changed where since then (track
+info, ratings, cues, loops and beatgrids), and applies it without asking:
 
-- Changed in **Rekordbox** only: copied to Engine DJ, even in Merge mode
-  (it's an edit, not a gap to fill). The track list says what changed,
-  e.g. "info rating".
-- Changed in **Engine DJ** only: kept as it is. Syncing it back to
-  Rekordbox comes in a later version; Krate remembers it until then.
-- Changed in **both**: listed under **Changed in both libraries**. Pick
-  **Copy Rekordbox's** (Engine DJ gets Rekordbox's version) or **Leave
-  Engine DJ's** (Engine DJ stays as it is; Rekordbox keeps its own version
-  until syncing back to Rekordbox arrives). The preview updates.
-  Undecided ones aren't written and come up again next time. Settings →
-  Sync can settle them automatically instead.
-- Cues or loops **removed** in Rekordbox stay in Engine DJ.
+- Changed in **Rekordbox**: copied to Engine DJ, even in Merge mode (it's
+  an edit, not a gap to fill). The track list says what changed, e.g.
+  "info rating".
+- Changed in **Engine DJ**: with **Two-way** ticked (the default when
+  syncing from Rekordbox's library), copied back into Rekordbox: track
+  info, ratings, hot cues and beatgrids. Only the fields you changed are
+  written; Rekordbox's memory cues stay. Rekordbox is backed up first and
+  must be closed. Loops changed in Engine DJ stay there for now.
+- Changed in **both**: the newest change wins (each app records when it
+  last edited a track). When an app doesn't say, or if you chose **Ask
+  me** in Settings → Sync, the track is listed under **Changed in both
+  libraries**: pick **Copy Rekordbox's** or **Leave Engine DJ's**, and the
+  preview updates. Undecided ones aren't written and come up again next
+  time.
+- Cues or loops **removed** in one app stay in the other.
 - **Probably the same track, moved:** tracks that look like a moved copy
   of one Krate knows (same size, length, artist and title). They're only
   listed for now, not linked.
@@ -586,8 +589,8 @@ Settings are grouped in a sidebar:
   chosen device is unplugged, Krate uses the system default until it's
   back. **Refresh list** looks for newly connected devices.
 - **Sync → When something changed in both libraries:** for track info,
-  rating, cues, loops and beatgrid: **Ask me** (default), **Newest change
-  wins** (the app that edited the track last; asks when that's unknown),
+  rating, cues, loops and beatgrid: **Newest change wins** (default: the
+  app that edited the track last; asks when that's unknown), **Ask me**,
   **The library I sync from wins**, **The library I sync into wins**, or
   for cues and loops **Keep both** (the other's go into free slots).
 - **Tidy & backups:**

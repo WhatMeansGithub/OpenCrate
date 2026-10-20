@@ -8,6 +8,7 @@
 
 pub mod identity;
 pub mod merge;
+pub mod reverse;
 pub mod state;
 
 use std::collections::HashSet;

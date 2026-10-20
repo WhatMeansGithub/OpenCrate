@@ -679,7 +679,8 @@ struct ListContents {
 /// Track info to write to an existing Engine track.
 #[derive(Debug, Clone, Default)]
 struct TagUpdate {
-    tags: Option<Track>,
+    /// The source track and the fields of it that changed.
+    tags: Option<(Track, Vec<String>)>,
     rating: Option<i64>,
 }
 
@@ -1119,7 +1120,7 @@ fn chain_order(entities: &[Entity]) -> Vec<Entity> {
 // ---------------------------------------------------------------------------
 
 /// `(samples to subtract, estimated)` for MP3 files; `None` otherwise.
-fn mp3_offset_samples(track: &Track) -> Option<(f64, bool)> {
+pub(crate) fn mp3_offset_samples(track: &Track) -> Option<(f64, bool)> {
     if !track.location.to_lowercase().ends_with(".mp3") {
         return None;
     }
@@ -1391,8 +1392,11 @@ fn update_performance(
     let plan = options.memory.plan_for(&track.location);
     let write = |g: Group| plan.is_some_and(|p| p.write.contains(&g));
     let keep = |g: Group| plan.is_some_and(|p| p.keep.contains(&g));
-    if write(Group::Tags) {
-        tags.tags = Some(track.clone());
+    if write(Group::Tags)
+        && let Some(p) = plan
+        && !p.tag_fields.is_empty()
+    {
+        tags.tags = Some((track.clone(), p.tag_fields.clone()));
     }
     if write(Group::Rating) {
         tags.rating = Some(track.rating.map(|r| i64::from(r) * 20).unwrap_or(0));
@@ -1574,26 +1578,34 @@ fn execute(
         write_performance(tx, id, &nt.performance)?;
     }
     for (id, t) in &plan.tag_updates {
-        if let Some(track) = &t.tags {
-            tx.execute(
-                "UPDATE Track SET title = ?1, artist = ?2, album = ?3, genre = ?4, comment = ?5,
-                    label = ?6, remixer = ?7, year = ?8, key = COALESCE(?9, key),
-                    lastEditTime = ?10
-                 WHERE id = ?11",
-                params![
-                    track.title,
-                    track.artist,
-                    track.album,
-                    track.genre,
-                    track.comment,
-                    track.label,
-                    track.remixer,
-                    track.year,
-                    track.musical_key.as_deref().and_then(engine_key_index),
-                    now,
-                    id
-                ],
-            )?;
+        if let Some((track, fields)) = &t.tags {
+            // Only the fields that changed in the source.
+            for name in fields {
+                let value: Option<Box<dyn rusqlite::ToSql>> = match name.as_str() {
+                    "title" => Some(Box::new(track.title.clone())),
+                    "artist" => Some(Box::new(track.artist.clone())),
+                    "album" => Some(Box::new(track.album.clone())),
+                    "genre" => Some(Box::new(track.genre.clone())),
+                    "comment" => Some(Box::new(track.comment.clone())),
+                    "label" => Some(Box::new(track.label.clone())),
+                    "remixer" => Some(Box::new(track.remixer.clone())),
+                    "year" => Some(Box::new(track.year)),
+                    // A key Engine can't name stays as it is.
+                    "key" => track
+                        .musical_key
+                        .as_deref()
+                        .and_then(engine_key_index)
+                        .map(|k| Box::new(k) as Box<dyn rusqlite::ToSql>),
+                    _ => None,
+                };
+                if let Some(value) = value {
+                    // `name` is one of the fixed column names above.
+                    tx.execute(
+                        &format!("UPDATE Track SET {name} = ?1, lastEditTime = ?2 WHERE id = ?3"),
+                        params![value, now, id],
+                    )?;
+                }
+            }
         }
         if let Some(rating) = t.rating {
             tx.execute(

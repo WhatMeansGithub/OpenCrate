@@ -53,6 +53,9 @@ pub struct SyncOptions {
     pub playlists: Vec<Vec<String>>,
     /// The user's picks for conflicts listed in the preview.
     pub resolutions: Vec<crate::sync::merge::Resolution>,
+    /// Also copy changes made in the target back into the source (when
+    /// the source is Rekordbox's own library).
+    pub two_way: bool,
     /// The sync memory's plan (`sync::merge::compare`), set by the app
     /// before planning; not part of what the window sends.
     #[serde(skip)]
