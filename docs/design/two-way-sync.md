@@ -1,0 +1,221 @@
+# Design: two-way and automatic sync
+
+Status: **draft, waiting for approval** (ROADMAP M4 "Two-way sync
+groundwork", M6b "Automatic sync"). Nothing here is built yet.
+
+## What we want
+
+1. A change made in **any** library (Rekordbox, Engine DJ, an Engine
+   stick, later others) or **in Krate** reaches the others.
+2. A change is never mistaken for a deletion, and a conflict is never
+   settled silently.
+3. Every sync run can be undone as one.
+4. Later, opt-in: Krate writes changes **automatically**, with no Sync
+   button, still with all of the above.
+
+Not in scope: deleting tracks from a library because they were deleted
+in another (stays an explicit Rewrite choice, as today); cloud sync (M10).
+
+## Today, and what's missing
+
+- Krate imports each library separately: `tracks` rows belong to one
+  `source`. Nothing says "Rekordbox track 812 and Engine track 77 are the
+  same song", except that sync matches them by path at write time.
+- Sync is one-shot: parse source → plan → write target. It has no memory,
+  so it can't tell "Engine deleted this cue" from "Rekordbox added it", or
+  which side changed since last time.
+- Krate's own edits (`track_edits`: cues, loops, grids, by file path) are
+  saved by hand to one library at a time.
+
+Two-way sync needs three things the code doesn't have: **identity** (which
+tracks and playlists are the same), **memory** (what each library held
+after the last sync) and **rules** (what to do when two sides changed).
+
+## The model: Krate is the hub
+
+Libraries don't sync with each other pairwise. Each library syncs with
+Krate, and Krate holds the agreed version of every linked track and
+playlist. With three libraries that's three links instead of six pairs, and
+a fourth app adds one more link, not three.
+
+For every linked track Krate keeps:
+
+- the **agreed state**: the full version, per field group (below). It can
+  hold more than any one app (memory cues, any colour), so nothing is lost
+  when an app can't store something (principle 4);
+- per library, a **baseline**: exactly what that library held for the
+  track right after the last successful sync, in that library's own terms
+  (after any translation down, e.g. memory cues dropped for Engine).
+
+A sync run then works the same for every library:
+
+1. **Read** each library (the parsers, as today).
+2. **Detect** its changes: current value ≠ baseline. Because the baseline
+   is what was actually written, a translated-down value (Engine without
+   the memory cues) matches its baseline and isn't seen as a change.
+3. **Merge** changes into the agreed state, field group by field group:
+   - nobody changed it → nothing to do;
+   - one side changed it (a library or Krate) → that becomes the agreed
+     value; a library change is laid over the agreed state, so the parts
+     that library can't hold are kept (Engine's new hot cues + Krate's
+     memory cues);
+   - several sides changed it to the **same** value → fine;
+   - several sides changed it **differently** → a **conflict**, settled by
+     the rule for that group (below) or by the user in the preview.
+4. **Plan** each library's writes: wherever its baseline ≠ the agreed
+   state translated for it.
+5. **Preview**, then **write** through `backup` + `convert` as today
+   (backup first, app closed, transaction, integrity check, read-back).
+6. **Record** the new baselines from the read-back, only for what was
+   actually written.
+
+### Field groups
+
+Changes and conflicts are handled per group, not per track, so a rating
+changed in Rekordbox and cues changed in Engine on the same track both go
+through without a conflict.
+
+| Group | Contents |
+|---|---|
+| tags | title, artist, album, genre, label, remixer, comment, year, key |
+| rating | star rating |
+| colour | track colour (when M4 adds it) |
+| cues | hot and memory cues, with names and colours |
+| loops | saved loops |
+| grid | beatgrid |
+| playlist | a playlist's name, folder and its tracks in order |
+
+Play counts and history are read but not synced (they belong to each
+app; M7 shows them combined).
+
+### Pending changes are worked out, not queued
+
+There's no separate queue of changes to write. A library is out of date
+wherever its baseline differs from the agreed state. Editing in Krate
+updates the agreed state; the next sync (or the automatic writer) writes
+whatever differs. A crash, a closed laptop or an app left open loses
+nothing: the difference is still there next time. The UI can always show
+"3 changes waiting for Engine DJ (Engine is open)".
+
+## Identity: which tracks and playlists are the same
+
+New table `linked_tracks` (one row per song as Krate knows it), and
+`track_links` joining it to each library's own track ID. Matching, in
+order:
+
+1. **Path**: the same file (`apps::same_path`, NFC/NFD-safe, with the MP3
+   offset rule applied to cues as today).
+2. **Moved file**: same file size + duration (±1 s) + artist and title.
+3. **Audio fingerprint**, once M7's module is installed.
+
+Steps 2 and 3 are shown in the preview as "probably the same track" and
+are linked only when the user confirms. A link, once made, survives
+renames and moves (that's the point of storing it). Files converted in M5
+keep their link.
+
+Playlists link by their path ("Folder / Name") the first time, then by the
+link, so renaming a playlist in one app renames it in the others instead
+of creating a copy.
+
+## Conflict rules
+
+Per field group, in the sync settings:
+
+- **Ask me** (default): the preview lists the conflict with both values;
+  nothing in conflict is written until the user picks.
+- **From library X** always wins.
+- **Newest change** wins, by the app's own edit time where it has one
+  (Rekordbox `updated_at`, Engine `lastEditTime`), else when Krate saw it.
+- **Combine** (cues, loops, playlists only): keep both sides' additions;
+  a removal on one side and an edit on the other is still asked.
+
+Removals: a cue or playlist entry removed on one side is a change like any
+other (it differs from the baseline), so it reaches the other libraries.
+A **track** removed from one library is never removed from the others;
+the preview says "no longer in Rekordbox" and the link is kept.
+
+## Undo a whole sync
+
+Each run gets an ID in a new `sync_runs` table. Every backup made in the
+run carries it (a field in the backup manifest). Backups shows the run as
+one entry; **Undo this sync** restores all its backups (each app must be
+closed, as for any restore) and puts the baselines and agreed state back
+as they were before the run (saved in the run's row as a compact
+snapshot of what changed).
+
+## Automatic sync (opt-in, later)
+
+Built on the above with **no write path of its own**: it runs the same
+sync, triggered by events instead of the Sync button.
+
+- **Profiles** (M6b): which libraries take part, scope per library
+  (everything / chosen playlists), rules.
+- **Triggers:**
+  - an edit in Krate (cue, grid, rating, Tidy, playlist): wait until
+    edits stop for a few seconds, then write in one batch;
+  - a DJ app closing (`apps::running()` open → closed): read it, then
+    write its changes to the others;
+  - Krate starting: compare library fingerprints (cheap); if any changed,
+    sync in the background after the first screen.
+- **Libraries whose app is open wait** until it closes; a stick only when
+  plugged in. The status bar shows what's waiting.
+- **Backups:** one per library per Krate session, made at the first
+  automatic write of the session (or at startup, as a setting), plus the
+  usual one before each write is replaced by that session backup when
+  nothing else wrote to the library since. So a day of edits makes one
+  restorable backup per library, not hundreds. Backups older than the
+  retention setting (e.g. 30 days, always keeping the last 10) are pruned.
+- **Stops and asks** on anything not clean: a conflict, an unsure track
+  match, a lossy translation the user hasn't accepted once, or more than a
+  set number of changes at once (e.g. 200, in case something's wrong).
+  Clean changes in other groups still go through.
+- **Always visible:** a small "synced 2 min ago · 3 waiting" indicator,
+  and every automatic run is in Backups as one undoable entry.
+
+## Where the code goes
+
+```
+crates/krate-core/src/sync/      new: the sync engine (no tauri)
+  mod.rs        run(): read → detect → merge → plan; SyncRun
+  identity.rs   linking tracks and playlists
+  state.rs      agreed state + baselines (Krate's DB)
+  merge.rs      per-group change detection and merging, conflict rules
+convert/        unchanged role: writers per app, given a plan
+src-tauri/src/features/sync.rs   existing; gains the two-way commands
+src-tauri/src/features/autosync.rs, src/lib/features/autosync/   M6b
+```
+
+New tables (one migration): `linked_tracks`, `track_links`,
+`linked_playlists`, `playlist_links`, `agreed_state` (linked item, group,
+JSON value, changed_at, changed_by), `baselines` (library, linked item,
+group, JSON value), `sync_runs`. `track_edits` becomes the "Krate" part of
+`agreed_state` and is migrated into it.
+
+## Building it in steps
+
+Each step is a branch, tested on copies in `test-libraries/`, and useful
+on its own:
+
+1. **Identity + memory.** Tables, linking, and today's one-way sync
+   records baselines. No visible change except "probably the same track"
+   in the preview. Tests: matching by path, moved files, NFC/NFD.
+2. **Change detection and merging** for Rekordbox → Engine and Krate's
+   own edits, with conflicts in the preview. Tests: change on one side,
+   both sides, removal, lossy target, never-synced track.
+3. **Undo a whole sync.**
+4. **Engine DJ → Rekordbox**: Rekordbox playlist writing is new (tags,
+   cues, loops and grids are already written by Tidy and the edit saver).
+5. **Star ratings and playlist editing in Krate**, as edits to the agreed
+   state (so they sync like any other change).
+6. **Automatic sync** (M6b), after beta starts.
+
+## Questions for you
+
+1. **Default conflict rule:** "Ask me" for everything (safest, the
+   roadmap's choice), or "Newest change" for tags and ratings?
+2. **Removed cues / playlist entries:** propagate them (as designed), or
+   only ever add, like today's Merge?
+3. **Scope of step 2:** start with tags + rating + cues/loops/grid, and
+   add playlists in step 4 with Engine → Rekordbox?
+4. **Automatic backups:** one per library per session at the first write
+   (as designed), or always at startup even if nothing gets written?
