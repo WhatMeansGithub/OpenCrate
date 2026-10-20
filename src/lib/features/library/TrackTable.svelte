@@ -150,9 +150,9 @@
     if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true]")) return;
     for (const page of pages.values()) {
       const t = page.find((x) => x.id === selectedId);
-      if (t) {
+      if (t && sourceId !== null) {
         e.preventDefault();
-        rate(t.location, Number(e.key));
+        rate(sourceId, t.location, Number(e.key));
         return;
       }
     }
@@ -411,9 +411,10 @@
                       class="star"
                       class:on={n <= r}
                       title={n === r ? "Clear rating" : `${n} star${n > 1 ? "s" : ""}`}
+                      disabled={sourceId === null}
                       onclick={(e) => {
                         e.stopPropagation();
-                        rate(track.location, n === r ? 0 : n);
+                        if (sourceId !== null) rate(sourceId, track.location, n === r ? 0 : n);
                       }}>★</button
                     >
                   {/each}

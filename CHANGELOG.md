@@ -4,8 +4,15 @@
 
 ### New
 - **Star ratings:** click the stars in the track list, or press 1–5 on the
-  selected track. Ratings are saved into Rekordbox and Engine DJ (backed
-  up first).
+  selected track. A rating is saved into the library you're viewing
+  (backed up first); the others get it when you sync.
+- **Primary library** (Settings → Sync): edits made in Krate in that
+  library also go straight into your other libraries.
+
+### Fixes
+- Changes made in Rekordbox or Engine DJ while Krate is open now show up
+  as soon as the app is closed, and re-importing a library always
+  refreshes the list.
 - **Undo a whole sync.** Sync → Recent syncs lists your last syncs;
   **Undo this sync** puts every library the most recent one wrote (Engine
   DJ, and Rekordbox with two-way) back as it was, in one step.

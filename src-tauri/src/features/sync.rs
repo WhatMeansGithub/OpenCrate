@@ -63,6 +63,22 @@ pub fn sync_rules_set(app: AppHandle, rules: Rules) -> CmdResult<()> {
     Ok(())
 }
 
+/// The primary library's source id, if one is set (Settings → Sync).
+#[tauri::command]
+pub fn sync_primary_get(app: AppHandle) -> CmdResult<Option<i64>> {
+    let v =
+        locked(&app.state::<AppState>())?.setting(crate::features::settings::PRIMARY_LIBRARY)?;
+    Ok(v.and_then(|v| v.parse().ok()))
+}
+
+#[tauri::command]
+pub fn sync_primary_set(app: AppHandle, source_id: Option<i64>) -> CmdResult<()> {
+    let value = source_id.map(|id| id.to_string()).unwrap_or_default();
+    locked(&app.state::<AppState>())?
+        .set_setting(crate::features::settings::PRIMARY_LIBRARY, &value)?;
+    Ok(())
+}
+
 /// Compare both libraries with what they held after the last sync and put
 /// the plan into `options` (docs/design/two-way-sync.md). Returns the
 /// target as read now, too.

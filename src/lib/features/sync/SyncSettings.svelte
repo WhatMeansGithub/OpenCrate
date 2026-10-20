@@ -2,14 +2,16 @@
   // Settings → Sync: how a change made in both libraries since the last
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
-  import { syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
-  import type { SyncGroup } from "$lib/api";
+  import { syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
+  import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
 
   // The rules have their own commands; the shared settings aren't used.
   let {}: SettingsPageProps = $props();
 
   let rules: SyncRules | null = $state(null);
+  let primary: number | null = $state(null);
+  let libraries: Source[] = $state([]);
   let error = $state("");
 
   const groups: { id: SyncGroup; name: string }[] = [
@@ -30,6 +32,8 @@
   onMount(async () => {
     try {
       rules = await syncRulesGet();
+      primary = await syncPrimaryGet();
+      libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
     } catch (e) {
       error = String(e);
     }
@@ -46,6 +50,32 @@
     }
   }
 </script>
+
+<h3>Primary library</h3>
+<section>
+  <p class="desc first">
+    Edits you make in Krate (such as ratings) go into the library you're viewing. In the primary library they also go
+    straight into your other libraries. With none, the others catch up when you sync.
+  </p>
+  <label class="row">
+    <span>Primary library</span>
+    <select
+      value={primary === null ? "" : String(primary)}
+      onchange={async (e) => {
+        const v = e.currentTarget.value === "" ? null : Number(e.currentTarget.value);
+        try {
+          await syncPrimarySet(v);
+          primary = v;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    >
+      <option value="">None (sync by hand)</option>
+      {#each libraries as l (l.id)}<option value={String(l.id)}>{l.name}</option>{/each}
+    </select>
+  </label>
+</section>
 
 <h3>When something changed in both libraries</h3>
 <section>

@@ -129,6 +129,8 @@ pub fn run() {
             features::sync::sync_rules_set,
             features::sync::sync_runs_list,
             features::sync::sync_undo,
+            features::sync::sync_primary_get,
+            features::sync::sync_primary_set,
             features::sync::edits_list,
             features::sync::edits_preview,
             features::sync::edits_apply,

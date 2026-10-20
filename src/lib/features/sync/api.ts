@@ -136,3 +136,8 @@ export interface SyncRun {
 
 export const syncRunsList = () => invoke<SyncRun[]>("sync_runs_list");
 export const syncUndo = (run: number) => invoke<void>("sync_undo", { run });
+
+/** The primary library (source id): its edits made in Krate go straight
+ * into the other libraries too. */
+export const syncPrimaryGet = () => invoke<number | null>("sync_primary_get");
+export const syncPrimarySet = (sourceId: number | null) => invoke<void>("sync_primary_set", { sourceId });

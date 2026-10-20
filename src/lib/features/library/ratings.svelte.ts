@@ -9,23 +9,29 @@ import { flash } from "$lib/status.svelte";
  * change made later in Rekordbox or Engine DJ shows. */
 export const ratingOverrides: Record<string, number> = $state({});
 
-const pending = new Map<string, number>();
+/** Waiting to be saved: library (source id) → location → stars. */
+const pending = new Map<number, Map<string, number>>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** Rate a track (0 clears). */
-export function rate(location: string, stars: number) {
+/** Rate a track shown in library `sourceId` (0 clears). */
+export function rate(sourceId: number, location: string, stars: number) {
   ratingOverrides[location] = stars;
-  pending.set(location, stars);
+  if (!pending.has(sourceId)) pending.set(sourceId, new Map());
+  pending.get(sourceId)!.set(location, stars);
   clearTimeout(timer);
   timer = setTimeout(flush, 1500);
 }
 
 async function flush() {
-  const batch = [...pending];
+  const batches: [number, [string, number][]][] = [...pending].map(([id, m]) => [id, [...m]]);
   pending.clear();
+  for (const [sourceId, batch] of batches) await save(sourceId, batch);
+}
+
+async function save(sourceId: number, batch: [string, number][]) {
   if (!batch.length) return;
   try {
-    const saved = await setRatings(batch);
+    const saved = await setRatings(sourceId, batch);
     const what = batch.length === 1 ? "Rating" : `${batch.length} ratings`;
     let text = `${what} saved in ${saved.saved_in.join(" and ")}`;
     if (saved.waiting_for.length) {
@@ -41,7 +47,8 @@ async function flush() {
 /** The list is reloading from Krate's database: show what it holds, except
  * ratings still waiting to be saved. */
 export function forgetSaved() {
+  const waiting = new Set([...pending.values()].flatMap((m) => [...m.keys()]));
   for (const location of Object.keys(ratingOverrides)) {
-    if (!pending.has(location)) delete ratingOverrides[location];
+    if (!waiting.has(location)) delete ratingOverrides[location];
   }
 }

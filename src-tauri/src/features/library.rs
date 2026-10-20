@@ -358,18 +358,46 @@ pub struct RatingsSaved {
     pub waiting_for: Vec<String>,
 }
 
-/// Save star ratings (location, 0-5) into every Rekordbox and Engine DJ
-/// library that has the track, each backed up first (one backup per
-/// library per call, so the window batches clicks). A library whose app
-/// is open is skipped if another one takes the ratings.
+/// Save star ratings (location, 0-5) made in the library `source_id`
+/// into that library, each backed up first (one backup per library per
+/// call, so the window batches clicks). If it's the primary library
+/// (Settings → Sync), also into every other Rekordbox and Engine DJ
+/// library that has the tracks; one of those whose app is open gets them
+/// with the next sync.
 #[tauri::command]
-pub async fn set_ratings(app: AppHandle, ratings: Vec<(String, u8)>) -> CmdResult<RatingsSaved> {
+pub async fn set_ratings(
+    app: AppHandle,
+    source_id: i64,
+    ratings: Vec<(String, u8)>,
+) -> CmdResult<RatingsSaved> {
     use krate_core::backup::{self, Target};
     use krate_core::convert;
     let root = backups_root(&app)?;
     blocking(move || {
         let locations: Vec<String> = ratings.iter().map(|(l, _)| l.clone()).collect();
-        let sources = locked(&app.state::<AppState>())?.sources_with(&locations)?;
+        let state = app.state::<AppState>();
+        let (primary, mut sources) = {
+            let lib = locked(&state)?;
+            let primary: Option<i64> = lib
+                .setting(crate::features::settings::PRIMARY_LIBRARY)?
+                .and_then(|v| v.parse().ok());
+            (primary, lib.sources_with(&locations)?)
+        };
+        // The library the edit was made in comes first and must take it.
+        if primary != Some(source_id) {
+            sources.retain(|s| s.id == source_id);
+        }
+        sources.sort_by_key(|s| s.id != source_id);
+        if let Some(own) = sources.first().filter(|s| s.id == source_id) {
+            let open = match own.kind {
+                SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
+                SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
+                SourceKind::RekordboxXml => None,
+            };
+            if let Some(name) = open {
+                return Err(CommandError(format!("Close {name} to save ratings into it")));
+            }
+        }
         // Which libraries take them, and which wait for their app to close.
         let mut todo: Vec<(&str, Target)> = Vec::new();
         let mut waiting_for = Vec::new();
@@ -396,7 +424,7 @@ pub async fn set_ratings(app: AppHandle, ratings: Vec<(String, u8)>) -> CmdResul
         }
         if todo.is_empty() {
             return Err(CommandError(if waiting_for.is_empty() {
-                "Ratings are saved into Rekordbox's own library or Engine DJ; these tracks are only in an XML export".into()
+                "Ratings are saved into Rekordbox's own library or Engine DJ, not into an XML export".into()
             } else {
                 format!("Close {} to save ratings", waiting_for.join(" or "))
             }));

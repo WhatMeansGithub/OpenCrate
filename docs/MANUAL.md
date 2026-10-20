@@ -131,10 +131,11 @@ that in Settings → General.
   layout.
 - **Rating:** click a star to rate a track (click the same star again to
   clear it), or select a track and press **1**–**5** (**0** clears). The
-  rating is saved into Rekordbox and Engine DJ, whichever have the track,
-  each backed up first; ratings you set quickly one after another are
-  saved together. If one of the apps is open, the other gets it now and
-  the open one with the next two-way sync. If both are open, close one.
+  rating is saved into the library you're viewing (backed up first;
+  ratings you set quickly one after another are saved together), and
+  that app must be closed. Your other libraries get it when you sync, or
+  straight away if the library you're viewing is the **primary library**
+  (Settings → Sync).
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.
@@ -602,6 +603,11 @@ Settings are grouped in a sidebar:
   loaded tracks stay where they were, with their tempo, EQ and sync. If the
   chosen device is unplugged, Krate uses the system default until it's
   back. **Refresh list** looks for newly connected devices.
+- **Sync → Primary library:** **None** (default): edits you make in Krate,
+  such as ratings, go only into the library you're viewing, and the others
+  catch up when you sync. Pick a library to make its edits also go
+  straight into your other libraries (one whose app is open gets them with
+  the next sync).
 - **Sync → When something changed in both libraries:** for track info,
   rating, cues, loops and beatgrid: **Newest change wins** (default: the
   app that edited the track last; asks when that's unknown), **Ask me**,
