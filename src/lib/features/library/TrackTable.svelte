@@ -10,6 +10,7 @@
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
   import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+  import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
 
   interface Props {
     sourceId: number | null;
@@ -140,6 +141,24 @@
   let pages = $state(new Map<number, TrackRow[]>());
   let selectedId: number | null = $state(null);
 
+  const ratingOf = (t: TrackRow) =>
+    (sourceId !== null ? ratingOverrides[key(sourceId, t.location)] : undefined) ?? t.rating ?? 0;
+
+  // 0-5 rates the selected track (not while typing or on a slider).
+  function onKey(e: KeyboardEvent) {
+    if (selectedId === null || e.metaKey || e.ctrlKey || e.altKey || !/^[0-5]$/.test(e.key)) return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true]")) return;
+    for (const page of pages.values()) {
+      const t = page.find((x) => x.id === selectedId);
+      if (t && sourceId !== null) {
+        e.preventDefault();
+        rate(sourceId, t.location, Number(e.key));
+        return;
+      }
+    }
+  }
+
   let viewport: HTMLDivElement | undefined = $state();
   let scrollTop = $state(0);
   // The header row scrolls sideways with the list (columns wider than the
@@ -171,6 +190,7 @@
   $effect(() => {
     void revision;
     const q = baseQuery();
+    forgetSaved();
     generation += 1;
     loading.clear();
     pages = new Map();
@@ -252,6 +272,8 @@
     if (items.length > 0) menu = { x, y, items };
   }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate} style={rowVars(ROW_HEIGHT)}>
   <div
@@ -381,6 +403,22 @@
                 <span class="cell titled">
                   {#if track.waveform}<MiniWave values={track.waveform} />{/if}
                   <span class="label">{col.cell(track)}</span>
+                </span>
+              {:else if col.key === "rating"}
+                {@const r = ratingOf(track)}
+                <span class="cell stars" role="group" aria-label="Rating">
+                  {#each [1, 2, 3, 4, 5] as n (n)}
+                    <button
+                      class="star"
+                      class:on={n <= r}
+                      title={n === r ? "Clear rating" : `${n} star${n > 1 ? "s" : ""}`}
+                      disabled={sourceId === null}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        if (sourceId !== null) rate(sourceId, track.location, n === r ? 0 : n);
+                      }}>★</button
+                    >
+                  {/each}
                 </span>
               {:else}
                 <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
@@ -528,6 +566,27 @@
   }
   .row.odd {
     background: var(--stripe);
+  }
+  .stars {
+    display: flex;
+    gap: 1px;
+  }
+  .star {
+    background: none;
+    border: none;
+    padding: 0 1px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--muted);
+    opacity: 0.35;
+  }
+  .star.on {
+    color: var(--warn);
+    opacity: 1;
+  }
+  .row:hover .star:not(.on) {
+    opacity: 0.6;
   }
   .row.selected {
     background: var(--accent-bg);

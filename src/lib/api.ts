@@ -131,6 +131,17 @@ export const listPlaylists = (sourceId: number) =>
 export const queryTracks = (query: TrackQuery) =>
   invoke<TrackPage>("query_tracks", { query });
 
+/** Where saved ratings went (see `features::library::set_ratings`). */
+export interface RatingsSaved {
+  saved_in: string[];
+  waiting_for: string[];
+}
+
+/** Save star ratings (location, 0-5) made in library `sourceId` (and, if
+ * it's the primary library, into the others too). */
+export const setRatings = (sourceId: number, ratings: [string, number][]) =>
+  invoke<RatingsSaved>("set_ratings", { sourceId, ratings });
+
 export type SourceSpec =
   | { kind: "rekordbox_db"; path: string | null }
   | { kind: "rekordbox_xml"; path: string }

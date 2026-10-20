@@ -347,3 +347,114 @@ pub async fn artwork_cache_clear(
     })
     .await
 }
+
+/// Where a rating change went.
+#[derive(Debug, Serialize)]
+pub struct RatingsSaved {
+    /// Libraries the ratings were saved into ("Rekordbox", "Engine DJ").
+    pub saved_in: Vec<String>,
+    /// Libraries skipped because their app is open; two-way sync brings
+    /// the ratings there later.
+    pub waiting_for: Vec<String>,
+}
+
+/// Save star ratings (location, 0-5) made in the library `source_id`
+/// into that library, each backed up first (one backup per library per
+/// call, so the window batches clicks). If it's the primary library
+/// (Settings → Sync), also into every other Rekordbox and Engine DJ
+/// library that has the tracks; one of those whose app is open gets them
+/// with the next sync.
+#[tauri::command]
+pub async fn set_ratings(
+    app: AppHandle,
+    source_id: i64,
+    ratings: Vec<(String, u8)>,
+) -> CmdResult<RatingsSaved> {
+    use krate_core::backup::{self, Target};
+    use krate_core::convert;
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let locations: Vec<String> = ratings.iter().map(|(l, _)| l.clone()).collect();
+        let state = app.state::<AppState>();
+        let (primary, mut sources) = {
+            let lib = locked(&state)?;
+            let primary: Option<i64> = lib
+                .setting(crate::features::settings::PRIMARY_LIBRARY)?
+                .and_then(|v| v.parse().ok());
+            (primary, lib.sources_with(&locations)?)
+        };
+        // The library the edit was made in comes first and must take it.
+        if primary != Some(source_id) {
+            sources.retain(|s| s.id == source_id);
+        }
+        sources.sort_by_key(|s| s.id != source_id);
+        if let Some(own) = sources.first().filter(|s| s.id == source_id) {
+            let open = match own.kind {
+                SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
+                SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
+                SourceKind::RekordboxXml => None,
+            };
+            if let Some(name) = open {
+                return Err(CommandError(format!("Close {name} to save ratings into it")));
+            }
+        }
+        // Which libraries take them, and which wait for their app to close.
+        let mut todo: Vec<(&str, i64, Target)> = Vec::new();
+        let mut waiting_for = Vec::new();
+        for s in &sources {
+            match s.kind {
+                SourceKind::RekordboxDb if rbox_running() => waiting_for.push("Rekordbox".to_string()),
+                SourceKind::RekordboxDb => todo.push((
+                    "Rekordbox",
+                    s.id,
+                    Target::RekordboxDb {
+                        db_path: PathBuf::from(&s.path),
+                    },
+                )),
+                SourceKind::EngineDj if convert::engine_dj::is_engine_running() => {
+                    waiting_for.push("Engine DJ".to_string())
+                }
+                SourceKind::EngineDj => todo.push((
+                    "Engine DJ",
+                    s.id,
+                    Target::EngineDj {
+                        library_dir: PathBuf::from(&s.path),
+                    },
+                )),
+                SourceKind::RekordboxXml => {}
+            }
+        }
+        if todo.is_empty() {
+            return Err(CommandError(if waiting_for.is_empty() {
+                "Ratings are saved into Rekordbox's own library or Engine DJ, not into an XML export".into()
+            } else {
+                format!("Close {} to save ratings", waiting_for.join(" or "))
+            }));
+        }
+        let mut saved_in = Vec::new();
+        let mut written = Vec::new();
+        for (name, id, target) in todo {
+            let proof = backup::create(&target, &root, "before saving ratings")?;
+            match &target {
+                Target::RekordboxDb { db_path } => {
+                    convert::rekordbox_db::update_ratings(db_path, &ratings, &proof, &root)?;
+                }
+                Target::EngineDj { library_dir } => {
+                    convert::engine_dj::update_ratings(library_dir, &ratings, &proof, &root)?;
+                }
+            }
+            let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+            written.push(id);
+            if !saved_in.iter().any(|n| n == name) {
+                saved_in.push(name.to_string());
+            }
+        }
+        locked(&app.state::<AppState>())?.set_ratings(&written, &ratings)?;
+        log::info!("{} ratings saved in {}", ratings.len(), saved_in.join(", "));
+        Ok(RatingsSaved {
+            saved_in,
+            waiting_for,
+        })
+    })
+    .await
+}

@@ -393,6 +393,59 @@ pub struct MetadataUpdate {
     pub file_bytes: Option<u64>,
 }
 
+/// Write star ratings (0-5; Engine stores 0-100 in steps of 20) into
+/// Engine's `Track` table. Same safety as [`update_metadata`]. Returns how
+/// many tracks changed.
+pub fn update_ratings(
+    library_dir: &Path,
+    ratings: &[(String, u8)],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<usize> {
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let ids = track_ids_by_path(&tx, library_dir)?;
+    let mut updated = 0;
+    for (location, stars) in ratings {
+        let Some(&id) = ids.get(&path_key(location)) else {
+            continue;
+        };
+        let value = i64::from((*stars).min(5)) * 20;
+        updated += tx.execute(
+            "UPDATE Track SET rating = ?1 WHERE id = ?2 AND COALESCE(rating, 0) != ?1",
+            params![value, id],
+        )?;
+    }
+    tx.commit()?;
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after saving ratings ({check}); the backup was restored"
+        )));
+    }
+    log::info!(
+        "Engine DJ {}: {updated} ratings saved",
+        library_dir.display()
+    );
+    Ok(updated)
+}
+
 /// Write metadata changes into Engine's `Track` table. Tracks that aren't
 /// in this Engine library are skipped. Returns how many were updated.
 /// Same safety as [`apply`]: backup proof, Engine closed, one transaction,

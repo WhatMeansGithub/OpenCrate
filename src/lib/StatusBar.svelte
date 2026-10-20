@@ -5,13 +5,27 @@
   import { getSettings, runningApps, type RunningApps } from "$lib/api";
   import { activity } from "$lib/status.svelte";
 
+  interface Props {
+    /** A DJ app was just closed: its library may have changed. */
+    onappclosed?: () => void;
+  }
+  let { onappclosed }: Props = $props();
+
   let apps: RunningApps | null = $state(null);
   let writeRekordbox = $state(true);
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function poll() {
     try {
-      apps = await runningApps();
+      const now = await runningApps();
+      const rekordbox = apps !== null && apps.rekordbox && !now.rekordbox;
+      const engine = apps !== null && apps.engine && !now.engine;
+      apps = now;
+      if (rekordbox || engine) {
+        onappclosed?.();
+        // For features (e.g. automatic sync); see features/sync/feature.ts.
+        window.dispatchEvent(new CustomEvent("krate:app-closed", { detail: { rekordbox, engine } }));
+      }
       writeRekordbox = (await getSettings()).write_rekordbox_db;
     } catch {
       // Keep the last known state.

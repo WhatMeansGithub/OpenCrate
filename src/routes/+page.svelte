@@ -46,6 +46,14 @@
   let refreshing = $state(false);
 
   /** Re-import database libraries that changed (startup, after a sync or restore). */
+  // A feature changed libraries outside a command we waited for (e.g.
+  // automatic sync): re-import them.
+  $effect(() => {
+    const onChanged = () => void refreshChanged();
+    window.addEventListener("krate:libraries-changed", onChanged);
+    return () => window.removeEventListener("krate:libraries-changed", onChanged);
+  });
+
   async function refreshChanged() {
     if (refreshing) return;
     refreshing = true;
@@ -188,6 +196,8 @@
       await loadSources();
       selectedSource = summary.source.id;
       selectedPlaylist = null;
+      // Reload the list even when this library was already showing.
+      revision += 1;
       // Don't offer a library that was just added.
       found = found.filter((l) => l.path !== summary.source.path);
     } catch (e) {
@@ -360,7 +370,7 @@
   {#each activeFeatures() as f (f.id)}
     {#if f.panel}<f.panel page={view} {ctx} />{/if}
   {/each}
-  <StatusBar />
+  <StatusBar onappclosed={() => void refreshChanged()} />
 </div>
 {/if}
 

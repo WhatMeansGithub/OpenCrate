@@ -129,6 +129,13 @@ that in Settings → General.
   headers** to show or hide columns (a ✓ marks the ones shown; Title is
   always shown), or choose **Reset columns** to go back to the standard
   layout.
+- **Rating:** click a star to rate a track (click the same star again to
+  clear it), or select a track and press **1**–**5** (**0** clears). The
+  rating is saved into the library you're viewing (backed up first;
+  ratings you set quickly one after another are saved together), and
+  that app must be closed. Your other libraries get it when you sync, or
+  straight away if the library you're viewing is the **primary library**
+  (Settings → Sync).
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.
@@ -596,6 +603,19 @@ Settings are grouped in a sidebar:
   loaded tracks stay where they were, with their tempo, EQ and sync. If the
   chosen device is unplugged, Krate uses the system default until it's
   back. **Refresh list** looks for newly connected devices.
+- **Sync → Primary library:** **None** (default): edits you make in Krate,
+  such as ratings, go only into the library you're viewing, and the others
+  catch up when you sync. Pick a library to make its edits also go
+  straight into your other libraries (one whose app is open gets them with
+  the next sync).
+  - **Sync automatically when Rekordbox closes** (off by default; with
+    Rekordbox as the primary library): when you quit Rekordbox and its
+    library changed, Krate syncs it into Engine DJ in the background, like
+    the Sync button with Merge, one way (changes made in Engine DJ wait for
+    a manual sync). It's backed up and listed under Recent syncs, so it
+    can be undone. If Engine DJ is open, a track changed in both apps, more
+    than 200 tracks would change, or the two were never synced by hand,
+    Krate tells you to open Sync instead.
 - **Sync → When something changed in both libraries:** for track info,
   rating, cues, loops and beatgrid: **Newest change wins** (default: the
   app that edited the track last; asks when that's unknown), **Ask me**,

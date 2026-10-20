@@ -2,14 +2,18 @@
   // Settings → Sync: how a change made in both libraries since the last
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
-  import { syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
-  import type { SyncGroup } from "$lib/api";
+  import { syncAutoGet, syncAutoSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
+  import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
 
   // The rules have their own commands; the shared settings aren't used.
   let {}: SettingsPageProps = $props();
 
   let rules: SyncRules | null = $state(null);
+  let primary: number | null = $state(null);
+  let auto = $state(false);
+  let libraries: Source[] = $state([]);
+  const primaryIsRekordbox = $derived(libraries.some((l) => l.id === primary && l.kind === "rekordbox_db"));
   let error = $state("");
 
   const groups: { id: SyncGroup; name: string }[] = [
@@ -30,6 +34,9 @@
   onMount(async () => {
     try {
       rules = await syncRulesGet();
+      primary = await syncPrimaryGet();
+      auto = await syncAutoGet();
+      libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
     } catch (e) {
       error = String(e);
     }
@@ -46,6 +53,61 @@
     }
   }
 </script>
+
+<h3>Primary library</h3>
+<section>
+  <p class="desc first">
+    Edits you make in Krate (such as ratings) go into the library you're viewing. In the primary library they also go
+    straight into your other libraries. With none, the others catch up when you sync.
+  </p>
+  <label class="row">
+    <span>Primary library</span>
+    <select
+      value={primary === null ? "" : String(primary)}
+      onchange={async (e) => {
+        const v = e.currentTarget.value === "" ? null : Number(e.currentTarget.value);
+        try {
+          await syncPrimarySet(v);
+          primary = v;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    >
+      <option value="">None (sync by hand)</option>
+      {#each libraries as l (l.id)}<option value={String(l.id)}>{l.name}</option>{/each}
+    </select>
+  </label>
+  <label class="option">
+    <input
+      type="checkbox"
+      checked={auto}
+      disabled={!primaryIsRekordbox}
+      onchange={async (e) => {
+        const on = e.currentTarget.checked;
+        try {
+          await syncAutoSet(on);
+          auto = on;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    />
+    <span>
+      <b>Sync automatically when Rekordbox closes</b>
+      <span class="desc">
+        {#if primaryIsRekordbox}
+          When you quit Rekordbox and its library changed, Krate syncs it into Engine DJ (Merge, one way: changes made in
+          Engine DJ wait for a manual sync), with the usual backup; Recent syncs can undo it. If Engine DJ is open, a track
+          changed in both, more than 200 tracks would change, or the two were never synced by hand, Krate tells you to
+          open Sync instead.
+        {:else}
+          Choose Rekordbox as the primary library to use this.
+        {/if}
+      </span>
+    </span>
+  </label>
+</section>
 
 <h3>When something changed in both libraries</h3>
 <section>

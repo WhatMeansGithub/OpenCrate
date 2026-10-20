@@ -768,3 +768,43 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         assert_eq!(&std::fs::read(&b_ext).unwrap(), ext0);
     }
 }
+
+/// Star ratings into a copy of master.db: the value, the change counter
+/// and `rb_local_usn`, as a track info edit is written.
+#[test]
+fn saves_ratings_into_a_copy_of_master_db() {
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let lib = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let t = &lib
+        .tracks
+        .iter()
+        .find(|(_, t)| !t.location.is_empty())
+        .unwrap()
+        .1;
+    let stars = if t.rating == Some(4) { 2 } else { 4 };
+    let before = counter(&db);
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    let n = writer::update_ratings(&db, &[(t.location.clone(), stars)], &proof, &backups).unwrap();
+    assert_eq!(n, 1);
+    let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    assert_eq!(track(&after, &t.location).rating, Some(stars));
+    assert_eq!(counter(&db), before + 1);
+    // Saving the same rating again changes nothing.
+    let n = writer::update_ratings(&db, &[(t.location.clone(), stars)], &proof, &backups).unwrap();
+    assert_eq!(n, 0);
+    assert_eq!(counter(&db), before + 1);
+}
