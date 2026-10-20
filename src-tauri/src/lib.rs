@@ -121,6 +121,8 @@ pub fn run() {
             features::library::list_playlists,
             features::library::query_tracks,
             features::library::set_ratings,
+            features::library::edit_playlists,
+            features::library::playlist_path,
             // sync
             features::sync::sync_source_playlists,
             features::sync::sync_preview,

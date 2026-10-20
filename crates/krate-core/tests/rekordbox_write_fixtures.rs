@@ -984,3 +984,95 @@ fn playlist_writer_matches_rekordbox() {
         "C stays listed"
     );
 }
+
+/// Playlist edits made in Krate (by path), into a copy of master.db.
+#[test]
+fn playlist_path_edits_into_master_db_copy() {
+    use krate_core::convert::PathEdit as P;
+    use krate_core::convert::rekordbox_playlists::{apply_path_edits, ids_by_path};
+    use krate_core::model::PlaylistNode;
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let lib = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let locs: Vec<String> = lib
+        .tracks
+        .iter()
+        .map(|(_, t)| t.location.clone())
+        .filter(|l| !l.is_empty() && seen.insert(l.to_lowercase()))
+        .take(2)
+        .collect();
+    let edit = |edits: Vec<P>| {
+        let proof = backup::create(
+            &Target::RekordboxDb {
+                db_path: db.clone(),
+            },
+            &backups,
+            "test",
+        )
+        .unwrap();
+        apply_path_edits(&db, &edits, &proof, &backups).unwrap();
+        rekordbox_db::parse(&Location::from_db_path(&db)).unwrap()
+    };
+    let tracks_of =
+        |l: &krate_core::model::ParsedLibrary, folder: &str, name: &str| -> Vec<String> {
+            l.playlists
+                .iter()
+                .find_map(|n| match n {
+                    PlaylistNode::Folder { name: f, children } if f == folder => {
+                        children.iter().find_map(|c| match c {
+                            PlaylistNode::Playlist { name: p, tracks } if p == name => Some(
+                                tracks
+                                    .iter()
+                                    .map(|&i| l.tracks[i].1.location.clone())
+                                    .collect(),
+                            ),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+    let after = edit(vec![
+        P::Create {
+            path: "Krate".into(),
+            folder: true,
+        },
+        P::Create {
+            path: "Krate / Set".into(),
+            folder: false,
+        },
+        P::AddTracks {
+            path: "Krate / Set".into(),
+            locations: locs.clone(),
+        },
+    ]);
+    assert_eq!(tracks_of(&after, "Krate", "Set"), locs);
+    let after = edit(vec![
+        P::RemoveTracks {
+            path: "Krate / Set".into(),
+            locations: vec![locs[0].clone()],
+        },
+        P::Rename {
+            path: "Krate / Set".into(),
+            name: "Peak".into(),
+        },
+    ]);
+    assert_eq!(tracks_of(&after, "Krate", "Peak"), [locs[1].clone()]);
+    edit(vec![P::Delete {
+        path: "Krate".into(),
+    }]);
+    assert!(
+        !ids_by_path(&db)
+            .unwrap()
+            .keys()
+            .any(|p| p.starts_with("Krate"))
+    );
+}

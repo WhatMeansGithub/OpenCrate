@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, playlistPath, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -45,6 +45,17 @@
   let revision = $state(0);
   let refreshing = $state(false);
 
+  /** The playlist at `path` ("Folder / Name") in library `sourceId`. */
+  async function findPlaylist(sourceId: number, path: string): Promise<number | null> {
+    const rows = await listPlaylists(sourceId).catch(() => []);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const pathOf = (r: (typeof rows)[number]): string => {
+      const parent = r.parent_id !== null ? byId.get(r.parent_id) : undefined;
+      return parent ? `${pathOf(parent)} / ${r.name}` : r.name;
+    };
+    return rows.find((r) => !r.is_folder && pathOf(r) === path)?.id ?? null;
+  }
+
   /** Re-import database libraries that changed (startup, after a sync or restore). */
   // A feature changed libraries outside a command we waited for (e.g.
   // automatic sync): re-import them.
@@ -58,10 +69,13 @@
     if (refreshing) return;
     refreshing = true;
     try {
+      // Playlist ids change on re-import: remember the open one by its path.
+      const openPath = selectedPlaylist !== null ? await playlistPath(selectedPlaylist).catch(() => null) : null;
       const refreshed = await track("Checking libraries for changes…", refreshSources());
       if (refreshed.length > 0) {
-        // Playlist ids change on re-import; go back to the library view.
-        if (refreshed.some((r) => r.source.id === selectedSource)) selectedPlaylist = null;
+        if (selectedSource !== null && refreshed.some((r) => r.source.id === selectedSource)) {
+          selectedPlaylist = openPath ? await findPlaylist(selectedSource, openPath) : null;
+        }
         await loadSources();
         revision += 1;
       }

@@ -1396,3 +1396,90 @@ fn two_way_playlists_from_engine() {
     );
     assert!(summary.playlists_created.is_empty());
 }
+
+/// Playlist edits made in Krate, into a copy of an Engine library.
+#[test]
+fn playlist_edits_into_engine_copy() {
+    use krate_core::convert::PathEdit as P;
+    use krate_core::model::PlaylistNode;
+    let Some((_, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let backups = tmp.path().join("backups");
+    let parsed = engine_dj::parse(&lib).unwrap();
+    let (a, b) = (
+        parsed.tracks[0].1.location.clone(),
+        parsed.tracks[1].1.location.clone(),
+    );
+    let edit = |edits: Vec<P>| {
+        let proof = backup::create(
+            &Target::EngineDj {
+                library_dir: lib.clone(),
+            },
+            &backups,
+            "test",
+        )
+        .unwrap();
+        writer::apply_path_edits(&lib, &edits, &proof, &backups).unwrap();
+        check_engine_invariants(&engine_dj::database_path(&lib));
+        engine_dj::parse(&lib).unwrap()
+    };
+    let find =
+        |l: &krate_core::model::ParsedLibrary, folder: &str, name: &str| -> Option<Vec<String>> {
+            l.playlists.iter().find_map(|n| match n {
+                PlaylistNode::Folder { name: f, children } if f == folder => {
+                    children.iter().find_map(|c| match c {
+                        PlaylistNode::Playlist { name: p, tracks } if p == name => Some(
+                            tracks
+                                .iter()
+                                .map(|&i| l.tracks[i].1.location.clone())
+                                .collect(),
+                        ),
+                        _ => None,
+                    })
+                }
+                _ => None,
+            })
+        };
+    let after = edit(vec![
+        P::Create {
+            path: "Krate".into(),
+            folder: true,
+        },
+        P::Create {
+            path: "Krate / Set".into(),
+            folder: false,
+        },
+        P::AddTracks {
+            path: "Krate / Set".into(),
+            locations: vec![a.clone(), b.clone()],
+        },
+    ]);
+    assert_eq!(
+        find(&after, "Krate", "Set").unwrap(),
+        [a.clone(), b.clone()]
+    );
+    let after = edit(vec![
+        P::RemoveTracks {
+            path: "Krate / Set".into(),
+            locations: vec![a.clone()],
+        },
+        P::Rename {
+            path: "Krate / Set".into(),
+            name: "Peak".into(),
+        },
+    ]);
+    assert_eq!(find(&after, "Krate", "Peak").unwrap(), std::slice::from_ref(&b));
+    let after = edit(vec![P::Delete {
+        path: "Krate".into(),
+    }]);
+    assert!(
+        after
+            .playlists
+            .iter()
+            .all(|n| !matches!(n, PlaylistNode::Folder { name, .. } if name == "Krate"))
+    );
+}

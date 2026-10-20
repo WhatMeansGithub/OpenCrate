@@ -159,6 +159,26 @@ impl Library {
         Self::init(Connection::open(path)?)
     }
 
+    /// A playlist's path in its library ("Folder / Name").
+    pub fn playlist_path(&self, playlist_id: i64) -> Result<String> {
+        let mut names = Vec::new();
+        let mut id = Some(playlist_id);
+        while let Some(current) = id {
+            let (name, parent): (String, Option<i64>) = self.conn.query_row(
+                "SELECT name, parent_id FROM playlists WHERE id = ?1",
+                [current],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            names.push(name);
+            id = parent;
+            if names.len() > 64 {
+                break;
+            }
+        }
+        names.reverse();
+        Ok(names.join(" / "))
+    }
+
     /// Imported libraries that hold any of these files.
     pub fn sources_with(&self, locations: &[String]) -> Result<Vec<Source>> {
         let wanted: std::collections::HashSet<&str> =

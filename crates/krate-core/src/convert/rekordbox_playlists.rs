@@ -258,6 +258,93 @@ pub fn ids_by_path(db_path: &Path) -> Result<HashMap<String, String>> {
     Ok(out)
 }
 
+/// Apply playlist edits made in Krate (by path) to `master.db`: turned
+/// into [`PlaylistEdit`]s and applied with [`apply_playlist_edits`].
+pub fn apply_path_edits(
+    db_path: &Path,
+    edits: &[crate::convert::PathEdit],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<PlaylistResult> {
+    use crate::convert::{PathEdit as P, split_path};
+    let ids = ids_by_path(db_path)?;
+    let conn = open(db_path, false)?;
+    let current = |id: &str| -> Result<Vec<String>> {
+        let mut stmt = conn.prepare(
+            "SELECT c.FolderPath FROM djmdSongPlaylist e JOIN djmdContent c ON c.ID = e.ContentID
+             WHERE e.PlaylistID = ?1 ORDER BY e.TrackNo",
+        )?;
+        Ok(stmt
+            .query_map([id], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<_, _>>()?)
+    };
+    let mut created: Vec<String> = Vec::new();
+    let reference = |path: &str, created: &[String]| -> Result<PlaylistRef> {
+        if created.iter().any(|c| c == path) {
+            Ok(PlaylistRef::New(path.to_string()))
+        } else {
+            ids.get(path)
+                .map(|id| PlaylistRef::Id(id.clone()))
+                .ok_or_else(|| Error::Unsupported(format!("Rekordbox has no playlist \"{path}\"")))
+        }
+    };
+    let mut out = Vec::new();
+    for e in edits {
+        match e {
+            P::Create { path, folder } => {
+                let (parent, name) = split_path(path);
+                let parent = if parent.is_empty() {
+                    None
+                } else {
+                    Some(reference(parent, &created)?)
+                };
+                out.push(PlaylistEdit::Create {
+                    key: path.clone(),
+                    parent,
+                    name: name.to_string(),
+                    folder: *folder,
+                    position: None,
+                });
+                created.push(path.clone());
+            }
+            P::Rename { path, name } => out.push(PlaylistEdit::Rename {
+                playlist: reference(path, &created)?,
+                name: name.clone(),
+            }),
+            P::Delete { path } => out.push(PlaylistEdit::Delete {
+                playlist: reference(path, &created)?,
+            }),
+            P::AddTracks { path, locations } | P::RemoveTracks { path, locations } => {
+                let r = reference(path, &created)?;
+                let mut tracks = match &r {
+                    PlaylistRef::Id(id) => current(id)?,
+                    PlaylistRef::New(_) => Vec::new(),
+                };
+                let keys: std::collections::HashSet<String> =
+                    locations.iter().map(|l| path_key(l)).collect();
+                if matches!(e, P::AddTracks { .. }) {
+                    let have: std::collections::HashSet<String> =
+                        tracks.iter().map(|l| path_key(l)).collect();
+                    tracks.extend(
+                        locations
+                            .iter()
+                            .filter(|l| !have.contains(&path_key(l)))
+                            .cloned(),
+                    );
+                } else {
+                    tracks.retain(|l| !keys.contains(&path_key(l)));
+                }
+                out.push(PlaylistEdit::SetTracks {
+                    playlist: r,
+                    locations: tracks,
+                });
+            }
+        }
+    }
+    drop(conn);
+    apply_playlist_edits(db_path, &out, proof, backups_root)
+}
+
 /// Apply `edits` to Rekordbox's `master.db` (covered by `proof`).
 pub fn apply_playlist_edits(
     db_path: &Path,

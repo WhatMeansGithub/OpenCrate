@@ -63,6 +63,41 @@ pub struct SyncOptions {
     pub memory: crate::sync::merge::Memory,
 }
 
+/// A playlist edit made in Krate, by path ("Folder / Name"), so the same
+/// edit can go into any library (`engine_dj::apply_path_edits`,
+/// `rekordbox_playlists::apply_path_edits`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PathEdit {
+    /// A playlist or folder; its parent folder must exist.
+    Create {
+        path: String,
+        folder: bool,
+    },
+    Rename {
+        path: String,
+        name: String,
+    },
+    /// A playlist, or a folder with everything in it.
+    Delete {
+        path: String,
+    },
+    /// Append tracks (by file location) not in the playlist yet.
+    AddTracks {
+        path: String,
+        locations: Vec<String>,
+    },
+    RemoveTracks {
+        path: String,
+        locations: Vec<String>,
+    },
+}
+
+/// The parent folder of a playlist path ("" at the top) and its name.
+pub fn split_path(path: &str) -> (&str, &str) {
+    path.rsplit_once(" / ").unwrap_or(("", path))
+}
+
 /// What a sync will do (or did), for the preview and the result screen.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SyncSummary {

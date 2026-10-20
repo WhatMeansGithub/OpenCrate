@@ -393,6 +393,135 @@ pub struct MetadataUpdate {
     pub file_bytes: Option<u64>,
 }
 
+/// Apply playlist edits made in Krate (by path, see
+/// [`crate::convert::PathEdit`]) to an Engine library. Engine has no
+/// separate folders: a folder is a playlist with playlists in it. Same
+/// safety as [`apply`]: backup proof, Engine closed, one transaction,
+/// integrity check with automatic restore.
+pub fn apply_path_edits(
+    library_dir: &Path,
+    edits: &[crate::convert::PathEdit],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<()> {
+    use crate::convert::{PathEdit as P, split_path};
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let state = TargetState::read(&tx, library_dir)?;
+    let now = now_unix();
+    // Saved playlists by path.
+    let mut by_path: HashMap<String, i64> = HashMap::new();
+    let lists: HashMap<i64, &TargetList> = state
+        .lists
+        .iter()
+        .filter(|l| l.persisted)
+        .map(|l| (l.id, l))
+        .collect();
+    for l in lists.values() {
+        let mut names = vec![l.title.as_str()];
+        let mut parent = l.parent;
+        while let Some(p) = lists.get(&parent) {
+            names.push(p.title.as_str());
+            parent = p.parent;
+            if names.len() > 64 {
+                break;
+            }
+        }
+        names.reverse();
+        by_path.insert(names.join(" / "), l.id);
+    }
+    let find = |by_path: &HashMap<String, i64>, path: &str| -> Result<i64> {
+        by_path
+            .get(path)
+            .copied()
+            .ok_or_else(|| Error::Unsupported(format!("Engine DJ has no playlist \"{path}\"")))
+    };
+    for e in edits {
+        match e {
+            P::Create { path, .. } => {
+                let (parent, name) = split_path(path);
+                let parent_id = if parent.is_empty() {
+                    0
+                } else {
+                    find(&by_path, parent)?
+                };
+                tx.execute(
+                    "INSERT INTO Playlist (title, parentListId, isPersisted, nextListId, lastEditTime, isExplicitlyExported)
+                     VALUES (?1, ?2, 1, 0, ?3, 0)",
+                    params![name, parent_id, now],
+                )?;
+                by_path.insert(path.clone(), tx.last_insert_rowid());
+            }
+            P::Rename { path, name } => {
+                let id = find(&by_path, path)?;
+                tx.execute(
+                    "UPDATE Playlist SET title = ?1, lastEditTime = ?2 WHERE id = ?3",
+                    params![name, now, id],
+                )?;
+            }
+            P::Delete { path } => {
+                let id = find(&by_path, path)?;
+                delete_list_tree(&tx, &state, id)?;
+                by_path.retain(|p, _| p != path && !p.starts_with(&format!("{path} / ")));
+            }
+            P::AddTracks { path, locations } | P::RemoveTracks { path, locations } => {
+                let id = find(&by_path, path)?;
+                let current: Vec<i64> = chain_order(&read_entities(&tx, &state.uuid, id)?)
+                    .iter()
+                    .filter(|e| e.local && e.membership == 0)
+                    .map(|e| e.track)
+                    .collect();
+                let ids: Vec<i64> = locations
+                    .iter()
+                    .filter_map(|l| state.by_path.get(&path_key(l)).map(|&i| state.tracks[i].id))
+                    .collect();
+                let wanted: Vec<i64> = if matches!(e, P::AddTracks { .. }) {
+                    let mut w = current.clone();
+                    w.extend(ids.iter().filter(|t| !current.contains(t)));
+                    w
+                } else {
+                    current
+                        .iter()
+                        .copied()
+                        .filter(|t| !ids.contains(t))
+                        .collect()
+                };
+                set_direct_entries(&tx, &state.uuid, id, &wanted, SyncMode::Rewrite, now)?;
+            }
+        }
+    }
+    rebuild_inherited(&tx, &state.uuid)?;
+    tx.commit()?;
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after editing playlists ({check}); the backup was restored"
+        )));
+    }
+    log::info!(
+        "Engine DJ {}: {} playlist edits",
+        library_dir.display(),
+        edits.len()
+    );
+    Ok(())
+}
+
 /// Write star ratings (0-5; Engine stores 0-100 in steps of 20) into
 /// Engine's `Track` table. Same safety as [`update_metadata`]. Returns how
 /// many tracks changed.

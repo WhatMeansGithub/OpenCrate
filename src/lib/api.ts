@@ -131,6 +131,28 @@ export const listPlaylists = (sourceId: number) =>
 export const queryTracks = (query: TrackQuery) =>
   invoke<TrackPage>("query_tracks", { query });
 
+/** A playlist edit made in Krate, by path ("Folder / Name"). */
+export type PathEdit =
+  | { kind: "create"; path: string; folder: boolean }
+  | { kind: "rename"; path: string; name: string }
+  | { kind: "delete"; path: string }
+  | { kind: "add_tracks"; path: string; locations: string[] }
+  | { kind: "remove_tracks"; path: string; locations: string[] };
+
+export interface PlaylistsSaved {
+  saved_in: string[];
+  skipped: string[];
+}
+
+/** Edit playlists in library `sourceId` (and the others if it's the primary library). */
+export const editPlaylists = (sourceId: number, edits: PathEdit[]) =>
+  invoke<PlaylistsSaved>("edit_playlists", { sourceId, edits });
+
+export const playlistPath = (playlistId: number) => invoke<string>("playlist_path", { playlistId });
+
+/** Drag data: the dragged track's file location. */
+export const LOCATION_MIME = "application/x-krate-location";
+
 /** Where saved ratings went (see `features::library::set_ratings`). */
 export interface RatingsSaved {
   saved_in: string[];

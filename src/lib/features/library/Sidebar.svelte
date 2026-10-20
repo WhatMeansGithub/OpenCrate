@@ -17,7 +17,10 @@
 <script lang="ts">
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
-  import { listPlaylists, type PlaylistRow, type Source } from "$lib/api";
+  import { LOCATION_MIME, listPlaylists, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
+  import { ask } from "@tauri-apps/plugin-dialog";
+  import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
+  import { savePlaylistEdits } from "./playlistEdits";
 
   interface Props {
     sources: Source[];
@@ -80,6 +83,77 @@
     }
   });
 
+  // ---- Editing playlists (Rekordbox's own library and Engine DJ) ----
+
+  let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
+  /** The small box asking for a name. */
+  let nameBox: { x: number; y: number; title: string; value: string; done: (name: string) => void } | null =
+    $state(null);
+  /** The playlist a dragged track is over ("<source>:<path>"). */
+  let dropOver = $state("");
+
+  const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj";
+  const join = (parent: string, name: string) => (parent ? `${parent} / ${name}` : name);
+
+  function askName(e: MouseEvent, title: string, value: string, done: (name: string) => void) {
+    nameBox = { x: e.clientX, y: e.clientY, title, value, done };
+  }
+
+  function createItems(e: MouseEvent, source: Source, parent: string): MenuItem[] {
+    const create = (folder: boolean) =>
+      askName(e, folder ? "New folder" : "New playlist", "", (name) =>
+        save(source, [{ kind: "create", path: join(parent, name), folder }], folder ? "New folder" : "New playlist"),
+      );
+    return [
+      { label: "New playlist…", action: () => create(false) },
+      { label: "New folder…", action: () => create(true) },
+    ];
+  }
+
+  function nodeMenu(e: MouseEvent, source: Source, path: string, p: PlaylistRow) {
+    if (!editable(source)) return;
+    e.preventDefault();
+    const items: MenuItem[] = p.is_folder ? createItems(e, source, path) : [];
+    items.push(
+      {
+        label: "Rename…",
+        action: () =>
+          askName(e, "Rename", p.name, (name) => save(source, [{ kind: "rename", path, name }], "Renamed")),
+      },
+      {
+        label: p.is_folder ? "Delete folder…" : "Delete playlist…",
+        action: async () => {
+          const ok = await ask(
+            p.is_folder
+              ? `Delete the folder "${p.name}" and everything in it from ${source.name}? Your tracks stay in the collection. A backup is made first.`
+              : `Delete the playlist "${p.name}" from ${source.name}? Its tracks stay in the collection. A backup is made first.`,
+            { title: "Delete?", kind: "warning", okLabel: "Delete" },
+          );
+          if (ok) save(source, [{ kind: "delete", path }], "Deleted");
+        },
+      },
+    );
+    menu = { x: e.clientX, y: e.clientY, items };
+  }
+
+  function sourceMenu(e: MouseEvent, source: Source) {
+    if (!editable(source)) return;
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, "") };
+  }
+
+  async function save(source: Source, edits: PathEdit[], what: string) {
+    await savePlaylistEdits(source.id, edits, what);
+  }
+
+  function dropTracks(e: DragEvent, source: Source, path: string) {
+    dropOver = "";
+    const location = e.dataTransfer?.getData(LOCATION_MIME);
+    if (!location) return;
+    e.preventDefault();
+    void save(source, [{ kind: "add_tracks", path, locations: [location] }], "Added to playlist");
+  }
+
   const kindLabel = { rekordbox_xml: "Rekordbox XML", rekordbox_db: "Rekordbox", engine_dj: "Engine DJ" } as const;
 </script>
 
@@ -96,7 +170,12 @@
   {#each sources as source (source.id)}
     {@const key = `s${source.id}`}
     <div class="source">
-      <div class="item" class:selected={selectedSource === source.id && selectedPlaylist === null}>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="item"
+        class:selected={selectedSource === source.id && selectedPlaylist === null}
+        oncontextmenu={(e) => sourceMenu(e, source)}
+      >
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source)}>
           {expanded.has(key) ? "▾" : "▸"}
         </button>
@@ -109,20 +188,34 @@
         </button>
       </div>
       {#if expanded.has(key)}
-        {@render nodes(trees.get(source.id)?.nodes ?? [], source.id, 1)}
+        {@render nodes(trees.get(source.id)?.nodes ?? [], source, 1, "")}
       {/if}
     </div>
   {/each}
 </nav>
 
-{#snippet nodes(list: TreeNode[], sourceId: number, depth: number)}
+{#snippet nodes(list: TreeNode[], source: Source, depth: number, prefix: string)}
   {#each list as node (node.playlist.id)}
     {@const p = node.playlist}
     {@const key = `p${p.id}`}
+    {@const path = join(prefix, p.name)}
+    {@const dropKey = `${source.id}:${path}`}
+    {@const sourceId = source.id}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="item"
       class:selected={selectedPlaylist === p.id}
+      class:drop={dropOver === dropKey}
       style:padding-left="{depth * 14}px"
+      oncontextmenu={(e) => nodeMenu(e, source, path, p)}
+      ondragover={(e) => {
+        if (p.is_folder || !editable(source) || !e.dataTransfer?.types.includes(LOCATION_MIME)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        dropOver = dropKey;
+      }}
+      ondragleave={() => dropOver === dropKey && (dropOver = "")}
+      ondrop={(e) => !p.is_folder && dropTracks(e, source, path)}
     >
       {#if p.is_folder}
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key)}>
@@ -140,12 +233,55 @@
       {/if}
     </div>
     {#if p.is_folder && expanded.has(key)}
-      {@render nodes(node.children, sourceId, depth + 1)}
+      {@render nodes(node.children, source, depth + 1, path)}
     {/if}
   {/each}
 {/snippet}
 
+{#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
+{#if nameBox}
+  {@const box = nameBox}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="name-box" style:left="{box.x}px" style:top="{box.y}px">
+    <span class="title">{box.title}</span>
+    <!-- svelte-ignore a11y_autofocus -->
+    <input
+      autofocus
+      bind:value={box.value}
+      onkeydown={(e) => {
+        if (e.key === "Escape") nameBox = null;
+        if (e.key === "Enter") {
+          const name = box.value.trim();
+          nameBox = null;
+          if (name && !name.includes(" / ")) box.done(name);
+        }
+      }}
+      onblur={() => (nameBox = null)}
+    />
+  </div>
+{/if}
+
 <style>
+  .item.drop {
+    outline: 1px solid var(--accent);
+    background: var(--accent-bg);
+  }
+  .name-box {
+    position: fixed;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+  }
+  .name-box .title {
+    font-size: 11px;
+    color: var(--muted);
+  }
   nav {
     overflow-y: auto;
     padding: 8px 0;

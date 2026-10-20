@@ -9,7 +9,8 @@
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
-  import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+  import { LOCATION_MIME, playlistPath, queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+  import { savePlaylistEdits } from "./playlistEdits";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
 
   interface Props {
@@ -269,6 +270,18 @@
   // Items come from other features (e.g. the player's "Load to Deck").
   function openMenu(x: number, y: number, trackId: number) {
     const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId) }));
+    // Inside a playlist: take the track out of it.
+    const t = [...pages.values()].flat().find((r) => r.id === trackId);
+    if (playlistId !== null && sourceId !== null && t) {
+      const [source, list] = [sourceId, playlistId];
+      items.push({
+        label: "Remove from playlist",
+        action: async () => {
+          const path = await playlistPath(list);
+          await savePlaylistEdits(source, [{ kind: "remove_tracks", path, locations: [t.location] }], "Removed from playlist");
+        },
+      });
+    }
     if (items.length > 0) menu = { x, y, items };
   }
 </script>
@@ -374,6 +387,7 @@
           ondragstart={(e) => {
             if (!track || !e.dataTransfer) return;
             e.dataTransfer.setData(TRACK_MIME, String(track.id));
+            e.dataTransfer.setData(LOCATION_MIME, track.location);
             e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
             e.dataTransfer.effectAllowed = "copy";
           }}

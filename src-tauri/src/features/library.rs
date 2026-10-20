@@ -458,3 +458,119 @@ pub async fn set_ratings(
     })
     .await
 }
+
+/// Where a playlist edit went.
+#[derive(Debug, Serialize)]
+pub struct PlaylistsSaved {
+    pub saved_in: Vec<String>,
+    /// Other libraries skipped: their app is open, or the edit doesn't fit
+    /// them (e.g. they don't have that playlist).
+    pub skipped: Vec<String>,
+}
+
+/// Apply playlist edits made in Krate to the library `source_id` (backed
+/// up first; its app must be closed) and, if it's the primary library
+/// (Settings → Sync), to the other Rekordbox and Engine DJ libraries too.
+#[tauri::command]
+pub async fn edit_playlists(
+    app: AppHandle,
+    source_id: i64,
+    edits: Vec<krate_core::convert::PathEdit>,
+) -> CmdResult<PlaylistsSaved> {
+    use krate_core::backup::{self, Target};
+    use krate_core::convert;
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let (primary, sources) = {
+            let lib = locked(&state)?;
+            let primary: Option<i64> = lib
+                .setting(crate::features::settings::PRIMARY_LIBRARY)?
+                .and_then(|v| v.parse().ok());
+            (primary, lib.sources()?)
+        };
+        let own = sources
+            .iter()
+            .find(|s| s.id == source_id)
+            .ok_or_else(|| CommandError("that library isn't in Krate".into()))?;
+        let mut targets = vec![own];
+        if primary == Some(source_id) {
+            targets.extend(sources.iter().filter(|s| {
+                s.id != source_id
+                    && matches!(s.kind, SourceKind::RekordboxDb | SourceKind::EngineDj)
+            }));
+        }
+        let mut saved_in = Vec::new();
+        let mut skipped = Vec::new();
+        for (i, s) in targets.into_iter().enumerate() {
+            let first = i == 0;
+            let (name, open) = match s.kind {
+                SourceKind::RekordboxDb => ("Rekordbox", rbox_running()),
+                SourceKind::EngineDj => ("Engine DJ", convert::engine_dj::is_engine_running()),
+                SourceKind::RekordboxXml => {
+                    return Err(CommandError(
+                        "playlists can't be edited in an XML export".into(),
+                    ));
+                }
+            };
+            if open {
+                if first {
+                    return Err(CommandError(format!("Close {name} to edit its playlists")));
+                }
+                skipped.push(format!(
+                    "{name} (open; it gets the change with the next sync)"
+                ));
+                continue;
+            }
+            let written = (|| -> krate_core::Result<()> {
+                match s.kind {
+                    SourceKind::RekordboxDb => {
+                        let target = Target::RekordboxDb {
+                            db_path: PathBuf::from(&s.path),
+                        };
+                        let proof = backup::create(&target, &root, "before editing playlists")?;
+                        convert::rekordbox_playlists::apply_path_edits(
+                            Path::new(&s.path),
+                            &edits,
+                            &proof,
+                            &root,
+                        )?;
+                        let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+                    }
+                    _ => {
+                        let target = Target::EngineDj {
+                            library_dir: PathBuf::from(&s.path),
+                        };
+                        let proof = backup::create(&target, &root, "before editing playlists")?;
+                        convert::engine_dj::apply_path_edits(
+                            Path::new(&s.path),
+                            &edits,
+                            &proof,
+                            &root,
+                        )?;
+                        let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+                    }
+                }
+                Ok(())
+            })();
+            match written {
+                Ok(()) => saved_in.push(name.to_string()),
+                Err(e) if first => return Err(e.into()),
+                Err(e) => skipped.push(format!("{name} ({e})")),
+            }
+        }
+        log::info!(
+            "{} playlist edits saved in {}",
+            edits.len(),
+            saved_in.join(", ")
+        );
+        Ok(PlaylistsSaved { saved_in, skipped })
+    })
+    .await
+}
+
+/// A playlist's path in its library ("Folder / Name"), for playlist edits.
+#[tauri::command]
+pub fn playlist_path(state: State<'_, AppState>, playlist_id: i64) -> CmdResult<String> {
+    Ok(locked(&state)?.playlist_path(playlist_id)?)
+}
