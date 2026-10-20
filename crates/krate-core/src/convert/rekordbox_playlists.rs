@@ -45,6 +45,9 @@ pub enum PlaylistEdit {
         name: String,
         folder: bool,
         position: Option<usize>,
+        /// Right below this sibling (overrides `position`), placed when
+        /// the edit is applied.
+        after: Option<PlaylistRef>,
     },
     Rename {
         playlist: PlaylistRef,
@@ -296,14 +299,9 @@ pub fn apply_path_edits(
                 folder,
                 after,
             } => {
-                // Right below `after` (an existing sibling), else first.
-                let position = match after.as_deref().and_then(|a| ids.get(a)) {
-                    Some(id) => conn
-                        .query_row("SELECT Seq FROM djmdPlaylist WHERE ID = ?1", [id], |r| {
-                            r.get::<_, i64>(0)
-                        })
-                        .optional()?
-                        .map(|seq| seq as usize + 1),
+                // Right below `after` (a sibling), else first.
+                let after = match after {
+                    Some(a) => Some(reference(a, &created)?),
                     None => None,
                 };
                 let (parent, name) = split_path(path);
@@ -317,7 +315,8 @@ pub fn apply_path_edits(
                     parent,
                     name: name.to_string(),
                     folder: *folder,
-                    position,
+                    position: None,
+                    after,
                 });
                 created.push(path.clone());
             }
@@ -418,6 +417,7 @@ pub fn apply_playlist_edits(
                     name,
                     folder,
                     position,
+                    after,
                 } => {
                     let parent_id = match parent {
                         Some(p) => resolve(p, &result.created)?,
@@ -449,6 +449,18 @@ pub fn apply_playlist_edits(
                          VALUES (?1, 0, ?2, NULL, ?3, ?4, NULL, ?5, 0, 0, 0, 0, NULL, ?6, ?7, ?7)",
                         params![id, name, i64::from(*folder), parent_id, uuid, counter.next(), now],
                     )?;
+                    // Right below `after` (its place now), else at `position`.
+                    let position = match after {
+                        Some(a) => {
+                            let a = resolve(a, &result.created)?;
+                            tx.query_row("SELECT Seq FROM djmdPlaylist WHERE ID = ?1", [&a], |r| {
+                                r.get::<_, i64>(0)
+                            })
+                            .optional()?
+                            .map(|seq| seq as usize + 1)
+                        }
+                        None => *position,
+                    };
                     resequence(
                         &tx,
                         &parent_id,

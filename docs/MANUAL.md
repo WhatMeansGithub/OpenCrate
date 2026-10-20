@@ -136,9 +136,11 @@ that in Settings → General.
   that app must be closed. Your other libraries get it when you sync, or
   straight away if the library you're viewing is the **primary library**
   (Settings → Sync).
-- **Playlists** (Rekordbox's own library and Engine DJ): right-click a
-  library or folder in the sidebar for **New playlist…** or **New
-  folder…**; right-click a playlist or folder to **Rename…** or
+- **Playlists** (Rekordbox's own library and Engine DJ): hover over a
+  library, folder or playlist in the sidebar and click **+** for **New
+  playlist…** or **New folder…** (in a library or folder it goes inside;
+  next to a playlist it goes right below it, in Rekordbox; Engine DJ adds
+  it at the end). Right-click a playlist or folder to **Rename…** or
   **Delete…** it (its tracks stay in the collection). Drag tracks from the
   list onto a playlist to add them; inside a playlist, right-click a track
   for **Remove from playlist**. Changes are saved into that library

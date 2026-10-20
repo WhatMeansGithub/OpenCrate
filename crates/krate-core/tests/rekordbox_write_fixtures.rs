@@ -858,6 +858,7 @@ fn playlist_writer_matches_rekordbox() {
             name: "Krate test A".into(),
             folder: false,
             position: None,
+            after: None,
         },
         E::Create {
             key: "f".into(),
@@ -865,6 +866,7 @@ fn playlist_writer_matches_rekordbox() {
             name: "Krate folder".into(),
             folder: true,
             position: Some(2),
+            after: None,
         },
         E::Create {
             key: "b".into(),
@@ -872,6 +874,7 @@ fn playlist_writer_matches_rekordbox() {
             name: "Krate test B".into(),
             folder: false,
             position: None,
+            after: None,
         },
         E::SetTracks {
             playlist: R::New("b".into()),
@@ -891,6 +894,7 @@ fn playlist_writer_matches_rekordbox() {
             name: "Krate test C".into(),
             folder: false,
             position: None,
+            after: None,
         },
         E::Delete {
             playlist: R::New("c".into()),
@@ -1068,6 +1072,37 @@ fn playlist_path_edits_into_master_db_copy() {
         },
     ]);
     assert_eq!(tracks_of(&after, "Krate", "Peak"), [locs[1].clone()]);
+    // Right below a sibling, not first.
+    let after = edit(vec![
+        P::Create {
+            path: "Krate / First".into(),
+            folder: false,
+            after: None,
+        },
+        P::Create {
+            path: "Krate / Below Peak".into(),
+            folder: false,
+            after: Some("Krate / Peak".into()),
+        },
+    ]);
+    let order: Vec<String> = after
+        .playlists
+        .iter()
+        .find_map(|n| match n {
+            PlaylistNode::Folder { name, children } if name == "Krate" => Some(
+                children
+                    .iter()
+                    .map(|c| match c {
+                        PlaylistNode::Playlist { name, .. } | PlaylistNode::Folder { name, .. } => {
+                            name.clone()
+                        }
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(order, ["First", "Peak", "Below Peak"]);
     edit(vec![P::Delete {
         path: "Krate".into(),
     }]);

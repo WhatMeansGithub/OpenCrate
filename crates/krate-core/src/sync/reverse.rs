@@ -181,6 +181,7 @@ fn playlist_edits(db: &Path, plan: &super::playlists::PlaylistPlan) -> Result<Ve
             name: name.to_string(),
             folder: *folder,
             position: None,
+            after: None,
         });
     }
     for (path, tracks) in &plan.set_tracks {
