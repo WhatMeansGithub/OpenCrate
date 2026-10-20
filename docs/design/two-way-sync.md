@@ -1,7 +1,7 @@
 # Design: two-way and automatic sync
 
-Status: **draft, waiting for approval** (ROADMAP M4 "Two-way sync
-groundwork", M6b "Automatic sync"). Nothing here is built yet.
+Status: **approved 2026-10-20**, with the answers in "Decisions" at the
+end (ROADMAP M4 "Two-way sync groundwork", M6b "Automatic sync").
 
 ## What we want
 
@@ -119,7 +119,8 @@ of creating a copy.
 
 ## Conflict rules
 
-Per field group, in the sync settings:
+Per field group, chosen in Settings (each group can use a different
+rule):
 
 - **Ask me** (default): the preview lists the conflict with both values;
   nothing in conflict is written until the user picks.
@@ -129,8 +130,16 @@ Per field group, in the sync settings:
 - **Combine** (cues, loops, playlists only): keep both sides' additions;
   a removal on one side and an edit on the other is still asked.
 
-Removals: a cue or playlist entry removed on one side is a change like any
-other (it differs from the baseline), so it reaches the other libraries.
+Removals (a cue, loop or playlist entry removed on one side):
+
+- **Automatic sync on:** a removal is a change like any other (it differs
+  from the baseline), so it reaches the other libraries.
+- **Otherwise (default), and in manual syncs:** removals aren't passed on,
+  like today's Merge. The preview says "removed in Engine DJ, kept in the
+  others", the agreed state keeps the item, and it isn't put back into
+  the library that removed it (that library's baseline records the
+  removal).
+
 A **track** removed from one library is never removed from the others;
 the preview says "no longer in Rekordbox" and the link is kept.
 
@@ -159,10 +168,10 @@ sync, triggered by events instead of the Sync button.
     sync in the background after the first screen.
 - **Libraries whose app is open wait** until it closes; a stick only when
   plugged in. The status bar shows what's waiting.
-- **Backups:** one per library per Krate session, made at the first
-  automatic write of the session (or at startup, as a setting), plus the
-  usual one before each write is replaced by that session backup when
-  nothing else wrote to the library since. So a day of edits makes one
+- **Backups:** one per library per Krate session, made only when changes
+  were detected, right before the first automatic write to that library
+  in the session; later writes in the same session rely on it when
+  nothing else wrote to the library since (otherwise a new backup). So a day of edits makes one
   restorable backup per library, not hundreds. Backups older than the
   retention setting (e.g. 30 days, always keeping the last 10) are pruned.
 - **Stops and asks** on anything not clean: a conflict, an unsure track
@@ -209,13 +218,15 @@ on its own:
    state (so they sync like any other change).
 6. **Automatic sync** (M6b), after beta starts.
 
-## Questions for you
+## Decisions (2026-10-20)
 
-1. **Default conflict rule:** "Ask me" for everything (safest, the
-   roadmap's choice), or "Newest change" for tags and ratings?
-2. **Removed cues / playlist entries:** propagate them (as designed), or
-   only ever add, like today's Merge?
-3. **Scope of step 2:** start with tags + rating + cues/loops/grid, and
-   add playlists in step 4 with Engine → Rekordbox?
-4. **Automatic backups:** one per library per session at the first write
-   (as designed), or always at startup even if nothing gets written?
+1. **Conflict rules:** a setting per field group: "Ask me" (default),
+   "Newest change", "From library X" or "Combine" (cues, loops,
+   playlists).
+2. **Removals** are passed on only when automatic sync is enabled (off by
+   default); manual syncs keep today's Merge behaviour (see Conflict
+   rules).
+3. **Step 2 scope:** tags, rating, cues, loops and grid; playlists come in
+   step 4 with Engine DJ → Rekordbox.
+4. **Automatic backups:** only when changes are detected, before the
+   first write to that library in the session.
