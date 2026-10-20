@@ -188,6 +188,8 @@
       await loadSources();
       selectedSource = summary.source.id;
       selectedPlaylist = null;
+      // Reload the list even when this library was already showing.
+      revision += 1;
       // Don't offer a library that was just added.
       found = found.filter((l) => l.path !== summary.source.path);
     } catch (e) {
@@ -360,7 +362,7 @@
   {#each activeFeatures() as f (f.id)}
     {#if f.panel}<f.panel page={view} {ctx} />{/if}
   {/each}
-  <StatusBar />
+  <StatusBar onappclosed={() => void refreshChanged()} />
 </div>
 {/if}
 

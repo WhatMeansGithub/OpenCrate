@@ -5,13 +5,22 @@
   import { getSettings, runningApps, type RunningApps } from "$lib/api";
   import { activity } from "$lib/status.svelte";
 
+  interface Props {
+    /** A DJ app was just closed: its library may have changed. */
+    onappclosed?: () => void;
+  }
+  let { onappclosed }: Props = $props();
+
   let apps: RunningApps | null = $state(null);
   let writeRekordbox = $state(true);
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function poll() {
     try {
-      apps = await runningApps();
+      const now = await runningApps();
+      const closed = apps !== null && ((apps.rekordbox && !now.rekordbox) || (apps.engine && !now.engine));
+      apps = now;
+      if (closed) onappclosed?.();
       writeRekordbox = (await getSettings()).write_rekordbox_db;
     } catch {
       // Keep the last known state.

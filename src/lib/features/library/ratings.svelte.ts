@@ -4,7 +4,9 @@
 import { setRatings } from "$lib/api";
 import { flash } from "$lib/status.svelte";
 
-/** Ratings set here but not re-read from the library yet, by location. */
+/** Ratings set here but not re-read from the library yet, by location.
+ * Dropped when the list reloads from the library (`forgetSaved`), so a
+ * change made later in Rekordbox or Engine DJ shows. */
 export const ratingOverrides: Record<string, number> = $state({});
 
 const pending = new Map<string, number>();
@@ -33,5 +35,13 @@ async function flush() {
   } catch (e) {
     for (const [location] of batch) delete ratingOverrides[location];
     flash(`Ratings not saved: ${e}`, 10000);
+  }
+}
+
+/** The list is reloading from Krate's database: show what it holds, except
+ * ratings still waiting to be saved. */
+export function forgetSaved() {
+  for (const location of Object.keys(ratingOverrides)) {
+    if (!pending.has(location)) delete ratingOverrides[location];
   }
 }

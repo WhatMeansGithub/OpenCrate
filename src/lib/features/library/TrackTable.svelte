@@ -10,7 +10,7 @@
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
   import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
-  import { rate, ratingOverrides } from "./ratings.svelte";
+  import { forgetSaved, rate, ratingOverrides } from "./ratings.svelte";
 
   interface Props {
     sourceId: number | null;
@@ -189,6 +189,7 @@
   $effect(() => {
     void revision;
     const q = baseQuery();
+    forgetSaved();
     generation += 1;
     loading.clear();
     pages = new Map();
