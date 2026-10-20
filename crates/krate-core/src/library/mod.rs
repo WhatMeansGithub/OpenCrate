@@ -159,6 +159,12 @@ impl Library {
         Self::init(Connection::open(path)?)
     }
 
+    /// The connection, for core modules that keep their own tables here
+    /// (`sync`).
+    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
     /// An in-memory database, for tests.
     pub fn open_in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)

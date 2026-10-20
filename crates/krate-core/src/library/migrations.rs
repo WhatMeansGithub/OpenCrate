@@ -117,6 +117,50 @@ const MIGRATIONS: &[&str] = &[
     );",
     // 6: saved loops edited in Krate's player (JSON like `cues`).
     "ALTER TABLE track_edits ADD COLUMN loops TEXT;",
+    // 7: two-way sync groundwork (docs/design/two-way-sync.md): libraries
+    // that take part in syncs, which of their tracks are the same song,
+    // the agreed state and what each library held after the last sync.
+    "CREATE TABLE sync_libraries (
+        id   INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        path TEXT NOT NULL,
+        UNIQUE (kind, path)
+    );
+    CREATE TABLE linked_tracks (
+        id         INTEGER PRIMARY KEY,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE track_links (
+        linked_id        INTEGER NOT NULL REFERENCES linked_tracks(id) ON DELETE CASCADE,
+        library_id       INTEGER NOT NULL REFERENCES sync_libraries(id) ON DELETE CASCADE,
+        library_track_id TEXT NOT NULL,
+        location         TEXT NOT NULL,
+        matched_by       TEXT NOT NULL,
+        PRIMARY KEY (library_id, library_track_id)
+    );
+    CREATE INDEX track_links_linked ON track_links(linked_id);
+    CREATE TABLE agreed_state (
+        linked_id   INTEGER NOT NULL REFERENCES linked_tracks(id) ON DELETE CASCADE,
+        field_group TEXT NOT NULL,
+        value       TEXT NOT NULL,
+        changed_at  TEXT NOT NULL,
+        changed_by  TEXT NOT NULL,
+        PRIMARY KEY (linked_id, field_group)
+    );
+    CREATE TABLE baselines (
+        library_id  INTEGER NOT NULL REFERENCES sync_libraries(id) ON DELETE CASCADE,
+        linked_id   INTEGER NOT NULL REFERENCES linked_tracks(id) ON DELETE CASCADE,
+        field_group TEXT NOT NULL,
+        value       TEXT NOT NULL,
+        PRIMARY KEY (library_id, linked_id, field_group)
+    );
+    CREATE TABLE sync_runs (
+        id          INTEGER PRIMARY KEY,
+        started_at  TEXT NOT NULL,
+        finished_at TEXT,
+        kind        TEXT NOT NULL,
+        status      TEXT NOT NULL
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

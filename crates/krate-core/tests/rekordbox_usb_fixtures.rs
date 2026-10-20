@@ -93,7 +93,14 @@ fn device_library_matches_onelibrary() {
             .iter()
             .all(|(_, t)| t.location.starts_with(contents.to_str().unwrap()))
     );
-    assert!(device.tracks.iter().filter(|(_, t)| !t.artist.is_empty()).count() > 600);
+    assert!(
+        device
+            .tracks
+            .iter()
+            .filter(|(_, t)| !t.artist.is_empty())
+            .count()
+            > 600
+    );
     let diff = krate_core::usb::compare_formats(&one, &device);
     eprintln!("{diff:#?}");
     assert_eq!(diff.files_only_in_onelibrary, 0);
