@@ -129,6 +129,12 @@ that in Settings → General.
   headers** to show or hide columns (a ✓ marks the ones shown; Title is
   always shown), or choose **Reset columns** to go back to the standard
   layout.
+- **Rating:** click a star to rate a track (click the same star again to
+  clear it), or select a track and press **1**–**5** (**0** clears). The
+  rating is saved into Rekordbox and Engine DJ, whichever have the track,
+  each backed up first; ratings you set quickly one after another are
+  saved together. If one of the apps is open, the other gets it now and
+  the open one with the next two-way sync. If both are open, close one.
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.

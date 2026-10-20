@@ -120,6 +120,7 @@ pub fn run() {
             features::library::remove_source,
             features::library::list_playlists,
             features::library::query_tracks,
+            features::library::set_ratings,
             // sync
             features::sync::sync_source_playlists,
             features::sync::sync_preview,

@@ -131,6 +131,15 @@ export const listPlaylists = (sourceId: number) =>
 export const queryTracks = (query: TrackQuery) =>
   invoke<TrackPage>("query_tracks", { query });
 
+/** Where saved ratings went (see `features::library::set_ratings`). */
+export interface RatingsSaved {
+  saved_in: string[];
+  waiting_for: string[];
+}
+
+/** Save star ratings (location, 0-5) into Rekordbox and Engine DJ. */
+export const setRatings = (ratings: [string, number][]) => invoke<RatingsSaved>("set_ratings", { ratings });
+
 export type SourceSpec =
   | { kind: "rekordbox_db"; path: string | null }
   | { kind: "rekordbox_xml"; path: string }

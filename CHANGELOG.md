@@ -3,6 +3,9 @@
 ## 0.1.9
 
 ### New
+- **Star ratings:** click the stars in the track list, or press 1–5 on the
+  selected track. Ratings are saved into Rekordbox and Engine DJ (backed
+  up first).
 - **Undo a whole sync.** Sync → Recent syncs lists your last syncs;
   **Undo this sync** puts every library the most recent one wrote (Engine
   DJ, and Rekordbox with two-way) back as it was, in one step.

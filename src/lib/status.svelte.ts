@@ -26,3 +26,12 @@ export function setActivityText(text: string) {
     activity.text = text;
   }
 }
+
+/** Show `text` for a few seconds (when nothing else is running). */
+export function flash(text: string, ms = 5000) {
+  if (running.length) return;
+  activity.text = text;
+  setTimeout(() => {
+    if (!running.length && activity.text === text) activity.text = "";
+  }, ms);
+}

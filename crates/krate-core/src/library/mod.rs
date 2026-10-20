@@ -159,6 +159,43 @@ impl Library {
         Self::init(Connection::open(path)?)
     }
 
+    /// Imported libraries that hold any of these files.
+    pub fn sources_with(&self, locations: &[String]) -> Result<Vec<Source>> {
+        let wanted: std::collections::HashSet<&str> =
+            locations.iter().map(String::as_str).collect();
+        let mut ids = std::collections::BTreeSet::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT source_id, location FROM tracks")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (id, location) = row?;
+            if wanted.contains(location.as_str()) {
+                ids.insert(id);
+            }
+        }
+        Ok(self
+            .sources()?
+            .into_iter()
+            .filter(|s| ids.contains(&s.id))
+            .collect())
+    }
+
+    /// Show these ratings (0-5; 0 clears) for every copy of each file in
+    /// Krate's library, after they were saved into the DJ libraries.
+    pub fn set_ratings(&mut self, ratings: &[(String, u8)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for (location, stars) in ratings {
+            let value = (*stars > 0).then_some(i64::from((*stars).min(5)));
+            tx.execute(
+                "UPDATE tracks SET rating = ?1 WHERE location = ?2",
+                rusqlite::params![value, location],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The connection, for core modules that keep their own tables here
     /// (`sync`).
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {

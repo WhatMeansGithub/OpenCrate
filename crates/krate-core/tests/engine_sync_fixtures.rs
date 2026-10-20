@@ -1174,3 +1174,42 @@ fn undo_a_whole_sync() {
     assert_eq!(listed[0].status, "undone");
     assert!(!listed[0].undoable);
 }
+
+/// Star ratings into a copy of an Engine library (0-100 in steps of 20).
+#[test]
+fn saves_ratings_into_engine_copy() {
+    let Some((_, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let backups = tmp.path().join("backups");
+    let parsed = engine_dj::parse(&lib).unwrap();
+    let t = &parsed.tracks[0].1;
+    let stars = if t.rating == Some(3) { 5 } else { 3 };
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    let n = writer::update_ratings(
+        &lib,
+        &[(t.location.clone(), stars), ("/not/there.mp3".into(), 1)],
+        &proof,
+        &backups,
+    )
+    .unwrap();
+    assert_eq!(n, 1);
+    let after = engine_dj::parse(&lib).unwrap();
+    let t2 = after
+        .tracks
+        .iter()
+        .find(|(_, x)| x.location == t.location)
+        .unwrap();
+    assert_eq!(t2.1.rating, Some(stars));
+    check_engine_invariants(&engine_dj::database_path(&lib));
+}
