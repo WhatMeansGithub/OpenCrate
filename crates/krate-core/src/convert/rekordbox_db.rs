@@ -371,6 +371,95 @@ pub fn update_metadata(
     Ok(changed)
 }
 
+/// Write star ratings (0-5; 0 clears) into `master.db`, the way a track
+/// info edit is written (`TrackInfoUpdated` + 1, `rb_local_usn`,
+/// `updated_at`). Same safety as [`update_metadata`]. Returns how many
+/// tracks changed.
+pub fn update_ratings(
+    db_path: &Path,
+    ratings: &[(String, u8)],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<usize> {
+    proof.covers(&Target::RekordboxDb {
+        db_path: db_path.to_path_buf(),
+    })?;
+    if crate::parsers::rekordbox_db::is_rekordbox_running() {
+        return Err(Error::AppRunning("Rekordbox".into()));
+    }
+    let mut conn = open(db_path, true)?;
+    check_schema(&conn)?;
+    let ids = content_ids(&conn)?;
+    let now = timestamp();
+    let read = |c: &Connection, id: &str| -> Result<i64> {
+        Ok(c.query_row(
+            "SELECT COALESCE(Rating, 0) FROM djmdContent WHERE ID = ?1",
+            [id],
+            |r| r.get(0),
+        )?)
+    };
+    let mut written: Vec<(String, i64)> = Vec::new();
+    {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut counter = Counter(tx.query_row(
+            "SELECT COALESCE(int_1, 0) FROM agentRegistry WHERE registry_id = 'localUpdateCount'",
+            [],
+            |r| r.get(0),
+        )?);
+        for (location, stars) in ratings {
+            let Some(id) = ids.get(&path_key(location)) else {
+                continue;
+            };
+            let stars = i64::from((*stars).min(5));
+            if read(&tx, id)? == stars {
+                continue;
+            }
+            let usn = counter.next();
+            let n = tx.execute(
+                "UPDATE djmdContent SET Rating = ?1, \
+                 TrackInfoUpdated = CAST(COALESCE(TrackInfoUpdated, '0') AS INTEGER) + 1, \
+                 rb_local_usn = ?2, updated_at = ?3 WHERE ID = ?4 AND rb_local_deleted = 0",
+                rusqlite::params![stars, usn, now, id],
+            )?;
+            if n != 1 {
+                return Err(Error::Unsupported(format!(
+                    "track {id} couldn't be updated in Rekordbox"
+                )));
+            }
+            written.push((id.clone(), stars));
+        }
+        tx.execute(
+            "UPDATE agentRegistry SET int_1 = ?1 WHERE registry_id = 'localUpdateCount'",
+            [counter.0],
+        )?;
+        tx.commit()?;
+    }
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    let bad = if check != "ok" {
+        Some(format!("integrity check failed after writing ({check})"))
+    } else {
+        written
+            .iter()
+            .find(|(id, stars)| read(&conn, id).ok() != Some(*stars))
+            .map(|(id, _)| format!("a rating didn't read back as written (track {id})"))
+    };
+    if let Some(why) = bad {
+        drop(conn);
+        let restored = backup::list(backups_root).ok().and_then(|list| {
+            let info = list.into_iter().find(|b| b.dir == proof.dir())?;
+            backup::restore(&info, backups_root).ok()
+        });
+        return Err(Error::BackupVerification(match restored {
+            Some(_) => format!("{why}; Rekordbox's database was restored from the backup"),
+            None => format!("{why}; restoring the backup FAILED - restore it from Backups"),
+        }));
+    }
+    for (id, stars) in &written {
+        log::info!("Rekordbox track {id}: rating {stars}");
+    }
+    Ok(written.len())
+}
+
 // ---------------------------------------------------------------------------
 // Saving cues edited in Krate
 // ---------------------------------------------------------------------------

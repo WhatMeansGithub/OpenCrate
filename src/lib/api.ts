@@ -141,6 +141,35 @@ export interface TrackChange {
   cues_added: number;
   loops_added: number;
   beatgrid: "unchanged" | "added" | "replaced";
+  /** Cues replaced by the source's changed ones. */
+  cues_replaced: boolean;
+  tags: boolean;
+  rating: boolean;
+}
+
+export type SyncGroup = "tags" | "rating" | "cues" | "loops" | "grid";
+export type SyncSide = "source" | "target";
+
+/** A track and group changed differently in both libraries. */
+export interface SyncConflict {
+  location: string;
+  title: string;
+  group: SyncGroup;
+  source: string;
+  target: string;
+  choice: SyncSide | null;
+}
+
+/** What changed where since the last sync (two-way sync memory). */
+export interface TwoWayReport {
+  source_changes: number;
+  /** Two-way: target changes copied back into the source ("Title · rating"). */
+  copied_back: string[];
+  target_changes_kept: number;
+  removals_not_passed_on: number;
+  settled_by_rule: number;
+  conflicts: SyncConflict[];
+  probably_moved: { library_track_id: string; location: string; linked_id: number; known_location: string }[];
 }
 
 export interface SyncSummary {
@@ -151,6 +180,7 @@ export interface SyncSummary {
   playlists_removed: string[];
   skipped: { title: string; reason: string }[];
   mp3_offsets_estimated: number;
+  two_way: TwoWayReport;
 }
 
 /** Re-import database libraries whose files changed; returns those refreshed. */

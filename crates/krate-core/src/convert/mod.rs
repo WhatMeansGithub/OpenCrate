@@ -51,6 +51,15 @@ pub struct SyncOptions {
     /// Playlist paths (folder names then playlist name) to sync. Empty means
     /// the whole library; otherwise only these playlists and their tracks.
     pub playlists: Vec<Vec<String>>,
+    /// The user's picks for conflicts listed in the preview.
+    pub resolutions: Vec<crate::sync::merge::Resolution>,
+    /// Also copy changes made in the target back into the source (when
+    /// the source is Rekordbox's own library).
+    pub two_way: bool,
+    /// The sync memory's plan (`sync::merge::compare`), set by the app
+    /// before planning; not part of what the window sends.
+    #[serde(skip)]
+    pub memory: crate::sync::merge::Memory,
 }
 
 /// What a sync will do (or did), for the preview and the result screen.
@@ -64,6 +73,9 @@ pub struct SyncSummary {
     pub skipped: Vec<Skipped>,
     /// Tracks whose MP3 cue/grid offset was estimated (see `audio::mp3`).
     pub mp3_offsets_estimated: usize,
+    /// What changed where since the last sync, and conflicts.
+    #[serde(default)]
+    pub two_way: crate::sync::merge::TwoWayReport,
 }
 
 impl SyncSummary {
@@ -82,6 +94,14 @@ pub struct TrackChange {
     pub cues_added: usize,
     pub loops_added: usize,
     pub beatgrid: GridChange,
+    /// Cues replaced by the source's changed ones (sync memory).
+    #[serde(default)]
+    pub cues_replaced: bool,
+    /// Track info (title, artist, …) updated from the source.
+    #[serde(default)]
+    pub tags: bool,
+    #[serde(default)]
+    pub rating: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

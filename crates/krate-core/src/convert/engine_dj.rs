@@ -190,7 +190,7 @@ fn edit_options() -> SyncOptions {
         keep_duplicate_cues: true,
         overwrite_performance: true,
         lock_beatgrids: false,
-        playlists: Vec::new(),
+        ..SyncOptions::default()
     }
 }
 
@@ -676,10 +676,20 @@ struct ListContents {
     tracks: Vec<TrackRef>,
 }
 
+/// Track info to write to an existing Engine track.
+#[derive(Debug, Clone, Default)]
+struct TagUpdate {
+    /// The source track and the fields of it that changed.
+    tags: Option<(Track, Vec<String>)>,
+    rating: Option<i64>,
+}
+
 struct Plan {
     summary: SyncSummary,
     new_tracks: Vec<NewTrack>,
     updates: Vec<(i64, Performance)>,
+    /// Track info and ratings changed in the source (sync memory).
+    tag_updates: Vec<(i64, TagUpdate)>,
     new_lists: Vec<NewList>,
     contents: Vec<ListContents>,
     removed_lists: Vec<i64>,
@@ -716,6 +726,8 @@ fn compute(
     let mut track_refs: HashMap<usize, TrackRef> = HashMap::new();
     let mut new_tracks = Vec::new();
     let mut updates = Vec::new();
+    let mut tag_updates = Vec::new();
+    summary.two_way = options.memory.report.clone();
     for &i in &in_scope {
         let (_, track) = &source.tracks[i];
         let mp3_offset = mp3_offset_samples(track);
@@ -725,11 +737,14 @@ fn compute(
         if let Some(&ti) = state.by_path.get(&path_key(&track.location)) {
             let existing = &state.tracks[ti];
             track_refs.insert(i, TrackRef::Existing(existing.id));
-            let (perf, change) = update_performance(track, existing, offset, options);
+            let (perf, tags, change) = update_performance(track, existing, offset, options);
             if let Some(change) = change {
                 summary.mp3_offsets_estimated += usize::from(estimated);
                 summary.tracks_updated.push(change);
                 updates.push((existing.id, perf));
+                if tags.tags.is_some() || tags.rating.is_some() {
+                    tag_updates.push((existing.id, tags));
+                }
             }
             continue;
         }
@@ -840,6 +855,7 @@ fn compute(
         summary,
         new_tracks,
         updates,
+        tag_updates,
         new_lists,
         contents,
         removed_lists,
@@ -990,6 +1006,21 @@ fn ensure_list(
 }
 
 /// The selected playlist nodes with the folder path above each.
+/// The source track ids a sync with `options` covers: `None` for the
+/// whole library, else the tracks of the chosen playlists.
+pub fn tracks_in_scope(source: &ParsedLibrary, options: &SyncOptions) -> Option<HashSet<String>> {
+    if options.playlists.is_empty() {
+        return None;
+    }
+    let mut out = HashSet::new();
+    for (_, node) in select_playlists(&source.playlists, &options.playlists) {
+        collect_tracks(node, &mut |i| {
+            out.insert(source.tracks[i].0.clone());
+        });
+    }
+    Some(out)
+}
+
 fn select_playlists<'a>(
     roots: &'a [PlaylistNode],
     selection: &[Vec<String>],
@@ -1089,7 +1120,7 @@ fn chain_order(entities: &[Entity]) -> Vec<Entity> {
 // ---------------------------------------------------------------------------
 
 /// `(samples to subtract, estimated)` for MP3 files; `None` otherwise.
-fn mp3_offset_samples(track: &Track) -> Option<(f64, bool)> {
+pub(crate) fn mp3_offset_samples(track: &Track) -> Option<(f64, bool)> {
     if !track.location.to_lowercase().ends_with(".mp3") {
         return None;
     }
@@ -1353,51 +1384,90 @@ fn update_performance(
     existing: &TargetTrack,
     offset: f64,
     options: &SyncOptions,
-) -> (Performance, Option<TrackChange>) {
+) -> (Performance, TagUpdate, Option<TrackChange>) {
+    use crate::sync::state::Group;
     let mut perf = Performance::default();
+    let mut tags = TagUpdate::default();
+    // The sync memory: groups to replace from the source, groups to leave.
+    let plan = options.memory.plan_for(&track.location);
+    let write = |g: Group| plan.is_some_and(|p| p.write.contains(&g));
+    let keep = |g: Group| plan.is_some_and(|p| p.keep.contains(&g));
+    if write(Group::Tags)
+        && let Some(p) = plan
+        && !p.tag_fields.is_empty()
+    {
+        tags.tags = Some((track.clone(), p.tag_fields.clone()));
+    }
+    if write(Group::Rating) {
+        tags.rating = Some(track.rating.map(|r| i64::from(r) * 20).unwrap_or(0));
+    }
+    let tag_change = tags.tags.is_some() || tags.rating.is_some();
     let Some(rate) = existing.sample_rate.or(track.sample_rate_hz.map(f64::from)) else {
-        return (perf, None);
+        let change = tag_change.then(|| TrackChange {
+            title: if existing.title.is_empty() {
+                display_title(track)
+            } else {
+                existing.title.clone()
+            },
+            cues_added: 0,
+            loops_added: 0,
+            beatgrid: GridChange::Unchanged,
+            cues_replaced: false,
+            tags: tags.tags.is_some(),
+            rating: tags.rating.is_some(),
+        });
+        return (perf, tags, change);
     };
-    let overwrite = options.overwrite_performance;
 
-    let old_cues = existing.quick_cues.clone().unwrap_or_default();
-    let base: &[HotCue] = if overwrite { &[] } else { &old_cues.hot_cues };
-    let cues = place_cues(
-        base,
-        &wanted_cues(track, options),
-        rate,
-        offset,
-        options.keep_duplicate_cues,
-    );
-    let cues_added = cues.len().saturating_sub(base.len());
-    if cues != old_cues.hot_cues {
-        let quick = QuickCues {
-            hot_cues: cues,
-            slot_count: old_cues.slot_count.max(8),
-            ..old_cues.clone()
-        };
-        perf.quick_cues = blobs::compress(&blobs::encode_quick_cues(&quick)).ok();
+    let mut cues_added = 0;
+    let mut cues_replaced = false;
+    if !keep(Group::Cues) {
+        let overwrite = options.overwrite_performance || write(Group::Cues);
+        let old_cues = existing.quick_cues.clone().unwrap_or_default();
+        let base: &[HotCue] = if overwrite { &[] } else { &old_cues.hot_cues };
+        let cues = place_cues(
+            base,
+            &wanted_cues(track, options),
+            rate,
+            offset,
+            options.keep_duplicate_cues,
+        );
+        cues_added = cues.len().saturating_sub(base.len());
+        if cues != old_cues.hot_cues {
+            cues_replaced = write(Group::Cues);
+            let quick = QuickCues {
+                hot_cues: cues,
+                slot_count: old_cues.slot_count.max(8),
+                ..old_cues.clone()
+            };
+            perf.quick_cues = blobs::compress(&blobs::encode_quick_cues(&quick)).ok();
+        }
     }
 
-    let base_loops: &[SavedLoop] = if overwrite { &[] } else { &existing.loops };
-    let loops = place_loops(
-        base_loops,
-        &wanted_loops(track, options),
-        rate,
-        offset,
-        options.keep_duplicate_cues,
-    );
-    let loops_added = loops.len().saturating_sub(base_loops.len());
-    if loops != existing.loops {
-        perf.loops = Some(blobs::encode_loops(&loops));
+    let mut loops_added = 0;
+    if !keep(Group::Loops) {
+        let overwrite = options.overwrite_performance || write(Group::Loops);
+        let base_loops: &[SavedLoop] = if overwrite { &[] } else { &existing.loops };
+        let loops = place_loops(
+            base_loops,
+            &wanted_loops(track, options),
+            rate,
+            offset,
+            options.keep_duplicate_cues,
+        );
+        loops_added = loops.len().saturating_sub(base_loops.len());
+        if loops != existing.loops {
+            perf.loops = Some(blobs::encode_loops(&loops));
+        }
     }
 
     let has_grid = existing
         .beat
         .as_ref()
         .is_some_and(|b| !b.adjusted_grid.is_empty());
+    let overwrite_grid = options.overwrite_performance || write(Group::Grid);
     let mut grid_change = GridChange::Unchanged;
-    if !track.beatgrid.is_empty() && (!has_grid || overwrite) {
+    if !keep(Group::Grid) && !track.beatgrid.is_empty() && (!has_grid || overwrite_grid) {
         let length_s = if existing.length_s > 0 {
             existing.length_s
         } else {
@@ -1419,7 +1489,8 @@ fn update_performance(
         }
     }
 
-    let changed = perf.quick_cues.is_some() || perf.loops.is_some() || perf.beat_data.is_some();
+    let changed =
+        perf.quick_cues.is_some() || perf.loops.is_some() || perf.beat_data.is_some() || tag_change;
     let change = changed.then(|| TrackChange {
         title: if existing.title.is_empty() {
             display_title(track)
@@ -1429,8 +1500,11 @@ fn update_performance(
         cues_added,
         loops_added,
         beatgrid: grid_change,
+        cues_replaced,
+        tags: tags.tags.is_some(),
+        rating: tags.rating.is_some(),
     });
-    (perf, change)
+    (perf, tags, change)
 }
 
 // ---------------------------------------------------------------------------
@@ -1502,6 +1576,43 @@ fn execute(
         let id = tx.last_insert_rowid();
         new_track_ids.push(id);
         write_performance(tx, id, &nt.performance)?;
+    }
+    for (id, t) in &plan.tag_updates {
+        if let Some((track, fields)) = &t.tags {
+            // Only the fields that changed in the source.
+            for name in fields {
+                let value: Option<Box<dyn rusqlite::ToSql>> = match name.as_str() {
+                    "title" => Some(Box::new(track.title.clone())),
+                    "artist" => Some(Box::new(track.artist.clone())),
+                    "album" => Some(Box::new(track.album.clone())),
+                    "genre" => Some(Box::new(track.genre.clone())),
+                    "comment" => Some(Box::new(track.comment.clone())),
+                    "label" => Some(Box::new(track.label.clone())),
+                    "remixer" => Some(Box::new(track.remixer.clone())),
+                    "year" => Some(Box::new(track.year)),
+                    // A key Engine can't name stays as it is.
+                    "key" => track
+                        .musical_key
+                        .as_deref()
+                        .and_then(engine_key_index)
+                        .map(|k| Box::new(k) as Box<dyn rusqlite::ToSql>),
+                    _ => None,
+                };
+                if let Some(value) = value {
+                    // `name` is one of the fixed column names above.
+                    tx.execute(
+                        &format!("UPDATE Track SET {name} = ?1, lastEditTime = ?2 WHERE id = ?3"),
+                        params![value, now, id],
+                    )?;
+                }
+            }
+        }
+        if let Some(rating) = t.rating {
+            tx.execute(
+                "UPDATE Track SET rating = ?1, lastEditTime = ?2 WHERE id = ?3",
+                params![rating, now, id],
+            )?;
+        }
     }
     for (id, perf) in &plan.updates {
         write_performance(tx, *id, perf)?;

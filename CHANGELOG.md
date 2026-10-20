@@ -3,6 +3,12 @@
 ## 0.1.8
 
 ### New
+- **Two-way sync.** Krate now remembers what Rekordbox and Engine DJ held
+  after your last sync, and the next sync applies what you changed in
+  either app since then: track info, ratings, cues and beatgrids go from
+  Rekordbox to Engine DJ and back (loops one way for now). When the same
+  track changed in both, the newest change wins; Settings → Sync can ask
+  you instead.
 - **Check USB stick** now also reads sticks that only have Rekordbox's
   database for older players (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before
   firmware 3.30), and warns when a stick's two Rekordbox databases list

@@ -119,6 +119,10 @@ pub struct Track {
     /// when the DJ app hasn't analysed the track.
     #[serde(default)]
     pub waveform: Vec<u8>,
+    /// When the DJ app last changed this track (Unix seconds), if it says;
+    /// for the "newest change" conflict rule.
+    #[serde(default)]
+    pub edited_at: Option<i64>,
 }
 
 /// A node in a playlist tree: either a folder of further nodes or a

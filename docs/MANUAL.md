@@ -329,6 +329,32 @@ below).
 Cue points line up exactly between the apps, including the small timing
 difference Rekordbox and Engine DJ have with some MP3 files.
 
+**Syncing again.** Krate remembers what both libraries held after each
+sync, so the next one knows what you changed where since then (track
+info, ratings, cues, loops and beatgrids), and applies it without asking:
+
+- Changed in **Rekordbox**: copied to Engine DJ, even in Merge mode (it's
+  an edit, not a gap to fill). The track list says what changed, e.g.
+  "info rating".
+- Changed in **Engine DJ**: with **Two-way** ticked (the default when
+  syncing from Rekordbox's library), copied back into Rekordbox: track
+  info, ratings, hot cues and beatgrids. Only the fields you changed are
+  written; Rekordbox's memory cues stay. Rekordbox is backed up first and
+  must be closed. Loops changed in Engine DJ stay there for now.
+- Changed in **both**: the newest change wins (each app records when it
+  last edited a track). When an app doesn't say, or if you chose **Ask
+  me** in Settings → Sync, the track is listed under **Changed in both
+  libraries**: pick **Copy Rekordbox's** or **Leave Engine DJ's**, and the
+  preview updates. Undecided ones aren't written and come up again next
+  time.
+- Cues or loops **removed** in one app stay in the other.
+- **Probably the same track, moved:** tracks that look like a moved copy
+  of one Krate knows (same size, length, artist and title). They're only
+  listed for now, not linked.
+
+The first sync between two libraries works as before; remembering starts
+from there.
+
 ### Saving cue and grid edits
 
 Hot cues, memory cues, saved loops and beatgrids you change in Krate's
@@ -562,6 +588,11 @@ Settings are grouped in a sidebar:
   loaded tracks stay where they were, with their tempo, EQ and sync. If the
   chosen device is unplugged, Krate uses the system default until it's
   back. **Refresh list** looks for newly connected devices.
+- **Sync → When something changed in both libraries:** for track info,
+  rating, cues, loops and beatgrid: **Newest change wins** (default: the
+  app that edited the track last; asks when that's unknown), **Ask me**,
+  **The library I sync from wins**, **The library I sync into wins**, or
+  for cues and loops **Keep both** (the other's go into free slots).
 - **Tidy & backups:**
   - **Where Tidy writes its changes:** write into Rekordbox's library, and
     keep Engine DJ's library in step (both on by default). The same switches
