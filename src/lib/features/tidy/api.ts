@@ -7,6 +7,7 @@ export type Fix =
   | { kind: "replace_with_space"; chars: string[] }
   | { kind: "fix_encoded" }
   | { kind: "extract_artist" }
+  | { kind: "remove_label_suffix" }
   | { kind: "extract_remixer" }
   | { kind: "remove_garbage" }
   | { kind: "remove_promo" }

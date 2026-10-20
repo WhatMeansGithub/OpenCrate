@@ -59,6 +59,8 @@ pub enum Fix {
     },
     FixEncoded,
     ExtractArtist,
+    /// A " - Label" suffix on the title that matches the track's label.
+    RemoveLabelSuffix,
     ExtractRemixer,
     RemoveGarbage,
     RemovePromo,
@@ -149,6 +151,7 @@ impl Fix {
             Fix::ReplaceWithSpace { .. } => "replace_with_space",
             Fix::FixEncoded => "fix_encoded",
             Fix::ExtractArtist => "extract_artist",
+            Fix::RemoveLabelSuffix => "remove_label_suffix",
             Fix::ExtractRemixer => "extract_remixer",
             Fix::RemoveGarbage => "remove_garbage",
             Fix::RemovePromo => "remove_promo",
@@ -171,10 +174,11 @@ fn order(fix: &Fix) -> u8 {
         Fix::ReplaceWithSpace { .. } => 4,
         Fix::RemoveNumberPrefix => 5,
         Fix::ExtractArtist => 6,
-        Fix::AddMixParentheses => 7,
-        Fix::ExtractRemixer => 8,
-        Fix::FixCasing => 9,
-        Fix::TidySpacing => 10,
+        Fix::RemoveLabelSuffix => 7,
+        Fix::AddMixParentheses => 8,
+        Fix::ExtractRemixer => 9,
+        Fix::FixCasing => 10,
+        Fix::TidySpacing => 11,
     }
 }
 
@@ -248,10 +252,17 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
             }
         }
         Fix::ExtractArtist => {
-            if t.artist.trim().is_empty()
-                && let Some((artist, title)) = text::split_artist_title(&t.title)
-            {
-                set(Artist, artist);
+            if t.artist.trim().is_empty() {
+                if let Some((artist, title)) = text::split_artist_title(&t.title) {
+                    set(Artist, artist);
+                    set(Title, title);
+                }
+            } else if let Some(title) = text::remove_repeated_artist(&t.title, &t.artist) {
+                set(Title, title);
+            }
+        }
+        Fix::RemoveLabelSuffix => {
+            if let Some(title) = text::remove_label_suffix(&t.title, &t.label, &t.album) {
                 set(Title, title);
             }
         }

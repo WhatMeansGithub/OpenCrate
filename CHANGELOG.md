@@ -8,6 +8,11 @@
   firmware 3.30), and warns when a stick's two Rekordbox databases list
   different playlists, so newer and older players would show different
   things.
+- **Tidy → Smart fixes:** "Split artist out of the title" also removes the
+  artist from titles that repeat it ("Cristina Lazic - Jumpin'" with
+  artist Cristina Lazic → "Jumpin'"). New fix **Remove the label from
+  titles**: "Jumpin' (Original Mix) - Bamboleo" → "Jumpin' (Original
+  Mix)" when the end is the track's label.
 
 ### Fixes
 - Syncing into a brand-new Engine DJ library (one Engine has just

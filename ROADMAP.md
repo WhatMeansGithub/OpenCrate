@@ -225,8 +225,8 @@ its own. Start with a short plan and wait for approval.
 - [ ] Manual and changelog updated (CLAUDE.md)
 
 ### M7 — Library health, round two
-- [ ] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
-- [ ] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
+- [x] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
+- [x] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
 - [ ] Online lookup: AcoustID + MusicBrainz + Cover Art Archive, Discogs (user token), iTunes artwork; respect rate limits
 - [ ] Shrink embedded artwork for players
 - [ ] Relink missing files (fingerprint when available, metadata otherwise)
