@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects the code
-as of 0.1.5 (branch `tahoe-fixes`, which contains `cue-grid-editing`).
+as of 0.1.7 plus branch `rekordbox-cue-colours` (0.1.8 in progress).
 
 Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
@@ -39,9 +39,10 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 Which features live where, to keep the core small (principle 3):
 
 - **Built into the core:** library reading, writing and sync for every supported
-  app; playlists, tags and smart playlists; player and waveforms (Symphonia);
+  app, including two-way and automatic sync (M4, M6b); playlists, tags and smart playlists; player and waveforms (Symphonia);
   backups and restore; Tidy; relinking and metadata duplicate finding; rename by
-  template; USB export, incremental sync, checks and preference profiles; inbox
+  template; USB export in both Rekordbox stick formats (OneLibrary and Device Library),
+  incremental sync, checks and preference profiles; inbox
   folder; play history; tracklist export.
 - **Core features whose heavy part is a module (downloaded on first use):**
   file conversion (FFmpeg); analysis: BPM, key, beatgrid, energy, auto cues,
@@ -50,7 +51,8 @@ Which features live where, to keep the core small (principle 3):
 - **Optional extras (off by default, turned on in Settings):** Bandcamp /
   Beatport downloads; cloud and multi-computer sync and cloud backup (incl.
   rclone if used); stem export (ML models); next-track suggestions; controller
-  support and set recording. Phone companion is a separate app.
+  support and set recording; streaming tracks to players over the network
+  (PRO DJ LINK / StagelinQ). Phone companion is a separate app.
 
 The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 
@@ -60,7 +62,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 
 **Libraries and sync**
 - [x] Rekordbox XML parser; Rekordbox `master.db` import via `rbox`; Engine DJ import
-- [x] Rekordbox USB export reading (`parsers/rekordbox_usb.rs`)
+- [x] Rekordbox USB export reading (`parsers/rekordbox_usb.rs`): OneLibrary (`exportLibrary.db`) only; sticks with only the older Device Library (`export.pdb`) aren't read yet (see M6)
 - [x] Krate's own library DB with migrations; separate dev database; "Please update Krate" on newer schema
 - [x] Libraries refresh automatically on startup and after sync / Tidy / restore
 - [x] Sync Rekordbox → Engine DJ: full library or selected playlists, Merge / Rewrite, fill-gaps-only, optional overwrite of cues & grids, hot/memory cue options, duplicate cues, beatgrid lock, preview before writing
@@ -110,11 +112,13 @@ Rekordbox and Engine DJ without known ways to lose data:
 - M1 done: cues, memory cues, loops and beatgrids round-trip both ways
   (Krate ↔ Engine DJ ↔ Rekordbox, including Rekordbox's analysis files)
 - M2 done: restore round-trip test, log file for bug reports, CSP, size budget
-- M4 done: playlist editing and Engine DJ → Rekordbox sync
+- M4 done: playlist editing, the two-way sync groundwork (sync baseline,
+  track identity, conflict rules, lossy round-trips, undo a sync) and
+  Engine DJ → Rekordbox sync
 - M6's USB parts done and tested on real players (Devices, Rekordbox USB
-  export, Engine stick sync)
-- Not required for beta: analysis (M3), conversion (M5), more apps (M9),
-  cloud (M10)
+  export in both formats, stick format check, Engine stick sync)
+- Not required for beta: analysis (M3), conversion (M5), automatic sync
+  (M6b), more apps (M9), cloud (M10)
 
 **When beta starts (checklist):**
 - [ ] Release workflow back to publishing once all builds are in (revert
@@ -157,10 +161,17 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [ ] Auto cue points at phrase starts, drops and breakdowns
 - [ ] Fake lossless detection (frequency cutoff)
 
-### M4 — Playlist editing and more sync directions
+### M4 — Playlist editing and two-way sync
 - [ ] Create, rename, reorder and delete playlists and folders inside Krate
 - [ ] Edit star ratings in Krate (click the stars in the track list, or a shortcut on the selected tracks), saved like Tidy's changes: Rekordbox `master.db` (`djmdContent.Rating`, as Rekordbox writes it), Engine DJ (`Track.rating`) and the audio file's tags (the rating frame each app reads), all backed up first; same path later for other track info (comment, genre, colour)
-- [ ] Sync Engine DJ → Rekordbox
+- [ ] **Two-way sync groundwork.** Build this before Engine DJ → Rekordbox, so the second direction stands on it. Start with a short design (new tables, matching rules, conflict rules, where the code goes, e.g. `krate-core/src/sync/`) and wait for approval. Core feature, not a module; all writes still go through `backup` + `convert`.
+  - [~] Change detection. Exists: `parsers::source_fingerprint` re-imports a library when its files change, and `diff.rs` compares two versions of a library (used by Backups). Missing: a **sync baseline** for each pair of libraries that sync: what each held for every linked track and playlist (tags, rating, cues, loops, beatgrid, playlist entries) right after the last sync, stored in Krate's DB (new migration). A sync compares each side with the baseline (three-way): changed on one side → copy it; changed on both → conflict; in the baseline but gone now → deleted there; not in the baseline either → never was there
+  - [ ] Track identity: a Krate track ID linked to each library's own track ID (new table, e.g. `track_links`). Match by path first (`apps::same_path`, NFC/NFD-safe), then by file size + duration + artist/title for moved files, then by audio fingerprint when the M7 module is installed. Unsure matches are shown in the preview, never linked silently. Files converted in M5 keep their link. Update CLAUDE.md's "Sync design" ("matched across apps by file path") when this lands
+  - [ ] Conflict rules: one rule per field group (tags, rating, cues, loops, beatgrid, playlist entries) in the sync settings: always from library X / newest change / merge (cues, playlist entries) / ask me. Default: ask me. The preview lists each conflict with both values, and nothing in conflict is written until the user picks
+  - [ ] Lossy round-trips: when a target can't hold something (memory cues in Engine DJ, hot cues beyond its slots, colours outside its palette, loop types), the writer translates down, the preview warns, and the baseline records what was actually written, so the next sync doesn't read the missing data as a deletion or a change. Krate's own model keeps the full version (principle 4)
+  - [ ] Undo a whole sync: each sync run gets a run ID that every backup it makes carries (in the backup manifest); Backups shows the run as one entry, and "Undo this sync" restores all of its backups (each app closed) and resets the baseline to before the run
+  - [ ] Fixture tests in `crates/krate-core/tests/` for every case: change on one side, on both sides, deletion, never there, lossy target, moved file, undo
+- [ ] Sync Engine DJ → Rekordbox, on the groundwork above
 - [ ] Sync straight onto an Engine DJ USB stick, copying the music too
 - [ ] Custom tags and smart playlists (tags, BPM, key, energy, dates)
 
@@ -171,14 +182,40 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [ ] Batch conversion with preview and default format; originals removed only by explicit user action
 
 ### M6 — USB export and devices
-- [ ] **Devices** in the sidebar: detect connected sticks (Rekordbox export, Engine Library) and list them under a Devices heading; browse their playlists and tracks like a library (read-only first; Krate already reads Rekordbox USB exports)
-- [ ] Write playlists to a stick from the sidebar (drag playlists onto the device): Engine DJ sticks via the USB sync below, Rekordbox sticks via the export below
-- [ ] Rekordbox USB export (export DB + ANLZ files via `rbox`), readable by CDJs
-- [ ] Incremental USB sync (copy only changes)
+Background: Rekordbox sticks come in two formats. **OneLibrary**
+(`PIONEER/rekordbox/exportLibrary.db`, an SQLCipher SQLite database,
+formerly Device Library Plus) is read by the CDJ-3000X, OPUS-QUAD,
+OMNIS-DUO and XDJ-AZ. The older **Device Library** (`PIONEER/rekordbox/export.pdb`
+plus ANLZ files in `PIONEER/USBANLZ/`) is read by the CDJ-3000, CDJ-2000NXS2
+and older, XDJ-XZ and others. Rekordbox 7.2.11+ writes both on every export,
+and CDJ-3000 firmware 3.30 loads OneLibrary first. djay Pro, VirtualDJ and
+(announced) Traktor Pro 4 export OneLibrary; Engine DJ and Serato don't.
+Krate reads OneLibrary today (`parsers/rekordbox_usb.rs`), not `export.pdb`.
+
+- [ ] Read the Device Library (`export.pdb` + ANLZ) into the model: sticks from older Rekordbox versions, and the format check below. Evaluate readers first (`rbox`, `rekordcrate`, Deep Symmetry's crate-digger documentation) on completeness and licence, and report before choosing
+- [ ] **Devices** in the sidebar: detect connected sticks (Rekordbox export, Engine Library) and list them under a Devices heading; browse their playlists and tracks like a library (read-only first), from whichever Rekordbox format the stick has
+- [ ] Write playlists to a stick from the sidebar (drag playlists onto the device): Engine DJ sticks via the USB sync in M4, Rekordbox sticks via the export below
+- [ ] Rekordbox USB export, readable by CDJs: write **both** formats with the same playlists, tracks, cues, loops, beatgrids and waveforms. OneLibrary via `rbox::one_library`; for `export.pdb` + ANLZ, find or write a PDB writer (report the options and their licences before starting). Check Krate's output against a Rekordbox 7.2.11+ export of the same playlist (fixture in `test-libraries/`), as the grid writer was checked
+- [ ] OneLibrary export from any library, not only Rekordbox: Engine DJ playlists (later Serato, Traktor) onto a CDJ stick with their cues, loops and grids, through Krate's model and the existing offset rules. Neither Engine DJ nor Serato can do this, so it's something only Krate offers
+- [ ] Incremental USB sync (copy only changes), keeping both formats in step
 - [ ] Pre-gig check extended: every file readable, analysed, supported by the target player
+- [ ] Format check in Check USB stick (`usb::check`, read-only): which formats the stick has; differences between its OneLibrary and Device Library (playlists, track counts, cues), a known problem where playlists show on a CDJ-3000 but not on a CDJ-3000X; which player models will see what. Later, a repair that rewrites the out-of-date one (a write: backup first, Rekordbox closed)
+- [ ] OneLibrary's database key is reverse-engineered (as in `rbox`), not licensed. Before a public release that writes OneLibrary, ask the developer to contact AlphaTheta about official support (they invite other makers to join); don't publish it without the developer's go
 - [ ] Player preferences, later stage (can break things, so last in M6): edit the settings each app gives its external players, exactly as that app does. Rekordbox USB profiles (MYSETTING.DAT, MYSETTING2.DAT, DJMMYSETTING.DAT, DEVSETTING.DAT), Engine DJ's player settings, and each further supported app's; named profiles, validated before writing, backed up
 - [ ] Investigate what Engine DJ writes to a stick for player preferences; report back
-- [ ] Ask the developer to test on real hardware before marking anything here done
+- [ ] Ask the developer to test on real hardware before marking anything here done: at least one OneLibrary player (CDJ-3000X, XDJ-AZ or OPUS-QUAD) and one Device Library player (CDJ-2000NXS2, or a CDJ-3000 on firmware below 3.30)
+
+### M6b — Automatic sync (after beta starts; needs M4's two-way groundwork)
+Core feature, no module: its own folders (`src-tauri/src/features/autosync.rs`,
+`src/lib/features/autosync/`), using M4's sync engine with no write path of
+its own. Start with a short plan and wait for approval.
+- [ ] Sync profiles (Sync → Automatic, saved in Krate's DB): name, the libraries taking part (Rekordbox, Engine DJ, sticks, later other apps), the scope for each (everything or chosen playlists, e.g. gig crates to Engine DJ but not the archive), mode and conflict rules
+- [ ] **Mirror** mode: one "primary library"; the others are made to match it (Merge or Rewrite, as today). Changes made in the others are listed in the summary as "will be overwritten"
+- [ ] **Multi-way** mode: a change in any library taking part goes to the others, through M4's baseline and conflict rules
+- [ ] Triggers: at startup when a library's fingerprint changed since the last sync (startup stays fast: compare fingerprints only, sync in the background after the first screen), and when a DJ app closes (`apps::running()` already drives the status bar; act on its open → closed transitions). A library whose app is open waits until it closes; a stick only when it's plugged in
+- [ ] Before writing, a summary (e.g. 12 cue changes, 2 new playlists, 1 conflict) with Sync / Review / Skip. "Sync without asking" is opt-in per profile and still stops at conflicts
+- [ ] Every run is backed up, logged and undoable as one (M4's run ID)
+- [ ] Manual and changelog updated (CLAUDE.md)
 
 ### M7 — Library health, round two
 - [ ] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
@@ -202,6 +239,11 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [ ] Serato: investigate the 4.0 library format and cue/grid tags in audio files first; back up files before writing
 - [ ] Mixxx (SQLite)
 - [ ] Translation warnings for anything that doesn't map cleanly
+- [ ] Cue offset rules for each new app pair, measured on real files like the Rekordbox ↔ Engine DJ MP3 rule
+- [ ] Tag and colour mapping between apps: Rekordbox My Tags, Serato crates and colours, Traktor ratings and comments, Engine DJ's equivalents; anything without a match stays in Krate with a warning
+- [ ] Sticks exported as OneLibrary by Traktor Pro 4, djay Pro or VirtualDJ: check that Krate reads them correctly
+- [ ] Import the Apple Music / iTunes library (playlists, ratings, play counts)
+- [ ] Streaming-service tracks in playlists (Beatport, Beatsource, TIDAL, SoundCloud): shown as unavailable and skipped by sync, with a warning
 
 ### M10 — Cloud and multi-computer sync
 - [ ] Library sync via exported change files (never live databases in synced folders)
@@ -213,6 +255,7 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [ ] Hot cue behaviour setting (Settings → Player & mixer): toggle (tap jumps and plays, today's) or hold (plays while held, back to the cue on release, like CDJ cue)
 - [ ] Mixing extras: crossfader, beat jump, filter and effects, headphone cue output, keyboard shortcuts
 - [ ] DJ controller support and set recording
+- [ ] Stream tracks from the computer to players over the network, like Rekordbox's PRO DJ LINK and Engine DJ's StagelinQ. Both protocols are reverse-engineered (e.g. Deep Symmetry's beat-link): check licences and the legal position first and report; needs real hardware
 - [ ] Next-track suggestions; stem export (ML module)
 - [ ] Code signing (Apple Developer ID, Windows) to remove first-launch warnings (wanted before beta, see Release stages)
 - [ ] Phone companion app
