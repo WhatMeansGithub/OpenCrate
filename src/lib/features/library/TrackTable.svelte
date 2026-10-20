@@ -2,6 +2,7 @@
   // Virtualised track list: only the rows in view (plus a small buffer) are
   // in the DOM, and rows are fetched from Rust in pages as you scroll, so a
   // 50k-track library costs the same as a 50-track one.
+  import { untrack } from "svelte";
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
   import { TRACK_MIME, runPrimaryTrackAction, trackMenu } from "./actions";
@@ -152,11 +153,14 @@
   async function dropOnRow(target: number) {
     const from = dragIndex;
     dragIndex = dropIndex = null;
-    if (from === null || from === target || playlistId === null || sourceId === null) return;
+    if (from === null || from === target || (target >= total && from === total - 1)) return;
+    if (playlistId === null || sourceId === null) return;
     const moving = trackAt(from);
     if (!moving) return;
-    // Dragged down: below the target; dragged up: above it.
-    const before = from < target ? trackAt(target + 1)?.location : trackAt(target)?.location;
+    // Dragged down: below the target; dragged up: above it; below the last
+    // row (`target` = total): to the end.
+    const before =
+      target >= total ? undefined : from < target ? trackAt(target + 1)?.location : trackAt(target)?.location;
     const [source, list] = [sourceId, playlistId];
     const path = await playlistPath(list);
     await savePlaylistEdits(
@@ -211,13 +215,23 @@
     return { source_id: sourceId, playlist_id: playlistId, search, sort, descending };
   }
 
-  // Re-run from scratch whenever the query inputs change.
+  // Re-run whenever the query inputs change: from scratch, except when the
+  // library was just read again (`revision`, e.g. after an edit): then the
+  // rows on screen stay and are refetched in place, without a flash or a
+  // jump to the top.
+  let lastRevision = -1;
   $effect(() => {
-    void revision;
     const q = baseQuery();
+    const reread = lastRevision !== -1 && revision !== lastRevision;
+    lastRevision = revision;
     forgetSaved();
     generation += 1;
     loading.clear();
+    if (reread) {
+      const shown = untrack(() => [...pages.keys()]);
+      for (const index of shown.length ? shown : [0]) void loadPage(index, q, generation);
+      return;
+    }
     pages = new Map();
     total = 0;
     error = "";
@@ -385,9 +399,21 @@
 
   <div
     class="viewport"
+    role="rowgroup"
     bind:this={viewport}
     bind:clientHeight={viewportHeight}
     onscroll={onScroll}
+    ondragover={(e) => {
+      // Below the last row: the track goes to the end.
+      if (!reorderable || dragIndex === null) return;
+      e.preventDefault();
+      dropIndex = total;
+    }}
+    ondrop={(e) => {
+      if (!reorderable || dragIndex === null) return;
+      e.preventDefault();
+      void dropOnRow(total);
+    }}
   >
     {#if error}
       <p class="message error">{error}</p>
@@ -419,16 +445,19 @@
           ondragover={(e) => {
             if (!reorderable || dragIndex === null) return;
             e.preventDefault();
+            e.stopPropagation();
             if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
             dropIndex = index;
           }}
           ondrop={(e) => {
             if (!reorderable || dragIndex === null) return;
             e.preventDefault();
+            e.stopPropagation();
             void dropOnRow(index);
           }}
           ondragend={() => (dragIndex = dropIndex = null)}
-          class:drop-below={dropIndex === index && dragIndex !== null && dragIndex < index}
+          class:drop-below={dragIndex !== null &&
+            ((dropIndex === index && dragIndex < index) || (dropIndex === total && index === total - 1))}
           class:drop-above={dropIndex === index && dragIndex !== null && dragIndex > index}
           oncontextmenu={(e) => {
             if (!track) return;
