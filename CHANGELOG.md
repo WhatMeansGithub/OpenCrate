@@ -1,5 +1,12 @@
 # What's new in Krate
 
+## 0.1.8
+
+### Fixes
+- Syncing into a brand-new Engine DJ library (one Engine has just
+  created, with no tracks yet) no longer stops with "FOREIGN KEY
+  constraint failed".
+
 ## 0.1.7
 
 ### Behind the scenes
