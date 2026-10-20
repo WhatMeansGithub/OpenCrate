@@ -456,9 +456,108 @@ pub fn split_artist_title(title: &str) -> Option<(String, String)> {
     Some((artist, rest))
 }
 
+/// The title without a leading "Artist - " that repeats the track's
+/// artist ("Cristina Lazic - Jumpin'" with artist "Cristina Lazic"), as
+/// store downloads often have.
+pub fn remove_repeated_artist(title: &str, artist: &str) -> Option<String> {
+    let (found, rest) = split_artist_title(title)?;
+    (!artist.trim().is_empty() && found.to_lowercase() == tidy(artist).to_lowercase())
+        .then_some(rest)
+}
+
+/// Words that end label names but are often left out of title suffixes
+/// ("Bamboleo" for the label "Bamboleo Records").
+const LABEL_WORDS: &[&str] = &["records", "recordings", "music", "digital", "label", "recs"];
+
+fn label_core(name: &str) -> String {
+    let mut words: Vec<String> = tidy(name)
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    while words.len() > 1
+        && words
+            .last()
+            .is_some_and(|w| LABEL_WORDS.contains(&w.as_str()))
+    {
+        words.pop();
+    }
+    words.join(" ")
+}
+
+/// The title without a store-style " - Label" suffix, when the suffix is
+/// the track's label or the label part of an album like "Cabeza Ep -
+/// Bamboleo Records". "Jumpin' (Original Mix) - Bamboleo" → "Jumpin'
+/// (Original Mix)".
+pub fn remove_label_suffix(title: &str, label: &str, album: &str) -> Option<String> {
+    let (rest, suffix) = title
+        .rsplit_once(" - ")
+        .or_else(|| title.rsplit_once(" – "))?;
+    let rest = tidy(rest);
+    if rest.is_empty() {
+        return None;
+    }
+    let album_label = album
+        .rsplit_once(" - ")
+        .or_else(|| album.rsplit_once(" – "))
+        .map(|(_, l)| l);
+    let suffix = label_core(suffix);
+    [Some(label), album_label]
+        .into_iter()
+        .flatten()
+        .filter(|l| !l.trim().is_empty())
+        .any(|l| label_core(l) == suffix)
+        .then_some(rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removes_a_repeated_artist() {
+        assert_eq!(
+            remove_repeated_artist("Cristina Lazic - Jumpin' (Original Mix)", "Cristina Lazic")
+                .as_deref(),
+            Some("Jumpin' (Original Mix)")
+        );
+        assert_eq!(
+            remove_repeated_artist("Someone Else - Jumpin'", "Cristina Lazic"),
+            None
+        );
+        assert_eq!(
+            remove_repeated_artist("Jumpin' - Original Mix", "Cristina Lazic"),
+            None
+        );
+    }
+
+    #[test]
+    fn removes_a_label_suffix() {
+        let t = "Jumpin' (Original Mix) - Bamboleo";
+        assert_eq!(
+            remove_label_suffix(t, "", "Cabeza Ep - Bamboleo Records").as_deref(),
+            Some("Jumpin' (Original Mix)")
+        );
+        assert_eq!(
+            remove_label_suffix(t, "Bamboleo Records", "").as_deref(),
+            Some("Jumpin' (Original Mix)")
+        );
+        assert_eq!(
+            remove_label_suffix(t, "Bamboleo", "").as_deref(),
+            Some("Jumpin' (Original Mix)")
+        );
+        // Not the label: a mix name or anything else stays.
+        assert_eq!(
+            remove_label_suffix("Jumpin' - Original Mix", "Bamboleo", ""),
+            None
+        );
+        assert_eq!(remove_label_suffix(t, "Other Records", "Cabeza Ep"), None);
+        // "Records" alone isn't a label match for every label.
+        assert_eq!(
+            remove_label_suffix("Track - Records", "Bamboleo Records", ""),
+            None
+        );
+    }
 
     #[test]
     fn tidies_spacing_and_leftovers() {

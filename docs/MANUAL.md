@@ -410,7 +410,8 @@ A checklist of fixes that run together:
 | Remove web addresses | URLs, domains and e-mail addresses. For comments you choose: **clear the whole comment** (such comments are nearly always ads) or **remove only the address** |
 | Replace characters with spaces | e.g. `Artist_Name_Track` → `Artist Name Track`; pick which characters |
 | Remove track numbers from titles | `01 - Title` → `Title`; real titles like "5 Minutes Late" are left alone |
-| Split artist out of the title | for tracks with no artist: `Artist - Title` becomes artist + title |
+| Split artist out of the title | for tracks with no artist: `Artist - Title` becomes artist + title; for tracks with one, a title starting with that same artist loses it (`Cristina Lazic - Jumpin'` → `Jumpin'`) |
+| Remove the label from titles | `Jumpin' (Original Mix) - Bamboleo` → `Jumpin' (Original Mix)`, when the end matches the track's label or the label in its album (`Cabeza EP - Bamboleo Records`) |
 | Put mix names in parentheses | `Track - Original Mix` → `Track (Original Mix)` |
 | Fill in the remixer | from titles like `Track (Someone Remix)` |
 | Fix ALL CAPS / all lowercase | Title Case for titles, artists and albums written entirely in capitals or lowercase |
