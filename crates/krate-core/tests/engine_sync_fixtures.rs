@@ -265,6 +265,63 @@ fn merge_sync_into_engine_copy() {
     );
 }
 
+/// A library Engine DJ has just created: its tables, but no tracks,
+/// playlists or artwork (not even the "no artwork" row used libraries
+/// have).
+#[test]
+fn sync_into_a_fresh_engine_library() {
+    let Some((rb, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let source = rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&rb)).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let db = engine_dj::database_path(&lib);
+    {
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             DELETE FROM PlaylistEntity; DELETE FROM PreparelistEntity;
+             DELETE FROM PerformanceData; DELETE FROM Track; DELETE FROM Playlist;
+             DELETE FROM Smartlist; DELETE FROM Pack; DELETE FROM AlbumArt;
+             DELETE FROM sqlite_sequence;",
+        )
+        .unwrap();
+    }
+
+    let options = SyncOptions::default();
+    let summary = writer::plan(&source, &lib, &options).unwrap();
+    assert!(!summary.tracks_added.is_empty());
+    let backups = tmp.path().join("backups");
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    writer::apply(&source, &lib, &options, &summary, &proof, &backups).unwrap();
+    check_engine_invariants(&db);
+
+    // Tracks point at an existing "no artwork" row.
+    let c = Connection::open(&db).unwrap();
+    let dangling: i64 = c
+        .query_row(
+            "SELECT count(*) FROM Track t LEFT JOIN AlbumArt a ON a.id = t.albumArtId
+             WHERE t.albumArtId IS NOT NULL AND a.id IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(dangling, 0);
+    assert_eq!(
+        engine_dj::parse(&lib).unwrap().tracks.len(),
+        summary.tracks_added.len()
+    );
+}
+
 #[test]
 fn rewrite_sync_makes_playlists_match() {
     let Some((rb, engine)) = fixtures() else {

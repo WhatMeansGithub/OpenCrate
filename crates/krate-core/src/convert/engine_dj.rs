@@ -20,7 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags, Transaction, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 
 use super::keys::engine_key_index;
 use super::{
@@ -1447,6 +1447,11 @@ fn execute(
     let now = now_unix();
 
     // Tracks.
+    let no_art = if plan.new_tracks.is_empty() {
+        0
+    } else {
+        no_artwork_id(tx)?
+    };
     let mut new_track_ids = Vec::with_capacity(plan.new_tracks.len());
     for nt in &plan.new_tracks {
         let track = &source.tracks[nt.source_index].1;
@@ -1465,7 +1470,7 @@ fn execute(
                 isMetadataOfPackedTrackChanged, isPerfomanceDataOfPackedTrackChanged,
                 isMetadataImported, pdbImportKey, isBeatGridLocked, streamingFlags, explicitLyrics,
                 lastEditTime)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?22, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
                 0, ?18, ?19, ?20, ?20, 1, 0, 0, 1, 0, ?21, 0, 0, ?20)",
             params![
                 length_seconds(track),
@@ -1491,6 +1496,7 @@ fn execute(
                 0,
                 now,
                 options.lock_beatgrids && nt.performance.beat_data.is_some(),
+                no_art,
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -1555,6 +1561,27 @@ fn execute(
     // Inherited entries in every parent playlist.
     rebuild_inherited(tx, &state.uuid)?;
     Ok(())
+}
+
+/// Engine's "no artwork" row (empty hash and image), which tracks without
+/// artwork point at. Libraries Engine has used have it as row 1; a brand
+/// new one has no AlbumArt rows at all, so it's created the same way.
+fn no_artwork_id(tx: &Transaction) -> Result<i64> {
+    let found: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM AlbumArt WHERE hash IS NULL AND albumArt IS NULL ORDER BY id LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    tx.execute(
+        "INSERT INTO AlbumArt (hash, albumArt) VALUES (NULL, NULL)",
+        [],
+    )?;
+    Ok(tx.last_insert_rowid())
 }
 
 fn write_performance(tx: &Transaction, track_id: i64, p: &Performance) -> Result<()> {
