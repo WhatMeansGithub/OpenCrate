@@ -81,9 +81,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     }
     let db2 = stick::engine_dir(&usb).join("Database2");
     std::fs::create_dir_all(&db2).unwrap();
-    for f in ["m.db"] {
-        std::fs::copy(engine_fixture.join(f), db2.join(f)).unwrap();
-    }
+    std::fs::copy(engine_fixture.join("m.db"), db2.join("m.db")).unwrap();
     rusqlite::Connection::open(db2.join("m.db"))
         .unwrap()
         .execute_batch(
