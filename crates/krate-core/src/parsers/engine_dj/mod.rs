@@ -89,6 +89,7 @@ struct Row {
     key: Option<i64>,
     year: Option<i32>,
     rating: Option<i64>,
+    last_edit_time: Option<i64>,
     bitrate: Option<i64>,
     file_bytes: Option<i64>,
     date_added: Option<i64>,
@@ -106,7 +107,7 @@ fn read_tracks(conn: &Connection, library_dir: &Path) -> Result<Tracks> {
         "SELECT t.id, t.path, t.title, t.artist, t.album, t.genre, t.label, t.remixer,
                 t.comment, t.fileType, t.length, t.bpmAnalyzed, t.bpm, t.key, t.year, t.rating,
                 t.bitrate, t.fileBytes, t.dateAdded,
-                p.trackData, p.beatData, p.quickCues, p.loops, p.overviewWaveFormData
+                p.trackData, p.beatData, p.quickCues, p.loops, p.overviewWaveFormData, t.lastEditTime
          FROM Track t LEFT JOIN PerformanceData p ON p.trackId = t.id
          WHERE t.path IS NOT NULL AND t.path != ''
          ORDER BY t.id",
@@ -129,6 +130,7 @@ fn read_tracks(conn: &Connection, library_dir: &Path) -> Result<Tracks> {
             key: r.get(13)?,
             year: r.get(14)?,
             rating: r.get(15)?,
+            last_edit_time: r.get(24)?,
             bitrate: r.get(16)?,
             file_bytes: r.get(17)?,
             date_added: r.get(18)?,
@@ -178,6 +180,7 @@ fn map_track(row: Row, library_dir: &Path) -> Track {
             .rating
             .map(|r| (r.clamp(0, 100) / 20) as u8)
             .filter(|r| *r > 0),
+        edited_at: row.last_edit_time.filter(|t| *t > 0),
         bitrate_kbps: row
             .bitrate
             .and_then(|b| u32::try_from(b).ok())

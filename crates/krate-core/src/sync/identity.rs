@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, Transaction, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use super::{LibraryRef, LinkReport};
@@ -23,7 +23,7 @@ pub fn path_key(path: &str) -> String {
 }
 
 /// A track that looks like a moved copy of a song Krate knows.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
     pub library_track_id: String,
     pub location: String,

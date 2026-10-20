@@ -14,7 +14,8 @@ use crate::model::{ParsedLibrary, Track};
 
 /// The field groups changes are tracked in (design: "Field groups").
 /// `File` isn't synced: it's what moved-file matching compares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Group {
     Tags,
     Rating,
@@ -75,12 +76,16 @@ pub struct FileFacts {
     pub name: String,
 }
 
-/// Record every linked track's current values as the library's baseline.
+/// Record linked tracks' current values as the library's baseline: all
+/// of them, or only the linked ids in `only`; groups in `skip` keep their
+/// old baseline (a change there hasn't been synced yet).
 pub fn record_baselines(
     tx: &Transaction,
     library_id: i64,
     links: &HashMap<String, i64>,
     parsed: &ParsedLibrary,
+    only: Option<&std::collections::HashSet<i64>>,
+    skip: &std::collections::HashSet<(i64, Group)>,
 ) -> Result<()> {
     let mut stmt = tx.prepare(
         "INSERT INTO baselines (library_id, linked_id, field_group, value) VALUES (?1, ?2, ?3, ?4)
@@ -90,7 +95,13 @@ pub fn record_baselines(
         let Some(&linked_id) = links.get(track_id) else {
             continue; // not linked yet (probably moved)
         };
+        if only.is_some_and(|o| !o.contains(&linked_id)) {
+            continue;
+        }
         for g in Group::ALL {
+            if skip.contains(&(linked_id, g)) {
+                continue;
+            }
             stmt.execute(params![library_id, linked_id, g.name(), g.value(t)])?;
         }
     }

@@ -7,7 +7,10 @@
 //! after every run, so later two-way syncs can tell what changed where.
 
 pub mod identity;
+pub mod merge;
 pub mod state;
+
+use std::collections::HashSet;
 
 use serde::Serialize;
 
@@ -74,21 +77,63 @@ pub struct LinkReport {
     pub probably_moved: Vec<identity::Suggestion>,
 }
 
+/// One library's part in recording a sync.
+pub struct Side<'a> {
+    pub lib: &'a LibraryRef,
+    pub parsed: &'a ParsedLibrary,
+    /// (linked track, group) whose baseline stays as it was, because a
+    /// change there wasn't synced (see `merge::Memory`).
+    pub skip: HashSet<(i64, state::Group)>,
+}
+
+impl<'a> Side<'a> {
+    pub fn new(lib: &'a LibraryRef, parsed: &'a ParsedLibrary) -> Self {
+        Self {
+            lib,
+            parsed,
+            skip: HashSet::new(),
+        }
+    }
+}
+
 /// After a sync: link both libraries' tracks and record what each holds
-/// now, in one transaction (all or nothing).
+/// now, in one transaction (all or nothing). With `scope` (the source's
+/// track ids a playlist sync covered), only those songs are recorded, so
+/// changes to the others are still seen next time.
 pub fn record_after_sync(
     library: &mut Library,
-    sides: &[(&LibraryRef, &ParsedLibrary)],
+    source: Side,
+    target: Side,
+    scope: Option<&HashSet<String>>,
 ) -> Result<Vec<LinkReport>> {
     let tx = library.conn_mut().transaction()?;
     let mut reports = Vec::new();
-    for (lib, parsed) in sides {
-        let (library_id, links, report) = identity::link(&tx, lib, parsed)?;
-        state::record_baselines(&tx, library_id, &links, parsed)?;
+    let mut only: Option<HashSet<i64>> = None;
+    for (i, side) in [source, target].into_iter().enumerate() {
+        let (library_id, links, report) = identity::link(&tx, side.lib, side.parsed)?;
+        if i == 0
+            && let Some(scope) = scope
+        {
+            only = Some(
+                links
+                    .iter()
+                    .filter(|(id, _)| scope.contains(*id))
+                    .map(|(_, l)| *l)
+                    .collect(),
+            );
+        }
+        state::record_baselines(
+            &tx,
+            library_id,
+            &links,
+            side.parsed,
+            only.as_ref(),
+            &side.skip,
+        )?;
         log::info!(
             "sync memory for {} {}: {} linked, {} new, {} probably moved",
-            lib.kind,
-            lib.path,
+            side.lib.kind,
+            side.lib.path,
             report.linked,
             report.new,
             report.probably_moved.len()
@@ -140,7 +185,8 @@ mod tests {
             ("2", track("/Music/two.mp3", "Two")),
         ]);
         let b = lib(vec![("77", track("/Music/Cafe\u{301}.mp3", "One"))]);
-        let reports = record_after_sync(&mut library, &[(&rb, &a), (&en, &b)]).unwrap();
+        let reports =
+            record_after_sync(&mut library, Side::new(&rb, &a), Side::new(&en, &b), None).unwrap();
         assert_eq!((reports[0].new, reports[0].linked), (2, 0));
         assert_eq!((reports[1].new, reports[1].linked), (0, 1));
         assert_eq!(count(&mut library, "SELECT count(*) FROM linked_tracks"), 2);
@@ -151,7 +197,8 @@ mod tests {
         // the baseline.
         let mut b2 = b.clone();
         b2.tracks[0].1.title = "One (Edit)".into();
-        let again = record_after_sync(&mut library, &[(&rb, &a), (&en, &b2)]).unwrap();
+        let again =
+            record_after_sync(&mut library, Side::new(&rb, &a), Side::new(&en, &b2), None).unwrap();
         assert_eq!(again[1], LinkReport::default());
         assert_eq!(count(&mut library, "SELECT count(*) FROM linked_tracks"), 2);
         let tags: String = library
@@ -176,7 +223,8 @@ mod tests {
         moved.duration_ms = Some(200_400.0);
         let other = track("/Volumes/Stick/Music/two.mp3", "Two");
         let b = lib(vec![("5", moved), ("6", other)]);
-        let reports = record_after_sync(&mut library, &[(&rb, &a), (&en, &b)]).unwrap();
+        let reports =
+            record_after_sync(&mut library, Side::new(&rb, &a), Side::new(&en, &b), None).unwrap();
         assert_eq!(reports[1].new, 1, "the other song is new");
         assert_eq!(reports[1].probably_moved.len(), 1);
         assert_eq!(reports[1].probably_moved[0].library_track_id, "5");

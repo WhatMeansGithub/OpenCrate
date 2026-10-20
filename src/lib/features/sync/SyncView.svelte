@@ -6,7 +6,8 @@
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { djApps, type AppId, type AppInfo, type SourceSpec, type SyncSummary } from "$lib/api";
-import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSelection, type PlaylistOutline, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
+import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
+  import type { SyncConflict, SyncSide } from "$lib/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import PlaylistPicker from "$lib/features/sync/PlaylistPicker.svelte";
 
@@ -68,7 +69,10 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
     fromApp && fromPath ? ({ kind: fromApp, path: fromPath } as SourceSpec) : null,
   );
   const targetLabel = $derived(toApp === "engine_dj" ? (toPath ?? "") : "");
-  const options: SyncOptions = $derived({
+  // Picks for conflicts listed in the preview (cleared when the choices
+  // above change; a pick refreshes the preview).
+  let resolutions: Resolution[] = $state([]);
+  const baseOptions = $derived({
     mode,
     cues,
     keep_duplicate_cues: keepDuplicates,
@@ -76,15 +80,25 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
     lock_beatgrids: lockGrids,
     playlists: scope === "full" ? [] : selected,
   });
+  const options: SyncOptions = $derived({ ...baseOptions, resolutions });
+  const fromName = $derived(apps.find((a) => a.id === fromApp)?.name ?? "the source");
+  const toName = $derived(apps.find((a) => a.id === toApp)?.name ?? "the target");
+  const groupNames: Record<string, string> = { tags: "Track info", rating: "Rating", cues: "Cues", loops: "Loops", grid: "Beatgrid" };
+
+  function pick(c: SyncConflict, keep: SyncSide) {
+    resolutions = [...resolutions.filter((r) => !(r.location === c.location && r.group === c.group)), { location: c.location, group: c.group, keep }];
+    void runPreview();
+  }
   const canPreview = $derived(
     source !== null && targetLabel !== "" && (scope === "full" || selected.length > 0) && busy === "",
   );
 
   // Any change to the choices invalidates the preview.
   $effect(() => {
-    void [source, toPath, options];
+    void [source, toPath, baseOptions];
     preview = null;
     error = "";
+    resolutions = [];
   });
 
   // Load the source's playlists when choosing playlists to sync.
@@ -238,7 +252,7 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
       {#if running}
         <p class="banner error">Engine DJ is open. Close it before syncing.</p>
       {/if}
-      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length === 0}
+      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length === 0}
         <p class="muted">Everything is already in sync. Nothing to do.</p>
       {:else}
         {@render summaryView(preview)}
@@ -258,12 +272,44 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
 {#snippet summaryView(s: SyncSummary)}
   <ul class="stats">
     <li><b>{s.tracks_added.length}</b> tracks added</li>
-    <li><b>{s.tracks_updated.length}</b> tracks get cues / grids</li>
+    <li><b>{s.tracks_updated.length}</b> tracks updated</li>
     <li><b>{s.playlists_created.length}</b> playlists created</li>
     <li><b>{s.playlists_changed.length}</b> playlists changed</li>
     {#if s.playlists_removed.length}<li class="warn"><b>{s.playlists_removed.length}</b> playlists removed</li>{/if}
     {#if s.skipped.length}<li><b>{s.skipped.length}</b> tracks skipped</li>{/if}
   </ul>
+  {@const tw = s.two_way}
+  {#if tw.source_changes || tw.target_changes_kept || tw.removals_not_passed_on || tw.settled_by_rule}
+    <p class="hint">
+      Since the last sync:
+      {#if tw.source_changes}{count(tw.source_changes, "change")} made in {fromName} will be copied.{/if}
+      {#if tw.target_changes_kept}{count(tw.target_changes_kept, "change")} made in {toName} {tw.target_changes_kept === 1 ? "stays" : "stay"} as {tw.target_changes_kept === 1 ? "it is" : "they are"} (syncing them back to {fromName} is coming later).{/if}
+      {#if tw.removals_not_passed_on}{count(tw.removals_not_passed_on, "track")} had cues or loops removed in {fromName}; they stay in {toName} (only automatic sync passes removals on).{/if}
+      {#if tw.settled_by_rule}{count(tw.settled_by_rule, "conflict")} settled by your rules in Settings → Sync.{/if}
+    </p>
+  {/if}
+  {#if tw.conflicts.length}
+    <details open>
+      <summary class="warn">Changed in both libraries ({tw.conflicts.length})</summary>
+      <p class="hint">Pick which version to keep. Undecided ones aren't written, and come up again next time.</p>
+      <ul class="conflicts">
+        {#each tw.conflicts as c (c.location + c.group)}
+          <li>
+            <div><b>{c.title}</b> <span class="muted">· {groupNames[c.group]}</span></div>
+            <label class="choice"><input type="radio" name={c.location + c.group} checked={c.choice === "source"} onchange={() => pick(c, "source")} disabled={busy !== ""} /> {fromName}: {c.source}</label>
+            <label class="choice"><input type="radio" name={c.location + c.group} checked={c.choice === "target"} onchange={() => pick(c, "target")} disabled={busy !== ""} /> {toName}: {c.target}</label>
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
+  {#if tw.probably_moved.length}
+    <details>
+      <summary>Probably the same track, moved ({tw.probably_moved.length})</summary>
+      <p class="hint">Same size, length, artist and title as a track Krate knows from elsewhere. They aren't linked; confirming links comes in a later version.</p>
+      <ul>{#each tw.probably_moved as m}<li>{m.location} <span class="muted">— like {m.known_location}</span></li>{/each}</ul>
+    </details>
+  {/if}
   {#if s.mp3_offsets_estimated}
     <p class="hint">
       {count(s.mp3_offsets_estimated, "MP3")}: cue and grid timing converted with Krate's MP3 offset rule (matches Engine for
@@ -306,7 +352,7 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
           <li>
             {t.title}
             <span class="muted">
-              {t.cues_added ? `+${t.cues_added} cues ` : ""}{t.loops_added ? `+${t.loops_added} loops ` : ""}{t.beatgrid !== "unchanged" ? `grid ${t.beatgrid}` : ""}
+              {t.tags ? "info " : ""}{t.rating ? "rating " : ""}{t.cues_replaced ? "cues updated " : t.cues_added ? `+${t.cues_added} cues ` : ""}{t.loops_added ? `+${t.loops_added} loops ` : ""}{t.beatgrid !== "unchanged" ? `grid ${t.beatgrid}` : ""}
             </span>
           </li>
         {/each}
@@ -322,6 +368,17 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
 {/snippet}
 
 <style>
+  .conflicts {
+    list-style: none;
+    padding: 0;
+  }
+  .conflicts li {
+    margin: 0 0 10px;
+  }
+  .choice {
+    display: block;
+    margin-left: 12px;
+  }
   .sync {
     display: grid;
     grid-template-columns: minmax(340px, 420px) 1fr;

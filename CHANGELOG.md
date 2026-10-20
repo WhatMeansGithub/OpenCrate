@@ -3,6 +3,12 @@
 ## 0.1.8
 
 ### New
+- **Sync remembers.** Krate now knows what Rekordbox and Engine DJ held
+  after your last sync. Syncing again copies what you changed in
+  Rekordbox since then (track info, ratings, cues, loops, beatgrids) even
+  in Merge mode, keeps what you changed in Engine DJ, and asks when the
+  same track changed in both. Settings → Sync can settle those
+  automatically (e.g. newest change wins).
 - **Check USB stick** now also reads sticks that only have Rekordbox's
   database for older players (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before
   firmware 3.30), and warns when a stick's two Rekordbox databases list

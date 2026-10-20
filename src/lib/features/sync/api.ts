@@ -1,6 +1,6 @@
 // IPC wrappers for the sync feature (see $lib/api.ts for shared ones).
 import { invoke } from "@tauri-apps/api/core";
-import type { AppId, SourceSpec, SyncSummary } from "$lib/api";
+import type { AppId, SourceSpec, SyncGroup, SyncSide, SyncSummary } from "$lib/api";
 
 export interface PlaylistOutline {
   name: string;
@@ -21,7 +21,21 @@ export interface SyncOptions {
   lock_beatgrids: boolean;
   /** Playlist paths (folders then name); empty = whole library. */
   playlists: string[][];
+  /** The user's picks for conflicts in the preview. */
+  resolutions: Resolution[];
 }
+
+export interface Resolution {
+  location: string;
+  group: SyncGroup;
+  keep: SyncSide;
+}
+
+export type SyncRule = "ask" | "newest" | "source" | "target" | "combine";
+export type SyncRules = Record<SyncGroup, SyncRule>;
+
+export const syncRulesGet = () => invoke<SyncRules>("sync_rules_get");
+export const syncRulesSet = (rules: SyncRules) => invoke<void>("sync_rules_set", { rules });
 
 export interface SyncResult {
   summary: SyncSummary;

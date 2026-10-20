@@ -252,12 +252,18 @@ fn merge_sync_into_engine_copy() {
 
     // Sync memory: the same files in both libraries are linked once.
     {
-        use krate_core::sync::{LibraryRef, record_after_sync};
+        use krate_core::sync::{LibraryRef, Side, record_after_sync};
         let mut krate = krate_core::library::Library::open_in_memory().unwrap();
         let from = LibraryRef::new("rekordbox_db", &rb);
         let to = LibraryRef::new("engine_dj", &lib);
         let target = engine_dj::parse(&lib).unwrap();
-        let reports = record_after_sync(&mut krate, &[(&from, &source), (&to, &target)]).unwrap();
+        let reports = record_after_sync(
+            &mut krate,
+            Side::new(&from, &source),
+            Side::new(&to, &target),
+            None,
+        )
+        .unwrap();
         eprintln!(
             "memory: rekordbox new {}; engine linked {}, new {}, probably moved {}",
             reports[0].new,
@@ -267,7 +273,13 @@ fn merge_sync_into_engine_copy() {
         );
         // Every track the sync added is linked to its Rekordbox track.
         assert!(reports[1].linked >= summary.tracks_added.len());
-        let again = record_after_sync(&mut krate, &[(&from, &source), (&to, &target)]).unwrap();
+        let again = record_after_sync(
+            &mut krate,
+            Side::new(&from, &source),
+            Side::new(&to, &target),
+            None,
+        )
+        .unwrap();
         assert_eq!((again[1].linked, again[1].new), (0, 0));
     }
 
@@ -864,4 +876,179 @@ fn save_krate_edits_into_engine_copy() {
         .unwrap();
     assert_eq!(find(&untouched.location).cues, untouched.cues);
     check_engine_invariants(&engine_dj::database_path(&lib));
+}
+
+/// Two-way sync step 2 on real copies: a change made in Rekordbox is
+/// written to Engine, one made in Engine is kept, and a track changed in
+/// both is a conflict until the user picks a side.
+#[test]
+fn sync_memory_writes_keeps_and_asks() {
+    use krate_core::cleanup::Field;
+    use krate_core::convert::engine_dj::MetadataUpdate;
+    use krate_core::sync::merge::{self, Resolution, Rules, Side as Pick};
+    use krate_core::sync::state::Group;
+    use krate_core::sync::{LibraryRef, Side, record_after_sync};
+
+    let Some((rb_fixture, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let rb_dir = tmp.path().join("rekordbox");
+    std::fs::create_dir_all(&rb_dir).unwrap();
+    let rb = rb_dir.join("master.db");
+    std::fs::copy(&rb_fixture, &rb).unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let backups = tmp.path().join("backups");
+    let read_rb = || rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&rb)).unwrap();
+    let from = LibraryRef::new("rekordbox_db", &rb);
+    let to = LibraryRef::new("engine_dj", &lib);
+    let mut krate = krate_core::library::Library::open_in_memory().unwrap();
+
+    // One sync + its memory, as the app does it.
+    let sync = |krate: &mut krate_core::library::Library, resolutions: Vec<Resolution>| {
+        let source = read_rb();
+        let target = engine_dj::parse(&lib).unwrap();
+        let mut options = SyncOptions {
+            resolutions,
+            ..SyncOptions::default()
+        };
+        options.memory = merge::compare(
+            krate,
+            &from,
+            &source,
+            &to,
+            &target,
+            &Rules::default(),
+            &options.resolutions,
+            false,
+        )
+        .unwrap();
+        let summary = writer::plan(&source, &lib, &options).unwrap();
+        let proof = backup::create(
+            &Target::EngineDj {
+                library_dir: lib.clone(),
+            },
+            &backups,
+            "test",
+        )
+        .unwrap();
+        writer::apply(&source, &lib, &options, &summary, &proof, &backups).unwrap();
+        let after = engine_dj::parse(&lib).unwrap();
+        let mut s = Side::new(&from, &source);
+        s.skip = options.memory.skip_source.clone();
+        let mut t = Side::new(&to, &after);
+        t.skip = options.memory.skip_target.clone();
+        record_after_sync(krate, s, t, None).unwrap();
+        summary
+    };
+    sync(&mut krate, Vec::new());
+
+    // Three tracks both libraries have.
+    let engine_titles = |lib: &Path| -> HashMap<String, String> {
+        engine_dj::parse(lib)
+            .unwrap()
+            .tracks
+            .into_iter()
+            .map(|(_, t)| (t.location.to_lowercase(), t.title))
+            .collect()
+    };
+    let before = engine_titles(&lib);
+    let mut seen = HashSet::new();
+    let picks: Vec<(String, String)> = read_rb()
+        .tracks
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| {
+            before.contains_key(&t.location.to_lowercase())
+                && seen.insert(t.location.to_lowercase())
+        })
+        .take(3)
+        .map(|t| (t.location, t.title))
+        .collect();
+    assert_eq!(picks.len(), 3);
+    let retitle = |loc: &str, title: String| MetadataUpdate {
+        location: loc.to_string(),
+        fields: vec![(Field::Title, title)],
+        file_bytes: None,
+    };
+    let (a, b, c) = (&picks[0], &picks[1], &picks[2]);
+    // A changed in Rekordbox, B in Engine, C in both.
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: rb.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    krate_core::convert::rekordbox_db::update_metadata(
+        &rb,
+        &[
+            retitle(&a.0, format!("{} (RB)", a.1)),
+            retitle(&c.0, format!("{} (RB)", c.1)),
+        ],
+        &proof,
+        &backups,
+    )
+    .unwrap();
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    writer::update_metadata(
+        &lib,
+        &[
+            retitle(&b.0, format!("{} (EN)", b.1)),
+            retitle(&c.0, format!("{} (EN)", c.1)),
+        ],
+        &proof,
+        &backups,
+    )
+    .unwrap();
+
+    // The preview: one change written, one kept, one conflict.
+    let summary = sync(&mut krate, Vec::new());
+    let tw = &summary.two_way;
+    eprintln!("{tw:#?}");
+    assert_eq!(tw.source_changes, 1, "A's new title goes to Engine");
+    assert_eq!(tw.target_changes_kept, 1, "B's Engine title stays");
+    assert_eq!(tw.conflicts.len(), 1);
+    assert_eq!(tw.conflicts[0].group, Group::Tags);
+    let titles = engine_titles(&lib);
+    assert_eq!(titles[&a.0.to_lowercase()], format!("{} (RB)", a.1));
+    assert_eq!(titles[&b.0.to_lowercase()], format!("{} (EN)", b.1));
+    assert_eq!(
+        titles[&c.0.to_lowercase()],
+        format!("{} (EN)", c.1),
+        "undecided: untouched"
+    );
+
+    // Still a conflict next time (nothing was forgotten); the user picks
+    // Rekordbox's title.
+    let pick = Resolution {
+        location: tw.conflicts[0].location.clone(),
+        group: Group::Tags,
+        keep: Pick::Source,
+    };
+    let summary = sync(&mut krate, vec![pick]);
+    assert_eq!(summary.two_way.conflicts.len(), 1);
+    assert_eq!(
+        engine_titles(&lib)[&c.0.to_lowercase()],
+        format!("{} (RB)", c.1)
+    );
+    // Settled: only B's Engine change is still waiting (for Engine →
+    // Rekordbox, step 4).
+    let summary = sync(&mut krate, Vec::new());
+    assert!(
+        summary.two_way.conflicts.is_empty(),
+        "{:#?}",
+        summary.two_way
+    );
+    assert_eq!(summary.two_way.source_changes, 0);
+    assert_eq!(summary.two_way.target_changes_kept, 1);
 }

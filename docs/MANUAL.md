@@ -329,6 +329,27 @@ below).
 Cue points line up exactly between the apps, including the small timing
 difference Rekordbox and Engine DJ have with some MP3 files.
 
+**Syncing again.** Krate remembers what both libraries held after each
+sync, so the next one knows what you changed where since then (for
+track info, ratings, cues, loops and beatgrids):
+
+- Changed in **Rekordbox** only: copied to Engine DJ, even in Merge mode
+  (it's an edit, not a gap to fill). The track list says what changed,
+  e.g. "info rating".
+- Changed in **Engine DJ** only: kept as it is. Syncing it back to
+  Rekordbox comes in a later version; Krate remembers it until then.
+- Changed in **both**: listed under **Changed in both libraries**. Pick
+  which version to keep; the preview updates. Undecided ones aren't
+  written and come up again next time. Settings → Sync can settle them
+  automatically instead.
+- Cues or loops **removed** in Rekordbox stay in Engine DJ.
+- **Probably the same track, moved:** tracks that look like a moved copy
+  of one Krate knows (same size, length, artist and title). They're only
+  listed for now, not linked.
+
+The first sync between two libraries works as before; remembering starts
+from there.
+
 ### Saving cue and grid edits
 
 Hot cues, memory cues, saved loops and beatgrids you change in Krate's
@@ -562,6 +583,11 @@ Settings are grouped in a sidebar:
   loaded tracks stay where they were, with their tempo, EQ and sync. If the
   chosen device is unplugged, Krate uses the system default until it's
   back. **Refresh list** looks for newly connected devices.
+- **Sync → When something changed in both libraries:** for track info,
+  rating, cues, loops and beatgrid: **Ask me** (default), **Newest change
+  wins** (the app that edited the track last; asks when that's unknown),
+  **The library I sync from wins**, **The library I sync into wins**, or
+  for cues and loops **Keep both** (the other's go into free slots).
 - **Tidy & backups:**
   - **Where Tidy writes its changes:** write into Rekordbox's library, and
     keep Engine DJ's library in step (both on by default). The same switches

@@ -14,6 +14,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::*;
 use krate_core::parsers::engine_dj;
+use krate_core::sync::merge::{self, Rules};
+use krate_core::sync::{self, LibraryRef, Side};
 
 /// The source library's playlists, for choosing what to sync.
 #[tauri::command]
@@ -24,6 +26,7 @@ pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<Playlist
 /// What a sync would change. Reads both libraries; writes nothing.
 #[tauri::command]
 pub async fn sync_preview(
+    app: AppHandle,
     source: SourceSpec,
     target: Option<String>,
     options: SyncOptions,
@@ -31,9 +34,62 @@ pub async fn sync_preview(
     blocking(move || {
         let parsed = parsers::load(&source)?;
         let dir = engine_target(target)?;
+        let options = with_memory(&app, &source, &parsed, &dir, options)?;
         Ok(convert::engine_dj::plan(&parsed, &dir, &options)?)
     })
     .await
+}
+
+/// Settings key for the conflict rules (`sync::merge::Rules`, JSON).
+const SYNC_RULES: &str = "sync_rules";
+
+fn rules(app: &AppHandle) -> CmdResult<Rules> {
+    let json = locked(&app.state::<AppState>())?.setting(SYNC_RULES)?;
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+/// How conflicts are settled, per field group (Settings → Sync).
+#[tauri::command]
+pub fn sync_rules_get(app: AppHandle) -> CmdResult<Rules> {
+    rules(&app)
+}
+
+#[tauri::command]
+pub fn sync_rules_set(app: AppHandle, rules: Rules) -> CmdResult<()> {
+    let json = serde_json::to_string(&rules).map_err(|e| CommandError(e.to_string()))?;
+    locked(&app.state::<AppState>())?.set_setting(SYNC_RULES, &json)?;
+    Ok(())
+}
+
+/// Compare both libraries with what they held after the last sync and put
+/// the plan into `options` (docs/design/two-way-sync.md, step 2).
+fn with_memory(
+    app: &AppHandle,
+    source: &SourceSpec,
+    parsed: &krate_core::model::ParsedLibrary,
+    dir: &std::path::Path,
+    mut options: SyncOptions,
+) -> CmdResult<SyncOptions> {
+    let from = LibraryRef::from_source(source)?;
+    let to = LibraryRef::new("engine_dj", dir);
+    let target = engine_dj::parse(dir)?;
+    let rules = rules(app)?;
+    let state = app.state::<AppState>();
+    let mut library = locked(&state)?;
+    // Removals are passed on only by automatic sync (not built yet).
+    options.memory = merge::compare(
+        &mut library,
+        &from,
+        parsed,
+        &to,
+        &target,
+        &rules,
+        &options.resolutions,
+        false,
+    )?;
+    Ok(options)
 }
 
 #[derive(Debug, Serialize)]
@@ -56,6 +112,7 @@ pub async fn sync_apply(
     blocking(move || {
         let parsed = parsers::load(&source)?;
         let dir = engine_target(target)?;
+        let options = with_memory(&app, &source, &parsed, &dir, options)?;
         let target = Target::EngineDj {
             library_dir: dir.clone(),
         };
@@ -66,7 +123,7 @@ pub async fn sync_apply(
         // Remember both libraries as they are now, for two-way syncs later
         // (docs/design/two-way-sync.md). The sync itself already succeeded,
         // so a failure here is only logged.
-        if let Err(e) = remember(&app, &source, &parsed, &dir) {
+        if let Err(e) = remember(&app, &source, &parsed, &dir, &options) {
             log::warn!("couldn't record sync memory: {e}");
         }
         // Pruning is housekeeping; a failure here mustn't fail the sync.
@@ -86,8 +143,8 @@ fn remember(
     source: &SourceSpec,
     parsed: &krate_core::model::ParsedLibrary,
     target_dir: &std::path::Path,
+    options: &SyncOptions,
 ) -> krate_core::Result<()> {
-    use krate_core::sync::{self, LibraryRef};
     let from = LibraryRef::from_source(source)?;
     let to = LibraryRef::new("engine_dj", target_dir);
     // Read back what the target holds now, not what was meant to be written.
@@ -97,7 +154,14 @@ fn remember(
         .library
         .lock()
         .map_err(|_| krate_core::Error::Unsupported("Krate's database is busy".into()))?;
-    sync::record_after_sync(&mut library, &[(&from, parsed), (&to, &target)])?;
+    // Changes that weren't synced keep their old baseline, so they're seen
+    // again next time.
+    let mut source_side = Side::new(&from, parsed);
+    source_side.skip = options.memory.skip_source.clone();
+    let mut target_side = Side::new(&to, &target);
+    target_side.skip = options.memory.skip_target.clone();
+    let scope = convert::engine_dj::tracks_in_scope(parsed, options);
+    sync::record_after_sync(&mut library, source_side, target_side, scope.as_ref())?;
     Ok(())
 }
 
