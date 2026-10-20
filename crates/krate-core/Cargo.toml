@@ -19,7 +19,7 @@ rbox = "0.1.8"
 # behind parsers::rekordbox_pdb so it can be swapped (ROADMAP M6).
 rekordbox-pdb = "0.1.0"
 regex = "1"
-rusqlite = { version = "0.35", features = ["bundled"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Matching file paths stored composed (NFC) in one library and decomposed

@@ -34,3 +34,8 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# rbox's repository is gone; Krate uses a vendored copy with one change
+# (vendor/rbox/KRATE-VENDORED.md).
+[patch.crates-io]
+rbox = { path = "vendor/rbox" }
