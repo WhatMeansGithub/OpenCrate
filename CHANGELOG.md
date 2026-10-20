@@ -17,14 +17,14 @@
   library also go straight into your other libraries. With Rekordbox as
   the primary library you can also turn on **Sync automatically when
   Rekordbox closes**: Krate then keeps Engine DJ up to date by itself.
+- **Undo a whole sync.** Sync → Recent syncs lists your last syncs;
+  **Undo this sync** puts every library the most recent one wrote (Engine
+  DJ, and Rekordbox with two-way) back as it was, in one step.
 
 ### Fixes
 - Changes made in Rekordbox or Engine DJ while Krate is open now show up
   as soon as the app is closed, and re-importing a library always
   refreshes the list.
-- **Undo a whole sync.** Sync → Recent syncs lists your last syncs;
-  **Undo this sync** puts every library the most recent one wrote (Engine
-  DJ, and Rekordbox with two-way) back as it was, in one step.
 
 ## 0.1.8
 
