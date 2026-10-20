@@ -466,6 +466,12 @@ Nothing on the stick is changed, except junk you choose to delete.
    - the stick's **file system** (FAT32 and exFAT are safest; Krate warns
      about Mac-only or Windows-only formats),
    - what's on it (tracks in the Rekordbox export and Engine library),
+   - which **Rekordbox databases** it has. Rekordbox writes two: one for
+     newer players (CDJ-3000X, XDJ-AZ, OPUS-QUAD, OMNIS-DUO) and one for
+     older players (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before firmware 3.30).
+     If both are there but list different playlists or tracks, Krate says
+     which, because newer and older players would then show different
+     things. Exporting again from Rekordbox 7.2.11 or newer fixes it,
    - **junk files**: macOS `._` files and `.DS_Store` files, and a leftover
      Rekordbox export lock,
    - **track problems**, with each track's position in the export

@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::health::{self, HealthReport};
-use crate::parsers::{engine_dj, rekordbox_usb};
+use crate::model::{ParsedLibrary, PlaylistNode};
+use crate::parsers::{engine_dj, rekordbox_pdb, rekordbox_usb};
 use crate::{Error, Result};
 
 /// A mounted drive that holds a DJ library export.
@@ -32,7 +33,7 @@ fn engine_dir(root: &Path) -> PathBuf {
 
 fn stick_at(root: &Path) -> Option<Stick> {
     let rekordbox = rekordbox_usb::database_path(root).is_file()
-        || root.join("PIONEER/rekordbox/export.pdb").is_file();
+        || rekordbox_pdb::database_path(root).is_file();
     let engine = engine_dir(root).join("Database2/m.db").is_file();
     (rekordbox || engine).then(|| Stick {
         root: root.to_path_buf(),
@@ -106,11 +107,97 @@ pub struct UsbReport {
     pub filesystem: Option<String>,
     /// A warning about the file system, if it may cause trouble.
     pub filesystem_note: Option<String>,
+    /// The Rekordbox export, read from OneLibrary if the stick has it,
+    /// else from the Device Library.
     pub rekordbox: Option<ExportCheck>,
-    /// Rekordbox has an older-player database (`export.pdb`) on the stick.
-    pub rekordbox_has_pdb: bool,
+    pub rekordbox_formats: RekordboxFormats,
     pub engine: Option<ExportCheck>,
     pub junk: BTreeMap<JunkKind, JunkCount>,
+}
+
+/// Which Rekordbox databases the stick has. Newer players (CDJ-3000X,
+/// XDJ-AZ, OPUS-QUAD, OMNIS-DUO) read OneLibrary (`exportLibrary.db`);
+/// older ones (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before firmware 3.30) the
+/// Device Library (`export.pdb`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RekordboxFormats {
+    pub onelibrary: bool,
+    pub device_library: bool,
+    /// With both: how they differ (None if either couldn't be read).
+    pub differences: Option<FormatDifferences>,
+}
+
+/// Where a stick's two Rekordbox databases disagree, so newer and older
+/// players would show different things. Playlists are named by their
+/// path ("Folder / Playlist").
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct FormatDifferences {
+    pub playlists_only_in_onelibrary: Vec<String>,
+    pub playlists_only_in_device_library: Vec<String>,
+    /// In both, but with different tracks or order.
+    pub playlists_different: Vec<String>,
+    /// Audio files listed in only one of the two.
+    pub files_only_in_onelibrary: usize,
+    pub files_only_in_device_library: usize,
+}
+
+impl FormatDifferences {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Every playlist as (path, its tracks' locations in order).
+fn playlist_contents(lib: &ParsedLibrary) -> BTreeMap<String, Vec<String>> {
+    fn walk(
+        nodes: &[PlaylistNode],
+        prefix: &str,
+        lib: &ParsedLibrary,
+        out: &mut BTreeMap<String, Vec<String>>,
+    ) {
+        for n in nodes {
+            match n {
+                PlaylistNode::Folder { name, children } => {
+                    walk(children, &format!("{prefix}{name} / "), lib, out)
+                }
+                PlaylistNode::Playlist { name, tracks } => {
+                    let files = tracks
+                        .iter()
+                        .map(|&i| lib.tracks[i].1.location.clone())
+                        .collect();
+                    out.insert(format!("{prefix}{name}"), files);
+                }
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(&lib.playlists, "", lib, &mut out);
+    out
+}
+
+/// Compare a stick's OneLibrary with its Device Library.
+pub fn compare_formats(onelibrary: &ParsedLibrary, device: &ParsedLibrary) -> FormatDifferences {
+    let a = playlist_contents(onelibrary);
+    let b = playlist_contents(device);
+    let files = |lib: &ParsedLibrary| -> std::collections::HashSet<String> {
+        lib.tracks.iter().map(|(_, t)| t.location.clone()).collect()
+    };
+    let (fa, fb) = (files(onelibrary), files(device));
+    FormatDifferences {
+        playlists_only_in_onelibrary: a.keys().filter(|k| !b.contains_key(*k)).cloned().collect(),
+        playlists_only_in_device_library: b
+            .keys()
+            .filter(|k| !a.contains_key(*k))
+            .cloned()
+            .collect(),
+        playlists_different: a
+            .iter()
+            .filter(|(k, v)| b.get(*k).is_some_and(|w| w != *v))
+            .map(|(k, _)| k.clone())
+            .collect(),
+        files_only_in_onelibrary: fa.difference(&fb).count(),
+        files_only_in_device_library: fb.difference(&fa).count(),
+    }
 }
 
 /// Check the stick at `root`. Reads only. `progress(stage, done, total)`
@@ -122,11 +209,17 @@ pub fn check(root: &Path, mut progress: impl FnMut(&str, usize, usize)) -> Resul
     let filesystem = filesystem_of(root);
     let filesystem_note = filesystem.as_deref().and_then(filesystem_note);
 
-    let rekordbox = rekordbox_usb::database_path(root).is_file().then(|| {
-        export_check(rekordbox_usb::parse(root), true, |d, t| {
-            progress("rekordbox", d, t)
-        })
-    });
+    let has_onelibrary = rekordbox_usb::database_path(root).is_file();
+    let has_device_library = rekordbox_pdb::database_path(root).is_file();
+    let onelibrary = has_onelibrary.then(|| rekordbox_usb::parse(root));
+    let device_library = has_device_library.then(|| rekordbox_pdb::parse(root));
+    let differences = match (&onelibrary, &device_library) {
+        (Some(Ok(a)), Some(Ok(b))) => Some(compare_formats(a, b)),
+        _ => None,
+    };
+    let rekordbox = onelibrary
+        .or(device_library)
+        .map(|parsed| export_check(parsed, true, |d, t| progress("rekordbox", d, t)));
     let engine = stick.engine.then(|| {
         export_check(engine_dj::parse(&engine_dir(root)), false, |d, t| {
             progress("engine", d, t)
@@ -146,14 +239,18 @@ pub fn check(root: &Path, mut progress: impl FnMut(&str, usize, usize)) -> Resul
         filesystem,
         filesystem_note,
         rekordbox,
-        rekordbox_has_pdb: root.join("PIONEER/rekordbox/export.pdb").is_file(),
+        rekordbox_formats: RekordboxFormats {
+            onelibrary: has_onelibrary,
+            device_library: has_device_library,
+            differences,
+        },
         engine,
         junk,
     })
 }
 
 fn export_check(
-    parsed: Result<crate::model::ParsedLibrary>,
+    parsed: Result<ParsedLibrary>,
     numbered: bool,
     progress: impl FnMut(usize, usize),
 ) -> ExportCheck {

@@ -62,7 +62,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 
 **Libraries and sync**
 - [x] Rekordbox XML parser; Rekordbox `master.db` import via `rbox`; Engine DJ import
-- [x] Rekordbox USB export reading (`parsers/rekordbox_usb.rs`): OneLibrary (`exportLibrary.db`) only; sticks with only the older Device Library (`export.pdb`) aren't read yet (see M6)
+- [x] Rekordbox USB export reading: OneLibrary (`parsers/rekordbox_usb.rs`) and the Device Library (`parsers/rekordbox_pdb.rs`, see M6)
 - [x] Krate's own library DB with migrations; separate dev database; "Please update Krate" on newer schema
 - [x] Libraries refresh automatically on startup and after sync / Tidy / restore
 - [x] Sync Rekordbox → Engine DJ: full library or selected playlists, Merge / Rewrite, fill-gaps-only, optional overwrite of cues & grids, hot/memory cue options, duplicate cues, beatgrid lock, preview before writing
@@ -192,7 +192,7 @@ and CDJ-3000 firmware 3.30 loads OneLibrary first. djay Pro, VirtualDJ and
 (announced) Traktor Pro 4 export OneLibrary; Engine DJ and Serato don't.
 Krate reads OneLibrary today (`parsers/rekordbox_usb.rs`), not `export.pdb`.
 
-- [ ] **First, quick fix:** read the Device Library (`export.pdb`) into the model with `rekordbox-pdb` (crates.io, MIT, no dependencies, so no clash with rbox's SQLite pin), so Krate sees sticks from older Rekordbox versions now. Keep it behind Krate's own reader interface so the library can be swapped after the test below. ANLZ on those sticks is read as today
+- [x] **First, quick fix:** read the Device Library (`export.pdb`) into the model with `rekordbox-pdb` (crates.io, MIT, no dependencies, so no clash with rbox's SQLite pin), so Krate sees sticks from older Rekordbox versions now. Keep it behind Krate's own reader interface so the library can be swapped after the test below. ANLZ on those sticks is read as today. Done 2026-10-20 (`parsers/rekordbox_pdb.rs`): checked on the developer's stick, where both formats list the same 785 files and the same playlists in the same order; a crash inside the crate on a damaged file becomes an error. Tracks and playlists only, like the OneLibrary reader (cues come later, from the ANLZ files)
 - [ ] **Test stick-format libraries, then choose** (report to the developer before committing to one). Constraint: rbox pins `libsqlite3-sys` 0.33 (through diesel), so Krate is held at rusqlite 0.35, and only one SQLite native library can be linked. Candidates:
   - A. Keep rbox (master.db, OneLibrary, ANLZ) + `rekordbox-pdb` for `export.pdb` read and write. Smallest change; `rekordbox-pdb` is one author, one release (July 2026), no player reports
   - B. Fork rbox (GPL-3.0 allows it) and move it to rusqlite 0.40's `libsqlite3-sys`. Check first whether diesel accepts that version (`cargo tree -i libsqlite3-sys`); if not, report instead of forcing it. Offer the change upstream as a pull request. Opens the door to C and D
@@ -206,7 +206,7 @@ Krate reads OneLibrary today (`parsers/rekordbox_usb.rs`), not `export.pdb`.
 - [ ] OneLibrary export from any library, not only Rekordbox: Engine DJ playlists (later Serato, Traktor) onto a CDJ stick with their cues, loops and grids, through Krate's model and the existing offset rules. Neither Engine DJ nor Serato can do this, so it's something only Krate offers
 - [ ] Incremental USB sync (copy only changes), keeping both formats in step
 - [ ] Pre-gig check extended: every file readable, analysed, supported by the target player
-- [ ] Format check in Check USB stick (`usb::check`, read-only): which formats the stick has; differences between its OneLibrary and Device Library (playlists, track counts, cues), a known problem where playlists show on a CDJ-3000 but not on a CDJ-3000X; which player models will see what. Later, a repair that rewrites the out-of-date one (a write: backup first, Rekordbox closed)
+- [~] Format check in Check USB stick (`usb::check`, read-only). Done 2026-10-20: which formats the stick has, and playlists only in one, playlists with different tracks or order, and files only in one (`usb::compare_formats`). On the developer's stick it found a 1-track "Progressive house" playlist only in `export.pdb` (an older name of "Progressive House"); confirm on an older player. Still to do: cue differences (needs cue reading from both), a repair that rewrites the out-of-date one (a write: backup first, Rekordbox closed)
 - [ ] OneLibrary's database key is reverse-engineered (as in `rbox`), not licensed. Before a public release that writes OneLibrary, ask the developer to contact AlphaTheta about official support (they invite other makers to join); don't publish it without the developer's go
 - [ ] Player preferences, later stage (can break things, so last in M6): edit the settings each app gives its external players, exactly as that app does. Rekordbox USB profiles (MYSETTING.DAT, MYSETTING2.DAT, DJMMYSETTING.DAT, DEVSETTING.DAT), Engine DJ's player settings, and each further supported app's; named profiles, validated before writing, backed up
 - [ ] Investigate what Engine DJ writes to a stick for player preferences; report back
