@@ -46,6 +46,14 @@
   let refreshing = $state(false);
 
   /** Re-import database libraries that changed (startup, after a sync or restore). */
+  // A feature changed libraries outside a command we waited for (e.g.
+  // automatic sync): re-import them.
+  $effect(() => {
+    const onChanged = () => void refreshChanged();
+    window.addEventListener("krate:libraries-changed", onChanged);
+    return () => window.removeEventListener("krate:libraries-changed", onChanged);
+  });
+
   async function refreshChanged() {
     if (refreshing) return;
     refreshing = true;

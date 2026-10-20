@@ -7,7 +7,9 @@
   selected track. A rating is saved into the library you're viewing
   (backed up first); the others get it when you sync.
 - **Primary library** (Settings → Sync): edits made in Krate in that
-  library also go straight into your other libraries.
+  library also go straight into your other libraries. With Rekordbox as
+  the primary library you can also turn on **Sync automatically when
+  Rekordbox closes**: Krate then keeps Engine DJ up to date by itself.
 
 ### Fixes
 - Changes made in Rekordbox or Engine DJ while Krate is open now show up

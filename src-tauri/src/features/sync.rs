@@ -63,6 +63,116 @@ pub fn sync_rules_set(app: AppHandle, rules: Rules) -> CmdResult<()> {
     Ok(())
 }
 
+/// Settings key: sync automatically from the primary library when its app
+/// closes ("1" = on; off by default).
+const AUTO_SYNC: &str = "auto_sync_primary";
+
+#[tauri::command]
+pub fn sync_auto_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(locked(&app.state::<AppState>())?
+        .setting(AUTO_SYNC)?
+        .as_deref()
+        == Some("1"))
+}
+
+#[tauri::command]
+pub fn sync_auto_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?.set_setting(AUTO_SYNC, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
+/// What automatic sync did, for the status bar.
+#[derive(Debug, Serialize)]
+pub struct AutoSync {
+    pub synced: bool,
+    pub message: String,
+}
+
+/// Rekordbox (the primary library) was closed: with automatic sync on,
+/// sync its changes into Engine DJ, one way (Engine's own edits wait for a
+/// manual sync), exactly as the Sync button would with Merge. Anything
+/// unusual (no earlier sync, Engine open, a conflict, a big change) is
+/// left for the user to review in Sync. `None`: nothing to do.
+#[tauri::command]
+pub async fn sync_auto(app: AppHandle) -> CmdResult<Option<AutoSync>> {
+    use krate_core::model::SourceKind;
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let (on, primary, sources) = {
+            let state = app.state::<AppState>();
+            let lib = locked(&state)?;
+            let on = lib.setting(AUTO_SYNC)?.as_deref() == Some("1");
+            let primary: Option<i64> = lib
+                .setting(crate::features::settings::PRIMARY_LIBRARY)?
+                .and_then(|v| v.parse().ok());
+            (on, primary, lib.sources()?)
+        };
+        if !on {
+            return Ok(None);
+        }
+        let Some(rb) = sources
+            .iter()
+            .find(|s| Some(s.id) == primary && s.kind == SourceKind::RekordboxDb)
+        else {
+            return Ok(None);
+        };
+        let Some(engine) = sources.iter().find(|s| s.kind == SourceKind::EngineDj) else {
+            return Ok(None);
+        };
+        if rbox_running() {
+            return Ok(None);
+        }
+        let review = |why: &str| {
+            Ok(Some(AutoSync {
+                synced: false,
+                message: format!("Rekordbox changed, but {why}: open Sync to review and sync."),
+            }))
+        };
+        let from = LibraryRef::new("rekordbox_db", &rb.path);
+        let to = LibraryRef::new("engine_dj", &engine.path);
+        if !with_library(&app, |l| sync::has_synced(l, &from, &to))? {
+            return review("Rekordbox and Engine DJ haven't been synced by hand yet");
+        }
+        let source = SourceSpec::RekordboxDb {
+            path: Some(rb.path.clone()),
+        };
+        let dir = PathBuf::from(&engine.path);
+        let options = SyncOptions {
+            lock_beatgrids: true,
+            ..SyncOptions::default()
+        };
+        let parsed = parsers::load(&source)?;
+        let (planned, _) = with_memory(&app, &source, &parsed, &dir, options.clone())?;
+        let summary = convert::engine_dj::plan(&parsed, &dir, &planned)?;
+        if summary.is_empty() && summary.two_way.conflicts.is_empty() {
+            return Ok(None);
+        }
+        if convert::engine_dj::is_engine_running() {
+            return review("Engine DJ is open");
+        }
+        if !summary.two_way.conflicts.is_empty() {
+            return review("some tracks changed in both apps");
+        }
+        let tracks = summary.tracks_added.len() + summary.tracks_updated.len();
+        if tracks > 200 || !summary.playlists_removed.is_empty() {
+            return review(&format!("{tracks} tracks would change"));
+        }
+        let done = run_sync(&app, &root, source, Some(engine.path.clone()), options, summary)?;
+        let s = &done.summary;
+        log::info!("automatic sync from Rekordbox done");
+        Ok(Some(AutoSync {
+            synced: true,
+            message: format!(
+                "Synced Rekordbox into Engine DJ automatically: {} added, {} updated, {} playlists new or changed (Sync → Recent syncs can undo it).",
+                s.tracks_added.len(),
+                s.tracks_updated.len(),
+                s.playlists_created.len() + s.playlists_changed.len()
+            ),
+        }))
+    })
+    .await
+}
+
 /// The primary library's source id, if one is set (Settings → Sync).
 #[tauri::command]
 pub fn sync_primary_get(app: AppHandle) -> CmdResult<Option<i64>> {
@@ -131,40 +241,59 @@ pub async fn sync_apply(
     expected: SyncSummary,
 ) -> CmdResult<SyncResult> {
     let root = backups_root(&app)?;
-    blocking(move || {
-        let parsed = parsers::load(&source)?;
-        let dir = engine_target(target)?;
-        let (options, engine_before) = with_memory(&app, &source, &parsed, &dir, options)?;
-        // Changes made in Engine that go back into Rekordbox. Rekordbox must
-        // be closed before anything is written, so a sync is never half done.
-        let reverse = sync::reverse::plan(&options.memory, &parsed, &engine_before);
-        let rekordbox_db = match (&source, reverse.is_empty()) {
-            (_, true) => None,
-            (SourceSpec::RekordboxDb { .. }, false) => {
-                if rekordbox_db::is_rekordbox_running() {
-                    return Err(CommandError(
-                        "Rekordbox is open. Close it, then sync again (changes made in Engine DJ go back into Rekordbox).".into(),
-                    ));
-                }
-                Some(PathBuf::from(LibraryRef::from_source(&source)?.path))
+    blocking(move || run_sync(&app, &root, source, target, options, expected)).await
+}
+
+/// Back up, sync (and with two-way, copy back), record the run and the
+/// sync memory. Shared by the Sync button and automatic sync.
+fn run_sync(
+    app: &AppHandle,
+    root: &std::path::Path,
+    source: SourceSpec,
+    target: Option<String>,
+    options: SyncOptions,
+    expected: SyncSummary,
+) -> CmdResult<SyncResult> {
+    let app = app.clone();
+    let root = root.to_path_buf();
+    let parsed = parsers::load(&source)?;
+    let dir = engine_target(target)?;
+    let (options, engine_before) = with_memory(&app, &source, &parsed, &dir, options)?;
+    // Changes made in Engine that go back into Rekordbox. Rekordbox must
+    // be closed before anything is written, so a sync is never half done.
+    let reverse = sync::reverse::plan(&options.memory, &parsed, &engine_before);
+    let rekordbox_db = match (&source, reverse.is_empty()) {
+        (_, true) => None,
+        (SourceSpec::RekordboxDb { .. }, false) => {
+            if rekordbox_db::is_rekordbox_running() {
+                return Err(CommandError(
+                    "Rekordbox is open. Close it, then sync again (changes made in Engine DJ go back into Rekordbox).".into(),
+                ));
             }
-            _ => None,
-        };
-        let target = Target::EngineDj {
-            library_dir: dir.clone(),
-        };
-        // One run, so the whole sync can be undone as one.
-        let run = with_library(&app, |l| sync::runs::start(l, "sync"))?;
-        let written = (|| -> CmdResult<_> {
-            let proof = backup::create(&target, &root, "before sync")?;
-            with_library(&app, |l| sync::runs::add_backup(l, run, "Engine DJ", proof.dir()))?;
-            let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
-            // For the backup manager; losing this note mustn't fail the sync.
-            let _ = backup::attach_details(&proof, &summary);
-            // Then Engine's changes into Rekordbox, with its own backup.
-            if let Some(db) = &rekordbox_db {
-                let rb_target = Target::RekordboxDb { db_path: db.clone() };
-                let copied = backup::create(&rb_target, &root, "before two-way sync").and_then(|rb_proof| {
+            Some(PathBuf::from(LibraryRef::from_source(&source)?.path))
+        }
+        _ => None,
+    };
+    let target = Target::EngineDj {
+        library_dir: dir.clone(),
+    };
+    // One run, so the whole sync can be undone as one.
+    let run = with_library(&app, |l| sync::runs::start(l, "sync"))?;
+    let written = (|| -> CmdResult<_> {
+        let proof = backup::create(&target, &root, "before sync")?;
+        with_library(&app, |l| {
+            sync::runs::add_backup(l, run, "Engine DJ", proof.dir())
+        })?;
+        let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
+        // For the backup manager; losing this note mustn't fail the sync.
+        let _ = backup::attach_details(&proof, &summary);
+        // Then Engine's changes into Rekordbox, with its own backup.
+        if let Some(db) = &rekordbox_db {
+            let rb_target = Target::RekordboxDb {
+                db_path: db.clone(),
+            };
+            let copied =
+                backup::create(&rb_target, &root, "before two-way sync").and_then(|rb_proof| {
                     let _ = with_library(&app, |l| {
                         sync::runs::add_backup(l, run, "Rekordbox", rb_proof.dir())
                     });
@@ -172,43 +301,41 @@ pub async fn sync_apply(
                     let _ = backup::prune(&rb_target, &root, BACKUPS_TO_KEEP);
                     Ok(())
                 });
-                if let Err(e) = copied {
-                    return Err(CommandError(format!(
-                        "Engine DJ was updated, but copying Engine's changes into Rekordbox failed ({e}). Rekordbox is as it was; sync again to retry."
-                    )));
-                }
+            if let Err(e) = copied {
+                return Err(CommandError(format!(
+                    "Engine DJ was updated, but copying Engine's changes into Rekordbox failed ({e}). Rekordbox is as it was; sync again to retry."
+                )));
             }
-            Ok((summary, proof))
-        })();
-        let (summary, proof) = match written {
-            Ok(w) => w,
-            Err(e) => {
-                let _ = with_library(&app, |l| sync::runs::finish(l, run, false, None::<&()>));
-                return Err(e);
-            }
-        };
-        // Remember Rekordbox as it is now, with Engine's changes in it.
-        let parsed = if rekordbox_db.is_some() {
-            parsers::load(&source)?
-        } else {
-            parsed
-        };
-        // Remember both libraries as they are now, for two-way syncs later
-        // (docs/design/two-way-sync.md). The sync itself already succeeded,
-        // so a failure here is only logged.
-        if let Err(e) = remember(&app, &source, &parsed, &dir, &options, run) {
-            log::warn!("couldn't record sync memory: {e}");
         }
-        let _ = with_library(&app, |l| sync::runs::finish(l, run, true, Some(&summary)));
-        // Pruning is housekeeping; a failure here mustn't fail the sync.
-        let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
-        log::info!("sync into {} done", dir.display());
-        Ok(SyncResult {
-            summary,
-            backup_dir: proof.dir().to_string_lossy().into_owned(),
-        })
+        Ok((summary, proof))
+    })();
+    let (summary, proof) = match written {
+        Ok(w) => w,
+        Err(e) => {
+            let _ = with_library(&app, |l| sync::runs::finish(l, run, false, None::<&()>));
+            return Err(e);
+        }
+    };
+    // Remember Rekordbox as it is now, with Engine's changes in it.
+    let parsed = if rekordbox_db.is_some() {
+        parsers::load(&source)?
+    } else {
+        parsed
+    };
+    // Remember both libraries as they are now, for two-way syncs later
+    // (docs/design/two-way-sync.md). The sync itself already succeeded,
+    // so a failure here is only logged.
+    if let Err(e) = remember(&app, &source, &parsed, &dir, &options, run) {
+        log::warn!("couldn't record sync memory: {e}");
+    }
+    let _ = with_library(&app, |l| sync::runs::finish(l, run, true, Some(&summary)));
+    // Pruning is housekeeping; a failure here mustn't fail the sync.
+    let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+    log::info!("sync into {} done", dir.display());
+    Ok(SyncResult {
+        summary,
+        backup_dir: proof.dir().to_string_lossy().into_owned(),
     })
-    .await
 }
 
 /// Link both libraries' tracks and record their state after a sync.

@@ -608,6 +608,14 @@ Settings are grouped in a sidebar:
   catch up when you sync. Pick a library to make its edits also go
   straight into your other libraries (one whose app is open gets them with
   the next sync).
+  - **Sync automatically when Rekordbox closes** (off by default; with
+    Rekordbox as the primary library): when you quit Rekordbox and its
+    library changed, Krate syncs it into Engine DJ in the background, like
+    the Sync button with Merge, one way (changes made in Engine DJ wait for
+    a manual sync). It's backed up and listed under Recent syncs, so it
+    can be undone. If Engine DJ is open, a track changed in both apps, more
+    than 200 tracks would change, or the two were never synced by hand,
+    Krate tells you to open Sync instead.
 - **Sync → When something changed in both libraries:** for track info,
   rating, cues, loops and beatgrid: **Newest change wins** (default: the
   app that edited the track last; asks when that's unknown), **Ask me**,

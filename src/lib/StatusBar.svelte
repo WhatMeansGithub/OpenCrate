@@ -18,9 +18,14 @@
   async function poll() {
     try {
       const now = await runningApps();
-      const closed = apps !== null && ((apps.rekordbox && !now.rekordbox) || (apps.engine && !now.engine));
+      const rekordbox = apps !== null && apps.rekordbox && !now.rekordbox;
+      const engine = apps !== null && apps.engine && !now.engine;
       apps = now;
-      if (closed) onappclosed?.();
+      if (rekordbox || engine) {
+        onappclosed?.();
+        // For features (e.g. automatic sync); see features/sync/feature.ts.
+        window.dispatchEvent(new CustomEvent("krate:app-closed", { detail: { rekordbox, engine } }));
+      }
       writeRekordbox = (await getSettings()).write_rekordbox_db;
     } catch {
       // Keep the last known state.

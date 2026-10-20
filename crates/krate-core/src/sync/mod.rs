@@ -79,6 +79,23 @@ pub struct LinkReport {
     pub probably_moved: Vec<identity::Suggestion>,
 }
 
+/// Whether `a` and `b` have been synced before (both have baselines), so
+/// a sync between them knows what changed since.
+pub fn has_synced(library: &mut Library, a: &LibraryRef, b: &LibraryRef) -> Result<bool> {
+    let conn = library.conn_mut();
+    let mut known = 0;
+    for lib in [a, b] {
+        let n: i64 = conn.query_row(
+            "SELECT count(*) FROM baselines b JOIN sync_libraries l ON l.id = b.library_id
+             WHERE l.kind = ?1 AND l.path = ?2",
+            rusqlite::params![lib.kind, lib.path],
+            |r| r.get(0),
+        )?;
+        known += usize::from(n > 0);
+    }
+    Ok(known == 2)
+}
+
 /// One library's part in recording a sync.
 pub struct Side<'a> {
     pub lib: &'a LibraryRef,
@@ -200,8 +217,10 @@ mod tests {
             ("2", track("/Music/two.mp3", "Two")),
         ]);
         let b = lib(vec![("77", track("/Music/Cafe\u{301}.mp3", "One"))]);
+        assert!(!has_synced(&mut library, &rb, &en).unwrap());
         let reports =
             record_after_sync(&mut library, Side::new(&rb, &a), Side::new(&en, &b), None).unwrap();
+        assert!(has_synced(&mut library, &rb, &en).unwrap());
         assert_eq!((reports[0].new, reports[0].linked), (2, 0));
         assert_eq!((reports[1].new, reports[1].linked), (0, 1));
         assert_eq!(count(&mut library, "SELECT count(*) FROM linked_tracks"), 2);
