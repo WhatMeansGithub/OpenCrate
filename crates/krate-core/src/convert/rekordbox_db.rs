@@ -400,16 +400,33 @@ fn cue_kind(slot: Option<u8>) -> Option<i64> {
     }
 }
 
-/// Rekordbox's default hot cue colour (green), used where Krate's colour
-/// has no confirmed Rekordbox colour number.
+/// Rekordbox's default hot cue colour (green), for hot cues without a
+/// colour.
 const DEFAULT_HOT_CUE_COLOR: i64 = 22;
 
-/// The confirmed `ColorTableIndex` for exactly this colour, if known.
-fn color_index(color: &crate::model::Rgb) -> Option<i64> {
-    crate::parsers::rekordbox_db::CUE_COLORS
+/// The `ColorTableIndex` for this colour: the confirmed number when the
+/// colour is exactly one of Rekordbox's, else the nearest of Rekordbox's
+/// cue colours (`false`: only approximately this colour).
+fn color_index(color: &crate::model::Rgb) -> (i64, bool) {
+    use crate::parsers::rekordbox_db::{CUE_COLORS, PLAYER_CUE_COLORS};
+    let rgb = (color.r, color.g, color.b);
+    if let Some((i, _)) = CUE_COLORS
         .iter()
-        .find(|(_, (r, g, b))| (*r, *g, *b) == (color.r, color.g, color.b))
-        .map(|(i, _)| i64::from(*i))
+        .chain(PLAYER_CUE_COLORS)
+        .find(|(_, c)| *c == rgb)
+    {
+        return (i64::from(*i), true);
+    }
+    let distance = |entry: &&(i32, (u8, u8, u8))| {
+        let (_, (r, g, b)) = **entry;
+        let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).pow(2);
+        d(r, rgb.0) + d(g, rgb.1) + d(b, rgb.2)
+    };
+    let nearest = PLAYER_CUE_COLORS
+        .iter()
+        .min_by_key(distance)
+        .map_or(DEFAULT_HOT_CUE_COLOR, |(i, _)| i64::from(*i));
+    (nearest, false)
 }
 
 /// One `djmdCue` row as far as Krate compares and writes it.
@@ -655,8 +672,8 @@ const DEFAULT_HOT_LOOP_COLOR: i64 = 36;
 /// What one track's `djmdCue` rows should become.
 struct Wanted {
     rows: Vec<CueRow>,
-    /// Colours with no confirmed Rekordbox colour number (default used).
-    defaulted: usize,
+    /// Colours that aren't exactly one of Rekordbox's (nearest used).
+    approximated: usize,
     /// Existing hot loops that give way to a hot cue in the same slot.
     loops_replaced: usize,
 }
@@ -671,14 +688,17 @@ fn wanted_rows(
     loops: Option<&[crate::model::Loop]>,
     existing: &[ExistingCue],
 ) -> Wanted {
-    let mut defaulted = 0;
+    let mut approximated = 0;
     let mut pick_color = |color: &Option<crate::model::Rgb>,
                           fallback: i64,
                           same: &dyn Fn(&CueRow) -> bool| match color {
-        Some(rgb) => color_index(rgb).unwrap_or_else(|| {
-            defaulted += 1;
-            fallback
-        }),
+        Some(rgb) => {
+            let (index, exact) = color_index(rgb);
+            if !exact {
+                approximated += 1;
+            }
+            index
+        }
         None => existing
             .iter()
             .find(|e| same(&e.row))
@@ -772,7 +792,7 @@ fn wanted_rows(
     rows.sort_by_key(|r| (r.in_msec, r.kind, r.out_msec));
     Wanted {
         rows,
-        defaulted,
+        approximated,
         loops_replaced,
     }
 }
@@ -876,7 +896,7 @@ fn compute_cue_edits(
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        summary.colors_defaulted += wanted.defaulted;
+        summary.colors_approximated += wanted.approximated;
         let count = |rows: &mut dyn Iterator<Item = &CueRow>, hot: bool, is_loop: bool| {
             rows.filter(|r| r.is_loop() == is_loop && (is_loop || (r.kind != 0) == hot))
                 .count()
@@ -1349,7 +1369,7 @@ mod tests {
             cue(None, 700.0),
         ];
         let want = wanted_rows(Some(&cues), None, &have);
-        assert_eq!(want.defaulted, 0);
+        assert_eq!(want.approximated, 0);
         assert_eq!(want.loops_replaced, 1);
         let ops = plan_ops(&have, &want.rows);
         assert_eq!(ops.update.len(), 1);
@@ -1408,25 +1428,18 @@ mod tests {
     }
 
     #[test]
-    fn unknown_colours_fall_back_and_are_counted() {
+    fn other_colours_get_the_nearest_rekordbox_colour() {
+        let rgb = |r, g, b| Some(crate::model::Rgb { r, g, b });
         let mut red = cue(Some(1), 100.0);
-        red.color = Some(crate::model::Rgb {
-            r: 230,
-            g: 40,
-            b: 40,
-        });
+        red.color = rgb(230, 40, 40);
         let mut green = cue(Some(2), 200.0);
-        green.color = Some(crate::model::Rgb {
-            r: 40,
-            g: 226,
-            b: 20,
-        });
-        let want = wanted_rows(Some(&[red, green]), None, &[]);
-        assert_eq!(want.defaulted, 1);
-        assert!(
-            want.rows
-                .iter()
-                .all(|w| w.color_index == DEFAULT_HOT_CUE_COLOR)
-        );
+        green.color = rgb(40, 226, 20);
+        let mut player_blue = cue(Some(3), 300.0);
+        player_blue.color = rgb(0, 112, 255);
+        let want = wanted_rows(Some(&[red, green, player_blue]), None, &[]);
+        assert_eq!(want.approximated, 1, "only red isn't exact");
+        let colors: Vec<i64> = want.rows.iter().map(|w| w.color_index).collect();
+        // Old red (230, 40, 40) is nearest to Rekordbox's 45 (255, 0, 69).
+        assert_eq!(colors, [45, 22, 5]);
     }
 }

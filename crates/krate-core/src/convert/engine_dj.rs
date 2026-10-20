@@ -145,10 +145,10 @@ pub struct EditsSummary {
     /// Rekordbox's analysis files, a later step).
     #[serde(default)]
     pub grids_not_saved: Vec<String>,
-    /// Rekordbox: cues whose colour has no confirmed Rekordbox colour
-    /// number, so they get Rekordbox's default (green for hot cues).
+    /// Rekordbox: cues whose colour isn't exactly one of Rekordbox's, so
+    /// they get the nearest Rekordbox colour.
     #[serde(default)]
-    pub colors_defaulted: usize,
+    pub colors_approximated: usize,
     /// Rekordbox: the library uses Cloud Library Sync.
     #[serde(default)]
     pub cloud_sync: bool,

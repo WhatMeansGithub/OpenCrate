@@ -80,8 +80,8 @@ export interface EditsSummary {
   mp3_offsets_estimated: number;
   /** Rekordbox: files whose grid edit isn't saved yet (a later step). */
   grids_not_saved: string[];
-  /** Rekordbox: cues saved in the default colour (no confirmed match). */
-  colors_defaulted: number;
+  /** Rekordbox: cues saved in the nearest Rekordbox colour (no exact match). */
+  colors_approximated: number;
   /** Rekordbox: the library uses Cloud Library Sync. */
   cloud_sync: boolean;
   /** Engine: loops left out because all 8 loop slots were taken. */

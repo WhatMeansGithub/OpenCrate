@@ -689,16 +689,18 @@ export async function setMixerModel(id: string) {
 /** Every beat of each deck's grid (kept out of reactive state). */
 const beatsOf: Beat[][] = [[], []];
 
-/** Hot cue colours, A-H (like Rekordbox's defaults). */
+/** Hot cue colours, A-H: each exactly one of Rekordbox's cue colours, so
+ * they're saved to Rekordbox unchanged (see `PLAYER_CUE_COLORS` in the
+ * Rekordbox reader). */
 export const CUE_COLORS: { name: string; color: Rgb }[] = [
   { name: "Green", color: { r: 40, g: 226, b: 20 } },
-  { name: "Red", color: { r: 230, g: 40, b: 40 } },
+  { name: "Red", color: { r: 255, g: 0, b: 0 } },
   { name: "Orange", color: { r: 255, g: 140, b: 0 } },
-  { name: "Yellow", color: { r: 230, g: 210, b: 0 } },
-  { name: "Aqua", color: { r: 16, g: 177, b: 255 } },
-  { name: "Blue", color: { r: 48, g: 90, b: 255 } },
-  { name: "Purple", color: { r: 145, g: 75, b: 255 } },
-  { name: "Pink", color: { r: 255, g: 55, b: 170 } },
+  { name: "Yellow", color: { r: 255, g: 232, b: 0 } },
+  { name: "Aqua", color: { r: 0, g: 224, b: 255 } },
+  { name: "Blue", color: { r: 0, g: 112, b: 255 } },
+  { name: "Purple", color: { r: 179, g: 0, b: 255 } },
+  { name: "Pink", color: { r: 255, g: 0, b: 161 } },
 ];
 
 export function setQuantize(on: boolean) {

@@ -363,7 +363,9 @@ on a pad that now holds a Krate hot cue. The beatgrid replaces
 Rekordbox's, in the track's analysis files, the same way Rekordbox saves
 a grid you move yourself; those files are backed up with the library and
 restored with it. A track Rekordbox hasn't analysed yet can't take a grid
-(the list says so). Cue colours Krate can match exactly are kept; others get Rekordbox's default green for now. If
+(the list says so). Rekordbox has a fixed set of cue colours: Krate's hot
+cue colours are all among them, and any other colour gets the nearest
+Rekordbox colour (the list says how many). If
 your library uses Cloud Library Sync, Krate says so: Rekordbox then sends
 the saved cues to your other computers when it next syncs.
 

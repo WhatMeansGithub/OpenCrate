@@ -536,8 +536,8 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         plan.grids_not_saved
     );
     assert_eq!(
-        plan.colors_defaulted, 1,
-        "red has no confirmed colour number"
+        plan.colors_approximated, 1,
+        "red isn't exactly one of Rekordbox's colours"
     );
     assert!(!plan.cloud_sync);
     assert_eq!(plan.tracks.len(), 2);
@@ -570,7 +570,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         .unwrap();
     let all: Vec<String> = edits.iter().map(|e| e.location.clone()).collect();
     let mut stale = plan.clone();
-    stale.colors_defaulted = 9;
+    stale.colors_approximated = 9;
     assert!(writer::apply_cue_edits(&db, &edits, &all, &stale, &proof, &backups).is_err());
 
     // Only A is ticked; B waits.
@@ -640,8 +640,12 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
     assert_eq!(hot_b.position_ms, 1234.0);
     assert_eq!(
         hot_b.color,
-        Some(green),
-        "unconfirmed colour saved as default green"
+        Some(Rgb {
+            r: 255,
+            g: 0,
+            b: 69
+        }),
+        "red (230, 40, 40) saved as the nearest Rekordbox colour, 45"
     );
 
     let mut loops_b = tb.loops.clone();

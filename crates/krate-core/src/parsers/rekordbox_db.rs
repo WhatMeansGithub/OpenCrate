@@ -203,8 +203,8 @@ fn hot_cue_slot(kind: i32) -> Option<u8> {
 
 /// `djmdCue.ColorTableIndex` → the RGB Rekordbox writes for it in XML
 /// exports. Only indexes confirmed by comparing a real library's
-/// `master.db` with its XML export are listed; unknown ones get no colour
-/// rather than a guessed one. Extend this as more pairs are confirmed.
+/// `master.db` with its XML export are listed. Checked first, so a track
+/// read from `master.db` gets the same colours as from the XML export.
 pub(crate) const CUE_COLORS: &[(i32, (u8, u8, u8))] = &[
     (8, (69, 172, 219)),
     (21, (60, 235, 80)),
@@ -213,9 +213,37 @@ pub(crate) const CUE_COLORS: &[(i32, (u8, u8, u8))] = &[
     (43, (255, 55, 111)),
 ];
 
+/// `ColorTableIndex` → the RGB a USB export gives players for it (the
+/// stick's `PCO2` cue entries): Rekordbox's 16 hot cue colours, plus
+/// orange. Confirmed 2026-10-20 with a Rekordbox 7 export of hot cues in
+/// every colour. Used where the XML colour isn't known, and as the
+/// colours Krate's own colours are matched to when saving.
+pub(crate) const PLAYER_CUE_COLORS: &[(i32, (u8, u8, u8))] = &[
+    (1, (0, 0, 255)),
+    (5, (0, 112, 255)),
+    (9, (0, 224, 255)),
+    (14, (0, 255, 163)),
+    (18, (0, 255, 71)),
+    (22, (26, 255, 0)),
+    (26, (128, 255, 0)),
+    (30, (230, 255, 0)),
+    (32, (255, 232, 0)),
+    (36, (255, 140, 0)),
+    (38, (255, 94, 0)),
+    (42, (255, 0, 0)),
+    (45, (255, 0, 69)),
+    (49, (255, 0, 161)),
+    (56, (179, 0, 255)),
+    (60, (77, 0, 255)),
+    (62, (26, 0, 255)),
+];
+
 fn cue_color(color_table_index: Option<i32>) -> Option<Rgb> {
     let index = color_table_index?;
-    let &(_, (r, g, b)) = CUE_COLORS.iter().find(|(i, _)| *i == index)?;
+    let &(_, (r, g, b)) = CUE_COLORS
+        .iter()
+        .chain(PLAYER_CUE_COLORS)
+        .find(|(i, _)| *i == index)?;
     Some(Rgb { r, g, b })
 }
 

@@ -6,6 +6,10 @@
 - Syncing into a brand-new Engine DJ library (one Engine has just
   created, with no tracks yet) no longer stops with "FOREIGN KEY
   constraint failed".
+- Hot cue colours saved to Rekordbox now arrive as the right colour, also
+  on USB sticks you export. Krate's hot cue colours are now exactly
+  Rekordbox's, and other colours get the nearest Rekordbox colour instead
+  of green. Krate also shows all of Rekordbox's cue colours.
 
 ## 0.1.7
 
