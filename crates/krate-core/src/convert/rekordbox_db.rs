@@ -28,7 +28,7 @@ use crate::convert::engine_dj::MetadataUpdate;
 use crate::{Error, Result};
 
 /// Open `master.db` (SQLCipher-encrypted with Rekordbox's well-known key).
-fn open(db_path: &Path, write: bool) -> Result<Connection> {
+pub(crate) fn open(db_path: &Path, write: bool) -> Result<Connection> {
     let flags = if write {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     } else {
@@ -48,7 +48,7 @@ fn open(db_path: &Path, write: bool) -> Result<Connection> {
 /// The tables and columns this writer touches must look as expected, and
 /// the change counter must exist exactly once; otherwise refuse (a newer
 /// Rekordbox may have changed its schema).
-fn check_schema(conn: &Connection) -> Result<()> {
+pub(crate) fn check_schema(conn: &Connection) -> Result<()> {
     let need: &[(&str, &[&str])] = &[
         (
             "djmdContent",
@@ -110,7 +110,7 @@ const LOOKUP_COLUMNS: &[&str] = &[
 ];
 
 /// Rekordbox's timestamp format: "2026-10-18 10:28:56.216 +00:00" (UTC).
-fn timestamp() -> String {
+pub(crate) fn timestamp() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
@@ -122,11 +122,11 @@ fn timestamp() -> String {
 }
 
 /// Paths compare like the Engine writer does: `/`-separated, any case.
-fn path_key(path: &str) -> String {
+pub(crate) fn path_key(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
 }
 
-fn content_ids(conn: &Connection) -> Result<HashMap<String, String>> {
+pub(crate) fn content_ids(conn: &Connection) -> Result<HashMap<String, String>> {
     let mut stmt = conn.prepare(
         "SELECT ID, FolderPath FROM djmdContent WHERE rb_local_deleted = 0 AND FolderPath IS NOT NULL",
     )?;
@@ -149,10 +149,10 @@ pub fn count_tracks(db_path: &Path, locations: &[String]) -> Result<usize> {
 }
 
 /// Rekordbox's change counter, handed out one number per written row.
-struct Counter(i64);
+pub(crate) struct Counter(pub(crate) i64);
 
 impl Counter {
-    fn next(&mut self) -> i64 {
+    pub(crate) fn next(&mut self) -> i64 {
         self.0 += 1;
         self.0
     }

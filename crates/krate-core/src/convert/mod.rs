@@ -13,6 +13,7 @@ pub mod engine_dj;
 pub mod keys;
 pub mod rekordbox_anlz;
 pub mod rekordbox_db;
+pub mod rekordbox_playlists;
 
 use serde::{Deserialize, Serialize};
 
