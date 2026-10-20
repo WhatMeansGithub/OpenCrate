@@ -808,3 +808,344 @@ fn saves_ratings_into_a_copy_of_master_db() {
     assert_eq!(n, 0);
     assert_eq!(counter(&db), before + 1);
 }
+
+/// The playlist writer, replaying the developer's edits in Rekordbox 7
+/// (`test-libraries/rekordbox-playlist-edit`: create "Krate test A", add
+/// tracks, reorder, remove one, folder with "Krate test B", rename to
+/// "Krate test A2", create + delete "Krate test C") on the "before" copy:
+/// the result matches Rekordbox's own "after" copy.
+#[test]
+fn playlist_writer_matches_rekordbox() {
+    use krate_core::convert::rekordbox_playlists::{
+        PlaylistEdit as E, PlaylistRef as R, apply_playlist_edits,
+    };
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-libraries/rekordbox-playlist-edit");
+    if !dir.join("before/master.db").is_file() {
+        eprintln!("no fixture, skipping");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(dir.join("before/master.db"), &db).unwrap();
+    // The "before" playlist file: Rekordbox's "after" one without the test
+    // playlists (it wasn't saved before the edits).
+    let after_xml = std::fs::read_to_string(dir.join("after/masterPlaylists6.xml")).unwrap();
+    let new_nodes = ["DB7C636C", "958DF64E", "87CC942F", "97FE7DAA"];
+    let before_xml: String = after_xml
+        .lines()
+        .filter(|l| !new_nodes.iter().any(|n| l.contains(&format!("Id=\"{n}\""))))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(tmp.path().join("masterPlaylists6.xml"), &before_xml).unwrap();
+    let backups = tmp.path().join("backups");
+
+    let lib = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let loc = |content: &str| {
+        lib.tracks
+            .iter()
+            .find(|(id, _)| id == content)
+            .unwrap()
+            .1
+            .location
+            .clone()
+    };
+    let before_count = counter(&db);
+    let edits = vec![
+        E::Create {
+            key: "a".into(),
+            parent: None,
+            name: "Krate test A".into(),
+            folder: false,
+            position: None,
+            after: None,
+        },
+        E::Create {
+            key: "f".into(),
+            parent: None,
+            name: "Krate folder".into(),
+            folder: true,
+            position: Some(2),
+            after: None,
+        },
+        E::Create {
+            key: "b".into(),
+            parent: Some(R::New("f".into())),
+            name: "Krate test B".into(),
+            folder: false,
+            position: None,
+            after: None,
+        },
+        E::SetTracks {
+            playlist: R::New("b".into()),
+            locations: vec![loc("166851673")],
+        },
+        E::SetTracks {
+            playlist: R::New("a".into()),
+            locations: vec![loc("259184467"), loc("71576033")],
+        },
+        E::Rename {
+            playlist: R::New("a".into()),
+            name: "Krate test A2".into(),
+        },
+        E::Create {
+            key: "c".into(),
+            parent: None,
+            name: "Krate test C".into(),
+            folder: false,
+            position: None,
+            after: None,
+        },
+        E::Delete {
+            playlist: R::New("c".into()),
+        },
+    ];
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    let done = apply_playlist_edits(&db, &edits, &proof, &backups).unwrap();
+    assert!(done.not_in_collection.is_empty());
+
+    // Same tree and entries as Rekordbox's own edit.
+    let tree = |db: &Path| -> Vec<(String, String, i64, i64)> {
+        let c = raw(db);
+        let mut s = c
+            .prepare(
+                "SELECT p.Name, COALESCE(q.Name, 'root'), p.Seq, p.Attribute FROM djmdPlaylist p
+                 LEFT JOIN djmdPlaylist q ON q.ID = p.ParentID ORDER BY 2, p.Seq",
+            )
+            .unwrap();
+        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let rekordbox_after = tmp.path().join("rb-after.db");
+    std::fs::copy(dir.join("after/master.db"), &rekordbox_after).unwrap();
+    assert_eq!(tree(&db), tree(&rekordbox_after));
+    let entries = |db: &Path, name: &str| -> Vec<(String, i64)> {
+        let c = raw(db);
+        let mut s = c
+            .prepare(
+                "SELECT e.ContentID, e.TrackNo FROM djmdSongPlaylist e JOIN djmdPlaylist p ON p.ID = e.PlaylistID
+                 WHERE p.Name = ?1 ORDER BY e.TrackNo",
+            )
+            .unwrap();
+        s.query_map([name], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    for name in ["Krate test A2", "Krate test B"] {
+        assert_eq!(
+            entries(&db, name),
+            entries(&rekordbox_after, name),
+            "{name}"
+        );
+    }
+    assert!(counter(&db) > before_count);
+    // Rows look like Rekordbox's: numeric 32-bit IDs, UUIDs.
+    let c = raw(&db);
+    let (id, uuid): (String, String) = c
+        .query_row(
+            "SELECT ID, UUID FROM djmdPlaylist WHERE Name = 'Krate test A2'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(id.parse::<u32>().is_ok());
+    assert_eq!(uuid.len(), 36);
+
+    // The playlist file: the new playlists, the folder as B's parent, and
+    // the deleted one still listed.
+    let xml = std::fs::read_to_string(tmp.path().join("masterPlaylists6.xml")).unwrap();
+    let hex = |name: &str| -> String {
+        let id: String = c
+            .query_row("SELECT ID FROM djmdPlaylist WHERE Name = ?1", [name], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        format!("{:X}", id.parse::<u64>().unwrap())
+    };
+    let (a, f, b) = (
+        hex("Krate test A2"),
+        hex("Krate folder"),
+        hex("Krate test B"),
+    );
+    assert!(xml.contains(&format!("<NODE Id=\"{a}\" ParentId=\"0\" Attribute=\"0\" ")));
+    assert!(xml.contains(&format!("<NODE Id=\"{f}\" ParentId=\"0\" Attribute=\"1\" ")));
+    assert!(xml.contains(&format!(
+        "<NODE Id=\"{b}\" ParentId=\"{f}\" Attribute=\"0\" "
+    )));
+    assert_eq!(
+        xml.matches("<NODE").count(),
+        before_xml.matches("<NODE").count() + 4,
+        "C stays listed"
+    );
+}
+
+/// Playlist edits made in Krate (by path), into a copy of master.db.
+#[test]
+fn playlist_path_edits_into_master_db_copy() {
+    use krate_core::convert::PathEdit as P;
+    use krate_core::convert::rekordbox_playlists::{apply_path_edits, ids_by_path};
+    use krate_core::model::PlaylistNode;
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let lib = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let locs: Vec<String> = lib
+        .tracks
+        .iter()
+        .map(|(_, t)| t.location.clone())
+        .filter(|l| !l.is_empty() && seen.insert(l.to_lowercase()))
+        .take(2)
+        .collect();
+    let edit = |edits: Vec<P>| {
+        let proof = backup::create(
+            &Target::RekordboxDb {
+                db_path: db.clone(),
+            },
+            &backups,
+            "test",
+        )
+        .unwrap();
+        apply_path_edits(&db, &edits, &proof, &backups).unwrap();
+        rekordbox_db::parse(&Location::from_db_path(&db)).unwrap()
+    };
+    let tracks_of =
+        |l: &krate_core::model::ParsedLibrary, folder: &str, name: &str| -> Vec<String> {
+            l.playlists
+                .iter()
+                .find_map(|n| match n {
+                    PlaylistNode::Folder { name: f, children } if f == folder => {
+                        children.iter().find_map(|c| match c {
+                            PlaylistNode::Playlist { name: p, tracks } if p == name => Some(
+                                tracks
+                                    .iter()
+                                    .map(|&i| l.tracks[i].1.location.clone())
+                                    .collect(),
+                            ),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+    let after = edit(vec![
+        P::Create {
+            path: "Krate".into(),
+            folder: true,
+            after: None,
+        },
+        P::Create {
+            path: "Krate / Set".into(),
+            folder: false,
+            after: None,
+        },
+        P::AddTracks {
+            path: "Krate / Set".into(),
+            locations: locs.clone(),
+        },
+    ]);
+    assert_eq!(tracks_of(&after, "Krate", "Set"), locs);
+    let after = edit(vec![
+        P::RemoveTracks {
+            path: "Krate / Set".into(),
+            locations: vec![locs[0].clone()],
+        },
+        P::Rename {
+            path: "Krate / Set".into(),
+            name: "Peak".into(),
+        },
+    ]);
+    assert_eq!(tracks_of(&after, "Krate", "Peak"), [locs[1].clone()]);
+    // Right below a sibling, not first.
+    let after = edit(vec![
+        P::Create {
+            path: "Krate / First".into(),
+            folder: false,
+            after: None,
+        },
+        P::Create {
+            path: "Krate / Below Peak".into(),
+            folder: false,
+            after: Some("Krate / Peak".into()),
+        },
+    ]);
+    let order: Vec<String> = after
+        .playlists
+        .iter()
+        .find_map(|n| match n {
+            PlaylistNode::Folder { name, children } if name == "Krate" => Some(
+                children
+                    .iter()
+                    .map(|c| match c {
+                        PlaylistNode::Playlist { name, .. } | PlaylistNode::Folder { name, .. } => {
+                            name.clone()
+                        }
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(order, ["First", "Peak", "Below Peak"]);
+    // Drag to reorganise: move a playlist and reorder tracks.
+    let after = edit(vec![
+        P::Move {
+            path: "Krate / First".into(),
+            parent: "Krate".into(),
+            after: Some("Krate / Below Peak".into()),
+        },
+        P::AddTracks {
+            path: "Krate / Peak".into(),
+            locations: vec![locs[0].clone()],
+        },
+        P::MoveTracks {
+            path: "Krate / Peak".into(),
+            locations: vec![locs[0].clone()],
+            before: Some(locs[1].clone()),
+        },
+    ]);
+    assert_eq!(tracks_of(&after, "Krate", "Peak"), locs);
+    let names: Vec<String> = after
+        .playlists
+        .iter()
+        .find_map(|n| match n {
+            PlaylistNode::Folder { name, children } if name == "Krate" => Some(
+                children
+                    .iter()
+                    .map(|c| match c {
+                        PlaylistNode::Playlist { name, .. } | PlaylistNode::Folder { name, .. } => {
+                            name.clone()
+                        }
+                    })
+                    .collect::<Vec<String>>(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(names, ["Peak", "Below Peak", "First"]);
+    edit(vec![P::Delete {
+        path: "Krate".into(),
+    }]);
+    assert!(
+        !ids_by_path(&db)
+            .unwrap()
+            .keys()
+            .any(|p| p.starts_with("Krate"))
+    );
+}

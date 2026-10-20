@@ -13,6 +13,7 @@ pub mod engine_dj;
 pub mod keys;
 pub mod rekordbox_anlz;
 pub mod rekordbox_db;
+pub mod rekordbox_playlists;
 
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +61,79 @@ pub struct SyncOptions {
     /// before planning; not part of what the window sends.
     #[serde(skip)]
     pub memory: crate::sync::merge::Memory,
+}
+
+/// A playlist edit made in Krate, by path ("Folder / Name"), so the same
+/// edit can go into any library (`engine_dj::apply_path_edits`,
+/// `rekordbox_playlists::apply_path_edits`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PathEdit {
+    /// A playlist or folder; its parent folder must exist. `after`: the
+    /// sibling (path) to place it right below; otherwise first (Rekordbox)
+    /// or last (Engine DJ, which only appends).
+    Create {
+        path: String,
+        folder: bool,
+        #[serde(default)]
+        after: Option<String>,
+    },
+    Rename {
+        path: String,
+        name: String,
+    },
+    /// A playlist, or a folder with everything in it.
+    Delete {
+        path: String,
+    },
+    /// Append tracks (by file location) not in the playlist yet.
+    AddTracks {
+        path: String,
+        locations: Vec<String>,
+    },
+    /// Move a playlist or folder into the folder `parent` ("" = top
+    /// level), right below the sibling `after` (else first).
+    Move {
+        path: String,
+        parent: String,
+        #[serde(default)]
+        after: Option<String>,
+    },
+    /// Move tracks inside a playlist to right before the track `before`
+    /// (None = to the end), keeping their order.
+    MoveTracks {
+        path: String,
+        locations: Vec<String>,
+        #[serde(default)]
+        before: Option<String>,
+    },
+    RemoveTracks {
+        path: String,
+        locations: Vec<String>,
+    },
+}
+
+/// Move the items of `list` that are in `moving` (compared by `key`) to
+/// right before `before` (or the end), in their current order.
+pub fn move_before<T: Clone + PartialEq, K: PartialEq>(
+    list: &mut Vec<T>,
+    moving: &[T],
+    before: Option<&T>,
+    key: impl Fn(&T) -> K,
+) {
+    let moving_keys: Vec<K> = moving.iter().map(&key).collect();
+    let (moved, mut rest): (Vec<T>, Vec<T>) =
+        list.drain(..).partition(|x| moving_keys.contains(&key(x)));
+    let at = before
+        .and_then(|b| rest.iter().position(|x| key(x) == key(b)))
+        .unwrap_or(rest.len());
+    rest.splice(at..at, moved);
+    *list = rest;
+}
+
+/// The parent folder of a playlist path ("" at the top) and its name.
+pub fn split_path(path: &str) -> (&str, &str) {
+    path.rsplit_once(" / ").unwrap_or(("", path))
 }
 
 /// What a sync will do (or did), for the preview and the result screen.

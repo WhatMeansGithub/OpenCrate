@@ -262,8 +262,8 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
         Two-way: also copy changes made in {toName} back into {fromName}
       </label>
       <p class="hint">
-        Track info, ratings, hot cues and beatgrids changed in {toName} since the last sync go back into {fromName}
-        (backed up first; {fromName} must be closed). Loops and new playlists only go one way for now.
+        Track info, ratings, hot cues, beatgrids and playlists changed in {toName} since the last sync go back into
+        {fromName} (backed up first; {fromName} must be closed). Loops only go one way for now.
       </p>
     {/if}
 
@@ -320,7 +320,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       {#if running}
         <p class="banner error">Engine DJ is open. Close it before syncing.</p>
       {/if}
-      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length === 0}
+      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length + preview.two_way.playlists_copied_back.length === 0}
         <p class="muted">Everything is already in sync. Nothing to do.</p>
       {:else}
         {@render summaryView(preview)}
@@ -367,12 +367,27 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       {#if tw.settled_by_rule}{count(tw.settled_by_rule, "conflict")} settled by your rules in Settings → Sync.{/if}
     </p>
   {/if}
-  {#if tw.copied_back.length}
+  {#if tw.copied_back.length + tw.playlists_copied_back.length}
     <details open>
-      <summary>Copied back into {fromName} ({tw.copied_back.length})</summary>
+      <summary>Copied back into {fromName} ({tw.copied_back.length + tw.playlists_copied_back.length})</summary>
       <p class="hint">Changed in {toName} since the last sync. {fromName} must be closed.</p>
-      <ul>{#each tw.copied_back as c}<li>{c}</li>{/each}</ul>
+      <ul>
+        {#each tw.copied_back as c}<li>{c}</li>{/each}
+        {#each tw.playlists_copied_back as p}<li>Playlist {p}</li>{/each}
+      </ul>
+      {#if tw.playlist_tracks_not_in_source}
+        <p class="hint">
+          {count(tw.playlist_tracks_not_in_source, "track")} in those playlists {tw.playlist_tracks_not_in_source === 1 ? "isn't" : "aren't"}
+          in {fromName}'s collection, so {tw.playlist_tracks_not_in_source === 1 ? "it's" : "they're"} left out (adding tracks to
+          {fromName} is coming later).
+        </p>
+      {/if}
     </details>
+  {/if}
+  {#if tw.playlists_kept.length}
+    <p class="hint">
+      Changed in both libraries, so {fromName}'s version stays: {tw.playlists_kept.join(", ")}.
+    </p>
   {/if}
   {#if tw.conflicts.length}
     <details open>

@@ -60,7 +60,14 @@ impl Target {
                     .ok_or_else(|| Error::NotFound(db_path.clone()))?
                     .to_string_lossy()
                     .into_owned();
-                for candidate in [name.clone(), format!("{name}-wal")] {
+                // Rekordbox keeps its playlist tree in this file too (and
+                // rewrites it when playlists change), so it's backed up with
+                // the database.
+                for candidate in [
+                    name.clone(),
+                    format!("{name}-wal"),
+                    "masterPlaylists6.xml".to_string(),
+                ] {
                     if self.root().join(&candidate).is_file() {
                         files.push(PathBuf::from(candidate));
                     }

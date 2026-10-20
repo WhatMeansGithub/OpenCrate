@@ -136,6 +136,19 @@ that in Settings → General.
   that app must be closed. Your other libraries get it when you sync, or
   straight away if the library you're viewing is the **primary library**
   (Settings → Sync).
+- **Playlists** (Rekordbox's own library and Engine DJ): hover over a
+  library, folder or playlist in the sidebar and click **+** for **New
+  playlist…** or **New folder…** (in a library or folder it goes inside;
+  next to a playlist it goes right below it, in Rekordbox; Engine DJ adds
+  it at the end). Right-click a playlist or folder to **Rename…** or
+  **Delete…** it (its tracks stay in the collection). Drag tracks from the
+  list onto a playlist to add them; inside a playlist, right-click a track
+  for **Remove from playlist**. **Drag to reorganise:** drag a playlist
+  or folder onto a playlist to put it right below, onto a folder to put
+  it inside, or onto the library name to put it at the top; inside a
+  playlist sorted by **#**, drag a track up or down to move it (drop it in the empty space below the list to move it to the end). Changes are saved into that library
+  (backed up first; the app must be closed), and into your other
+  libraries too if it's the primary library (Settings → Sync).
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.
@@ -348,6 +361,14 @@ info, ratings, cues, loops and beatgrids), and applies it without asking:
   info, ratings, hot cues and beatgrids. Only the fields you changed are
   written; Rekordbox's memory cues stay. Rekordbox is backed up first and
   must be closed. Loops changed in Engine DJ stay there for now.
+- **Playlists** made or changed in **Engine DJ** (with Two-way): new
+  playlists and folders are created in Rekordbox with Engine DJ's tracks
+  in its order; tracks added or moved in Engine DJ are added or moved in
+  Rekordbox (tracks you removed in Engine DJ stay in Rekordbox); a
+  playlist renamed in Engine DJ is renamed in Rekordbox. Tracks that
+  aren't in Rekordbox's collection are left out. A playlist changed in
+  both apps keeps Rekordbox's version; one deleted in Engine DJ isn't
+  deleted in Rekordbox.
 - Changed in **both**: the newest change wins (each app records when it
   last edited a track). When an app doesn't say, or if you chose **Ask
   me** in Settings → Sync, the track is listed under **Changed in both

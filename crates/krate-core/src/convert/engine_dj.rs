@@ -393,6 +393,245 @@ pub struct MetadataUpdate {
     pub file_bytes: Option<u64>,
 }
 
+/// Apply playlist edits made in Krate (by path, see
+/// [`crate::convert::PathEdit`]) to an Engine library. Engine has no
+/// separate folders: a folder is a playlist with playlists in it. Same
+/// safety as [`apply`]: backup proof, Engine closed, one transaction,
+/// integrity check with automatic restore.
+pub fn apply_path_edits(
+    library_dir: &Path,
+    edits: &[crate::convert::PathEdit],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<()> {
+    use crate::convert::{PathEdit as P, split_path};
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let state = TargetState::read(&tx, library_dir)?;
+    let now = now_unix();
+    // Saved playlists by path.
+    let mut by_path = engine_paths(&tx)?;
+    let find = |by_path: &HashMap<String, i64>, path: &str| -> Result<i64> {
+        by_path
+            .get(path)
+            .copied()
+            .ok_or_else(|| Error::Unsupported(format!("Engine DJ has no playlist \"{path}\"")))
+    };
+    for e in edits {
+        match e {
+            P::Create { path, .. } => {
+                let (parent, name) = split_path(path);
+                let parent_id = if parent.is_empty() {
+                    0
+                } else {
+                    find(&by_path, parent)?
+                };
+                tx.execute(
+                    "INSERT INTO Playlist (title, parentListId, isPersisted, nextListId, lastEditTime, isExplicitlyExported)
+                     VALUES (?1, ?2, 1, 0, ?3, 0)",
+                    params![name, parent_id, now],
+                )?;
+                by_path.insert(path.clone(), tx.last_insert_rowid());
+            }
+            P::Rename { path, name } => {
+                let id = find(&by_path, path)?;
+                tx.execute(
+                    "UPDATE Playlist SET title = ?1, lastEditTime = ?2 WHERE id = ?3",
+                    params![name, now, id],
+                )?;
+            }
+            P::Delete { path } => {
+                let id = find(&by_path, path)?;
+                delete_list_tree(&tx, &state, id)?;
+                by_path.retain(|p, _| p != path && !p.starts_with(&format!("{path} / ")));
+            }
+            P::Move {
+                path,
+                parent,
+                after,
+            } => {
+                let id = find(&by_path, path)?;
+                let to = if parent.is_empty() {
+                    0
+                } else {
+                    find(&by_path, parent)?
+                };
+                // Not into itself or one of its own folders.
+                let mut up = to;
+                while up != 0 {
+                    if up == id {
+                        return Err(Error::Unsupported("a folder can't go inside itself".into()));
+                    }
+                    up = tx.query_row(
+                        "SELECT IFNULL(parentListId, 0) FROM Playlist WHERE id = ?1",
+                        [up],
+                        |r| r.get(0),
+                    )?;
+                }
+                let after_id = match after {
+                    Some(a) => Some(find(&by_path, a)?),
+                    None => None,
+                };
+                move_list(&tx, id, to, after_id, now).map_err(|e| match e {
+                    Error::Sqlite(rusqlite::Error::SqliteFailure(f, _))
+                        if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+                    {
+                        Error::Unsupported(
+                            "that folder already has a playlist with this name".into(),
+                        )
+                    }
+                    other => other,
+                })?;
+                by_path = engine_paths(&tx)?;
+            }
+            P::MoveTracks {
+                path,
+                locations,
+                before,
+            } => {
+                let id = find(&by_path, path)?;
+                let mut current: Vec<i64> = chain_order(&read_entities(&tx, &state.uuid, id)?)
+                    .iter()
+                    .filter(|e| e.local && e.membership == 0)
+                    .map(|e| e.track)
+                    .collect();
+                let track_id =
+                    |l: &String| state.by_path.get(&path_key(l)).map(|&i| state.tracks[i].id);
+                let moving: Vec<i64> = locations.iter().filter_map(track_id).collect();
+                let before_id = before.as_ref().and_then(track_id);
+                crate::convert::move_before(&mut current, &moving, before_id.as_ref(), |t| *t);
+                set_direct_entries(&tx, &state.uuid, id, &current, SyncMode::Rewrite, now)?;
+            }
+            P::AddTracks { path, locations } | P::RemoveTracks { path, locations } => {
+                let id = find(&by_path, path)?;
+                let current: Vec<i64> = chain_order(&read_entities(&tx, &state.uuid, id)?)
+                    .iter()
+                    .filter(|e| e.local && e.membership == 0)
+                    .map(|e| e.track)
+                    .collect();
+                let ids: Vec<i64> = locations
+                    .iter()
+                    .filter_map(|l| state.by_path.get(&path_key(l)).map(|&i| state.tracks[i].id))
+                    .collect();
+                let wanted: Vec<i64> = if matches!(e, P::AddTracks { .. }) {
+                    let mut w = current.clone();
+                    w.extend(ids.iter().filter(|t| !current.contains(t)));
+                    w
+                } else {
+                    current
+                        .iter()
+                        .copied()
+                        .filter(|t| !ids.contains(t))
+                        .collect()
+                };
+                set_direct_entries(&tx, &state.uuid, id, &wanted, SyncMode::Rewrite, now)?;
+            }
+        }
+    }
+    rebuild_inherited(&tx, &state.uuid)?;
+    tx.commit()?;
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after editing playlists ({check}); the backup was restored"
+        )));
+    }
+    log::info!(
+        "Engine DJ {}: {} playlist edits",
+        library_dir.display(),
+        edits.len()
+    );
+    Ok(())
+}
+
+/// Engine's saved playlists by path ("Folder / Name") → id.
+fn engine_paths(tx: &Transaction) -> Result<HashMap<String, i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT id, IFNULL(title, ''), IFNULL(parentListId, 0) FROM Playlist WHERE isPersisted = 1",
+    )?;
+    let rows: HashMap<i64, (String, i64)> = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = HashMap::new();
+    for (&id, (title, parent)) in &rows {
+        let mut names = vec![title.as_str()];
+        let mut p = *parent;
+        while let Some((t, pp)) = rows.get(&p) {
+            names.push(t.as_str());
+            p = *pp;
+            if names.len() > 64 {
+                break;
+            }
+        }
+        names.reverse();
+        out.insert(names.join(" / "), id);
+    }
+    Ok(out)
+}
+
+/// Move list `id` into `parent` (0 = top level), right below `after` (else
+/// first). Lists are a chain per parent (`nextListId`, 0 = last) with
+/// (parentListId, nextListId) unique, so the links change in an order that
+/// never repeats one: park the moving list's link on a value no list uses,
+/// close the gap it leaves, then link it in.
+fn move_list(tx: &Transaction, id: i64, parent: i64, after: Option<i64>, now: i64) -> Result<()> {
+    let (old_parent, next): (i64, i64) = tx.query_row(
+        "SELECT IFNULL(parentListId, 0), IFNULL(nextListId, 0) FROM Playlist WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if after == Some(id) {
+        return Ok(());
+    }
+    // 1. Out of its old place.
+    tx.execute(
+        "UPDATE Playlist SET nextListId = ?1 WHERE id = ?2",
+        params![-(1_000_000_000 + id), id],
+    )?;
+    tx.execute(
+        "UPDATE Playlist SET nextListId = ?1 WHERE IFNULL(parentListId, 0) = ?2 AND nextListId = ?3 AND id != ?4",
+        params![next, old_parent, id, id],
+    )?;
+    // 2. Into the new one.
+    let new_next: i64 = match after {
+        Some(a) => {
+            let a_next: i64 = tx.query_row("SELECT IFNULL(nextListId, 0) FROM Playlist WHERE id = ?1", [a], |r| r.get(0))?;
+            tx.execute("UPDATE Playlist SET nextListId = ?1 WHERE id = ?2", params![id, a])?;
+            a_next
+        }
+        None => tx
+            .query_row(
+                "SELECT id FROM Playlist WHERE IFNULL(parentListId, 0) = ?1 AND id != ?2
+                 AND id NOT IN (SELECT nextListId FROM Playlist WHERE IFNULL(parentListId, 0) = ?1 AND id != ?2)",
+                params![parent, id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0),
+    };
+    tx.execute(
+        "UPDATE Playlist SET parentListId = ?1, nextListId = ?2, lastEditTime = ?3 WHERE id = ?4",
+        params![parent, new_next, now, id],
+    )?;
+    Ok(())
+}
+
 /// Write star ratings (0-5; Engine stores 0-100 in steps of 20) into
 /// Engine's `Track` table. Same safety as [`update_metadata`]. Returns how
 /// many tracks changed.
@@ -758,8 +997,16 @@ fn compute(
 ) -> Result<Plan> {
     let mut summary = SyncSummary::default();
 
-    // 1. Which source playlists and tracks are in scope.
-    let selected = select_playlists(&source.playlists, &options.playlists);
+    // 1. Which source playlists and tracks are in scope. Playlists the
+    // target renamed since the last sync are left out (two-way renames
+    // them in the source instead).
+    let renamed_away = &options.memory.playlists.skip_forward;
+    let roots = if renamed_away.is_empty() {
+        source.playlists.clone()
+    } else {
+        without_paths(&source.playlists, "", renamed_away)
+    };
+    let selected = select_playlists(&roots, &options.playlists);
     let in_scope: Vec<usize> = if options.playlists.is_empty() {
         (0..source.tracks.len()).collect()
     } else {
@@ -1059,6 +1306,31 @@ fn ensure_list(
 }
 
 /// The selected playlist nodes with the folder path above each.
+/// `nodes` without the playlists and folders whose path ("Folder /
+/// Name") is in `skip`.
+fn without_paths(
+    nodes: &[PlaylistNode],
+    prefix: &str,
+    skip: &HashSet<String>,
+) -> Vec<PlaylistNode> {
+    nodes
+        .iter()
+        .filter_map(|n| {
+            let path = format!("{prefix}{}", node_name(n));
+            if skip.contains(&path) {
+                return None;
+            }
+            Some(match n {
+                PlaylistNode::Folder { name, children } => PlaylistNode::Folder {
+                    name: name.clone(),
+                    children: without_paths(children, &format!("{path} / "), skip),
+                },
+                other => other.clone(),
+            })
+        })
+        .collect()
+}
+
 /// The source track ids a sync with `options` covers: `None` for the
 /// whole library, else the tracks of the chosen playlists.
 pub fn tracks_in_scope(source: &ParsedLibrary, options: &SyncOptions) -> Option<HashSet<String>> {

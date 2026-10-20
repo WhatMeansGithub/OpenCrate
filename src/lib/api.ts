@@ -131,6 +131,30 @@ export const listPlaylists = (sourceId: number) =>
 export const queryTracks = (query: TrackQuery) =>
   invoke<TrackPage>("query_tracks", { query });
 
+/** A playlist edit made in Krate, by path ("Folder / Name"). */
+export type PathEdit =
+  | { kind: "create"; path: string; folder: boolean; after?: string }
+  | { kind: "rename"; path: string; name: string }
+  | { kind: "delete"; path: string }
+  | { kind: "add_tracks"; path: string; locations: string[] }
+  | { kind: "remove_tracks"; path: string; locations: string[] }
+  | { kind: "move"; path: string; parent: string; after?: string }
+  | { kind: "move_tracks"; path: string; locations: string[]; before?: string };
+
+export interface PlaylistsSaved {
+  saved_in: string[];
+  skipped: string[];
+}
+
+/** Edit playlists in library `sourceId` (and the others if it's the primary library). */
+export const editPlaylists = (sourceId: number, edits: PathEdit[]) =>
+  invoke<PlaylistsSaved>("edit_playlists", { sourceId, edits });
+
+export const playlistPath = (playlistId: number) => invoke<string>("playlist_path", { playlistId });
+
+/** Drag data: the dragged track's file location. */
+export const LOCATION_MIME = "application/x-krate-location";
+
 /** Where saved ratings went (see `features::library::set_ratings`). */
 export interface RatingsSaved {
   saved_in: string[];
@@ -176,6 +200,11 @@ export interface TwoWayReport {
   source_changes: number;
   /** Two-way: target changes copied back into the source ("Title · rating"). */
   copied_back: string[];
+  /** Two-way: playlist changes made in the target, copied into the source. */
+  playlists_copied_back: string[];
+  /** Two-way: playlists changed in both; the source's version stays. */
+  playlists_kept: string[];
+  playlist_tracks_not_in_source: number;
   target_changes_kept: number;
   removals_not_passed_on: number;
   settled_by_rule: number;
