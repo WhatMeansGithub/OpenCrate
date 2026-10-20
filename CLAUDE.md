@@ -176,11 +176,12 @@ cargo fmt --all            # Rust formatting
 - Rekordbox XML is parsed directly with `quick-xml` (streaming). Use the `rbox`
   crate for Rekordbox `master.db` and ANLZ files. Engine DJ is read/written
   directly with `rusqlite`.
-- `rbox` pins `libsqlite3-sys` 0.33 (SQLCipher, vendored OpenSSL) and only one
-  SQLite native lib may be linked, so `rusqlite` is held at 0.35. Bump both
-  together. Krate's own DB is unencrypted, i.e. plain SQLite.
-
-**Features (modular by design)**
+- `rbox` is vendored in `vendor/rbox` (its repository is gone; see
+  `vendor/rbox/KRATE-VENDORED.md`), patched to `libsqlite3-sys` 0.38 so
+  it shares one SQLite native lib (SQLCipher, vendored OpenSSL) with
+  rusqlite 0.40. Only one SQLite native lib may be linked: bump rbox's
+  `libsqlite3-sys` and rusqlite together. Krate's own DB is unencrypted,
+  i.e. plain SQLite.
 - Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
   and `src/lib/features/<name>/`. Today's features (library, player, sync,
   tidy, USB, backups) are all core: always built in and on (measured: they

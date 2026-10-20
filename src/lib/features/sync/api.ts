@@ -147,3 +147,37 @@ export const syncAutoGet = () => invoke<boolean>("sync_auto_get");
 export const syncAutoSet = (on: boolean) => invoke<void>("sync_auto_set", { on });
 /** Run automatic sync if it's on and there's something to sync. */
 export const syncAuto = () => invoke<{ synced: boolean; message: string } | null>("sync_auto");
+
+// ---- USB stick export (Rekordbox formats) ----
+
+export interface Drive {
+  root: string;
+  name: string;
+  /** Holds a Rekordbox export / an Engine DJ library already. */
+  rekordbox: boolean;
+  engine: boolean;
+}
+
+export interface StickSummary {
+  playlists: string[];
+  kept_from_stick: string[];
+  dropped_from_stick: string[];
+  tracks: number;
+  skipped: [string, string][];
+}
+
+export interface StickResult {
+  summary: StickSummary;
+  copied: number;
+  kept: number;
+  analysis_files: number;
+  onelibrary: boolean;
+  onelibrary_error: string | null;
+  backup_dir: string | null;
+}
+
+export const stickDrives = () => invoke<Drive[]>("stick_drives");
+export const stickExportPreview = (source: SourceSpec, stick: string, playlists: string[]) =>
+  invoke<StickSummary>("stick_export_preview", { source, stick, playlists });
+export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickSummary) =>
+  invoke<StickResult>("stick_export_apply", { source, stick, playlists, expected });

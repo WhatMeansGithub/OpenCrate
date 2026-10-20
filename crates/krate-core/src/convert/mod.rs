@@ -14,6 +14,8 @@ pub mod keys;
 pub mod rekordbox_anlz;
 pub mod rekordbox_db;
 pub mod rekordbox_playlists;
+pub mod rekordbox_xml;
+pub mod stick;
 
 use serde::{Deserialize, Serialize};
 
