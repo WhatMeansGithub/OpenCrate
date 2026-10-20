@@ -1,5 +1,13 @@
 # What's new in Krate
 
+## 0.1.10
+
+### Fixes
+- Krate opens nearly full screen the first time, and after that at the
+  size and place you left it (maximized, too).
+- "Updating libraries…" no longer squeezes in next to the import buttons;
+  what Krate is doing shows in the status bar only.
+
 ## 0.1.9
 
 ### New

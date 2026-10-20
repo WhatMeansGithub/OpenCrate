@@ -290,11 +290,6 @@
       bind:value={searchInput}
     />
     <div class="actions">
-      {#if busy}
-        <span class="busy">{busy}</span>
-      {:else if refreshing}
-        <span class="busy">Updating libraries…</span>
-      {/if}
       {#if detected.rekordbox_db}
         <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
           Import Rekordbox
@@ -502,10 +497,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .busy {
-    color: var(--muted);
-    font-size: 13px;
   }
   .secondary {
     background: none;

@@ -4,6 +4,7 @@
 mod display_rate;
 mod features;
 mod state;
+mod window_state;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -76,6 +77,8 @@ pub fn run() {
             });
             if let Some(window) = app.get_webview_window("main") {
                 display_rate::unlock(&window);
+                window_state::restore(&window);
+                window_state::remember_on_close(&window);
             }
             Ok(())
         })
@@ -184,6 +187,16 @@ pub fn run() {
             features::player::deck_scratch_end,
             features::player::deck_set_loop,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Krate");
+        .build(tauri::generate_context!())
+        .expect("error while building Krate")
+        .run(|app, event| {
+            // Quitting (e.g. Cmd+Q): remember the window's size and place.
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) && let Some(window) = app.get_webview_window("main")
+            {
+                window_state::save(&window);
+            }
+        });
 }
