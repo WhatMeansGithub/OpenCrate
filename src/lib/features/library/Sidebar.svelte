@@ -183,6 +183,16 @@
           <span class="name">{source.name}</span>
           <span class="meta">{kindLabel[source.kind]} · {source.track_count.toLocaleString()}</span>
         </button>
+        {#if editable(source)}
+          <button
+            class="add"
+            title="New playlist or folder"
+            aria-label="New playlist or folder"
+            onclick={(e) => {
+              menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, "") };
+            }}>+</button
+          >
+        {/if}
         <button class="remove" title="Remove from Krate (your DJ library is not touched)" onclick={() => onremove(source)}>
           ×
         </button>
@@ -251,9 +261,11 @@
       onkeydown={(e) => {
         if (e.key === "Escape") nameBox = null;
         if (e.key === "Enter") {
-          const name = box.value.trim();
+          // Take what's needed before closing: `box` follows `nameBox`.
+          const { done, value } = box;
+          const name = value.trim();
           nameBox = null;
-          if (name && !name.includes(" / ")) box.done(name);
+          if (name && !name.includes(" / ")) done(name);
         }
       }}
       onblur={() => (nameBox = null)}
@@ -262,6 +274,17 @@
 {/if}
 
 <style>
+  .add {
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+  .add:hover {
+    color: var(--text);
+    background: var(--hover);
+  }
   .item.drop {
     outline: 1px solid var(--accent);
     background: var(--accent-bg);
