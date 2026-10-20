@@ -63,6 +63,12 @@ pub async fn sync_apply(
         let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
         // For the backup manager; losing this note mustn't fail the sync.
         let _ = backup::attach_details(&proof, &summary);
+        // Remember both libraries as they are now, for two-way syncs later
+        // (docs/design/two-way-sync.md). The sync itself already succeeded,
+        // so a failure here is only logged.
+        if let Err(e) = remember(&app, &source, &parsed, &dir) {
+            log::warn!("couldn't record sync memory: {e}");
+        }
         // Pruning is housekeeping; a failure here mustn't fail the sync.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
         log::info!("sync into {} done", dir.display());
@@ -72,6 +78,27 @@ pub async fn sync_apply(
         })
     })
     .await
+}
+
+/// Link both libraries' tracks and record their state after a sync.
+fn remember(
+    app: &AppHandle,
+    source: &SourceSpec,
+    parsed: &krate_core::model::ParsedLibrary,
+    target_dir: &std::path::Path,
+) -> krate_core::Result<()> {
+    use krate_core::sync::{self, LibraryRef};
+    let from = LibraryRef::from_source(source)?;
+    let to = LibraryRef::new("engine_dj", target_dir);
+    // Read back what the target holds now, not what was meant to be written.
+    let target = engine_dj::parse(target_dir)?;
+    let state = app.state::<AppState>();
+    let mut library = state
+        .library
+        .lock()
+        .map_err(|_| krate_core::Error::Unsupported("Krate's database is busy".into()))?;
+    sync::record_after_sync(&mut library, &[(&from, parsed), (&to, &target)])?;
+    Ok(())
 }
 
 pub(crate) fn engine_target(path: Option<String>) -> CmdResult<PathBuf> {

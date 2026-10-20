@@ -250,6 +250,27 @@ fn merge_sync_into_engine_copy() {
     assert!(since.tracks_removed.is_empty());
     assert_eq!(since.playlists_added.len(), summary.playlists_created.len());
 
+    // Sync memory: the same files in both libraries are linked once.
+    {
+        use krate_core::sync::{LibraryRef, record_after_sync};
+        let mut krate = krate_core::library::Library::open_in_memory().unwrap();
+        let from = LibraryRef::new("rekordbox_db", &rb);
+        let to = LibraryRef::new("engine_dj", &lib);
+        let target = engine_dj::parse(&lib).unwrap();
+        let reports = record_after_sync(&mut krate, &[(&from, &source), (&to, &target)]).unwrap();
+        eprintln!(
+            "memory: rekordbox new {}; engine linked {}, new {}, probably moved {}",
+            reports[0].new,
+            reports[1].linked,
+            reports[1].new,
+            reports[1].probably_moved.len()
+        );
+        // Every track the sync added is linked to its Rekordbox track.
+        assert!(reports[1].linked >= summary.tracks_added.len());
+        let again = record_after_sync(&mut krate, &[(&from, &source), (&to, &target)]).unwrap();
+        assert_eq!((again[1].linked, again[1].new), (0, 0));
+    }
+
     // Idempotent: syncing again changes nothing.
     let again = writer::plan(&source, &lib, &options).unwrap();
     assert!(again.is_empty(), "second sync not empty: {again:#?}");

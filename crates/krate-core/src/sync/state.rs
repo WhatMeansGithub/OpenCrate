@@ -1,0 +1,115 @@
+//! Baselines: what a library held for each linked track right after the
+//! last sync, per field group, in that library's own terms (its parser's
+//! output). A later sync compares the library with its baseline to find
+//! what changed there.
+
+use std::collections::HashMap;
+
+use rusqlite::{Transaction, params};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::Result;
+use crate::model::{ParsedLibrary, Track};
+
+/// The field groups changes are tracked in (design: "Field groups").
+/// `File` isn't synced: it's what moved-file matching compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Tags,
+    Rating,
+    Cues,
+    Loops,
+    Grid,
+    File,
+}
+
+impl Group {
+    pub const ALL: [Group; 6] = [
+        Group::Tags,
+        Group::Rating,
+        Group::Cues,
+        Group::Loops,
+        Group::Grid,
+        Group::File,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::Tags => "tags",
+            Group::Rating => "rating",
+            Group::Cues => "cues",
+            Group::Loops => "loops",
+            Group::Grid => "grid",
+            Group::File => "file",
+        }
+    }
+
+    /// This group's value for `t`, as stored (JSON).
+    pub fn value(self, t: &Track) -> String {
+        let v = match self {
+            Group::Tags => json!({
+                "title": t.title, "artist": t.artist, "album": t.album,
+                "genre": t.genre, "label": t.label, "remixer": t.remixer,
+                "comment": t.comment, "year": t.year, "key": t.musical_key,
+            }),
+            Group::Rating => json!(t.rating),
+            Group::Cues => json!(t.cues),
+            Group::Loops => json!(t.loops),
+            Group::Grid => json!(t.beatgrid),
+            Group::File => json!(FileFacts {
+                size: t.file_size_bytes,
+                duration_ms: t.duration_ms,
+                name: super::identity::name_key(t),
+            }),
+        };
+        v.to_string()
+    }
+}
+
+/// What moved-file matching compares (the `file` group).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileFacts {
+    pub size: Option<u64>,
+    pub duration_ms: Option<f64>,
+    pub name: String,
+}
+
+/// Record every linked track's current values as the library's baseline.
+pub fn record_baselines(
+    tx: &Transaction,
+    library_id: i64,
+    links: &HashMap<String, i64>,
+    parsed: &ParsedLibrary,
+) -> Result<()> {
+    let mut stmt = tx.prepare(
+        "INSERT INTO baselines (library_id, linked_id, field_group, value) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (library_id, linked_id, field_group) DO UPDATE SET value = excluded.value",
+    )?;
+    for (track_id, t) in &parsed.tracks {
+        let Some(&linked_id) = links.get(track_id) else {
+            continue; // not linked yet (probably moved)
+        };
+        for g in Group::ALL {
+            stmt.execute(params![library_id, linked_id, g.name(), g.value(t)])?;
+        }
+    }
+    Ok(())
+}
+
+/// A library's baseline for one linked track and group, if recorded.
+pub fn baseline(
+    tx: &Transaction,
+    library_id: i64,
+    linked_id: i64,
+    group: Group,
+) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(tx
+        .query_row(
+            "SELECT value FROM baselines WHERE library_id = ?1 AND linked_id = ?2 AND field_group = ?3",
+            params![library_id, linked_id, group.name()],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
