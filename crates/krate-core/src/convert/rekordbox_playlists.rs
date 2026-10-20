@@ -291,7 +291,21 @@ pub fn apply_path_edits(
     let mut out = Vec::new();
     for e in edits {
         match e {
-            P::Create { path, folder } => {
+            P::Create {
+                path,
+                folder,
+                after,
+            } => {
+                // Right below `after` (an existing sibling), else first.
+                let position = match after.as_deref().and_then(|a| ids.get(a)) {
+                    Some(id) => conn
+                        .query_row("SELECT Seq FROM djmdPlaylist WHERE ID = ?1", [id], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                        .optional()?
+                        .map(|seq| seq as usize + 1),
+                    None => None,
+                };
                 let (parent, name) = split_path(path);
                 let parent = if parent.is_empty() {
                     None
@@ -303,7 +317,7 @@ pub fn apply_path_edits(
                     parent,
                     name: name.to_string(),
                     folder: *folder,
-                    position: None,
+                    position,
                 });
                 created.push(path.clone());
             }

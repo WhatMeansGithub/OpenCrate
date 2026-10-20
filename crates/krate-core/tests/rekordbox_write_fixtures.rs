@@ -1044,10 +1044,12 @@ fn playlist_path_edits_into_master_db_copy() {
         P::Create {
             path: "Krate".into(),
             folder: true,
+            after: None,
         },
         P::Create {
             path: "Krate / Set".into(),
             folder: false,
+            after: None,
         },
         P::AddTracks {
             path: "Krate / Set".into(),

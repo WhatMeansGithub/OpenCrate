@@ -69,10 +69,14 @@ pub struct SyncOptions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PathEdit {
-    /// A playlist or folder; its parent folder must exist.
+    /// A playlist or folder; its parent folder must exist. `after`: the
+    /// sibling (path) to place it right below; otherwise first (Rekordbox)
+    /// or last (Engine DJ, which only appends).
     Create {
         path: String,
         folder: bool,
+        #[serde(default)]
+        after: Option<String>,
     },
     Rename {
         path: String,

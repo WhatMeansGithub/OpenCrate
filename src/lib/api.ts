@@ -133,7 +133,7 @@ export const queryTracks = (query: TrackQuery) =>
 
 /** A playlist edit made in Krate, by path ("Folder / Name"). */
 export type PathEdit =
-  | { kind: "create"; path: string; folder: boolean }
+  | { kind: "create"; path: string; folder: boolean; after?: string }
   | { kind: "rename"; path: string; name: string }
   | { kind: "delete"; path: string }
   | { kind: "add_tracks"; path: string; locations: string[] }

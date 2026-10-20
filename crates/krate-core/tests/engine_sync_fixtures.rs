@@ -1448,10 +1448,12 @@ fn playlist_edits_into_engine_copy() {
         P::Create {
             path: "Krate".into(),
             folder: true,
+            after: None,
         },
         P::Create {
             path: "Krate / Set".into(),
             folder: false,
+            after: None,
         },
         P::AddTracks {
             path: "Krate / Set".into(),
@@ -1472,7 +1474,10 @@ fn playlist_edits_into_engine_copy() {
             name: "Peak".into(),
         },
     ]);
-    assert_eq!(find(&after, "Krate", "Peak").unwrap(), std::slice::from_ref(&b));
+    assert_eq!(
+        find(&after, "Krate", "Peak").unwrap(),
+        std::slice::from_ref(&b)
+    );
     let after = edit(vec![P::Delete {
         path: "Krate".into(),
     }]);

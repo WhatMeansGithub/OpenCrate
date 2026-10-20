@@ -10,7 +10,7 @@
   // or the library screen being left and reopened.
   /** Playlist trees per library, with the import they were read from. */
   let trees = $state(new Map<number, { importedAt: number; nodes: Node[] }>());
-  /** Open libraries ("s<id>") and folders ("p<id>"). */
+  /** Open libraries ("s<id>") and folders ("f<library id>:<path>"). */
   let expanded = $state(new Set<string>());
 </script>
 
@@ -99,11 +99,18 @@
     nameBox = { x: e.clientX, y: e.clientY, title, value, done };
   }
 
-  function createItems(e: MouseEvent, source: Source, parent: string): MenuItem[] {
+  const folderKey = (source: Source, path: string) => `f${source.id}:${path}`;
+
+  /** New playlist / folder in `parent` ("" = top level), right below the
+   * sibling `after` if given. The folder it goes into is opened. */
+  function createItems(e: MouseEvent, source: Source, parent: string, after?: string): MenuItem[] {
     const create = (folder: boolean) =>
-      askName(e, folder ? "New folder" : "New playlist", "", (name) =>
-        save(source, [{ kind: "create", path: join(parent, name), folder }], folder ? "New folder" : "New playlist"),
-      );
+      askName(e, folder ? "New folder" : "New playlist", "", async (name) => {
+        const next = new Set(expanded).add(`s${source.id}`);
+        if (parent) next.add(folderKey(source, parent));
+        expanded = next;
+        await save(source, [{ kind: "create", path: join(parent, name), folder, after }], folder ? "New folder" : "New playlist");
+      });
     return [
       { label: "New playlist…", action: () => create(false) },
       { label: "New folder…", action: () => create(true) },
@@ -207,8 +214,9 @@
 {#snippet nodes(list: TreeNode[], source: Source, depth: number, prefix: string)}
   {#each list as node (node.playlist.id)}
     {@const p = node.playlist}
-    {@const key = `p${p.id}`}
     {@const path = join(prefix, p.name)}
+    <!-- Folders are remembered by path: ids change when a library is re-read. -->
+    {@const key = folderKey(source, path)}
     {@const dropKey = `${source.id}:${path}`}
     {@const sourceId = source.id}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -240,6 +248,17 @@
         <button class="label" onclick={() => onselect(sourceId, p.id)} title={p.name}>
           <span class="name">{p.name}</span>
         </button>
+      {/if}
+      {#if editable(source)}
+        <button
+          class="add"
+          title={p.is_folder ? "New playlist or folder in this folder" : "New playlist or folder below this one"}
+          aria-label="New playlist or folder"
+          onclick={(e) => {
+            const [parent] = p.is_folder ? [path] : [prefix];
+            menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, parent, p.is_folder ? undefined : path) };
+          }}>+</button
+        >
       {/if}
     </div>
     {#if p.is_folder && expanded.has(key)}
@@ -274,12 +293,17 @@
 {/if}
 
 <style>
+  /* Shown when hovering the row. */
   .add {
+    visibility: hidden;
     color: var(--muted);
     font-size: 15px;
     line-height: 1;
     padding: 0 4px;
     border-radius: 4px;
+  }
+  .item:hover .add {
+    visibility: visible;
   }
   .add:hover {
     color: var(--text);
