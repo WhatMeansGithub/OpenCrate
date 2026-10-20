@@ -4,7 +4,8 @@
 import { setRatings } from "$lib/api";
 import { flash } from "$lib/status.svelte";
 
-/** Ratings set here but not re-read from the library yet, by location.
+/** Ratings set here but not re-read from the library yet, by
+ * `key(sourceId, location)` (per library: the same file can be in both).
  * Dropped when the list reloads from the library (`forgetSaved`), so a
  * change made later in Rekordbox or Engine DJ shows. */
 export const ratingOverrides: Record<string, number> = $state({});
@@ -13,9 +14,12 @@ export const ratingOverrides: Record<string, number> = $state({});
 const pending = new Map<number, Map<string, number>>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+/** The override key for a file in one library. */
+export const key = (sourceId: number, location: string) => `${sourceId}|${location}`;
+
 /** Rate a track shown in library `sourceId` (0 clears). */
 export function rate(sourceId: number, location: string, stars: number) {
-  ratingOverrides[location] = stars;
+  ratingOverrides[key(sourceId, location)] = stars;
   if (!pending.has(sourceId)) pending.set(sourceId, new Map());
   pending.get(sourceId)!.set(location, stars);
   clearTimeout(timer);
@@ -39,7 +43,7 @@ async function save(sourceId: number, batch: [string, number][]) {
     }
     flash(text, 7000);
   } catch (e) {
-    for (const [location] of batch) delete ratingOverrides[location];
+    for (const [location] of batch) delete ratingOverrides[key(sourceId, location)];
     flash(`Ratings not saved: ${e}`, 10000);
   }
 }
@@ -47,8 +51,8 @@ async function save(sourceId: number, batch: [string, number][]) {
 /** The list is reloading from Krate's database: show what it holds, except
  * ratings still waiting to be saved. */
 export function forgetSaved() {
-  const waiting = new Set([...pending.values()].flatMap((m) => [...m.keys()]));
-  for (const location of Object.keys(ratingOverrides)) {
-    if (!waiting.has(location)) delete ratingOverrides[location];
+  const waiting = new Set([...pending].flatMap(([id, m]) => [...m.keys()].map((l) => key(id, l))));
+  for (const k of Object.keys(ratingOverrides)) {
+    if (!waiting.has(k)) delete ratingOverrides[k];
   }
 }

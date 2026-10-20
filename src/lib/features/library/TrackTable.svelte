@@ -10,7 +10,7 @@
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
   import { queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
-  import { forgetSaved, rate, ratingOverrides } from "./ratings.svelte";
+  import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
 
   interface Props {
     sourceId: number | null;
@@ -141,7 +141,8 @@
   let pages = $state(new Map<number, TrackRow[]>());
   let selectedId: number | null = $state(null);
 
-  const ratingOf = (t: TrackRow) => ratingOverrides[t.location] ?? t.rating ?? 0;
+  const ratingOf = (t: TrackRow) =>
+    (sourceId !== null ? ratingOverrides[key(sourceId, t.location)] : undefined) ?? t.rating ?? 0;
 
   // 0-5 rates the selected track (not while typing or on a slider).
   function onKey(e: KeyboardEvent) {

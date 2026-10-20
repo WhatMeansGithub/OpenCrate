@@ -399,13 +399,14 @@ pub async fn set_ratings(
             }
         }
         // Which libraries take them, and which wait for their app to close.
-        let mut todo: Vec<(&str, Target)> = Vec::new();
+        let mut todo: Vec<(&str, i64, Target)> = Vec::new();
         let mut waiting_for = Vec::new();
         for s in &sources {
             match s.kind {
                 SourceKind::RekordboxDb if rbox_running() => waiting_for.push("Rekordbox".to_string()),
                 SourceKind::RekordboxDb => todo.push((
                     "Rekordbox",
+                    s.id,
                     Target::RekordboxDb {
                         db_path: PathBuf::from(&s.path),
                     },
@@ -415,6 +416,7 @@ pub async fn set_ratings(
                 }
                 SourceKind::EngineDj => todo.push((
                     "Engine DJ",
+                    s.id,
                     Target::EngineDj {
                         library_dir: PathBuf::from(&s.path),
                     },
@@ -430,7 +432,8 @@ pub async fn set_ratings(
             }));
         }
         let mut saved_in = Vec::new();
-        for (name, target) in todo {
+        let mut written = Vec::new();
+        for (name, id, target) in todo {
             let proof = backup::create(&target, &root, "before saving ratings")?;
             match &target {
                 Target::RekordboxDb { db_path } => {
@@ -441,11 +444,12 @@ pub async fn set_ratings(
                 }
             }
             let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+            written.push(id);
             if !saved_in.iter().any(|n| n == name) {
                 saved_in.push(name.to_string());
             }
         }
-        locked(&app.state::<AppState>())?.set_ratings(&ratings)?;
+        locked(&app.state::<AppState>())?.set_ratings(&written, &ratings)?;
         log::info!("{} ratings saved in {}", ratings.len(), saved_in.join(", "));
         Ok(RatingsSaved {
             saved_in,

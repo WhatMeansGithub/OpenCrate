@@ -181,16 +181,19 @@ impl Library {
             .collect())
     }
 
-    /// Show these ratings (0-5; 0 clears) for every copy of each file in
-    /// Krate's library, after they were saved into the DJ libraries.
-    pub fn set_ratings(&mut self, ratings: &[(String, u8)]) -> Result<()> {
+    /// Show these ratings (0-5; 0 clears) in the given imported libraries
+    /// (the ones they were saved into), not in other libraries that have
+    /// the same files.
+    pub fn set_ratings(&mut self, source_ids: &[i64], ratings: &[(String, u8)]) -> Result<()> {
         let tx = self.conn.transaction()?;
-        for (location, stars) in ratings {
-            let value = (*stars > 0).then_some(i64::from((*stars).min(5)));
-            tx.execute(
-                "UPDATE tracks SET rating = ?1 WHERE location = ?2",
-                rusqlite::params![value, location],
-            )?;
+        for &source in source_ids {
+            for (location, stars) in ratings {
+                let value = (*stars > 0).then_some(i64::from((*stars).min(5)));
+                tx.execute(
+                    "UPDATE tracks SET rating = ?1 WHERE location = ?2 AND source_id = ?3",
+                    rusqlite::params![value, location, source],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
