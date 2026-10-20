@@ -339,9 +339,11 @@ track info, ratings, cues, loops and beatgrids):
 - Changed in **Engine DJ** only: kept as it is. Syncing it back to
   Rekordbox comes in a later version; Krate remembers it until then.
 - Changed in **both**: listed under **Changed in both libraries**. Pick
-  which version to keep; the preview updates. Undecided ones aren't
-  written and come up again next time. Settings → Sync can settle them
-  automatically instead.
+  **Copy Rekordbox's** (Engine DJ gets Rekordbox's version) or **Leave
+  Engine DJ's** (Engine DJ stays as it is; Rekordbox keeps its own version
+  until syncing back to Rekordbox arrives). The preview updates.
+  Undecided ones aren't written and come up again next time. Settings →
+  Sync can settle them automatically instead.
 - Cues or loops **removed** in Rekordbox stay in Engine DJ.
 - **Probably the same track, moved:** tracks that look like a moved copy
   of one Krate knows (same size, length, artist and title). They're only

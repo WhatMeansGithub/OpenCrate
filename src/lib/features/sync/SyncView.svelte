@@ -291,13 +291,16 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
   {#if tw.conflicts.length}
     <details open>
       <summary class="warn">Changed in both libraries ({tw.conflicts.length})</summary>
-      <p class="hint">Pick which version to keep. Undecided ones aren't written, and come up again next time.</p>
+      <p class="hint">
+        Pick what happens in {toName}. This sync only writes into {toName}: {fromName} stays as it is either way
+        (syncing back to {fromName} is coming later). Undecided ones aren't written, and come up again next time.
+      </p>
       <ul class="conflicts">
         {#each tw.conflicts as c (c.location + c.group)}
           <li>
             <div><b>{c.title}</b> <span class="muted">· {groupNames[c.group]}</span></div>
-            <label class="choice"><input type="radio" name={c.location + c.group} checked={c.choice === "source"} onchange={() => pick(c, "source")} disabled={busy !== ""} /> {fromName}: {c.source}</label>
-            <label class="choice"><input type="radio" name={c.location + c.group} checked={c.choice === "target"} onchange={() => pick(c, "target")} disabled={busy !== ""} /> {toName}: {c.target}</label>
+            <label class="choice"><input type="radio" name={c.location + c.group} checked={c.choice === "source"} onchange={() => pick(c, "source")} disabled={busy !== ""} /> Copy {fromName}'s: {c.source}</label>
+            <label class="choice"><input type="radio" name={c.location + c.group} checked={c.choice === "target"} onchange={() => pick(c, "target")} disabled={busy !== ""} /> Leave {toName}'s: {c.target}</label>
           </li>
         {/each}
       </ul>
