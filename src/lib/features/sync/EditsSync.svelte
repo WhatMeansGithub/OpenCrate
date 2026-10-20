@@ -265,10 +265,10 @@
           {plural(preview.summary.loops_not_saved, "loop")} won't fit: Engine DJ has 8 loop pads per track.
         </p>
       {/if}
-      {#if preview && preview.summary.colors_defaulted > 0}
+      {#if preview && preview.summary.colors_approximated > 0}
         <p class="hint">
-          {plural(preview.summary.colors_defaulted, "cue")} will get Rekordbox's default colour: Krate doesn't know
-          Rekordbox's number for that colour yet.
+          {plural(preview.summary.colors_approximated, "cue")} will get the nearest Rekordbox colour: Rekordbox only
+          has a fixed set of cue colours.
         </p>
       {/if}
       <table>

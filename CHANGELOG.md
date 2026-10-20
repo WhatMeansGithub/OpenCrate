@@ -1,5 +1,13 @@
 # What's new in Krate
 
+## 0.1.8
+
+### Fixes
+- Hot cue colours saved to Rekordbox now arrive as the right colour, also
+  on USB sticks you export. Krate's hot cue colours are now exactly
+  Rekordbox's, and other colours get the nearest Rekordbox colour instead
+  of green. Krate also shows all of Rekordbox's cue colours.
+
 ## 0.1.7
 
 ### Behind the scenes
