@@ -3,6 +3,8 @@
 ## 0.1.9
 
 ### New
+- **Playlists in two-way sync:** playlists you make, fill, reorder or
+  rename in Engine DJ now come back to Rekordbox when you sync.
 - **Star ratings:** click the stars in the track list, or press 1–5 on the
   selected track. A rating is saved into the library you're viewing
   (backed up first); the others get it when you sync.

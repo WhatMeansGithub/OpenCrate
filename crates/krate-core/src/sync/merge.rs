@@ -126,6 +126,12 @@ pub struct TwoWayReport {
     pub settled_by_rule: usize,
     /// Conflicts the user decides ("Ask me").
     pub conflicts: Vec<Conflict>,
+    /// Two-way: playlist changes made in the target, copied into the source.
+    pub playlists_copied_back: Vec<String>,
+    /// Two-way: playlists changed in both libraries; the source's stays.
+    pub playlists_kept: Vec<String>,
+    /// Two-way: tracks in the target's playlists the source doesn't have.
+    pub playlist_tracks_not_in_source: usize,
     /// Target tracks that look like moved copies of known songs.
     pub probably_moved: Vec<Suggestion>,
 }
@@ -178,6 +184,8 @@ pub struct Memory {
     /// Two-way: what to copy from the target track back into the source
     /// track, by the source track's location (`identity::path_key`).
     pub reverse: HashMap<String, Reverse>,
+    /// Two-way: the target's playlist changes for the source.
+    pub playlists: super::playlists::PlaylistPlan,
 }
 
 impl Memory {
@@ -320,6 +328,26 @@ pub fn compare(
         if let Some(&l) = target_links.get(id) {
             target_by_linked.insert(l, (id, t));
         }
+    }
+    if mode.two_way
+        && let (Some(sb), Some(tb)) = (
+            super::playlists::load(&tx, source_lib)?,
+            super::playlists::load(&tx, target_lib)?,
+        )
+    {
+        use super::playlists::{plan, snapshot};
+        let have: HashSet<String> = source
+            .tracks
+            .iter()
+            .map(|(_, t)| path_key(&t.location))
+            .collect();
+        let p = plan(&snapshot(source), &sb, &snapshot(target), &tb, &|l| {
+            have.contains(&path_key(l))
+        });
+        memory.report.playlists_copied_back = p.report.clone();
+        memory.report.playlists_kept = p.kept_both_changed.clone();
+        memory.report.playlist_tracks_not_in_source = p.tracks_not_in_source;
+        memory.playlists = p;
     }
     let picked: HashMap<(String, Group), Side> = resolutions
         .iter()

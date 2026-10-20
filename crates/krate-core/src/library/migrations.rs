@@ -177,6 +177,19 @@ const MIGRATIONS: &[&str] = &[
         old_value   TEXT,
         PRIMARY KEY (run_id, library_id, linked_id, field_group)
     );",
+    // 9: playlists in two-way sync: each library's playlists after its
+    // last sync (JSON, sync::playlists::Snapshot), and the snapshot a run
+    // replaced, for undo.
+    "CREATE TABLE playlist_baselines (
+        library_id INTEGER PRIMARY KEY REFERENCES sync_libraries(id) ON DELETE CASCADE,
+        snapshot   TEXT NOT NULL
+    );
+    CREATE TABLE sync_run_playlists (
+        run_id       INTEGER NOT NULL REFERENCES sync_runs(id) ON DELETE CASCADE,
+        library_id   INTEGER NOT NULL,
+        old_snapshot TEXT,
+        PRIMARY KEY (run_id, library_id)
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

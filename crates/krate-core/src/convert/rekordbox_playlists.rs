@@ -228,6 +228,36 @@ fn update_xml(db_path: &Path, changes: &XmlChanges, now_ms: i64) -> Result<()> {
     Ok(())
 }
 
+/// Rekordbox's playlists and folders by path ("Folder / Name") → ID.
+pub fn ids_by_path(db_path: &Path) -> Result<HashMap<String, String>> {
+    let conn = open(db_path, false)?;
+    let mut stmt =
+        conn.prepare("SELECT ID, Name, ParentID FROM djmdPlaylist WHERE rb_local_deleted = 0")?;
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let by_id: HashMap<&str, (&str, &str)> = rows
+        .iter()
+        .map(|(i, n, p)| (i.as_str(), (n.as_str(), p.as_str())))
+        .collect();
+    let mut out = HashMap::new();
+    for (id, _, _) in &rows {
+        let mut names = Vec::new();
+        let mut cur = id.as_str();
+        // Walk up to the top (with a limit, in case of a damaged tree).
+        while let Some((name, parent)) = by_id.get(cur) {
+            names.push(*name);
+            if *parent == "root" || names.len() > 64 {
+                break;
+            }
+            cur = parent;
+        }
+        names.reverse();
+        out.insert(names.join(" / "), id.clone());
+    }
+    Ok(out)
+}
+
 /// Apply `edits` to Rekordbox's `master.db` (covered by `proof`).
 pub fn apply_playlist_edits(
     db_path: &Path,

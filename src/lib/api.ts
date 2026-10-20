@@ -176,6 +176,11 @@ export interface TwoWayReport {
   source_changes: number;
   /** Two-way: target changes copied back into the source ("Title · rating"). */
   copied_back: string[];
+  /** Two-way: playlist changes made in the target, copied into the source. */
+  playlists_copied_back: string[];
+  /** Two-way: playlists changed in both; the source's version stays. */
+  playlists_kept: string[];
+  playlist_tracks_not_in_source: number;
   target_changes_kept: number;
   removals_not_passed_on: number;
   settled_by_rule: number;

@@ -1213,3 +1213,186 @@ fn saves_ratings_into_engine_copy() {
     assert_eq!(t2.1.rating, Some(stars));
     check_engine_invariants(&engine_dj::database_path(&lib));
 }
+
+/// Two-way playlists on real copies: a playlist made in Engine appears in
+/// Rekordbox with its tracks; renamed in Engine, it's renamed in Rekordbox
+/// and the old name doesn't come back to Engine.
+#[test]
+fn two_way_playlists_from_engine() {
+    use krate_core::convert::rekordbox_playlists::ids_by_path;
+    use krate_core::model::{ParsedLibrary, PlaylistNode};
+    use krate_core::sync::merge::{self, Rules};
+    use krate_core::sync::{LibraryRef, Side, record_run};
+
+    let Some((rb_fixture, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let rb_dir = tmp.path().join("rekordbox");
+    std::fs::create_dir_all(&rb_dir).unwrap();
+    let rb = rb_dir.join("master.db");
+    std::fs::copy(&rb_fixture, &rb).unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let backups = tmp.path().join("backups");
+    let read_rb = || rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&rb)).unwrap();
+    let from = LibraryRef::new("rekordbox_db", &rb);
+    let to = LibraryRef::new("engine_dj", &lib);
+    let mut krate = krate_core::library::Library::open_in_memory().unwrap();
+
+    let sync = |krate: &mut krate_core::library::Library| -> krate_core::convert::SyncSummary {
+        let mut source = read_rb();
+        let target = engine_dj::parse(&lib).unwrap();
+        let mut options = SyncOptions {
+            two_way: true,
+            ..SyncOptions::default()
+        };
+        let mode = merge::Mode {
+            allow_removals: false,
+            two_way: true,
+        };
+        options.memory = merge::compare(
+            krate,
+            &from,
+            &source,
+            &to,
+            &target,
+            &Rules::default(),
+            &[],
+            mode,
+        )
+        .unwrap();
+        let reverse = krate_core::sync::reverse::plan(&options.memory, &source, &target);
+        let summary = writer::plan(&source, &lib, &options).unwrap();
+        let proof = backup::create(
+            &Target::EngineDj {
+                library_dir: lib.clone(),
+            },
+            &backups,
+            "test",
+        )
+        .unwrap();
+        writer::apply(&source, &lib, &options, &summary, &proof, &backups).unwrap();
+        if !reverse.is_empty() {
+            let proof = backup::create(
+                &Target::RekordboxDb {
+                    db_path: rb.clone(),
+                },
+                &backups,
+                "test",
+            )
+            .unwrap();
+            krate_core::sync::reverse::apply(&rb, &reverse, &proof, &backups).unwrap();
+            source = read_rb();
+        }
+        let after = engine_dj::parse(&lib).unwrap();
+        let mut s = Side::new(&from, &source);
+        s.skip = options.memory.skip_source.clone();
+        let mut t = Side::new(&to, &after);
+        t.skip = options.memory.skip_target.clone();
+        record_run(krate, s, t, None, None).unwrap();
+        summary
+    };
+    sync(&mut krate);
+
+    // A playlist made in Engine, with two tracks Rekordbox has.
+    let rb_tracks = read_rb();
+    let en = engine_dj::parse(&lib).unwrap();
+    let rb_locs: std::collections::HashSet<String> = rb_tracks
+        .tracks
+        .iter()
+        .map(|(_, t)| t.location.to_lowercase())
+        .collect();
+    let picks: Vec<_> = en
+        .tracks
+        .iter()
+        .filter(|(_, t)| rb_locs.contains(&t.location.to_lowercase()))
+        .take(2)
+        .map(|(_, t)| t.clone())
+        .collect();
+    let maker = ParsedLibrary {
+        tracks: picks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (i.to_string(), t.clone()))
+            .collect(),
+        playlists: vec![PlaylistNode::Playlist {
+            name: "Made in Engine".into(),
+            tracks: vec![1, 0],
+        }],
+    };
+    let opts = SyncOptions::default();
+    let s = writer::plan(&maker, &lib, &opts).unwrap();
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    writer::apply(&maker, &lib, &opts, &s, &proof, &backups).unwrap();
+
+    let summary = sync(&mut krate);
+    assert_eq!(
+        summary.two_way.playlists_copied_back.len(),
+        1,
+        "{:#?}",
+        summary.two_way
+    );
+    let ids = ids_by_path(&rb).unwrap();
+    assert!(ids.contains_key("Made in Engine"), "created in Rekordbox");
+    let rb_now = read_rb();
+    let made = rb_now
+        .playlists
+        .iter()
+        .find_map(|n| match n {
+            PlaylistNode::Playlist { name, tracks } if name == "Made in Engine" => {
+                Some(tracks.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    let names: Vec<String> = made
+        .iter()
+        .map(|&i| rb_now.tracks[i].1.location.to_lowercase())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            picks[1].location.to_lowercase(),
+            picks[0].location.to_lowercase()
+        ],
+        "Engine's order"
+    );
+
+    // Renamed in Engine.
+    Connection::open(engine_dj::database_path(&lib))
+        .unwrap()
+        .execute(
+            "UPDATE Playlist SET title = 'Renamed in Engine' WHERE title = 'Made in Engine'",
+            [],
+        )
+        .unwrap();
+    let summary = sync(&mut krate);
+    assert_eq!(
+        summary.two_way.playlists_copied_back.len(),
+        1,
+        "{:#?}",
+        summary.two_way
+    );
+    assert!(
+        summary.playlists_created.is_empty(),
+        "the old name isn't recreated in Engine"
+    );
+    let ids = ids_by_path(&rb).unwrap();
+    assert!(ids.contains_key("Renamed in Engine") && !ids.contains_key("Made in Engine"));
+    // Settled.
+    let summary = sync(&mut krate);
+    assert!(
+        summary.two_way.playlists_copied_back.is_empty(),
+        "{:#?}",
+        summary.two_way
+    );
+    assert!(summary.playlists_created.is_empty());
+}

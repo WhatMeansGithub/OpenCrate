@@ -8,6 +8,7 @@
 
 pub mod identity;
 pub mod merge;
+pub mod playlists;
 pub mod reverse;
 pub mod runs;
 pub mod state;
@@ -162,6 +163,11 @@ pub fn record_run(
             &side.skip,
             run,
         )?;
+        // Playlists only after a whole-library sync (a playlist sync didn't
+        // look at the others).
+        if scope.is_none() {
+            playlists::record(&tx, library_id, &playlists::snapshot(side.parsed), run)?;
+        }
         log::info!(
             "sync memory for {} {}: {} linked, {} new, {} probably moved",
             side.lib.kind,

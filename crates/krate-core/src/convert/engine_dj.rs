@@ -758,8 +758,16 @@ fn compute(
 ) -> Result<Plan> {
     let mut summary = SyncSummary::default();
 
-    // 1. Which source playlists and tracks are in scope.
-    let selected = select_playlists(&source.playlists, &options.playlists);
+    // 1. Which source playlists and tracks are in scope. Playlists the
+    // target renamed since the last sync are left out (two-way renames
+    // them in the source instead).
+    let renamed_away = &options.memory.playlists.skip_forward;
+    let roots = if renamed_away.is_empty() {
+        source.playlists.clone()
+    } else {
+        without_paths(&source.playlists, "", renamed_away)
+    };
+    let selected = select_playlists(&roots, &options.playlists);
     let in_scope: Vec<usize> = if options.playlists.is_empty() {
         (0..source.tracks.len()).collect()
     } else {
@@ -1059,6 +1067,31 @@ fn ensure_list(
 }
 
 /// The selected playlist nodes with the folder path above each.
+/// `nodes` without the playlists and folders whose path ("Folder /
+/// Name") is in `skip`.
+fn without_paths(
+    nodes: &[PlaylistNode],
+    prefix: &str,
+    skip: &HashSet<String>,
+) -> Vec<PlaylistNode> {
+    nodes
+        .iter()
+        .filter_map(|n| {
+            let path = format!("{prefix}{}", node_name(n));
+            if skip.contains(&path) {
+                return None;
+            }
+            Some(match n {
+                PlaylistNode::Folder { name, children } => PlaylistNode::Folder {
+                    name: name.clone(),
+                    children: without_paths(children, &format!("{path} / "), skip),
+                },
+                other => other.clone(),
+            })
+        })
+        .collect()
+}
+
 /// The source track ids a sync with `options` covers: `None` for the
 /// whole library, else the tracks of the chosen playlists.
 pub fn tracks_in_scope(source: &ParsedLibrary, options: &SyncOptions) -> Option<HashSet<String>> {

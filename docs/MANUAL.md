@@ -348,6 +348,14 @@ info, ratings, cues, loops and beatgrids), and applies it without asking:
   info, ratings, hot cues and beatgrids. Only the fields you changed are
   written; Rekordbox's memory cues stay. Rekordbox is backed up first and
   must be closed. Loops changed in Engine DJ stay there for now.
+- **Playlists** made or changed in **Engine DJ** (with Two-way): new
+  playlists and folders are created in Rekordbox with Engine DJ's tracks
+  in its order; tracks added or moved in Engine DJ are added or moved in
+  Rekordbox (tracks you removed in Engine DJ stay in Rekordbox); a
+  playlist renamed in Engine DJ is renamed in Rekordbox. Tracks that
+  aren't in Rekordbox's collection are left out. A playlist changed in
+  both apps keeps Rekordbox's version; one deleted in Engine DJ isn't
+  deleted in Rekordbox.
 - Changed in **both**: the newest change wins (each app records when it
   last edited a track). When an app doesn't say, or if you chose **Ask
   me** in Settings → Sync, the track is listed under **Changed in both
