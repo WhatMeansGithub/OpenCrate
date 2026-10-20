@@ -183,6 +183,13 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [ ] Batch conversion with preview and default format; originals removed only by explicit user action
 
 ### M6 — USB export and devices
+**Rule (developer, 2026-10-21):** syncing or exporting to a stick or
+device is only ever started by hand, never by automatic sync, and it
+always writes from the library on the computer (for Rekordbox its local
+library, which with Cloud Library Sync also holds what the cloud brought
+in; Krate doesn't talk to Rekordbox's cloud itself). A stick is a target
+only, never a source that changes the computer's library.
+
 Background: Rekordbox sticks come in two formats. **OneLibrary**
 (`PIONEER/rekordbox/exportLibrary.db`, an SQLCipher SQLite database,
 formerly Device Library Plus) is read by the CDJ-3000X, OPUS-QUAD,
@@ -257,7 +264,8 @@ its own. Start with a short plan and wait for approval.
 - [ ] Library sync via exported change files (never live databases in synced folders)
 - [ ] Per-machine music root for relative paths
 - [ ] Detect online-only placeholder files; never trigger mass downloads; warn before gigs
-- [ ] Self-hosted / cloud backends (evaluate OpenDAL or an rclone module); cloud backup
+- [ ] Self-hosted / cloud backends (evaluate OpenDAL or an rclone module); cloud backup. Named targets (developer, 2026-10-21): **Dropbox, Google Drive, OneDrive, iCloud Drive**, and a **local server / NAS** (SMB share or a small Krate server); syncing to **and** from them, e.g. a second computer picking up changes made on the first. Report on the approach (sync folders on disk vs. each service's API vs. an rclone module) before building
+- [ ] Rekordbox Cloud Library Sync: test what Krate's writes do with it once the developer has a subscription (Krate already warns when a library uses it)
 
 ### M11 — Later
 - [ ] Hot cue behaviour setting (Settings → Player & mixer): toggle (tap jumps and plays, today's) or hold (plays while held, back to the cue on release, like CDJ cue)
