@@ -31,6 +31,19 @@ fn engine_dir(root: &Path) -> PathBuf {
     root.join("Engine Library")
 }
 
+/// The drive at `root`, with what DJ exports it holds (maybe none).
+fn drive_at(root: &Path) -> Stick {
+    stick_at(root).unwrap_or_else(|| Stick {
+        root: root.to_path_buf(),
+        name: root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| root.to_string_lossy().into_owned()),
+        rekordbox: false,
+        engine: false,
+    })
+}
+
 fn stick_at(root: &Path) -> Option<Stick> {
     let rekordbox = rekordbox_usb::database_path(root).is_file()
         || rekordbox_pdb::database_path(root).is_file();
@@ -48,23 +61,30 @@ fn stick_at(root: &Path) -> Option<Stick> {
 
 /// Mounted drives with a Rekordbox export or Engine DJ library.
 pub fn detect() -> Vec<Stick> {
+    drives()
+        .into_iter()
+        .filter(|s| s.rekordbox || s.engine)
+        .collect()
+}
+
+/// Every mounted drive other than the system disk (empty sticks too), with
+/// what DJ exports it already holds.
+pub fn drives() -> Vec<Stick> {
     let mut out = Vec::new();
     #[cfg(target_os = "macos")]
     if let Ok(entries) = std::fs::read_dir("/Volumes") {
         for e in entries.flatten() {
             // The startup disk appears as a symlink to "/"; skip it.
-            if e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink())
-                && let Some(s) = stick_at(&e.path())
-            {
-                out.push(s);
+            if e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) {
+                out.push(drive_at(&e.path()));
             }
         }
     }
     #[cfg(windows)]
     for letter in b'D'..=b'Z' {
         let root = PathBuf::from(format!("{}:\\", letter as char));
-        if let Some(s) = stick_at(&root) {
-            out.push(s);
+        if root.is_dir() {
+            out.push(drive_at(&root));
         }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));

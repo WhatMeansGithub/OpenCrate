@@ -520,3 +520,77 @@ pub async fn edits_apply(
     })
     .await
 }
+
+// ---- USB stick export (Rekordbox formats) ----
+
+/// Every mounted drive, for choosing a stick to export to.
+#[tauri::command]
+pub async fn stick_drives() -> CmdResult<Vec<krate_core::usb::Stick>> {
+    blocking(|| Ok(krate_core::usb::drives())).await
+}
+
+/// The Rekordbox library a stick export reads, with its analysis files
+/// (needed to match tracks to them).
+fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf)> {
+    if !matches!(source, SourceSpec::RekordboxDb { .. }) {
+        return Err(CommandError(
+            "Exporting to a stick works from Rekordbox's own library for now".into(),
+        ));
+    }
+    let db = PathBuf::from(LibraryRef::from_source(source)?.path);
+    let location = rekordbox_db::Location::from_db_path(&db);
+    let lib = rekordbox_db::parse(&location)?;
+    Ok((lib, location.analysis_root))
+}
+
+/// What exporting these playlists to the stick would do. Writes nothing.
+#[tauri::command]
+pub async fn stick_export_preview(
+    source: SourceSpec,
+    stick: String,
+    playlists: Vec<String>,
+) -> CmdResult<convert::stick::StickSummary> {
+    blocking(move || {
+        let (lib, analysis) = stick_source(&source)?;
+        Ok(
+            convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?
+                .summary,
+        )
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+struct StickProgress {
+    done: usize,
+    total: usize,
+}
+
+/// Export to the stick as previewed (`expected`): its database is backed
+/// up first. Progress comes as `stick-progress` events. Only ever started
+/// by hand (ROADMAP M6).
+#[tauri::command]
+pub async fn stick_export_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    stick: String,
+    playlists: Vec<String>,
+    expected: convert::stick::StickSummary,
+) -> CmdResult<convert::stick::StickResult> {
+    use tauri::Emitter;
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let (lib, analysis) = stick_source(&source)?;
+        let plan = convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?;
+        if plan.summary != expected {
+            return Err(CommandError(
+                "The library or the stick changed since the preview; please preview again".into(),
+            ));
+        }
+        let progress = |done: usize, total: usize| {
+            let _ = app.emit("stick-progress", StickProgress { done, total });
+        };
+        Ok(convert::stick::export(plan, &root, progress)?)
+    })
+    .await
+}

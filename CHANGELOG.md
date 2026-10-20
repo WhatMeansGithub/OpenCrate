@@ -2,6 +2,12 @@
 
 ## 0.1.10
 
+### New
+- **Export to a USB stick** (Sync → USB stick): playlists from Rekordbox's
+  library go onto a stick with their music, cues, loops and grids, for
+  older and newer Pioneer players alike. Playlists already on the stick
+  stay, and its previous database is backed up first.
+
 ### Fixes
 - Krate opens nearly full screen the first time, and after that at the
   size and place you left it (maximized, too).

@@ -5,12 +5,13 @@
   import { editsList } from "./api";
   import EditsSync from "./EditsSync.svelte";
   import SyncView from "./SyncView.svelte";
+  import StickExport from "./StickExport.svelte";
   let { ctx, section }: TabProps = $props();
 
-  let mode: "libraries" | "edits" = $state("libraries");
+  let mode: "libraries" | "edits" | "stick" = $state("libraries");
   // Another screen asked for a section (e.g. the deck's EDITED menu).
   $effect(() => {
-    if (section === "edits" || section === "libraries") mode = section;
+    if (section === "edits" || section === "libraries" || section === "stick") mode = section;
   });
   let count = $state(0);
   onMount(() => {
@@ -28,9 +29,14 @@
     <button role="tab" aria-selected={mode === "edits"} class:on={mode === "edits"} onclick={() => (mode = "edits")}>
       Cue & grid edits{#if count}<span class="n">{count}</span>{/if}
     </button>
+    <button role="tab" aria-selected={mode === "stick"} class:on={mode === "stick"} onclick={() => (mode = "stick")}>
+      USB stick
+    </button>
   </div>
   <div class="body">
-    {#if mode === "edits"}
+    {#if mode === "stick"}
+      <StickExport />
+    {:else if mode === "edits"}
       <EditsSync onshowbackups={() => ctx.show("backups")} onsynced={ctx.refreshLibraries} bind:count />
     {:else}
       <SyncView onshowbackups={() => ctx.show("backups")} onsynced={ctx.refreshLibraries} />
