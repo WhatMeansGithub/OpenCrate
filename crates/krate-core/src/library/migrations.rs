@@ -161,6 +161,22 @@ const MIGRATIONS: &[&str] = &[
         kind        TEXT NOT NULL,
         status      TEXT NOT NULL
     );",
+    // 8: undo a whole sync: each run's backups, its summary, and the
+    // baselines it replaced (old_value NULL = there was none).
+    "ALTER TABLE sync_runs ADD COLUMN summary TEXT;
+    CREATE TABLE sync_run_backups (
+        run_id     INTEGER NOT NULL REFERENCES sync_runs(id) ON DELETE CASCADE,
+        library    TEXT NOT NULL,
+        backup_dir TEXT NOT NULL
+    );
+    CREATE TABLE sync_run_baselines (
+        run_id      INTEGER NOT NULL REFERENCES sync_runs(id) ON DELETE CASCADE,
+        library_id  INTEGER NOT NULL,
+        linked_id   INTEGER NOT NULL,
+        field_group TEXT NOT NULL,
+        old_value   TEXT,
+        PRIMARY KEY (run_id, library_id, linked_id, field_group)
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

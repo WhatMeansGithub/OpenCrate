@@ -119,3 +119,20 @@ export const editsPreview = (targetApp: AppId, target: string | null) =>
 /** Save the selected tracks' edits (backed up first; the DJ app must be closed). */
 export const editsApply = (targetApp: AppId, target: string | null, selected: string[], expected: EditsSummary) =>
   invoke<EditsResult>("edits_apply", { targetApp, target, selected, expected });
+
+// ---- Sync runs (undo a whole sync) ----
+
+export interface SyncRun {
+  id: number;
+  started_at: number;
+  finished_at: number | null;
+  status: "running" | "done" | "failed" | "undone";
+  summary: SyncSummary | null;
+  /** Libraries it backed up and wrote ("Engine DJ", "Rekordbox"). */
+  libraries: string[];
+  /** Only the newest finished sync can be undone. */
+  undoable: boolean;
+}
+
+export const syncRunsList = () => invoke<SyncRun[]>("sync_runs_list");
+export const syncUndo = (run: number) => invoke<void>("sync_undo", { run });

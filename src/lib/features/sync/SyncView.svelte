@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { djApps, type AppId, type AppInfo, type SourceSpec, type SyncSummary } from "$lib/api";
-import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
+import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylists, syncUndo, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
   import type { SyncConflict, SyncSide } from "$lib/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import PlaylistPicker from "$lib/features/sync/PlaylistPicker.svelte";
@@ -44,6 +44,7 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
   let error = $state("");
   let running = $state(false);
 
+  onMount(() => void loadRuns());
   onMount(async () => {
     try {
       apps = await djApps();
@@ -88,6 +89,53 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
   const fromName = $derived(apps.find((a) => a.id === fromApp)?.name ?? "the source");
   const toName = $derived(apps.find((a) => a.id === toApp)?.name ?? "the target");
   const groupNames: Record<string, string> = { tags: "Track info", rating: "Rating", cues: "Cues", loops: "Loops", grid: "Beatgrid" };
+
+  // Recent syncs, for undoing the last one.
+  let runs: SyncRun[] = $state([]);
+  async function loadRuns() {
+    try {
+      runs = (await syncRunsList()).filter((r) => r.status !== "running");
+    } catch {
+      runs = [];
+    }
+  }
+
+  function runLabel(r: SyncRun): string {
+    const when = new Date(r.started_at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const s = r.summary;
+    const what = s
+      ? [
+          s.tracks_added.length && `${count(s.tracks_added.length, "track")} added`,
+          s.tracks_updated.length && `${s.tracks_updated.length} updated`,
+          s.two_way?.copied_back.length && `${s.two_way.copied_back.length} copied back`,
+          s.playlists_created.length && `${count(s.playlists_created.length, "playlist")} created`,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : "";
+    return `${when} · ${r.libraries.join(" + ") || "nothing written"}${what ? ` · ${what}` : ""}`;
+  }
+
+  async function undo(r: SyncRun) {
+    const ok = await ask(
+      `Put ${r.libraries.join(" and ")} back exactly as they were before this sync? Changes made in ${r.libraries.join(" or ")} since then are undone too; the current state is backed up first, so this can be reversed from Backups.`,
+      { title: "Undo this sync?", kind: "warning", okLabel: "Undo sync" },
+    );
+    if (!ok) return;
+    busy = "Undoing the sync…";
+    error = "";
+    try {
+      await track("Undoing the sync…", syncUndo(r.id));
+      result = null;
+      preview = null;
+      onsynced();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+      await loadRuns();
+    }
+  }
 
   function pick(c: SyncConflict, keep: SyncSide) {
     resolutions = [...resolutions.filter((r) => !(r.location === c.location && r.group === c.group)), { location: c.location, group: c.group, keep }];
@@ -150,6 +198,7 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
     try {
       result = await track("Syncing…", syncApply(source, toPath, options, preview));
       preview = null;
+      void loadRuns();
       onsynced();
     } catch (e) {
       error = String(e);
@@ -260,6 +309,11 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
           Backup saved before syncing: <code>{result.backup_dir}</code>
           <button class="link" onclick={onshowbackups}>View backups</button>
         </p>
+        {#if runs[0]?.undoable}
+          <div class="actions">
+            <button onclick={() => undo(runs[0])} disabled={busy !== ""}>Undo this sync</button>
+          </div>
+        {/if}
       </div>
     {:else if preview}
       <h2>Preview</h2>
@@ -279,6 +333,17 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
         <p>Choose what to sync, then preview the changes.</p>
         <p class="muted">Nothing is written until you press “Sync now”.</p>
       </div>
+      {#if runs.length}
+        <h3>Recent syncs</h3>
+        <ul class="runs">
+          {#each runs as r (r.id)}
+            <li>
+              <span class:muted={r.status !== "done"}>{runLabel(r)}{r.status === "undone" ? " · undone" : r.status === "failed" ? " · failed" : ""}</span>
+              {#if r.undoable}<button class="link" onclick={() => undo(r)} disabled={busy !== ""}>Undo this sync</button>{/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
   </section>
 </div>
@@ -392,6 +457,13 @@ import { engineRunning, syncApply, syncPreview, syncSourcePlaylists, type CueSel
 {/snippet}
 
 <style>
+  .runs {
+    list-style: none;
+    padding: 0;
+  }
+  .runs li {
+    margin: 0 0 6px;
+  }
   .conflicts {
     list-style: none;
     padding: 0;

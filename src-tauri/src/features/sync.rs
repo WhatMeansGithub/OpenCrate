@@ -137,33 +137,53 @@ pub async fn sync_apply(
         let target = Target::EngineDj {
             library_dir: dir.clone(),
         };
-        let proof = backup::create(&target, &root, "before sync")?;
-        let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
-        // For the backup manager; losing this note mustn't fail the sync.
-        let _ = backup::attach_details(&proof, &summary);
-        // Then Engine's changes into Rekordbox, with its own backup.
-        let mut parsed = parsed;
-        if let Some(db) = &rekordbox_db {
-            let rb_target = Target::RekordboxDb { db_path: db.clone() };
-            let written = backup::create(&rb_target, &root, "before two-way sync").and_then(|rb_proof| {
-                sync::reverse::apply(db, &reverse, &rb_proof, &root)?;
-                let _ = backup::prune(&rb_target, &root, BACKUPS_TO_KEEP);
-                Ok(())
-            });
-            if let Err(e) = written {
-                return Err(CommandError(format!(
-                    "Engine DJ was updated, but copying Engine's changes into Rekordbox failed ({e}). Rekordbox is as it was; sync again to retry."
-                )));
+        // One run, so the whole sync can be undone as one.
+        let run = with_library(&app, |l| sync::runs::start(l, "sync"))?;
+        let written = (|| -> CmdResult<_> {
+            let proof = backup::create(&target, &root, "before sync")?;
+            with_library(&app, |l| sync::runs::add_backup(l, run, "Engine DJ", proof.dir()))?;
+            let summary = convert::engine_dj::apply(&parsed, &dir, &options, &expected, &proof, &root)?;
+            // For the backup manager; losing this note mustn't fail the sync.
+            let _ = backup::attach_details(&proof, &summary);
+            // Then Engine's changes into Rekordbox, with its own backup.
+            if let Some(db) = &rekordbox_db {
+                let rb_target = Target::RekordboxDb { db_path: db.clone() };
+                let copied = backup::create(&rb_target, &root, "before two-way sync").and_then(|rb_proof| {
+                    let _ = with_library(&app, |l| {
+                        sync::runs::add_backup(l, run, "Rekordbox", rb_proof.dir())
+                    });
+                    sync::reverse::apply(db, &reverse, &rb_proof, &root)?;
+                    let _ = backup::prune(&rb_target, &root, BACKUPS_TO_KEEP);
+                    Ok(())
+                });
+                if let Err(e) = copied {
+                    return Err(CommandError(format!(
+                        "Engine DJ was updated, but copying Engine's changes into Rekordbox failed ({e}). Rekordbox is as it was; sync again to retry."
+                    )));
+                }
             }
-            // Remember Rekordbox as it is now, with Engine's changes in it.
-            parsed = parsers::load(&source)?;
-        }
+            Ok((summary, proof))
+        })();
+        let (summary, proof) = match written {
+            Ok(w) => w,
+            Err(e) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, false, None::<&()>));
+                return Err(e);
+            }
+        };
+        // Remember Rekordbox as it is now, with Engine's changes in it.
+        let parsed = if rekordbox_db.is_some() {
+            parsers::load(&source)?
+        } else {
+            parsed
+        };
         // Remember both libraries as they are now, for two-way syncs later
         // (docs/design/two-way-sync.md). The sync itself already succeeded,
         // so a failure here is only logged.
-        if let Err(e) = remember(&app, &source, &parsed, &dir, &options) {
+        if let Err(e) = remember(&app, &source, &parsed, &dir, &options, run) {
             log::warn!("couldn't record sync memory: {e}");
         }
+        let _ = with_library(&app, |l| sync::runs::finish(l, run, true, Some(&summary)));
         // Pruning is housekeeping; a failure here mustn't fail the sync.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
         log::info!("sync into {} done", dir.display());
@@ -182,6 +202,7 @@ fn remember(
     parsed: &krate_core::model::ParsedLibrary,
     target_dir: &std::path::Path,
     options: &SyncOptions,
+    run: i64,
 ) -> krate_core::Result<()> {
     let from = LibraryRef::from_source(source)?;
     let to = LibraryRef::new("engine_dj", target_dir);
@@ -199,8 +220,37 @@ fn remember(
     let mut target_side = Side::new(&to, &target);
     target_side.skip = options.memory.skip_target.clone();
     let scope = convert::engine_dj::tracks_in_scope(parsed, options);
-    sync::record_after_sync(&mut library, source_side, target_side, scope.as_ref())?;
+    sync::record_run(
+        &mut library,
+        source_side,
+        target_side,
+        scope.as_ref(),
+        Some(run),
+    )?;
     Ok(())
+}
+
+/// Run `f` with Krate's database.
+fn with_library<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&mut krate_core::library::Library) -> krate_core::Result<T>,
+) -> CmdResult<T> {
+    let state = app.state::<AppState>();
+    let mut library = locked(&state)?;
+    Ok(f(&mut library)?)
+}
+
+/// Recent syncs, newest first, for undoing the last one.
+#[tauri::command]
+pub async fn sync_runs_list(app: AppHandle) -> CmdResult<Vec<sync::runs::RunInfo>> {
+    blocking(move || with_library(&app, |l| sync::runs::list(l, 10))).await
+}
+
+/// Undo a whole sync: restore every library it wrote and the sync memory.
+#[tauri::command]
+pub async fn sync_undo(app: AppHandle, run: i64) -> CmdResult<()> {
+    let root = backups_root(&app)?;
+    blocking(move || with_library(&app, |l| sync::runs::undo(l, run, &root))).await
 }
 
 pub(crate) fn engine_target(path: Option<String>) -> CmdResult<PathBuf> {

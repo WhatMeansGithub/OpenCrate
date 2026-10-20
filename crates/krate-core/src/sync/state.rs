@@ -86,7 +86,17 @@ pub fn record_baselines(
     parsed: &ParsedLibrary,
     only: Option<&std::collections::HashSet<i64>>,
     skip: &std::collections::HashSet<(i64, Group)>,
+    run: Option<i64>,
 ) -> Result<()> {
+    // For undo: the value each baseline had before this run (first change
+    // in the run only).
+    let mut old = tx.prepare(
+        "SELECT value FROM baselines WHERE library_id = ?1 AND linked_id = ?2 AND field_group = ?3",
+    )?;
+    let mut keep_old = tx.prepare(
+        "INSERT OR IGNORE INTO sync_run_baselines (run_id, library_id, linked_id, field_group, old_value)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
     let mut stmt = tx.prepare(
         "INSERT INTO baselines (library_id, linked_id, field_group, value) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (library_id, linked_id, field_group) DO UPDATE SET value = excluded.value",
@@ -102,7 +112,17 @@ pub fn record_baselines(
             if skip.contains(&(linked_id, g)) {
                 continue;
             }
-            stmt.execute(params![library_id, linked_id, g.name(), g.value(t)])?;
+            let value = g.value(t);
+            if let Some(run) = run {
+                use rusqlite::OptionalExtension;
+                let before: Option<String> = old
+                    .query_row(params![library_id, linked_id, g.name()], |r| r.get(0))
+                    .optional()?;
+                if before.as_deref() != Some(value.as_str()) {
+                    keep_old.execute(params![run, library_id, linked_id, g.name(), before])?;
+                }
+            }
+            stmt.execute(params![library_id, linked_id, g.name(), value])?;
         }
     }
     Ok(())
@@ -123,4 +143,19 @@ pub fn baseline(
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Every baseline as (library, linked track, group, value), sorted; for
+/// checks and tests.
+pub fn all_baselines(
+    library: &mut crate::library::Library,
+) -> Result<Vec<(i64, i64, String, String)>> {
+    let conn = library.conn_mut();
+    let mut stmt = conn.prepare(
+        "SELECT library_id, linked_id, field_group, value FROM baselines ORDER BY 1, 2, 3",
+    )?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(rows)
 }

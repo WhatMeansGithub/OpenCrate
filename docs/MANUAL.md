@@ -355,6 +355,14 @@ info, ratings, cues, loops and beatgrids), and applies it without asking:
 The first sync between two libraries works as before; remembering starts
 from there.
 
+**Undoing a sync.** **Recent syncs** (on the Sync screen before you
+preview) lists the last syncs and which libraries each one wrote.
+**Undo this sync** on the most recent one (also shown right after a sync)
+puts every library it wrote, Engine DJ and with two-way Rekordbox too,
+back exactly as it was before, and Krate's memory with it. The apps must
+be closed. Changes made in them since that sync are undone too; their
+current state is backed up first, so you can go back from Backups.
+
 ### Saving cue and grid edits
 
 Hot cues, memory cues, saved loops and beatgrids you change in Krate's
