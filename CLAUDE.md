@@ -87,6 +87,9 @@ Options, modelled on Lexicon DJ's sync screen:
   write only after the user confirms.
 - Tracks are matched across apps by file path; MP3 cue offset applies (below).
 
+Sticks and devices are only ever synced or exported to by hand (never
+by automatic sync), always from the library on the computer.
+
 Out of scope for v1: other DJ apps (Serato, Traktor, VirtualDJ), streaming
 services, cloud sync, mobile.
 
