@@ -2,6 +2,13 @@
 
 ## 0.1.8
 
+### New
+- **Check USB stick** now also reads sticks that only have Rekordbox's
+  database for older players (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before
+  firmware 3.30), and warns when a stick's two Rekordbox databases list
+  different playlists, so newer and older players would show different
+  things.
+
 ### Fixes
 - Syncing into a brand-new Engine DJ library (one Engine has just
   created, with no tracks yet) no longer stops with "FOREIGN KEY

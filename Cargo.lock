@@ -2245,6 +2245,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rbox",
  "regex",
+ "rekordbox-pdb",
  "rusqlite",
  "serde",
  "serde_json",
@@ -3497,6 +3498,12 @@ name = "regex-syntax"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
+
+[[package]]
+name = "rekordbox-pdb"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a5c748a2f596d999010b766c6c497fd6eb2bc91458c15c8c786b0cbce355a71"
 
 [[package]]
 name = "reqwest"

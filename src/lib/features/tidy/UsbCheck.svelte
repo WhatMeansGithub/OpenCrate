@@ -5,12 +5,38 @@
   import { onDestroy, onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { usbCheck, usbRemoveJunk, usbSticks, type JunkKind, type Stick, type UsbReport } from "$lib/features/tidy/api";
+  import {
+    usbCheck,
+    usbRemoveJunk,
+    usbSticks,
+    type FormatDifferences,
+    type JunkKind,
+    type RekordboxFormats,
+    type Stick,
+    type UsbReport,
+  } from "$lib/features/tidy/api";
   import HealthReportView from "./HealthReportView.svelte";
 
   let sticks: Stick[] = $state([]);
   let root: string | null = $state(null);
   let report: UsbReport | null = $state(null);
+  const diff = $derived.by(() => report?.rekordbox_formats.differences ?? null);
+
+  function formatsLabel(f: RekordboxFormats): string {
+    if (f.onelibrary && f.device_library) return "for newer and older players";
+    if (f.onelibrary) return "for newer players only (no database for older players)";
+    return "for older players only (no database for newer players)";
+  }
+
+  function sameFormats(d: FormatDifferences): boolean {
+    return (
+      d.playlists_only_in_onelibrary.length === 0 &&
+      d.playlists_only_in_device_library.length === 0 &&
+      d.playlists_different.length === 0 &&
+      d.files_only_in_onelibrary === 0 &&
+      d.files_only_in_device_library === 0
+    );
+  }
   let running = $state(false);
   let progress = $state({ stage: "", done: 0, total: 0 });
   let error = $state("");
@@ -127,7 +153,7 @@
         {#if report.rekordbox}
           <dt>Rekordbox</dt>
           <dd>
-            {#if report.rekordbox.error}couldn't read the export: {report.rekordbox.error}{:else}{report.rekordbox.tracks} tracks{report.rekordbox_has_pdb ? " · with database for older players" : ""}{/if}
+            {#if report.rekordbox.error}couldn't read the export: {report.rekordbox.error}{:else}{report.rekordbox.tracks} tracks · {formatsLabel(report.rekordbox_formats)}{/if}
           </dd>
         {/if}
         {#if report.engine}
@@ -136,6 +162,22 @@
         {/if}
       </dl>
       {#if report.filesystem_note}<p class="banner warn">{report.filesystem_note}</p>{/if}
+      {#if diff && !sameFormats(diff)}
+        <div class="banner warn">
+          <p>
+            The stick's two Rekordbox databases differ, so newer players (CDJ-3000X, XDJ-AZ, OPUS-QUAD) and older
+            ones (CDJ-2000NXS2, XDJ-XZ, CDJ-3000 before firmware 3.30) show different things. Exporting again from
+            Rekordbox 7.2.11 or newer writes both.
+          </p>
+          <ul>
+            {#each diff.playlists_only_in_device_library as p (p)}<li>Only on older players: {p}</li>{/each}
+            {#each diff.playlists_only_in_onelibrary as p (p)}<li>Only on newer players: {p}</li>{/each}
+            {#each diff.playlists_different as p (p)}<li>Different tracks: {p}</li>{/each}
+            {#if diff.files_only_in_device_library}<li>{diff.files_only_in_device_library} tracks only on older players</li>{/if}
+            {#if diff.files_only_in_onelibrary}<li>{diff.files_only_in_onelibrary} tracks only on newer players</li>{/if}
+          </ul>
+        </div>
+      {/if}
     </section>
 
     <h2>Junk files</h2>
@@ -290,5 +332,12 @@
     border: 1px solid var(--warn-border);
     color: var(--warn-text);
     margin: 10px 0 0;
+  }
+  .banner p {
+    margin: 0;
+  }
+  .banner ul {
+    margin: 6px 0 0;
+    padding-left: 1.2em;
   }
 </style>

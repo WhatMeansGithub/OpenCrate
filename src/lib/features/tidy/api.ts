@@ -97,13 +97,28 @@ export interface ExportCheck {
   health: HealthReport | null;
 }
 
+/** Newer players read OneLibrary, older ones the Device Library. */
+export interface RekordboxFormats {
+  onelibrary: boolean;
+  device_library: boolean;
+  differences: FormatDifferences | null;
+}
+
+export interface FormatDifferences {
+  playlists_only_in_onelibrary: string[];
+  playlists_only_in_device_library: string[];
+  playlists_different: string[];
+  files_only_in_onelibrary: number;
+  files_only_in_device_library: number;
+}
+
 export interface UsbReport {
   root: string;
   name: string;
   filesystem: string | null;
   filesystem_note: string | null;
   rekordbox: ExportCheck | null;
-  rekordbox_has_pdb: boolean;
+  rekordbox_formats: RekordboxFormats;
   engine: ExportCheck | null;
   junk: Partial<Record<JunkKind, { files: number; bytes: number }>>;
 }

@@ -15,6 +15,9 @@ log = { version = "0.4", features = ["std"] }
 percent-encoding = "2"
 quick-xml = "0.42"
 rbox = "0.1.8"
+# Older Rekordbox stick format (export.pdb). MIT, no dependencies; kept
+# behind parsers::rekordbox_pdb so it can be swapped (ROADMAP M6).
+rekordbox-pdb = "0.1.0"
 regex = "1"
 rusqlite = { version = "0.35", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
