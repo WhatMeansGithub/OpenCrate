@@ -200,6 +200,18 @@ export interface StickPreview {
   engine: EnginePreview | null;
 }
 
+/** One `stick-progress` event: the track just finished. */
+export interface StickProgress {
+  part: "rekordbox" | "engine";
+  done: number;
+  total: number;
+  file: string;
+  playlists: string[];
+  copied: boolean;
+  /** Audio bytes copied so far in this part. */
+  bytes: number;
+}
+
 export interface StickOutcome {
   rekordbox: StickResult | null;
   engine: SyncSummary | null;

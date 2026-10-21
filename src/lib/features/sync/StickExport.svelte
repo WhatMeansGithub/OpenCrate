@@ -21,6 +21,7 @@
     type StickContents,
     type StickOutcome,
     type StickPreview,
+    type StickProgress,
   } from "./api";
 
   let source: SourceSpec | null = $state(null);
@@ -35,7 +36,11 @@
   let result: StickOutcome | null = $state(null);
   let busy = $state("");
   let error = $state("");
-  let progress: { done: number; total: number } | null = $state(null);
+  let progress: StickProgress | null = $state(null);
+  /** Recent (time, bytes) samples for the transfer speed, and the part's start. */
+  let samples: [number, number][] = [];
+  let started = 0;
+  let speed = $state(0);
   let unlisten: UnlistenFn | undefined;
 
   const drive = $derived(drives.find((d) => d.root === stick));
@@ -46,7 +51,7 @@
   }
 
   onMount(async () => {
-    unlisten = await listen<{ done: number; total: number }>("stick-progress", (e) => (progress = e.payload));
+    unlisten = await listen<StickProgress>("stick-progress", (e) => onProgress(e.payload));
     const rb = (await djApps().catch(() => [])).find((a) => a.id === "rekordbox_db" && a.detected);
     if (!rb) {
       error = "No Rekordbox library found on this computer.";
@@ -94,6 +99,30 @@
     preview = null;
   });
 
+  function onProgress(p: StickProgress) {
+    const now = performance.now();
+    if (!progress || progress.part !== p.part) {
+      samples = [];
+      started = now;
+    }
+    samples.push([now, p.bytes]);
+    // Speed over the last 5 seconds.
+    while (samples.length > 2 && now - samples[0][0] > 5000) samples.shift();
+    const [t0, b0] = samples[0];
+    speed = now - t0 > 500 ? ((p.bytes - b0) / (now - t0)) * 1000 : speed;
+    progress = p;
+  }
+
+  /** Time left from the pace so far, e.g. "~3 min left". */
+  const eta = $derived.by(() => {
+    if (!progress || progress.done < 3) return "";
+    const per = (performance.now() - started) / progress.done;
+    const s = (per * (progress.total - progress.done)) / 1000;
+    return s < 60 ? "<1 min left" : `~${Math.round(s / 60)} min left`;
+  });
+
+  const mb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(0)} MB`);
+
   const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
   const fits = $derived(!drive?.free_bytes || chosen.bytes <= drive.free_bytes);
 
@@ -116,6 +145,7 @@
     busy = "Exporting…";
     error = "";
     progress = null;
+    speed = 0;
     try {
       result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen.paths, preview));
       preview = null;
@@ -248,12 +278,26 @@
   </section>
 
   <footer class="bar">
-    <span>
-      <b>{chosen.paths.length}</b> playlists · <b>~{gb(chosen.bytes)}</b> selected
-      {#if !fits}<span class="warn-text"> · more than the stick's free space</span>{/if}
-    </span>
     {#if busy && progress}
-      <progress max={progress.total} value={progress.done}></progress>
+      {@const p = progress}
+      <div class="run">
+        <div class="meter" role="progressbar" aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done}>
+          <div class="fill" style:width="{(p.done / p.total) * 100}%"></div>
+          <span class="count">{p.part === "engine" ? "Engine DJ" : "Rekordbox"} · {p.done} / {p.total} tracks</span>
+        </div>
+        <div class="now small">
+          <span class="what" title={p.file}>
+            <span class="muted">{p.copied ? "Copied" : "Already on stick"}</span> {p.file}
+            {#if p.playlists.length}<span class="muted"> → </span>{p.playlists.join(", ")}{/if}
+          </span>
+          <span class="rate">{speed > 0 ? `${mb(speed)}/s` : "–"} · {mb(p.bytes)} written{eta ? ` · ${eta}` : ""}</span>
+        </div>
+      </div>
+    {:else}
+      <span>
+        <b>{chosen.paths.length}</b> playlists · <b>~{gb(chosen.bytes)}</b> selected
+        {#if !fits}<span class="warn-text"> · more than the stick's free space</span>{/if}
+      </span>
     {/if}
     {#if preview}
       <button class="primary" onclick={runExport} disabled={busy !== ""}>{busy || `Export to ${drive?.name ?? "stick"}`}</button>
@@ -354,11 +398,10 @@
     margin-left: auto;
   }
   .space {
-    height: 4px;
-    border-radius: 2px;
+    height: 10px;
+    border: 1px solid var(--border);
     background: var(--hover);
-    margin: 6px 0 2px;
-    overflow: hidden;
+    margin: 6px 0 3px;
   }
   .used {
     height: 100%;
@@ -413,8 +456,49 @@
     border-top: 1px solid var(--border);
     background: var(--panel);
   }
-  .bar progress {
+  .run {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  /* A plain rectangle filling left to right, the count on top. */
+  .meter {
+    position: relative;
+    height: 18px;
+    border: 1px solid var(--border);
+    background: var(--hover);
+  }
+  .fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s linear;
+  }
+  .count {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .now {
+    display: flex;
+    gap: 12px;
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rate {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .bar button {
     margin-left: auto;

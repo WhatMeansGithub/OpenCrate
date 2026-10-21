@@ -603,12 +603,6 @@ pub async fn stick_export_preview(
     .await
 }
 
-#[derive(Clone, Serialize)]
-struct StickProgress {
-    done: usize,
-    total: usize,
-}
-
 /// What an export did, per format.
 #[derive(Debug, Serialize)]
 pub struct StickOutcome {
@@ -651,8 +645,8 @@ pub async fn stick_export_apply(
                 "Engine DJ is open. Close it, then export again.".into(),
             ));
         }
-        let progress = |done: usize, total: usize| {
-            let _ = app.emit("stick-progress", StickProgress { done, total });
+        let progress = |p: &convert::stick::StickProgress| {
+            let _ = app.emit("stick-progress", p);
         };
         let rekordbox = match expected.rekordbox {
             Some(_) => Some(convert::stick::export(&plan, &root, progress)?),

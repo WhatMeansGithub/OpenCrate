@@ -156,10 +156,30 @@ fn baken_path(path: &str) -> String {
     path.split(SEP).map(str::trim).collect::<Vec<_>>().join("/")
 }
 
+/// Where an export is, for the progress display: the track just
+/// finished, the stick playlists it's in, and the bytes written so far
+/// (for the transfer speed).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct StickProgress {
+    /// "rekordbox" or "engine".
+    pub part: &'static str,
+    pub done: usize,
+    pub total: usize,
+    /// File name of the track just finished.
+    pub file: String,
+    pub playlists: Vec<String>,
+    /// Its audio was copied (rather than already on the stick).
+    pub copied: bool,
+    /// Audio bytes copied so far in this part.
+    pub bytes: u64,
+}
+
 /// Everything an export needs, worked out without writing to the stick.
 pub struct StickPlan {
     pub summary: StickSummary,
     plan: baken_export::Plan,
+    /// Stick playlists of each track (by path key of its file).
+    lists: std::collections::HashMap<String, Vec<String>>,
     /// Holds the temporary XML for as long as the plan lives.
     _work: tempfile::TempDir,
 }
@@ -224,6 +244,22 @@ pub fn plan(
                 .map(|(t, c)| (t.as_str(), on_computer[c].clone())),
         ),
     };
+    let mut lists: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for (target, c) in &targets {
+        let name = target
+            .split(SEP)
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(SEP);
+        for &i in &on_computer[c] {
+            let key = crate::sync::identity::path_key(&lib.tracks[i].1.location);
+            let entry = lists.entry(key).or_default();
+            if !entry.contains(&name) {
+                entry.push(name.clone());
+            }
+        }
+    }
     let lib = &staged;
 
     let work = tempfile::Builder::new().prefix("krate-stick-").tempdir()?;
@@ -261,6 +297,7 @@ pub fn plan(
     Ok(StickPlan {
         summary,
         plan,
+        lists,
         _work: work,
     })
 }
@@ -275,6 +312,21 @@ impl StickPlan {
             .map(|t| (t.source.clone(), t.device.usb_path.clone()))
             .collect()
     }
+
+    /// The stick playlists a track (its file on the computer) is in.
+    fn lists_of(&self, source: &Path) -> Vec<String> {
+        self.lists
+            .get(&crate::sync::identity::path_key(&source.to_string_lossy()))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// A file's name, for showing.
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 // ---- Engine DJ on the stick ----
@@ -434,7 +486,7 @@ pub fn export_engine(
     chosen: &[String],
     backups_root: &Path,
     copy: bool,
-    progress: impl Fn(usize, usize),
+    progress: impl Fn(&StickProgress),
 ) -> Result<crate::convert::SyncSummary> {
     use crate::backup::{self, Target};
     use crate::convert::engine_dj;
@@ -447,11 +499,23 @@ pub fn export_engine(
     }
     let music = plan.music();
     let mut relocate = std::collections::HashMap::new();
+    let mut bytes = 0;
     for (n, (source, usb)) in music.iter().enumerate() {
         let on_stick = stick.join(usb.trim_start_matches('/'));
         if copy {
-            copy_music(source, &on_stick)?;
-            progress(n + 1, music.len());
+            let copied = copy_music(source, &on_stick)?;
+            if copied {
+                bytes += std::fs::metadata(&on_stick).map(|m| m.len()).unwrap_or(0);
+            }
+            progress(&StickProgress {
+                part: "engine",
+                done: n + 1,
+                total: music.len(),
+                file: file_name(source),
+                playlists: plan.lists_of(source),
+                copied,
+                bytes,
+            });
         }
         relocate.insert(
             crate::sync::identity::path_key(&source.to_string_lossy()),
@@ -517,29 +581,77 @@ fn backup_stick(stick: &Path, backups_root: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(dir))
 }
 
-/// Progress of an export: (files done, total).
-struct Progress<F: Fn(usize, usize) + Sync>(F);
+/// Progress of an export, from baken's "file done" calls. A track counts
+/// as copied when its file on the stick isn't the one that was there
+/// before the export (size or time changed, or new).
+struct Progress<'a, F: Fn(&StickProgress) + Sync> {
+    plan: &'a StickPlan,
+    /// Source file → its file on the stick, and that file's (size, time)
+    /// before the export.
+    dest: std::collections::HashMap<PathBuf, (PathBuf, Option<FileStamp>)>,
+    bytes: std::sync::atomic::AtomicU64,
+    report: F,
+}
 
-impl<F: Fn(usize, usize) + Sync> baken_core::Progress for Progress<F> {
-    fn on_file_done(&self, done: usize, total: usize, _file: &Path) {
-        (self.0)(done, total);
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
+fn stamp(path: &Path) -> Option<FileStamp> {
+    std::fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()))
+}
+
+impl<F: Fn(&StickProgress) + Sync> baken_core::Progress for Progress<'_, F> {
+    fn on_file_done(&self, done: usize, total: usize, file: &Path) {
+        use std::sync::atomic::Ordering;
+        let (copied, size) = match self.dest.get(file) {
+            Some((dest, before)) => {
+                let now = stamp(dest);
+                (now.is_some() && now != *before, now.map_or(0, |s| s.0))
+            }
+            None => (false, 0),
+        };
+        let bytes = if copied {
+            self.bytes.fetch_add(size, Ordering::Relaxed) + size
+        } else {
+            self.bytes.load(Ordering::Relaxed)
+        };
+        (self.report)(&StickProgress {
+            part: "rekordbox",
+            done,
+            total,
+            file: file_name(file),
+            playlists: self.plan.lists_of(file),
+            copied,
+            bytes,
+        });
     }
 }
 
-/// Back up the stick's database, then export. `progress(done, total)` is
-/// called from worker threads as files finish.
+/// Back up the stick's database, then export. `progress` is called as
+/// each track finishes.
 pub fn export(
     plan: &StickPlan,
     backups_root: &Path,
-    progress: impl Fn(usize, usize) + Sync,
+    progress: impl Fn(&StickProgress) + Sync,
 ) -> Result<StickResult> {
     let backup_dir = backup_stick(&plan.plan.device, backups_root)?;
-    let report = baken_export::export(
-        &plan.plan,
-        &Progress(progress),
-        &baken_core::CancelToken::new(),
-    )
-    .map_err(|e| Error::Unsupported(format!("stick export: {e}")))?;
+    let progress = Progress {
+        plan,
+        dest: plan
+            .music()
+            .into_iter()
+            .map(|(source, usb)| {
+                let dest = plan.plan.device.join(usb.trim_start_matches('/'));
+                let before = stamp(&dest);
+                (source, (dest, before))
+            })
+            .collect(),
+        bytes: Default::default(),
+        report: progress,
+    };
+    let report = baken_export::export(&plan.plan, &progress, &baken_core::CancelToken::new())
+        .map_err(|e| Error::Unsupported(format!("stick export: {e}")))?;
     log::info!(
         "stick export to {}: {} playlists, {} tracks ({} copied, {} kept), OneLibrary {}",
         plan.plan.device.display(),
