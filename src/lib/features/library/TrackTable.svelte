@@ -142,6 +142,42 @@
   // reactive in Svelte 5 when reassigned, so we replace it on change.
   let pages = $state(new Map<number, TrackRow[]>());
   let selectedId: number | null = $state(null);
+  /** Selected tracks (⌘/Ctrl-click adds or removes one, Shift-click a
+   * range from `anchor`, the row clicked last). */
+  let selected = $state(new Set<number>());
+  let anchor: number | null = null;
+
+  function clickRow(e: MouseEvent, index: number, track: TrackRow) {
+    if (e.shiftKey && anchor !== null) {
+      const next = e.metaKey || e.ctrlKey ? new Set(selected) : new Set<number>();
+      for (let i = Math.min(anchor, index); i <= Math.max(anchor, index); i++) {
+        const t = trackAt(i);
+        if (t) next.add(t.id);
+      }
+      selected = next;
+    } else if (e.metaKey || e.ctrlKey) {
+      const next = new Set(selected);
+      if (next.has(track.id)) next.delete(track.id);
+      else next.add(track.id);
+      selected = next;
+      anchor = index;
+    } else {
+      selected = new Set([track.id]);
+      anchor = index;
+    }
+    selectedId = track.id;
+    ui.selectedTrackId = track.id;
+  }
+
+  /** The loaded selected rows in list order; `track` alone if it isn't
+   * one of them. */
+  function selectionWith(track: TrackRow): TrackRow[] {
+    if (!selected.has(track.id)) return [track];
+    return [...pages.entries()]
+      .sort(([a], [b]) => a - b)
+      .flatMap(([, rows]) => rows)
+      .filter((r) => selected.has(r.id));
+  }
 
   // ---- Reordering a playlist by dragging tracks ----
   /** The dragged row (in this list) and the row it's over. */
@@ -185,23 +221,26 @@
     dragIndex = dropIndex = null;
     if (from === null || from === target || (target >= total && from === total - 1)) return;
     if (playlistId === null || sourceId === null) return;
-    const moving = trackAt(from);
-    if (!moving) return;
+    const dragged = trackAt(from);
+    if (!dragged) return;
+    const moving = selectionWith(dragged);
+    const ids = new Set(moving.map((r) => r.id));
+    if (ids.has(trackAt(target)?.id ?? -1)) return;
     // Dragged down: below the target; dragged up: above it; below the last
     // row (`target` = total): to the end.
     const before =
       target >= total ? undefined : from < target ? trackAt(target + 1)?.location : trackAt(target)?.location;
     const [source, list] = [sourceId, playlistId];
     changeRows((rows) => {
-      const rest = rows.filter((r) => r.id !== moving.id);
+      const rest = rows.filter((r) => !ids.has(r.id));
       const at = before === undefined ? -1 : rest.findIndex((r) => r.location === before);
-      rest.splice(at < 0 ? rest.length : at, 0, moving);
+      rest.splice(at < 0 ? rest.length : at, 0, ...moving);
       return rest;
     });
     const path = await playlistPath(list);
     await savePlaylistEdits(
       source,
-      [{ kind: "move_tracks", path, locations: [moving.location], before: before ?? undefined }],
+      [{ kind: "move_tracks", path, locations: moving.map((r) => r.location), before: before ?? undefined }],
       "Moved in playlist",
     );
   }
@@ -209,19 +248,16 @@
   const ratingOf = (t: TrackRow) =>
     (sourceId !== null ? ratingOverrides[key(sourceId, t.location)] : undefined) ?? t.rating ?? 0;
 
-  // 0-5 rates the selected track (not while typing or on a slider).
+  // 0-5 rates the selected tracks (not while typing or on a slider).
   function onKey(e: KeyboardEvent) {
     if (selectedId === null || e.metaKey || e.ctrlKey || e.altKey || !/^[0-5]$/.test(e.key)) return;
     const el = e.target as HTMLElement | null;
     if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true]")) return;
-    for (const page of pages.values()) {
-      const t = page.find((x) => x.id === selectedId);
-      if (t && sourceId !== null) {
-        e.preventDefault();
-        rate(sourceId, t.location, Number(e.key));
-        return;
-      }
-    }
+    if (sourceId === null) return;
+    const ids = selected.size ? selected : new Set([selectedId]);
+    const rows = [...pages.values()].flat().filter((x) => ids.has(x.id));
+    if (rows.length) e.preventDefault();
+    for (const t of rows) rate(sourceId, t.location, Number(e.key));
   }
 
   let viewport: HTMLDivElement | undefined = $state();
@@ -271,6 +307,8 @@
     pages = new Map();
     total = 0;
     error = "";
+    selected = new Set();
+    anchor = null;
     if (viewport) viewport.scrollTop = 0;
     scrollTop = 0;
     void loadPage(0, q, generation);
@@ -348,12 +386,18 @@
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
     if (playlistId !== null && sourceId !== null && t) {
       const [source, list] = [sourceId, playlistId];
+      const these = selectionWith(t);
+      const ids = new Set(these.map((r) => r.id));
       items.push({
-        label: "Remove from playlist",
+        label: these.length > 1 ? `Remove ${these.length} tracks from playlist` : "Remove from playlist",
         action: async () => {
-          changeRows((rows) => rows.filter((r) => r.id !== t.id));
+          changeRows((rows) => rows.filter((r) => !ids.has(r.id)));
           const path = await playlistPath(list);
-          await savePlaylistEdits(source, [{ kind: "remove_tracks", path, locations: [t.location] }], "Removed from playlist");
+          await savePlaylistEdits(
+            source,
+            [{ kind: "remove_tracks", path, locations: these.map((r) => r.location) }],
+            "Removed from playlist",
+          );
         },
       });
     }
@@ -463,18 +507,19 @@
         <div
           class="row"
           class:odd={index % 2 === 1}
-          class:selected={track && track.id === selectedId}
+          class:selected={track && selected.has(track.id)}
           style:transform="translateY({index * ROW_HEIGHT}px)"
           role="row"
           tabindex="-1"
-          aria-selected={track !== undefined && track.id === selectedId}
-          onclick={() => track && ((selectedId = track.id), (ui.selectedTrackId = track.id))}
+          aria-selected={track !== undefined && selected.has(track.id)}
+          onclick={(e) => track && clickRow(e, index, track)}
           ondblclick={() => track && runPrimaryTrackAction(track.id)}
           draggable={track !== undefined}
           ondragstart={(e) => {
             if (!track || !e.dataTransfer) return;
             e.dataTransfer.setData(TRACK_MIME, String(track.id));
-            e.dataTransfer.setData(LOCATION_MIME, track.location);
+            // All selected tracks when dragging one of them (one per line).
+            e.dataTransfer.setData(LOCATION_MIME, selectionWith(track).map((r) => r.location).join("\n"));
             dragIndex = index;
             e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
             e.dataTransfer.effectAllowed = "copy";
@@ -499,6 +544,11 @@
           oncontextmenu={(e) => {
             if (!track) return;
             e.preventDefault();
+            // Right-click outside the selection selects just that track.
+            if (!selected.has(track.id)) {
+              selected = new Set([track.id]);
+              anchor = index;
+            }
             selectedId = track.id;
             ui.selectedTrackId = track.id;
             openMenu(e.clientX, e.clientY, track.id);
@@ -560,6 +610,9 @@
     font-size: 13px;
   }
   .row {
+    /* Shift-click selects tracks, not text. */
+    user-select: none;
+    -webkit-user-select: none;
     display: grid;
     grid-template-columns: var(--grid);
     height: var(--row-h);
