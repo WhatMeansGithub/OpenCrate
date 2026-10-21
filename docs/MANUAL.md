@@ -416,7 +416,8 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    the stick already: plug the stick in with Engine DJ open once, so it
    sets one up.
 4. **Preview** shows how many playlists and tracks go on the stick, and
-   tracks left out (for example ones Rekordbox hasn't analysed).
+   tracks left out (for example ones Rekordbox hasn't analysed). Nothing
+   is written yet: the button then changes to **Export to *stick***.
 5. **Export to *stick*** (Engine DJ must be closed for an Engine export).
    The bar at the bottom shows how far it is in percent, the track just
    written (copied, or already on the stick) and the playlists it's in,
@@ -436,7 +437,8 @@ preview names them; their music stays on the stick). For Engine DJ,
 playlists and tracks are added, and nothing on the stick is removed. Each
 database is backed up before it's written, and your players' settings on
 the stick are left alone. Exporting is never done automatically. For now
-it works from Rekordbox's own library (not Engine DJ or an XML export).
+it works from Rekordbox's own library (not Engine DJ or an XML export). Exporting **All playlists** checks every playlist and track on the stick
+again and takes a while; to update a few playlists, tick just those.
 
 ### Importing from a USB stick
 

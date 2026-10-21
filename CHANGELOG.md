@@ -25,6 +25,8 @@
   stick whose playlists sit in different folders than on your computer
   (for example without the "Imported Playlists" folder).
 - A playlist whose name ends in a space no longer breaks the export.
+- The export preview says clearly that nothing is written until you click
+  **Export to *stick***.
 
 ## 0.1.11
 

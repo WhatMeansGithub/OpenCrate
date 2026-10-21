@@ -410,6 +410,7 @@
         {/if}
       {:else if preview}
         <h3>Preview</h3>
+        <p class="next">Nothing written yet: click <b>Export to {drive?.name ?? "the stick"}</b> below to write this to the stick.</p>
         {#if preview.rekordbox}
           {@const r = preview.rekordbox}
           <p><b>Rekordbox:</b> {r.playlists.length} playlists, {r.tracks} tracks{r.kept_from_stick.length ? ` (${r.kept_from_stick.length} already on the stick, refreshed)` : ""}</p>
@@ -545,6 +546,11 @@
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+  }
+  .next {
+    padding: 6px 10px;
+    border-left: 3px solid var(--accent);
+    background: var(--accent-bg);
   }
   .plan {
     width: 100%;

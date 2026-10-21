@@ -2490,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "krate"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "krate-core",
  "log",
@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "krate-core"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "baken-core",
  "baken-export",
