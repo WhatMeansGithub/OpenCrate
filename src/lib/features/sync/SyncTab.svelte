@@ -22,7 +22,7 @@
 </script>
 
 <div class="tab">
-  <div class="modes" role="tablist" aria-label="What to sync">
+  <div class="modes"><div class="subnav" role="tablist" aria-label="What to sync">
     <button role="tab" aria-selected={mode === "libraries"} class:on={mode === "libraries"} onclick={() => (mode = "libraries")}>
       Libraries
     </button>
@@ -32,7 +32,7 @@
     <button role="tab" aria-selected={mode === "stick"} class:on={mode === "stick"} onclick={() => (mode = "stick")}>
       USB stick
     </button>
-  </div>
+  </div></div>
   <div class="body">
     {#if mode === "stick"}
       <StickExport />
@@ -59,25 +59,13 @@
     background: var(--panel);
     font-size: 13px;
   }
-  .modes button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
-    padding: 5px 12px;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  .modes button.on {
-    background: var(--accent-bg);
-    color: var(--text);
-  }
   .n {
     margin-left: 6px;
     font-size: 11px;
     padding: 0 6px;
     border-radius: 8px;
     background: var(--border);
+    color: var(--text);
   }
   .body {
     flex: 1;

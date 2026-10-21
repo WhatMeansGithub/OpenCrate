@@ -104,7 +104,7 @@
           {fps.display} Hz · {fps.drawn} fps
         </span>
       {/if}
-      <div class="segmented" role="group" aria-label="Player layout">
+      <div class="subnav compact" role="group" aria-label="Player layout">
         {#each layouts as [id, name, hint] (id)}
           <button class:on={view.layout === id} onclick={() => chooseLayout(id)} title={hint}>{name}</button>
         {/each}
@@ -208,27 +208,15 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .segmented {
-    display: flex;
-    gap: 2px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+  /* The shared sub-menu style, small enough for the player bar. */
+  .compact {
     padding: 2px;
+    border-radius: 6px;
   }
-  .segmented button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
+  .compact button {
     font-size: 11px;
     padding: 2px 9px;
     border-radius: 4px;
-    cursor: pointer;
-  }
-  .segmented button.on {
-    background: var(--accent-bg);
-    color: var(--text);
   }
   .waves {
     display: grid;

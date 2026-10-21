@@ -144,3 +144,41 @@
   --shadow: rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
+
+/* Sub-menus (Sync, Tidy, Backups, the stick's direction): a segmented
+   control whose options read as clickable, the chosen one filled with the
+   accent colour. `.big` for a screen's main choice. */
+.subnav {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.subnav button {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.subnav button:hover:not(.on) {
+  background: var(--hover);
+}
+.subnav button.on {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.subnav.big button {
+  font-size: 14px;
+  padding: 8px 24px;
+}

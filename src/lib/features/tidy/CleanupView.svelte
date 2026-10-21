@@ -206,7 +206,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 <div class="cleanup">
   <header>
     <div class="picker" class:hidden={tab === "usb"}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    <nav class="tabs">
+    <nav class="subnav">
       <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
@@ -427,27 +427,6 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   .picker.hidden {
     visibility: hidden;
-  }
-  .tabs {
-    display: flex;
-    gap: 2px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 2px;
-  }
-  .tabs button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
-    padding: 4px 12px;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-  .tabs button.on {
-    background: var(--accent-bg);
-    color: var(--text);
   }
   .body {
     flex: 1;

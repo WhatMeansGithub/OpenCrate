@@ -260,7 +260,7 @@
 
 <div class="stick">
   <section class="pane left">
-    <div class="direction" role="tablist" aria-label="Direction">
+    <div class="subnav big direction" role="tablist" aria-label="Direction">
       <button role="tab" aria-selected={direction === "export"} class:on={direction === "export"}
         onclick={() => ((direction = "export"), (error = ""))}>Export to stick</button>
       <button role="tab" aria-selected={direction === "import"} class:on={direction === "import"}
@@ -282,7 +282,7 @@
       <header>
         <h2>Playlists on {drive?.name ?? "the stick"}</h2>
         {#if drive?.rekordbox && drive?.engine}
-          <span class="pick">
+          <span class="subnav pick">
             <button class:on={format === "rekordbox"} onclick={() => (format = "rekordbox")}>Rekordbox</button>
             <button class:on={format === "engine"} onclick={() => (format = "engine")}>Engine DJ</button>
           </span>
@@ -520,34 +520,9 @@
     border-radius: 6px;
     padding: 6px;
   }
-  .direction,
-  .pick {
-    display: inline-flex;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .direction {
-    align-self: flex-start;
-    margin-bottom: 10px;
-  }
-  .direction button,
   .pick button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    padding: 4px 12px;
-    cursor: pointer;
-    font: inherit;
-  }
-  .pick button {
-    padding: 2px 8px;
+    padding: 3px 10px;
     font-size: 12px;
-  }
-  .direction button.on,
-  .pick button.on {
-    background: var(--accent-bg);
-    color: var(--text);
   }
   .plan {
     width: 100%;

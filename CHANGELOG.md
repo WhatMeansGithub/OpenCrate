@@ -15,7 +15,10 @@
   speed and time left, and a percentage in the progress bar.
 - **New export screen:** your playlists on the left, the drives with their
   free space and eject buttons on the right, and how much you've selected
-  along the bottom.
+  along the bottom, with a big **Export to stick / Import from stick**
+  switch.
+- **Clearer sub-menus:** the choices in Sync, Tidy, Backups and the player
+  look like buttons, and the one you're on is filled in.
 
 ### Fixes
 - Exporting no longer says it will remove your other playlists from a
