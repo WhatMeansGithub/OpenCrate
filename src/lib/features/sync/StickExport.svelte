@@ -176,6 +176,11 @@
   }
   const chosen = $derived(paths(outline, selected));
 
+  /** Every top-level item ticked (a ticked folder covers what's inside). */
+  const allOf = (tree: PlaylistOutline[]) => tree.map((n) => [n.name]);
+  const isAll = (tree: PlaylistOutline[], ticked: string[][]) =>
+    tree.length > 0 && tree.every((n) => ticked.some((t) => t.length === 1 && t[0] === n.name));
+
   // Changing what to export invalidates the preview.
   $effect(() => {
     void [stick, chosen, toRekordbox, toEngine];
@@ -270,6 +275,10 @@
       <header>
         <h2>Playlists to export</h2>
         <span class="muted">Rekordbox · this computer</span>
+        <label class="all">
+          <input type="checkbox" checked={isAll(outline, selected)} disabled={!outline.length}
+            onchange={(e) => (selected = e.currentTarget.checked ? allOf(outline) : [])} /> All playlists
+        </label>
       </header>
       <div class="tree">
         {#if outline.length}
@@ -289,6 +298,10 @@
         {:else if drive}
           <span class="muted">{drive.engine ? "Engine DJ" : "Rekordbox"}</span>
         {/if}
+        <label class="all">
+          <input type="checkbox" checked={isAll(stickOutline, stickSelected)} disabled={!stickOutline.length}
+            onchange={(e) => (stickSelected = e.currentTarget.checked ? allOf(stickOutline) : [])} /> All playlists
+        </label>
       </header>
       <div class="tree">
         {#if !drive || !(drive.rekordbox || drive.engine)}
@@ -523,6 +536,15 @@
   .pick button {
     padding: 3px 10px;
     font-size: 12px;
+  }
+  .all {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
   }
   .plan {
     width: 100%;

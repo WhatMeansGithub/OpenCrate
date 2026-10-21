@@ -408,7 +408,7 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
 (Denon players).
 
 1. Tick the playlists on the left (a ticked folder takes all its
-   playlists). The bar at the bottom shows how many and roughly how much
+   playlists), or **All playlists** above the list. The bar at the bottom shows how many and roughly how much
    music that is, in orange if it won't fit on the stick.
 2. Choose the stick in **Drives** on the right (each shows its free space;
    **↻** looks for drives again).
@@ -446,7 +446,7 @@ or Engine DJ's library on this computer.
 
 1. Choose the stick in **Drives**. If it has both a Rekordbox export and
    an Engine DJ library, pick which one to read.
-2. Tick the playlists to import, and choose the library to **Import
+2. Tick the playlists to import (or **All playlists**), and choose the library to **Import
    into**.
 3. **Preview** lists each playlist: **new** (with how many tracks), **+N
    tracks** for one your library has already, or **up to date**, and
