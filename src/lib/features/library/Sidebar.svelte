@@ -58,10 +58,29 @@
     if (stale) ondevices?.();
   }
 
+  // Right away, every 2 s while visible, and as soon as the window is back
+  // in front (a stick plugged in meanwhile shows at once).
+  let checking = false;
+  async function checkSoon() {
+    if (checking) return;
+    checking = true;
+    try {
+      await checkDevices();
+    } finally {
+      checking = false;
+    }
+  }
   $effect(() => {
-    void checkDevices();
-    const timer = setInterval(checkDevices, 4000);
-    return () => clearInterval(timer);
+    void checkSoon();
+    const timer = setInterval(checkSoon, 2000);
+    const onShow = () => void checkSoon();
+    window.addEventListener("focus", onShow);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onShow);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   });
 
   async function eject(d: Device) {

@@ -1,5 +1,10 @@
 # What's new in Krate
 
+## 0.1.13
+
+### Fixes
+- A plugged-in USB stick shows in the sidebar sooner.
+
 ## 0.1.12
 
 ### New
