@@ -194,6 +194,8 @@ export interface StickOutcome {
 }
 
 export const stickDrives = () => invoke<Drive[]>("stick_drives");
+/** Eject a stick so it can be unplugged safely. */
+export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick });
 export const stickExportPreview = (source: SourceSpec, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
   invoke<StickPreview>("stick_export_preview", { source, stick, playlists, rekordbox, engine });
 export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickPreview) =>

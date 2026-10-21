@@ -529,6 +529,12 @@ pub async fn stick_drives() -> CmdResult<Vec<krate_core::usb::Stick>> {
     blocking(|| Ok(krate_core::usb::drives())).await
 }
 
+/// Eject a stick so it can be unplugged safely.
+#[tauri::command]
+pub async fn stick_eject(stick: String) -> CmdResult<()> {
+    blocking(move || Ok(krate_core::usb::eject(std::path::Path::new(&stick))?)).await
+}
+
 /// The Rekordbox library a stick export reads, with its analysis files
 /// (needed to match tracks to them).
 fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf)> {

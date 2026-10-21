@@ -140,6 +140,7 @@ pub fn run() {
             features::sync::sync_auto_get,
             features::sync::sync_auto_set,
             features::sync::stick_drives,
+            features::sync::stick_eject,
             features::sync::stick_export_preview,
             features::sync::stick_export_apply,
             features::sync::edits_list,

@@ -5,10 +5,11 @@
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, type SourceSpec } from "$lib/api";
-  import { track } from "$lib/status.svelte";
+  import { flash, track } from "$lib/status.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import {
     stickDrives,
+    stickEject,
     stickExportApply,
     stickExportPreview,
     syncSourcePlaylists,
@@ -110,6 +111,23 @@
     }
   }
 
+  async function eject() {
+    const name = stickName;
+    busy = "Ejecting…";
+    error = "";
+    try {
+      await track(`Ejecting ${name}…`, stickEject(stick));
+      flash(`${name} was ejected: you can unplug it now.`, 8000);
+      result = null;
+      preview = null;
+      await loadDrives();
+    } catch (e) {
+      error = `Couldn't eject ${name}: ${e}`;
+    } finally {
+      busy = "";
+    }
+  }
+
   const stickName = $derived(drives.find((d) => d.root === stick)?.name ?? "the stick");
 </script>
 
@@ -130,6 +148,7 @@
         {/each}
       </select>
       <button type="button" class="secondary" onclick={loadDrives}>Refresh</button>
+      <button type="button" class="secondary" onclick={eject} disabled={!stick || busy !== ""} title="Eject the stick so it can be unplugged safely">Eject</button>
     </label>
     <h3>Write for</h3>
     <label class="check">
@@ -189,7 +208,9 @@
         </ul>
         {#if e.skipped.length}<p class="hint">{e.skipped.length} tracks left out.</p>{/if}
       {/if}
-      <p class="hint">Eject the stick before unplugging it.</p>
+      <div class="actions">
+        <button class="primary" onclick={eject} disabled={busy !== ""}>{busy || `Eject ${stickName}`}</button>
+      </div>
     {:else if preview}
       <h2>Preview</h2>
       {#if preview.rekordbox}

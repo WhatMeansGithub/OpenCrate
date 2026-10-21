@@ -6,6 +6,8 @@
 - **USB stick export for Engine DJ too:** choose Rekordbox, Engine DJ or
   both. Engine DJ gets the same playlists in the stick's Engine library,
   using the same music files on the stick.
+- **Eject the stick** from Krate after an export (or any time, next to its
+  name), so it can be unplugged safely.
 
 ## 0.1.10
 

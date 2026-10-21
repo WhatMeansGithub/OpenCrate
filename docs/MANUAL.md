@@ -407,8 +407,9 @@ the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ** (Denon players).
 4. **Preview export** shows, for each, how many playlists and tracks go on
    the stick, and tracks left out (for example ones Rekordbox hasn't
    analysed).
-5. **Export now** (Engine DJ must be closed for an Engine export). Eject
-   the stick before unplugging it.
+5. **Export now** (Engine DJ must be closed for an Engine export). Then
+   click **Eject** (also next to the stick's name at any time) and unplug
+   it once Krate says it's ejected.
 
 The stick always gets your library as it is on this computer; Krate never
 changes your library from a stick. Each music file is copied once and
