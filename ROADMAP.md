@@ -133,6 +133,8 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 - [ ] **Player sync jumps to a wrong tempo** (developer, 2026-10-21, 0.1.13 dev build): deck A "6 Kolfax" (O'Flynn x Frazer Ray) at 136.0 BPM as master, deck B "2 Call For Noise" (same artist, 131.9 BPM, AIFF, Rekordbox library, playlist "Krate test A2") synced to it shows **181.1 BPM, +37.33 %** on a ±8 % fader. 181.1 ≈ 136.0 × 4/3, so sync treated deck B as ~98.9 BPM (¾ of 131.9): the BPM sync used for B (probably `gridBpm(deck)` from its beatgrid, `playback.svelte.ts`, or the half/double-tempo choice) is wrong, not the fader. Check that track's beatgrid (markers, beat numbers, a tempo change), how `gridBpm` and sync pick the ratio; sync should also never go past the tempo range. "Behaves erratically" in general: reproduce with these two tracks first
 
+- [ ] **Artwork missing on Engine DJ sticks** (developer, 2026-10-21, Denon SC6000): after a stick export with Engine DJ ticked, the tracks of "Krate test 2" play fine on the SC6000 but show no thumbnails. Krate's Engine stick export (`convert::stick::export_engine` → `engine_dj::apply`) probably writes no `AlbumArt` rows for added tracks (the fresh-library fix used `no_artwork_id`); write the artwork like Engine DJ does. Cues on the SC6000 not checked yet
+
 ## Next, in priority order
 
 ### M1 — Finish what's in progress
