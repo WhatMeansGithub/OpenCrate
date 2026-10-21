@@ -242,21 +242,24 @@ cargo fmt --all            # Rust formatting
   for the after-update notice and Settings → About.
 
 **Releases**
-- Installers must stay under 15 MB (the release workflow fails a platform
-  that's bigger); big parts become downloadable modules.
-- `.github/workflows/release.yml`: a `v*` tag builds macOS (.dmg, Apple
-  Silicon + Intel) and Windows (NSIS .exe) installers into a draft release
-  in the public `WhatMeansGithub/krate-releases` repo; when all builds pass
-  it copies `docs/MANUAL.md` to that repo's README and publishes. "Run
-  workflow" makes test builds (artifacts only).
+- Installers must stay under 15 MB (the release script and workflow refuse
+  a bigger one); big parts become downloadable modules.
+- **Releases are built locally for now** (GitHub Actions minutes ran out,
+  developer 2026-10-21): `scripts/release.sh` on the developer's Apple
+  Silicon Mac builds, signs, size-checks and publishes to the public
+  `WhatMeansGithub/krate-releases` repo (draft → upload → public, then
+  `latest.json` and the README from `docs/MANUAL.md`). **Apple Silicon
+  only**: Intel Macs and Windows are skipped until Actions are back.
+  `--dry-run` builds and prepares without uploading.
 - To release: bump the version in `src-tauri/tauri.conf.json`, `Cargo.toml`
   (workspace) and `package.json` (numeric, e.g. `0.2.0`), make sure
-  `CHANGELOG.md` has a `## 0.2.0` section, merge to `main`,
-  then tag `v0.2.0-alpha` (alpha stage: always `-alpha`). The workflow
-  refuses a tag that doesn't match the version. During alpha each
-  platform is published as soon as its build finishes; at beta this goes
-  back to all-at-once (ROADMAP "Release stages"). If one build fails, fix
-  it and use "Re-run failed jobs" so the other platforms aren't rebuilt.
+  `CHANGELOG.md` has a `## 0.2.0` section, merge to `main`, push, tag
+  `v0.2.0-alpha` (alpha stage: always `-alpha`) and push the tag, then run
+  `scripts/release.sh`. It refuses a tag that doesn't match the version.
+- `.github/workflows/release.yml` (all three platforms, per-platform
+  publishing during alpha) now only runs by hand (Actions → Release → Run
+  workflow); tags no longer start it. At beta, releases go back to
+  all-at-once (ROADMAP "Release stages").
 - Self-updates: `tauri-plugin-updater` reads `latest.json` from the
   downloads repo's `main` branch (written by the workflow's publish job,
   only after a release is public). Update packages are signed with the key

@@ -13,6 +13,10 @@ version = "0.1.10"
 # target/ grow by tens of GB.
 [profile.dev]
 debug = "line-tables-only"
+# Incremental caches made target/debug grow by gigabytes per day of dev
+# rebuilds (44 GB on 2026-10-21); without them a rebuild of Krate's own
+# crates takes a little longer.
+incremental = false
 
 # Optimise dependencies even in dev builds: checksumming and tag/zlib work
 # in unoptimised dependencies is ~17x slower (a 100 MB file took 12 s to back
