@@ -283,7 +283,10 @@
       <div class="run">
         <div class="meter" role="progressbar" aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done}>
           <div class="fill" style:width="{(p.done / p.total) * 100}%"></div>
-          <span class="count">{p.part === "engine" ? "Engine DJ" : "Rekordbox"} · {p.done} / {p.total} tracks</span>
+          <span class="count">
+            <b>{Math.floor((p.done / p.total) * 100)}%</b>
+            <span>{p.part === "engine" ? "Engine DJ" : "Rekordbox"} · {p.done} / {p.total} tracks</span>
+          </span>
         </div>
         <div class="now small">
           <span class="what" title={p.file}>
@@ -291,6 +294,12 @@
             {#if p.playlists.length}<span class="muted"> → </span>{p.playlists.join(", ")}{/if}
           </span>
           <span class="rate">{speed > 0 ? `${mb(speed)}/s` : "–"} · {mb(p.bytes)} written{eta ? ` · ${eta}` : ""}</span>
+        </div>
+      </div>
+    {:else if busy === "Exporting…"}
+      <div class="run">
+        <div class="meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
+          <span class="count"><b>0%</b><span>Backing up the stick's database and getting ready…</span></span>
         </div>
       </div>
     {:else}
@@ -398,10 +407,11 @@
     margin-left: auto;
   }
   .space {
-    height: 10px;
-    border: 1px solid var(--border);
+    height: 4px;
+    border-radius: 2px;
     background: var(--hover);
-    margin: 6px 0 3px;
+    margin: 6px 0 2px;
+    overflow: hidden;
   }
   .used {
     height: 100%;
@@ -466,8 +476,9 @@
   /* A plain rectangle filling left to right, the count on top. */
   .meter {
     position: relative;
-    height: 18px;
+    height: 22px;
     border: 1px solid var(--border);
+    border-radius: 0;
     background: var(--hover);
   }
   .fill {
@@ -480,8 +491,9 @@
     inset: 0;
     display: flex;
     align-items: center;
+    justify-content: space-between;
     padding: 0 8px;
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--text);
   }
