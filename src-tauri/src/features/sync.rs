@@ -529,6 +529,12 @@ pub async fn stick_drives() -> CmdResult<Vec<krate_core::usb::Stick>> {
     blocking(|| Ok(krate_core::usb::drives())).await
 }
 
+/// Eject a stick so it can be unplugged safely.
+#[tauri::command]
+pub async fn stick_eject(stick: String) -> CmdResult<()> {
+    blocking(move || Ok(krate_core::usb::eject(std::path::Path::new(&stick))?)).await
+}
+
 /// The Rekordbox library a stick export reads, with its analysis files
 /// (needed to match tracks to them).
 fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf)> {
@@ -543,19 +549,28 @@ fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibr
     Ok((lib, location.analysis_root))
 }
 
-/// What exporting these playlists to the stick would do. Writes nothing.
+/// What an export to the stick would do, per format. Writes nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct StickPreview {
+    pub rekordbox: Option<convert::stick::StickSummary>,
+    pub engine: Option<convert::stick::EnginePreview>,
+}
+
 #[tauri::command]
 pub async fn stick_export_preview(
     source: SourceSpec,
     stick: String,
     playlists: Vec<String>,
-) -> CmdResult<convert::stick::StickSummary> {
+    rekordbox: bool,
+    engine: bool,
+) -> CmdResult<StickPreview> {
     blocking(move || {
         let (lib, analysis) = stick_source(&source)?;
-        Ok(
-            convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?
-                .summary,
-        )
+        let plan = convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?;
+        Ok(StickPreview {
+            engine: engine.then(|| convert::stick::engine_preview(&lib, &plan, &playlists)),
+            rekordbox: rekordbox.then_some(plan.summary),
+        })
     })
     .await
 }
@@ -566,31 +581,68 @@ struct StickProgress {
     total: usize,
 }
 
-/// Export to the stick as previewed (`expected`): its database is backed
-/// up first. Progress comes as `stick-progress` events. Only ever started
-/// by hand (ROADMAP M6).
+/// What an export did, per format.
+#[derive(Debug, Serialize)]
+pub struct StickOutcome {
+    pub rekordbox: Option<convert::stick::StickResult>,
+    pub engine: Option<SyncSummary>,
+}
+
+/// Export to the stick as previewed (`expected`): Rekordbox's formats
+/// and/or the stick's Engine DJ library, each backed up first. Progress
+/// comes as `stick-progress` events. Only ever started by hand (ROADMAP M6).
 #[tauri::command]
 pub async fn stick_export_apply(
     app: AppHandle,
     source: SourceSpec,
     stick: String,
     playlists: Vec<String>,
-    expected: convert::stick::StickSummary,
-) -> CmdResult<convert::stick::StickResult> {
+    expected: StickPreview,
+) -> CmdResult<StickOutcome> {
     use tauri::Emitter;
     let root = backups_root(&app)?;
     blocking(move || {
         let (lib, analysis) = stick_source(&source)?;
-        let plan = convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?;
-        if plan.summary != expected {
+        let path = std::path::Path::new(&stick);
+        let plan = convert::stick::plan(&lib, &analysis, path, &playlists)?;
+        let now = StickPreview {
+            rekordbox: expected.rekordbox.as_ref().map(|_| plan.summary.clone()),
+            engine: expected
+                .engine
+                .as_ref()
+                .map(|_| convert::stick::engine_preview(&lib, &plan, &playlists)),
+        };
+        if now != expected {
             return Err(CommandError(
                 "The library or the stick changed since the preview; please preview again".into(),
+            ));
+        }
+        // Check Engine DJ first, so the export is never left half done.
+        if expected.engine.is_some() && convert::engine_dj::is_engine_running() {
+            return Err(CommandError(
+                "Engine DJ is open. Close it, then export again.".into(),
             ));
         }
         let progress = |done: usize, total: usize| {
             let _ = app.emit("stick-progress", StickProgress { done, total });
         };
-        Ok(convert::stick::export(plan, &root, progress)?)
+        let rekordbox = match expected.rekordbox {
+            Some(_) => Some(convert::stick::export(&plan, &root, progress)?),
+            None => None,
+        };
+        let engine = match expected.engine {
+            // Rekordbox's export copied the music already.
+            Some(_) => Some(convert::stick::export_engine(
+                &lib,
+                &plan,
+                &playlists,
+                &root,
+                rekordbox.is_none(),
+                progress,
+            )?),
+            None => None,
+        };
+        Ok(StickOutcome { rekordbox, engine })
     })
     .await
 }

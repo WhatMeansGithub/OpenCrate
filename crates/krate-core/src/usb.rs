@@ -67,6 +67,65 @@ pub fn detect() -> Vec<Stick> {
         .collect()
 }
 
+/// Eject (unmount) the drive at `root` so it can be unplugged safely, as
+/// Finder or Explorer would. Only drives from [`drives`] are ejected,
+/// never the system disk.
+pub fn eject(root: &Path) -> Result<()> {
+    if !drives().iter().any(|d| d.root == root) {
+        return Err(Error::Unsupported(format!(
+            "{} isn't a removable drive Krate knows",
+            root.display()
+        )));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("diskutil")
+            .arg("eject")
+            .arg(root)
+            .output()?;
+        if !out.status.success() {
+            let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(Error::Unsupported(if why.is_empty() {
+                "the stick couldn't be ejected (is a file on it still open?)".into()
+            } else {
+                why
+            }));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let letter = root.to_string_lossy().chars().next().unwrap_or('?');
+        let script = format!(
+            "(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{letter}:').InvokeVerb('Eject')"
+        );
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console window flashing up.
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script.as_str()])
+            .creation_flags(0x0800_0000)
+            .output()?;
+        // The verb doesn't report back: wait for the drive to go.
+        for _ in 0..20 {
+            if !root.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        if root.exists() {
+            return Err(Error::Unsupported(
+                "the stick couldn't be ejected (is a file on it still open?)".into(),
+            ));
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    return Err(Error::Unsupported(
+        "ejecting isn't supported on this system".into(),
+    ));
+    log::info!("ejected {}", root.display());
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
 /// Every mounted drive other than the system disk (empty sticks too), with
 /// what DJ exports it already holds.
 pub fn drives() -> Vec<Stick> {

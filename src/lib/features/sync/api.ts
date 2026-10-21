@@ -176,8 +176,27 @@ export interface StickResult {
   backup_dir: string | null;
 }
 
+export interface EnginePreview {
+  has_library: boolean;
+  playlists: string[];
+  tracks: number;
+}
+
+/** What an export would do, per format (null = not chosen). */
+export interface StickPreview {
+  rekordbox: StickSummary | null;
+  engine: EnginePreview | null;
+}
+
+export interface StickOutcome {
+  rekordbox: StickResult | null;
+  engine: SyncSummary | null;
+}
+
 export const stickDrives = () => invoke<Drive[]>("stick_drives");
-export const stickExportPreview = (source: SourceSpec, stick: string, playlists: string[]) =>
-  invoke<StickSummary>("stick_export_preview", { source, stick, playlists });
-export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickSummary) =>
-  invoke<StickResult>("stick_export_apply", { source, stick, playlists, expected });
+/** Eject a stick so it can be unplugged safely. */
+export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick });
+export const stickExportPreview = (source: SourceSpec, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
+  invoke<StickPreview>("stick_export_preview", { source, stick, playlists, rekordbox, engine });
+export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickPreview) =>
+  invoke<StickOutcome>("stick_export_apply", { source, stick, playlists, expected });
