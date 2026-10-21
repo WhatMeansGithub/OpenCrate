@@ -143,7 +143,12 @@
     await loadDrives();
     outline = await syncSourcePlaylists(source).catch((e) => ((error = String(e)), []));
   });
-  onDestroy(() => unlisten?.());
+  // A drive plugged in or out (Krate's drive watcher): list them again.
+  let unlistenDrives: UnlistenFn | undefined;
+  onMount(async () => {
+    unlistenDrives = await listen("drives-changed", () => void loadDrives());
+  });
+  onDestroy(() => (unlisten?.(), unlistenDrives?.()));
 
   // What's on the chosen stick now.
   $effect(() => {
