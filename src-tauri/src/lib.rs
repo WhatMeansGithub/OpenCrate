@@ -80,6 +80,8 @@ pub fn run() {
                 window_state::restore(&window);
                 window_state::remember_on_close(&window);
             }
+            // Tell the window when a drive is plugged in or out.
+            features::library::watch_drives(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

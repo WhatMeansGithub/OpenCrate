@@ -150,14 +150,17 @@ pub fn eject(root: &Path) -> Result<()> {
 
 /// Every mounted drive other than the system disk (empty sticks too), with
 /// what DJ exports it already holds.
-pub fn drives() -> Vec<Stick> {
+/// The roots of the mounted drives other than the startup disk, without
+/// looking inside them: cheap enough to call every second to notice a
+/// drive being plugged in or out.
+pub fn mounted() -> Vec<PathBuf> {
     let mut out = Vec::new();
     #[cfg(target_os = "macos")]
     if let Ok(entries) = std::fs::read_dir("/Volumes") {
         for e in entries.flatten() {
             // The startup disk appears as a symlink to "/"; skip it.
             if e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) {
-                out.push(drive_at(&e.path()));
+                out.push(e.path());
             }
         }
     }
@@ -165,9 +168,15 @@ pub fn drives() -> Vec<Stick> {
     for letter in b'D'..=b'Z' {
         let root = PathBuf::from(format!("{}:\\", letter as char));
         if root.is_dir() {
-            out.push(drive_at(&root));
+            out.push(root);
         }
     }
+    out.sort();
+    out
+}
+
+pub fn drives() -> Vec<Stick> {
+    let mut out: Vec<Stick> = mounted().iter().map(|r| drive_at(r)).collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }

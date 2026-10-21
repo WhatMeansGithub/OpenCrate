@@ -19,6 +19,7 @@
   // shows all its tracks; selecting a playlist shows just that playlist.
   import { LOCATION_MIME, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { ask } from "@tauri-apps/plugin-dialog";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { savePlaylistEdits } from "./playlistEdits";
@@ -58,8 +59,9 @@
     if (stale) ondevices?.();
   }
 
-  // Right away, every 2 s while visible, and as soon as the window is back
-  // in front (a stick plugged in meanwhile shows at once).
+  // Right away, when a drive is plugged in or out (Krate's drive watcher),
+  // and when the window is back in front (a stick written meanwhile);
+  // every 30 s as a fallback.
   let checking = false;
   async function checkSoon() {
     if (checking) return;
@@ -72,12 +74,17 @@
   }
   $effect(() => {
     void checkSoon();
-    const timer = setInterval(checkSoon, 2000);
+    const timer = setInterval(checkSoon, 30_000);
     const onShow = () => void checkSoon();
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    void listen("drives-changed", onShow).then((u) => (gone ? u() : (unlisten = u)));
     window.addEventListener("focus", onShow);
     document.addEventListener("visibilitychange", onShow);
     return () => {
       clearInterval(timer);
+      gone = true;
+      unlisten?.();
       window.removeEventListener("focus", onShow);
       document.removeEventListener("visibilitychange", onShow);
     };
