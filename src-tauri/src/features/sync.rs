@@ -647,8 +647,17 @@ pub async fn stick_export_preview(
     engine: bool,
 ) -> CmdResult<StickPreview> {
     blocking(move || {
+        log::info!(
+            "stick export preview: {} playlists to {stick} (Rekordbox {rekordbox}, Engine DJ {engine})",
+            playlists.len()
+        );
         let (lib, analysis) = stick_source(&source)?;
         let plan = convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?;
+        log::info!(
+            "stick export preview: {} playlists, {} tracks",
+            plan.summary.playlists.len(),
+            plan.summary.tracks
+        );
         Ok(StickPreview {
             engine: engine.then(|| convert::stick::engine_preview(&lib, &plan, &playlists)),
             rekordbox: rekordbox.then_some(plan.summary),
@@ -678,6 +687,10 @@ pub async fn stick_export_apply(
     use tauri::Emitter;
     let root = backups_root(&app)?;
     blocking(move || {
+        log::info!(
+            "stick export: starting, {} playlists to {stick}",
+            playlists.len()
+        );
         let (lib, analysis) = stick_source(&source)?;
         let path = std::path::Path::new(&stick);
         let plan = convert::stick::plan(&lib, &analysis, path, &playlists)?;
