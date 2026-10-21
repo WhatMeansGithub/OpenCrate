@@ -23,9 +23,10 @@
 
 name: Release
 
+# Releases are built locally for now (scripts/release.sh; GitHub Actions
+# minutes ran out), so tags don't start this any more. It still runs by
+# hand: Actions → Release → Run workflow (test builds, all platforms).
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 env:
