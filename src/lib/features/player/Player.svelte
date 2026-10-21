@@ -211,12 +211,10 @@
   /* The shared sub-menu style, small enough for the player bar. */
   .compact {
     padding: 2px;
-    border-radius: 6px;
   }
   .compact button {
     font-size: 11px;
     padding: 2px 9px;
-    border-radius: 4px;
   }
   .waves {
     display: grid;

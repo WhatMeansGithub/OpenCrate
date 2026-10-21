@@ -155,7 +155,7 @@
   padding: 3px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .subnav button {
   display: inline-flex;
@@ -167,7 +167,7 @@
   font-size: 13px;
   font-weight: 500;
   padding: 6px 16px;
-  border-radius: 6px;
+  border-radius: 2px;
   cursor: pointer;
 }
 .subnav button:hover:not(.on) {

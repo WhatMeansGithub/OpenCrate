@@ -642,7 +642,8 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 10px 16px;
+    min-height: 46px;
+    padding: 6px 16px;
     border-top: 1px solid var(--border);
     background: var(--panel);
   }
@@ -692,7 +693,26 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .bar button {
+  /* The screen's main action: filled, as tall as the bar's row. */
+  .bar button.primary {
     margin-left: auto;
+    align-self: stretch;
+    min-width: 200px;
+    padding: 0 28px;
+    border: none;
+    border-radius: 3px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .bar button.primary:hover:not(:disabled) {
+    filter: brightness(1.1);
+  }
+  .bar button.primary:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 </style>
