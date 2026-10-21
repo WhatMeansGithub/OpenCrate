@@ -48,6 +48,10 @@ pub fn detect_libraries() -> DetectedLibraries {
     }
 }
 
+/// Sticks are shown as they are; they change only by exporting to them.
+const STICK_READ_ONLY: &str =
+    "Sticks are read-only in Krate: change the library on this computer, then export to the stick";
+
 /// Where the libraries the user chose not to add are remembered (JSON).
 const IGNORED_LIBRARIES: &str = "ignored_libraries";
 
@@ -187,13 +191,7 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
                 continue;
             }
             // Parse without holding the lock, so browsing stays responsive.
-            let parsed = match source.kind {
-                SourceKind::RekordboxDb => {
-                    rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&path))?
-                }
-                SourceKind::EngineDj => engine_dj::parse(&path)?,
-                SourceKind::RekordboxXml => continue,
-            };
+            let parsed = parsers::parse_source(source.kind, &path)?;
             let mut lib = locked(&state)?;
             refreshed.push(lib.import(
                 source.kind,
@@ -206,6 +204,137 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
         Ok(refreshed)
     })
     .await
+}
+
+// ---- Devices (USB sticks) ----
+
+/// A connected stick and its libraries in Krate (read-only, kept while it's
+/// plugged in).
+#[derive(Debug, Serialize)]
+pub struct Device {
+    pub root: String,
+    pub name: String,
+    pub total_bytes: Option<u64>,
+    pub free_bytes: Option<u64>,
+    /// Krate's library ids for the stick's Rekordbox export and Engine DJ
+    /// library.
+    pub rekordbox: Option<i64>,
+    pub engine: Option<i64>,
+    /// A library on it that couldn't be read.
+    pub error: Option<String>,
+}
+
+/// The connected sticks, with their Rekordbox and Engine DJ libraries read
+/// into Krate when they changed. Libraries of sticks that are gone are
+/// dropped from Krate (the stick itself is never touched).
+#[tauri::command]
+pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let sticks = krate_core::usb::detect();
+        let sources = locked(&state)?.sources()?;
+        let wanted = |kind: SourceKind, root: &Path| match kind {
+            SourceKind::RekordboxUsb => root.to_path_buf(),
+            _ => krate_core::convert::stick::engine_dir(root),
+        };
+        // Forget libraries of sticks that were unplugged (or lost the export).
+        for s in sources.iter().filter(|s| s.kind.is_device()) {
+            let present = sticks.iter().any(|st| {
+                Path::new(&s.path) == wanted(s.kind, &st.root)
+                    && match s.kind {
+                        SourceKind::RekordboxUsb => st.rekordbox,
+                        _ => st.engine,
+                    }
+            });
+            if !present {
+                log::info!("{} was unplugged: removed from the sidebar", s.path);
+                locked(&state)?.remove_source(s.id)?;
+            }
+        }
+        let mut out = Vec::new();
+        for st in sticks {
+            let mut device = Device {
+                root: st.root.to_string_lossy().into_owned(),
+                name: st.name.clone(),
+                total_bytes: st.total_bytes,
+                free_bytes: st.free_bytes,
+                rekordbox: None,
+                engine: None,
+                error: None,
+            };
+            for (kind, has) in [
+                (SourceKind::RekordboxUsb, st.rekordbox),
+                (SourceKind::EngineUsb, st.engine),
+            ] {
+                if !has {
+                    continue;
+                }
+                let path = wanted(kind, &st.root);
+                let path_str = path.to_string_lossy().into_owned();
+                let now = parsers::fingerprint(kind, &path);
+                let known = sources
+                    .iter()
+                    .find(|s| s.kind == kind && s.path == path_str);
+                let id = match known {
+                    Some(s) if s.fingerprint == now => Some(s.id),
+                    _ => match parsers::parse_source(kind, &path) {
+                        // Read without holding the lock.
+                        Ok(parsed) => Some(
+                            locked(&state)?
+                                .import(kind, &path_str, &st.name, &parsed, now.as_deref())?
+                                .source
+                                .id,
+                        ),
+                        Err(e) => {
+                            device.error = Some(format!("{}: {e}", st.name));
+                            known.map(|s| s.id)
+                        }
+                    },
+                };
+                match kind {
+                    SourceKind::RekordboxUsb => device.rekordbox = id,
+                    _ => device.engine = id,
+                }
+            }
+            out.push(device);
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Eject a stick, so it can be unplugged safely; its libraries leave the
+/// sidebar.
+#[tauri::command]
+pub async fn device_eject(app: AppHandle, root: String) -> CmdResult<()> {
+    blocking(move || {
+        krate_core::usb::eject(Path::new(&root))?;
+        forget_devices_under(&app.state::<AppState>(), &root)
+    })
+    .await
+}
+
+/// Drop the libraries of sticks (all, or those under `root`) from Krate.
+fn forget_devices_under(state: &AppState, root: &str) -> CmdResult<()> {
+    let mut lib = locked(state)?;
+    for s in lib.sources()? {
+        if s.kind.is_device() && Path::new(&s.path).starts_with(root) {
+            lib.remove_source(s.id)?;
+        }
+    }
+    Ok(())
+}
+
+/// At quit: sticks are read again when Krate next starts, and older Krate
+/// versions don't know these libraries.
+pub fn forget_devices(state: &AppState) {
+    if let Ok(mut lib) = locked(state) {
+        for s in lib.sources().unwrap_or_default() {
+            if s.kind.is_device() {
+                let _ = lib.remove_source(s.id);
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -393,6 +522,9 @@ pub async fn set_ratings(
                 SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
                 SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
                 SourceKind::RekordboxXml => None,
+                SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
+                    return Err(CommandError(STICK_READ_ONLY.into()));
+                }
             };
             if let Some(name) = open {
                 return Err(CommandError(format!("Close {name} to save ratings into it")));
@@ -421,7 +553,7 @@ pub async fn set_ratings(
                         library_dir: PathBuf::from(&s.path),
                     },
                 )),
-                SourceKind::RekordboxXml => {}
+                SourceKind::RekordboxXml | SourceKind::RekordboxUsb | SourceKind::EngineUsb => {}
             }
         }
         if todo.is_empty() {
@@ -511,6 +643,9 @@ pub async fn edit_playlists(
                     return Err(CommandError(
                         "playlists can't be edited in an XML export".into(),
                     ));
+                }
+                SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
+                    return Err(CommandError(STICK_READ_ONLY.into()));
                 }
             };
             if open {

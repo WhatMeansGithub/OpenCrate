@@ -121,6 +121,8 @@ pub fn run() {
             features::library::refresh_sources,
             features::library::list_sources,
             features::library::remove_source,
+            features::library::devices,
+            features::library::device_eject,
             features::library::list_playlists,
             features::library::query_tracks,
             features::library::set_ratings,
@@ -202,6 +204,9 @@ pub fn run() {
             ) && let Some(window) = app.get_webview_window("main")
             {
                 window_state::save(&window);
+            }
+            if matches!(event, tauri::RunEvent::Exit) {
+                features::library::forget_devices(&app.state::<state::AppState>());
             }
         });
 }

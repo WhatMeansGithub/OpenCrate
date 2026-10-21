@@ -17,7 +17,8 @@
 <script lang="ts">
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
-  import { LOCATION_MIME, listPlaylists, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
+  import { LOCATION_MIME, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
+  import { flash, track } from "$lib/status.svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { savePlaylistEdits } from "./playlistEdits";
@@ -30,8 +31,54 @@
     onremove: (source: Source) => void;
     /** Hide the sidebar. */
     oncollapse?: () => void;
+    /** A stick's libraries were read, changed or went away. */
+    ondevices?: () => void;
   }
-  let { sources, selectedSource, selectedPlaylist, onselect, onremove, oncollapse }: Props = $props();
+  let { sources, selectedSource, selectedPlaylist, onselect, onremove, oncollapse, ondevices }: Props = $props();
+
+  // ---- Devices (USB sticks), checked every few seconds while visible ----
+
+  let devices: Device[] = $state([]);
+  let ejecting = $state("");
+  const libraries = $derived(sources.filter((s) => !isDevice(s)));
+  const byId = (id: number | null) => (id === null ? undefined : sources.find((s) => s.id === id));
+
+  async function checkDevices() {
+    if (document.visibilityState !== "visible" || ejecting) return;
+    const next = await listDevices().catch(() => null);
+    if (!next) return;
+    devices = next;
+    // Reload the page's libraries when the stick libraries differ from them.
+    const ids = next.flatMap((d) => [d.rekordbox, d.engine]).filter((i): i is number => i !== null);
+    const known = sources.filter(isDevice);
+    const stale =
+      ids.length !== known.length ||
+      ids.some((id) => !known.some((s) => s.id === id)) ||
+      next.some((d) => d.rekordbox !== null && !byId(d.rekordbox));
+    if (stale) ondevices?.();
+  }
+
+  $effect(() => {
+    void checkDevices();
+    const timer = setInterval(checkDevices, 4000);
+    return () => clearInterval(timer);
+  });
+
+  async function eject(d: Device) {
+    ejecting = d.root;
+    try {
+      await track(`Ejecting ${d.name}…`, deviceEject(d.root));
+      flash(`${d.name} was ejected: you can unplug it now.`, 8000);
+      devices = devices.filter((x) => x.root !== d.root);
+      ondevices?.();
+    } catch (e) {
+      flash(`Couldn't eject ${d.name}: ${e}`, 8000);
+    } finally {
+      ejecting = "";
+    }
+  }
+
+  const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(0)} GB` : `${Math.round(b / 1e6)} MB`);
 
   type TreeNode = Node;
 
@@ -186,7 +233,13 @@
     void save(source, [{ kind: "add_tracks", path, locations: [location] }], "Added to playlist");
   }
 
-  const kindLabel = { rekordbox_xml: "Rekordbox XML", rekordbox_db: "Rekordbox", engine_dj: "Engine DJ" } as const;
+  const kindLabel = {
+    rekordbox_xml: "Rekordbox XML",
+    rekordbox_db: "Rekordbox",
+    engine_dj: "Engine DJ",
+    rekordbox_usb: "Rekordbox",
+    engine_usb: "Engine DJ",
+  } as const;
 </script>
 
 <nav>
@@ -196,10 +249,31 @@
       <button class="collapse" onclick={oncollapse} title="Hide the sidebar" aria-label="Hide the sidebar">‹</button>
     {/if}
   </div>
-  {#if sources.length === 0}
+  {#if libraries.length === 0}
     <p class="empty">Nothing imported yet.</p>
   {/if}
-  {#each sources as source (source.id)}
+  {#each libraries as source (source.id)}
+    {@render sourceRow(source)}
+  {/each}
+  {#if devices.length}
+    <h2 class="devices">Devices</h2>
+    {#each devices as d (d.root)}
+      <div class="device" title={d.root}>
+        <span class="device-name">{d.name}</span>
+        {#if d.free_bytes !== null}<span class="meta">{size(d.free_bytes)} free</span>{/if}
+        <button class="eject" title="Eject {d.name}" aria-label="Eject {d.name}" disabled={ejecting !== ""}
+          onclick={() => eject(d)}>⏏</button>
+      </div>
+      {#each [byId(d.rekordbox), byId(d.engine)] as source}
+        {#if source}{@render sourceRow(source)}{/if}
+      {/each}
+      {#if d.error}<p class="empty small" title={d.error}>Couldn't read part of this stick</p>{/if}
+      {#if !d.rekordbox && !d.engine && !d.error}<p class="empty small">Reading…</p>{/if}
+    {/each}
+  {/if}
+</nav>
+
+{#snippet sourceRow(source: Source)}
     {@const key = `s${source.id}`}
     <div class="source">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -224,8 +298,13 @@
           {expanded.has(key) ? "▾" : "▸"}
         </button>
         <button class="label" onclick={() => onselect(source.id, null)} title={source.path}>
-          <span class="name">{source.name}</span>
-          <span class="meta">{kindLabel[source.kind]} · {source.track_count.toLocaleString()}</span>
+          {#if isDevice(source)}
+            <span class="name">{kindLabel[source.kind]}</span>
+            <span class="meta">{source.track_count.toLocaleString()} tracks · read-only</span>
+          {:else}
+            <span class="name">{source.name}</span>
+            <span class="meta">{kindLabel[source.kind]} · {source.track_count.toLocaleString()}</span>
+          {/if}
         </button>
         {#if editable(source)}
           <button
@@ -237,16 +316,17 @@
             }}>+</button
           >
         {/if}
-        <button class="remove" title="Remove from Krate (your DJ library is not touched)" onclick={() => onremove(source)}>
-          ×
-        </button>
+        {#if !isDevice(source)}
+          <button class="remove" title="Remove from Krate (your DJ library is not touched)" onclick={() => onremove(source)}>
+            ×
+          </button>
+        {/if}
       </div>
       {#if expanded.has(key)}
         {@render nodes(trees.get(source.id)?.nodes ?? [], source, 1, "")}
       {/if}
     </div>
-  {/each}
-</nav>
+  {/snippet}
 
 {#snippet nodes(list: TreeNode[], source: Source, depth: number, prefix: string)}
   {#each list as node (node.playlist.id)}
@@ -421,6 +501,38 @@
   .empty {
     color: var(--muted);
     margin: 0 12px;
+  }
+  .small {
+    font-size: 11px;
+    margin: 2px 12px 4px 30px;
+  }
+  h2.devices {
+    margin-top: 16px;
+  }
+  .device {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 6px 0;
+    padding: 2px 6px 2px 8px;
+  }
+  .device-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .eject {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 14px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  .eject:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--hover);
   }
   .item {
     display: flex;

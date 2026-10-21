@@ -4,7 +4,26 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj";
+export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb";
+
+/** A library on a USB stick (read-only, shown while plugged in). */
+export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
+
+/** A connected stick and Krate's ids for the libraries on it. */
+export interface Device {
+  root: string;
+  name: string;
+  total_bytes: number | null;
+  free_bytes: number | null;
+  rekordbox: number | null;
+  engine: number | null;
+  error: string | null;
+}
+
+/** Connected sticks; their libraries are read into Krate when they changed. */
+export const devices = () => invoke<Device[]>("devices");
+/** Eject a stick so it can be unplugged. */
+export const deviceEject = (root: string) => invoke<void>("device_eject", { root });
 
 export interface Source {
   id: number;

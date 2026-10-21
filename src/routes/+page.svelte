@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, playlistPath, refreshSources, removeSource, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -126,7 +126,7 @@
     // Always show one library: an unfiltered view would list every track
     // once per library it's in.
     if (selectedSource === null || !sources.some((s) => s.id === selectedSource)) {
-      selectedSource = sources[0]?.id ?? null;
+      selectedSource = (sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
       selectedPlaylist = null;
     }
   }
@@ -341,6 +341,10 @@
         onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
         onremove={remove}
         oncollapse={() => setCollapsed(true)}
+        ondevices={async () => {
+          await loadSources();
+          revision += 1;
+        }}
       />
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
