@@ -51,13 +51,20 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
 /// XML exports, which are snapshots and aren't refreshed automatically.
 pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String> {
     use crate::model::SourceKind;
-    let db = match kind {
-        SourceKind::RekordboxDb => path.to_path_buf(),
-        SourceKind::EngineDj => engine_dj::database_path(path),
+    let files: Vec<PathBuf> = match kind {
+        SourceKind::RekordboxDb => vec![path.to_path_buf()],
+        SourceKind::EngineDj | SourceKind::EngineUsb => vec![engine_dj::database_path(path)],
+        SourceKind::RekordboxUsb => ["exportLibrary.db", "export.pdb"]
+            .iter()
+            .map(|f| path.join("PIONEER/rekordbox").join(f))
+            .collect(),
         SourceKind::RekordboxXml => return None,
     };
     let mut parts = Vec::new();
-    for suffix in ["", "-wal"] {
+    for (db, suffix) in files
+        .iter()
+        .flat_map(|db| ["", "-wal"].map(|suffix| (db, suffix)))
+    {
         let mut file = db.clone().into_os_string();
         file.push(suffix);
         if let Ok(meta) = std::fs::metadata(&file) {
@@ -67,10 +74,26 @@ pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            parts.push(format!("{suffix}:{}:{modified}", meta.len()));
+            let name = db.file_name().unwrap_or_default().to_string_lossy();
+            parts.push(format!("{name}{suffix}:{}:{modified}", meta.len()));
         }
     }
     (!parts.is_empty()).then(|| parts.join("|"))
+}
+
+/// Read a library Krate keeps as a source of `kind` at `path` (as stored
+/// in its `sources` row). XML is read from its file.
+pub fn parse_source(kind: crate::model::SourceKind, path: &Path) -> Result<ParsedLibrary> {
+    use crate::model::SourceKind;
+    match kind {
+        SourceKind::RekordboxDb => rekordbox_db::parse(&rekordbox_db::Location::from_db_path(path)),
+        SourceKind::EngineDj | SourceKind::EngineUsb => engine_dj::parse(path),
+        SourceKind::RekordboxXml => rekordbox_xml::parse_file(path),
+        // Newer players' database first, else the older one.
+        SourceKind::RekordboxUsb => {
+            rekordbox_usb::parse(path).or_else(|_| rekordbox_pdb::parse(path))
+        }
+    }
 }
 
 /// Fingerprint of whatever a [`SourceSpec`] points at, for caching parsed
@@ -111,6 +134,9 @@ pub struct PlaylistOutline {
     pub name: String,
     pub is_folder: bool,
     pub track_count: usize,
+    /// The playlist's audio files, in bytes (0 if unknown; see
+    /// [`outline_sized`]).
+    pub bytes: u64,
     pub children: Vec<PlaylistOutline>,
 }
 
@@ -122,14 +148,37 @@ pub fn outline(nodes: &[PlaylistNode]) -> Vec<PlaylistOutline> {
                 name: name.clone(),
                 is_folder: true,
                 track_count: 0,
+                bytes: 0,
                 children: outline(children),
             },
             PlaylistNode::Playlist { name, tracks } => PlaylistOutline {
                 name: name.clone(),
                 is_folder: false,
                 track_count: tracks.len(),
+                bytes: 0,
                 children: Vec::new(),
             },
         })
         .collect()
+}
+
+/// [`outline`] with each playlist's size (its tracks' files), e.g. for
+/// "how much goes on the stick".
+pub fn outline_sized(lib: &ParsedLibrary) -> Vec<PlaylistOutline> {
+    fn walk(nodes: &[PlaylistNode], out: &mut [PlaylistOutline], lib: &ParsedLibrary) {
+        for (n, o) in nodes.iter().zip(out.iter_mut()) {
+            match n {
+                PlaylistNode::Folder { children, .. } => walk(children, &mut o.children, lib),
+                PlaylistNode::Playlist { tracks, .. } => {
+                    o.bytes = tracks
+                        .iter()
+                        .filter_map(|&i| lib.tracks[i].1.file_size_bytes)
+                        .sum();
+                }
+            }
+        }
+    }
+    let mut out = outline(&lib.playlists);
+    walk(&lib.playlists, &mut out, lib);
+    out
 }

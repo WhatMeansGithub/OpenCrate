@@ -42,8 +42,18 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         "{:?}",
         first.summary.skipped
     );
-    let done = stick::export(&first, &backups, |_, _| {}).unwrap();
+    let seen = std::sync::Mutex::new(Vec::new());
+    let done = stick::export(&first, &backups, |p| seen.lock().unwrap().push(p.clone())).unwrap();
     assert_eq!(done.summary.tracks, 3);
+    // Progress names each track's playlist and counts the copied bytes.
+    let seen = seen.into_inner().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert!(
+        seen.iter()
+            .all(|p| p.copied && p.playlists == [dnb.clone()]),
+        "{seen:?}"
+    );
+    assert!(seen.last().unwrap().bytes > 0);
     assert!(done.onelibrary, "{:?}", done.onelibrary_error);
     assert!(
         done.backup_dir.is_none(),
@@ -54,8 +64,18 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     let second = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house)).unwrap();
     assert_eq!(second.summary.kept_from_stick, std::slice::from_ref(&dnb));
     assert!(second.summary.dropped_from_stick.is_empty());
-    let done = stick::export(&second, &backups, |_, _| {}).unwrap();
+    let again = std::sync::Mutex::new(Vec::new());
+    let done = stick::export(&second, &backups, |p| again.lock().unwrap().push(p.clone())).unwrap();
     assert!(done.backup_dir.is_some());
+    // DnB Jungle's files were on the stick already: not copied again.
+    assert!(
+        again
+            .into_inner()
+            .unwrap()
+            .iter()
+            .filter(|p| p.playlists == [dnb.clone()])
+            .all(|p| !p.copied)
+    );
 
     // Both formats read back with both playlists.
     for (name, back) in [
@@ -99,7 +119,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         std::slice::from_ref(&house),
         &backups,
         false,
-        |_, _| {},
+        |_| {},
     )
     .unwrap();
     assert_eq!(done.tracks_added.len(), 10);

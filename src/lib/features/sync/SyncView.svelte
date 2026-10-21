@@ -224,7 +224,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
 
     <div class="row">
       <span>What</span>
-      <div class="segmented">
+      <div class="subnav">
         <button type="button" class:on={scope === "full"} onclick={() => (scope = "full")}>Full library</button>
         <button type="button" class:on={scope === "playlists"} onclick={() => (scope = "playlists")}>Playlists</button>
       </div>
@@ -243,7 +243,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
 
     <div class="row">
       <span>Mode</span>
-      <div class="segmented">
+      <div class="subnav">
         <button type="button" class:on={mode === "merge"} onclick={() => (mode = "merge")}>Merge</button>
         <button type="button" class:on={mode === "rewrite"} onclick={() => (mode = "rewrite")}>Rewrite</button>
       </div>
@@ -545,25 +545,6 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
     text-overflow: ellipsis;
     white-space: nowrap;
     text-align: left;
-  }
-  .segmented {
-    display: inline-flex;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
-    width: fit-content;
-  }
-  .segmented button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
-    padding: 6px 14px;
-    cursor: pointer;
-  }
-  .segmented button.on {
-    background: var(--accent-bg);
-    color: var(--text);
   }
   .picker {
     margin: 0 0 12px 66px;

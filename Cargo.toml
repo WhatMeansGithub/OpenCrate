@@ -5,7 +5,7 @@ members = ["src-tauri", "crates/krate-core"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.11"
+version = "0.1.12"
 
 # Debug builds: line numbers only for Krate's own code (enough for readable
 # crash reports) and no debug info for libraries. On macOS every rebuild

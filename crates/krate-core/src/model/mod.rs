@@ -21,6 +21,12 @@ pub enum SourceKind {
     RekordboxXml,
     RekordboxDb,
     EngineDj,
+    /// A Rekordbox export on a USB stick (OneLibrary or `export.pdb`),
+    /// path = the stick's root. Read-only in Krate; shown while plugged in.
+    RekordboxUsb,
+    /// An Engine DJ library on a USB stick, path = its `Engine Library`
+    /// folder. Read-only in Krate; shown while plugged in.
+    EngineUsb,
 }
 
 impl SourceKind {
@@ -29,7 +35,14 @@ impl SourceKind {
             SourceKind::RekordboxXml => "rekordbox_xml",
             SourceKind::RekordboxDb => "rekordbox_db",
             SourceKind::EngineDj => "engine_dj",
+            SourceKind::RekordboxUsb => "rekordbox_usb",
+            SourceKind::EngineUsb => "engine_usb",
         }
+    }
+
+    /// A library on a USB stick or other device (not on this computer).
+    pub fn is_device(self) -> bool {
+        matches!(self, SourceKind::RekordboxUsb | SourceKind::EngineUsb)
     }
 
     pub fn parse(s: &str) -> Option<Self> {
@@ -37,6 +50,8 @@ impl SourceKind {
             "rekordbox_xml" => Some(SourceKind::RekordboxXml),
             "rekordbox_db" => Some(SourceKind::RekordboxDb),
             "engine_dj" => Some(SourceKind::EngineDj),
+            "rekordbox_usb" => Some(SourceKind::RekordboxUsb),
+            "engine_usb" => Some(SourceKind::EngineUsb),
             _ => None,
         }
     }

@@ -68,15 +68,118 @@ pub fn stick_playlists(stick: &Path) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// The computer's playlists (not folders) by path, with their tracks.
+fn playlist_tracks(lib: &ParsedLibrary) -> std::collections::BTreeMap<String, Vec<usize>> {
+    use crate::model::PlaylistNode;
+    fn walk(
+        nodes: &[PlaylistNode],
+        prefix: &str,
+        out: &mut std::collections::BTreeMap<String, Vec<usize>>,
+    ) {
+        for n in nodes {
+            match n {
+                PlaylistNode::Folder { name, children } => {
+                    walk(children, &format!("{prefix}{name}{SEP}"), out)
+                }
+                PlaylistNode::Playlist { name, tracks } => {
+                    out.insert(format!("{prefix}{name}"), tracks.clone());
+                }
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(&lib.playlists, "", &mut out);
+    out
+}
+
+/// The computer's playlist a stick playlist is: the same path, else the
+/// only one whose path ends with it ("DnB Jungle" on the stick ↔
+/// "Imported Playlists / DnB Jungle" on the computer).
+fn match_playlist(
+    stick_path: &str,
+    computer: &std::collections::BTreeMap<String, Vec<usize>>,
+) -> Option<String> {
+    // Spaces around names don't count (the stick may have them trimmed).
+    let norm = |p: &str| p.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP);
+    let stick_path = norm(stick_path);
+    if let Some(c) = computer.keys().find(|c| norm(c) == stick_path) {
+        return Some(c.clone());
+    }
+    let suffix = format!("{SEP}{stick_path}");
+    let mut found = computer.keys().filter(|c| norm(c).ends_with(&suffix));
+    match (found.next(), found.next()) {
+        (Some(c), None) => Some(c.clone()),
+        _ => None,
+    }
+}
+
+/// A playlist tree from (path, tracks), folders made as needed.
+fn tree_from<'a>(
+    items: impl Iterator<Item = (&'a str, Vec<usize>)>,
+) -> Vec<crate::model::PlaylistNode> {
+    use crate::model::PlaylistNode;
+    fn insert(nodes: &mut Vec<PlaylistNode>, parts: &[&str], tracks: Vec<usize>) {
+        let [first, rest @ ..] = parts else { return };
+        if rest.is_empty() {
+            nodes.push(PlaylistNode::Playlist {
+                name: first.to_string(),
+                tracks,
+            });
+            return;
+        }
+        let at = nodes
+            .iter()
+            .position(|n| matches!(n, PlaylistNode::Folder { name, .. } if name == first))
+            .unwrap_or_else(|| {
+                nodes.push(PlaylistNode::Folder {
+                    name: first.to_string(),
+                    children: Vec::new(),
+                });
+                nodes.len() - 1
+            });
+        if let PlaylistNode::Folder { children, .. } = &mut nodes[at] {
+            insert(children, rest, tracks);
+        }
+    }
+    let mut out = Vec::new();
+    for (path, tracks) in items {
+        // Names are trimmed: baken-export trims the names it's asked for
+        // but not the ones in the XML ("TrollKauk 3 " would never match).
+        let parts: Vec<&str> = path.split(SEP).map(str::trim).collect();
+        insert(&mut out, &parts, tracks);
+    }
+    out
+}
+
 /// "Folder / Name" → baken's "Folder/Name".
 fn baken_path(path: &str) -> String {
-    path.split(SEP).collect::<Vec<_>>().join("/")
+    path.split(SEP).map(str::trim).collect::<Vec<_>>().join("/")
+}
+
+/// Where an export is, for the progress display: the track just
+/// finished, the stick playlists it's in, and the bytes written so far
+/// (for the transfer speed).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct StickProgress {
+    /// "rekordbox" or "engine".
+    pub part: &'static str,
+    pub done: usize,
+    pub total: usize,
+    /// File name of the track just finished.
+    pub file: String,
+    pub playlists: Vec<String>,
+    /// Its audio was copied (rather than already on the stick).
+    pub copied: bool,
+    /// Audio bytes copied so far in this part.
+    pub bytes: u64,
 }
 
 /// Everything an export needs, worked out without writing to the stick.
 pub struct StickPlan {
     pub summary: StickSummary,
     plan: baken_export::Plan,
+    /// Stick playlists of each track (by path key of its file).
+    lists: std::collections::HashMap<String, Vec<String>>,
     /// Holds the temporary XML for as long as the plan lives.
     _work: tempfile::TempDir,
 }
@@ -95,31 +198,69 @@ pub fn plan(
     if !stick.is_dir() {
         return Err(Error::NotFound(stick.to_path_buf()));
     }
-    let on_computer: BTreeSet<String> = snapshot(lib)
-        .into_iter()
-        .filter(|(_, e)| !e.folder)
-        .map(|(p, _)| p)
-        .collect();
-    let chosen: BTreeSet<String> = chosen.iter().cloned().collect();
-    if let Some(missing) = chosen.iter().find(|p| !on_computer.contains(*p)) {
+    // The computer's playlists: path → tracks.
+    let on_computer = playlist_tracks(lib);
+    if let Some(missing) = chosen.iter().find(|p| !on_computer.contains_key(*p)) {
         return Err(Error::Unsupported(format!(
             "there's no playlist \"{missing}\" in this library"
         )));
     }
+    // Where each playlist goes on the stick (target path → the computer's
+    // playlist it's written from). A playlist already on the stick keeps
+    // its place there, also when the stick's folders differ from the
+    // computer's (e.g. a folder's playlists exported at the top level).
     let on_stick = stick_playlists(stick);
     let mut summary = StickSummary::default();
-    let mut write: BTreeSet<String> = chosen.clone();
-    for p in on_stick {
-        if on_computer.contains(&p) {
-            if !chosen.contains(&p) {
-                summary.kept_from_stick.push(p.clone());
+    let mut targets: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut placed: BTreeSet<String> = BTreeSet::new();
+    for s in on_stick {
+        match match_playlist(&s, &on_computer) {
+            Some(c) => {
+                if !chosen.contains(&c) {
+                    summary.kept_from_stick.push(s.clone());
+                }
+                placed.insert(c.clone());
+                targets.insert(s, c);
             }
-            write.insert(p);
-        } else {
-            summary.dropped_from_stick.push(p);
+            None => summary.dropped_from_stick.push(s),
         }
     }
-    summary.playlists = write.iter().cloned().collect();
+    for c in chosen {
+        if !placed.contains(c) {
+            targets.insert(c.clone(), c.clone());
+        }
+    }
+    summary.playlists = targets
+        .keys()
+        .map(|t| t.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP))
+        .collect();
+    // The library as the stick will hold it: its tracks, in the stick's
+    // playlist tree.
+    let staged = ParsedLibrary {
+        tracks: lib.tracks.clone(),
+        playlists: tree_from(
+            targets
+                .iter()
+                .map(|(t, c)| (t.as_str(), on_computer[c].clone())),
+        ),
+    };
+    let mut lists: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for (target, c) in &targets {
+        let name = target
+            .split(SEP)
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(SEP);
+        for &i in &on_computer[c] {
+            let key = crate::sync::identity::path_key(&lib.tracks[i].1.location);
+            let entry = lists.entry(key).or_default();
+            if !entry.contains(&name) {
+                entry.push(name.clone());
+            }
+        }
+    }
+    let lib = &staged;
 
     let work = tempfile::Builder::new().prefix("krate-stick-").tempdir()?;
     let xml = work.path().join("collection.xml");
@@ -156,6 +297,7 @@ pub fn plan(
     Ok(StickPlan {
         summary,
         plan,
+        lists,
         _work: work,
     })
 }
@@ -170,6 +312,21 @@ impl StickPlan {
             .map(|t| (t.source.clone(), t.device.usb_path.clone()))
             .collect()
     }
+
+    /// The stick playlists a track (its file on the computer) is in.
+    fn lists_of(&self, source: &Path) -> Vec<String> {
+        self.lists
+            .get(&crate::sync::identity::path_key(&source.to_string_lossy()))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// A file's name, for showing.
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 // ---- Engine DJ on the stick ----
@@ -329,7 +486,7 @@ pub fn export_engine(
     chosen: &[String],
     backups_root: &Path,
     copy: bool,
-    progress: impl Fn(usize, usize),
+    progress: impl Fn(&StickProgress),
 ) -> Result<crate::convert::SyncSummary> {
     use crate::backup::{self, Target};
     use crate::convert::engine_dj;
@@ -342,11 +499,23 @@ pub fn export_engine(
     }
     let music = plan.music();
     let mut relocate = std::collections::HashMap::new();
+    let mut bytes = 0;
     for (n, (source, usb)) in music.iter().enumerate() {
         let on_stick = stick.join(usb.trim_start_matches('/'));
         if copy {
-            copy_music(source, &on_stick)?;
-            progress(n + 1, music.len());
+            let copied = copy_music(source, &on_stick)?;
+            if copied {
+                bytes += std::fs::metadata(&on_stick).map(|m| m.len()).unwrap_or(0);
+            }
+            progress(&StickProgress {
+                part: "engine",
+                done: n + 1,
+                total: music.len(),
+                file: file_name(source),
+                playlists: plan.lists_of(source),
+                copied,
+                bytes,
+            });
         }
         relocate.insert(
             crate::sync::identity::path_key(&source.to_string_lossy()),
@@ -412,29 +581,77 @@ fn backup_stick(stick: &Path, backups_root: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(dir))
 }
 
-/// Progress of an export: (files done, total).
-struct Progress<F: Fn(usize, usize) + Sync>(F);
+/// Progress of an export, from baken's "file done" calls. A track counts
+/// as copied when its file on the stick isn't the one that was there
+/// before the export (size or time changed, or new).
+struct Progress<'a, F: Fn(&StickProgress) + Sync> {
+    plan: &'a StickPlan,
+    /// Source file → its file on the stick, and that file's (size, time)
+    /// before the export.
+    dest: std::collections::HashMap<PathBuf, (PathBuf, Option<FileStamp>)>,
+    bytes: std::sync::atomic::AtomicU64,
+    report: F,
+}
 
-impl<F: Fn(usize, usize) + Sync> baken_core::Progress for Progress<F> {
-    fn on_file_done(&self, done: usize, total: usize, _file: &Path) {
-        (self.0)(done, total);
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
+fn stamp(path: &Path) -> Option<FileStamp> {
+    std::fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()))
+}
+
+impl<F: Fn(&StickProgress) + Sync> baken_core::Progress for Progress<'_, F> {
+    fn on_file_done(&self, done: usize, total: usize, file: &Path) {
+        use std::sync::atomic::Ordering;
+        let (copied, size) = match self.dest.get(file) {
+            Some((dest, before)) => {
+                let now = stamp(dest);
+                (now.is_some() && now != *before, now.map_or(0, |s| s.0))
+            }
+            None => (false, 0),
+        };
+        let bytes = if copied {
+            self.bytes.fetch_add(size, Ordering::Relaxed) + size
+        } else {
+            self.bytes.load(Ordering::Relaxed)
+        };
+        (self.report)(&StickProgress {
+            part: "rekordbox",
+            done,
+            total,
+            file: file_name(file),
+            playlists: self.plan.lists_of(file),
+            copied,
+            bytes,
+        });
     }
 }
 
-/// Back up the stick's database, then export. `progress(done, total)` is
-/// called from worker threads as files finish.
+/// Back up the stick's database, then export. `progress` is called as
+/// each track finishes.
 pub fn export(
     plan: &StickPlan,
     backups_root: &Path,
-    progress: impl Fn(usize, usize) + Sync,
+    progress: impl Fn(&StickProgress) + Sync,
 ) -> Result<StickResult> {
     let backup_dir = backup_stick(&plan.plan.device, backups_root)?;
-    let report = baken_export::export(
-        &plan.plan,
-        &Progress(progress),
-        &baken_core::CancelToken::new(),
-    )
-    .map_err(|e| Error::Unsupported(format!("stick export: {e}")))?;
+    let progress = Progress {
+        plan,
+        dest: plan
+            .music()
+            .into_iter()
+            .map(|(source, usb)| {
+                let dest = plan.plan.device.join(usb.trim_start_matches('/'));
+                let before = stamp(&dest);
+                (source, (dest, before))
+            })
+            .collect(),
+        bytes: Default::default(),
+        report: progress,
+    };
+    let report = baken_export::export(&plan.plan, &progress, &baken_core::CancelToken::new())
+        .map_err(|e| Error::Unsupported(format!("stick export: {e}")))?;
     log::info!(
         "stick export to {}: {} playlists, {} tracks ({} copied, {} kept), OneLibrary {}",
         plan.plan.device.display(),
@@ -455,9 +672,405 @@ pub fn export(
     })
 }
 
+// ---- Importing playlists from a stick ----
+//
+// By hand only (developer, 2026-10-21): playlists on a stick (made on
+// another computer, or on the players) go into a library on this
+// computer. The stick's tracks are copies, so they're matched to the
+// computer's own files; nothing is copied from the stick. Like Merge, it
+// only adds: missing playlists and folders are created, existing ones get
+// the tracks they lack, in the stick's order.
+
+/// One stick playlist in an import.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportPlaylist {
+    /// Its path on the stick.
+    pub stick_path: String,
+    /// Where it goes in the computer's library.
+    pub path: String,
+    /// The computer's library has it already (it gets the missing tracks).
+    pub exists: bool,
+    /// Its tracks found on the computer, and how many of them it gains.
+    pub matched: usize,
+    pub added: usize,
+    /// Tracks the computer's library doesn't have ("Artist - Title").
+    pub missing: Vec<String>,
+}
+
+/// What an import from a stick will do: per playlist, and the edits.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportPlan {
+    pub playlists: Vec<ImportPlaylist>,
+    pub edits: Vec<crate::convert::PathEdit>,
+}
+
+/// Letters and digits only, lower case: "Ak-One" and "AK ONE" are alike.
+fn plain(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.nfc()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// Finds the computer's track a stick track is a copy of: the same file
+/// size, else the same artist and title, else the same title; with a
+/// length within 2 s, and only when exactly one track fits (file names
+/// can't be used: Rekordbox shortens them on sticks).
+struct Matcher<'a> {
+    lib: &'a ParsedLibrary,
+    by_size: std::collections::HashMap<u64, Vec<usize>>,
+    by_name: std::collections::HashMap<(String, String), Vec<usize>>,
+    by_title: std::collections::HashMap<String, Vec<usize>>,
+}
+
+impl<'a> Matcher<'a> {
+    fn new(lib: &'a ParsedLibrary) -> Self {
+        let mut m = Matcher {
+            lib,
+            by_size: Default::default(),
+            by_name: Default::default(),
+            by_title: Default::default(),
+        };
+        for (i, (_, t)) in lib.tracks.iter().enumerate() {
+            if let Some(size) = t.file_size_bytes.filter(|&s| s > 0) {
+                m.by_size.entry(size).or_default().push(i);
+            }
+            let title = plain(&t.title);
+            if !title.is_empty() {
+                m.by_name
+                    .entry((plain(&t.artist), title.clone()))
+                    .or_default()
+                    .push(i);
+                m.by_title.entry(title).or_default().push(i);
+            }
+        }
+        m
+    }
+
+    /// `prefer`: tracks to take when several fit (e.g. the ones already
+    /// in the playlist); else the first, since a library can hold the same
+    /// song twice. A match on the title alone must be the only one.
+    fn find(&self, t: &crate::model::Track, prefer: &BTreeSet<usize>) -> Option<usize> {
+        let close = |i: &usize| match (t.duration_ms, self.lib.tracks[*i].1.duration_ms) {
+            (Some(a), Some(b)) => (a - b).abs() <= 2000.0,
+            _ => true,
+        };
+        let pick = |c: Option<&Vec<usize>>, only: bool| -> Option<usize> {
+            let fits: Vec<usize> = c?.iter().copied().filter(|i| close(i)).collect();
+            match fits.as_slice() {
+                [] => None,
+                [i] => Some(*i),
+                _ if only => None,
+                _ => fits
+                    .iter()
+                    .find(|i| prefer.contains(i))
+                    .or(fits.first())
+                    .copied(),
+            }
+        };
+        let title = plain(&t.title);
+        t.file_size_bytes
+            .and_then(|s| pick(self.by_size.get(&s), false))
+            .or_else(|| pick(self.by_name.get(&(plain(&t.artist), title.clone())), false))
+            .or_else(|| pick(self.by_title.get(&title), true))
+    }
+}
+
+/// Plan importing the playlists `chosen` (paths) of the stick library
+/// `stick` into the computer's library `computer`. A stick playlist goes
+/// where the computer has it (same path, else the only one ending with its
+/// path), else to the same path, its folders created.
+pub fn import_plan(
+    stick: &ParsedLibrary,
+    computer: &ParsedLibrary,
+    chosen: &[String],
+) -> Result<ImportPlan> {
+    use crate::convert::PathEdit;
+    let on_stick = playlist_tracks(stick);
+    let on_computer = playlist_tracks(computer);
+    // Folders the computer has (and ones the plan creates).
+    let mut folders: BTreeSet<String> = snapshot(computer)
+        .into_iter()
+        .filter(|(_, e)| e.folder)
+        .map(|(p, _)| p)
+        .collect();
+    let matcher = Matcher::new(computer);
+    let mut plan = ImportPlan::default();
+    for stick_path in chosen {
+        let Some(tracks) = on_stick.get(stick_path) else {
+            return Err(Error::Unsupported(format!(
+                "there's no playlist \"{stick_path}\" on the stick"
+            )));
+        };
+        let existing = match_playlist(stick_path, &on_computer);
+        let path = existing.clone().unwrap_or_else(|| {
+            let parts: Vec<&str> = stick_path.split(SEP).map(str::trim).collect();
+            let (name, parent) = parts.split_last().unwrap_or((&"", &[]));
+            // Into the computer's folder of that name, if it has one
+            // ("VanKost" ↔ "Imported Playlists / VanKost").
+            let as_map: std::collections::BTreeMap<String, Vec<usize>> =
+                folders.iter().map(|f| (f.clone(), Vec::new())).collect();
+            match parent.is_empty() {
+                true => name.to_string(),
+                false => {
+                    let parent = parent.join(SEP);
+                    let parent = match_playlist(&parent, &as_map).unwrap_or(parent);
+                    format!("{parent}{SEP}{name}")
+                }
+            }
+        });
+        let has: BTreeSet<usize> = existing
+            .as_ref()
+            .map(|p| on_computer[p].iter().copied().collect())
+            .unwrap_or_default();
+        let mut item = ImportPlaylist {
+            stick_path: stick_path.clone(),
+            path: path.clone(),
+            exists: existing.is_some(),
+            ..Default::default()
+        };
+        let mut add = Vec::new();
+        for &i in tracks {
+            let t = &stick.tracks[i].1;
+            match matcher.find(t, &has) {
+                Some(c) => {
+                    item.matched += 1;
+                    let location = &computer.tracks[c].1.location;
+                    if !has.contains(&c) && !add.contains(location) {
+                        add.push(location.clone());
+                    }
+                }
+                None => item.missing.push(if t.artist.is_empty() {
+                    t.title.clone()
+                } else {
+                    format!("{} - {}", t.artist, t.title)
+                }),
+            }
+        }
+        item.added = add.len();
+        if existing.is_none() {
+            // Its folders first, outermost first.
+            let parts: Vec<&str> = path.split(SEP).collect();
+            for n in 1..parts.len() {
+                let folder = parts[..n].join(SEP);
+                if folders.insert(folder.clone()) {
+                    plan.edits.push(PathEdit::Create {
+                        path: folder,
+                        folder: true,
+                        after: None,
+                    });
+                }
+            }
+            plan.edits.push(PathEdit::Create {
+                path: path.clone(),
+                folder: false,
+                after: None,
+            });
+        }
+        if !add.is_empty() {
+            plan.edits.push(PathEdit::AddTracks {
+                path,
+                locations: add,
+            });
+        }
+        plan.playlists.push(item);
+    }
+    Ok(plan)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn track(
+        title: &str,
+        artist: &str,
+        location: &str,
+        size: u64,
+        secs: f64,
+    ) -> (String, crate::model::Track) {
+        (
+            location.to_string(),
+            crate::model::Track {
+                title: title.into(),
+                artist: artist.into(),
+                location: location.into(),
+                file_size_bytes: Some(size),
+                duration_ms: Some(secs * 1000.0),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn stick_playlists_import_by_matching_tracks() {
+        use crate::convert::PathEdit;
+        use crate::model::PlaylistNode as N;
+        let computer = ParsedLibrary {
+            tracks: vec![
+                track("Scenic Route", "Ak-One", "/m/a.aiff", 100, 300.0),
+                track("Bushcraft", "Ak-One", "/m/b.aiff", 200, 310.0),
+                track("Sunbeam", "ANNĒ", "/m/c.aiff", 300, 320.0),
+            ],
+            playlists: vec![N::Folder {
+                name: "Imported Playlists".into(),
+                children: vec![
+                    N::Playlist {
+                        name: "House".into(),
+                        tracks: vec![0],
+                    },
+                    N::Folder {
+                        name: "Old".into(),
+                        children: vec![],
+                    },
+                ],
+            }],
+        };
+        let stick = ParsedLibrary {
+            tracks: vec![
+                // Same file (size), shortened name.
+                track(
+                    "Scenic Route",
+                    "AK-ONE",
+                    "/s/Contents/AK-ONE/x/02 Scen.aiff",
+                    100,
+                    300.0,
+                ),
+                // Tags changed since (size differs): artist + title.
+                track("Bushcraft", "AK ONE", "/s/Contents/b.aiff", 201, 310.5),
+                track("Sunbeam", "ANNĒ", "/s/Contents/c.aiff", 999, 320.0),
+                track("Not Here", "Nobody", "/s/Contents/d.aiff", 400, 200.0),
+            ],
+            playlists: vec![
+                N::Playlist {
+                    name: "House".into(),
+                    tracks: vec![0, 1],
+                },
+                N::Folder {
+                    name: "Gigs".into(),
+                    children: vec![N::Playlist {
+                        name: "Friday".into(),
+                        tracks: vec![2, 3],
+                    }],
+                },
+                N::Folder {
+                    name: "Old".into(),
+                    children: vec![N::Playlist {
+                        name: "Empty".into(),
+                        tracks: vec![],
+                    }],
+                },
+            ],
+        };
+        let plan = import_plan(
+            &stick,
+            &computer,
+            &[
+                "House".to_string(),
+                "Gigs / Friday".to_string(),
+                "Old / Empty".to_string(),
+            ],
+        )
+        .unwrap();
+        let house = &plan.playlists[0];
+        assert_eq!(house.path, "Imported Playlists / House");
+        assert!(house.exists);
+        assert_eq!((house.matched, house.added), (2, 1));
+        let friday = &plan.playlists[1];
+        assert!(!friday.exists);
+        assert_eq!((friday.matched, friday.added), (1, 1));
+        assert_eq!(friday.missing, ["Nobody - Not Here"]);
+        assert_eq!(
+            plan.edits,
+            vec![
+                PathEdit::AddTracks {
+                    path: "Imported Playlists / House".into(),
+                    locations: vec!["/m/b.aiff".into()],
+                },
+                PathEdit::Create {
+                    path: "Gigs".into(),
+                    folder: true,
+                    after: None,
+                },
+                PathEdit::Create {
+                    path: "Gigs / Friday".into(),
+                    folder: false,
+                    after: None,
+                },
+                PathEdit::AddTracks {
+                    path: "Gigs / Friday".into(),
+                    locations: vec!["/m/c.aiff".into()],
+                },
+                // Into the computer's folder of that name.
+                PathEdit::Create {
+                    path: "Imported Playlists / Old / Empty".into(),
+                    folder: false,
+                    after: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn stick_playlists_match_by_path_end() {
+        let computer: std::collections::BTreeMap<String, Vec<usize>> = [
+            ("Imported Playlists / DnB Jungle", vec![0]),
+            ("Imported Playlists / VanKost / Housy", vec![1]),
+            ("A / Techno", vec![2]),
+            ("B / Techno", vec![3]),
+            ("Levi Dry", vec![4]),
+        ]
+        .into_iter()
+        .map(|(p, t)| (p.to_string(), t))
+        .collect();
+        assert_eq!(
+            match_playlist("Levi Dry", &computer).as_deref(),
+            Some("Levi Dry")
+        );
+        assert_eq!(
+            match_playlist("DnB Jungle", &computer).as_deref(),
+            Some("Imported Playlists / DnB Jungle")
+        );
+        assert_eq!(
+            match_playlist("VanKost / Housy", &computer).as_deref(),
+            Some("Imported Playlists / VanKost / Housy")
+        );
+        assert_eq!(
+            match_playlist("Techno", &computer),
+            None,
+            "two candidates: not a match"
+        );
+        assert_eq!(match_playlist("Gone", &computer), None);
+    }
+
+    #[test]
+    fn trees_are_built_from_paths() {
+        use crate::model::PlaylistNode as N;
+        let t = tree_from([("A / X", vec![1]), ("A / Y", vec![2]), ("Z", vec![3])].into_iter());
+        assert_eq!(
+            t,
+            vec![
+                N::Folder {
+                    name: "A".into(),
+                    children: vec![
+                        N::Playlist {
+                            name: "X".into(),
+                            tracks: vec![1]
+                        },
+                        N::Playlist {
+                            name: "Y".into(),
+                            tracks: vec![2]
+                        },
+                    ],
+                },
+                N::Playlist {
+                    name: "Z".into(),
+                    tracks: vec![3]
+                },
+            ]
+        );
+    }
 
     #[test]
     fn paths_become_bakens() {

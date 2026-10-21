@@ -12,10 +12,12 @@
 </script>
 
 <div class="backups">
-  <nav class="subtabs">
-    <button class:on={open === "libraries"} onclick={() => (open = "libraries")}>Libraries</button>
-    <button class:on={open === "tags"} onclick={() => (open = "tags")}>Tag changes</button>
-  </nav>
+  <div class="subtabs">
+    <nav class="subnav">
+      <button class:on={open === "libraries"} onclick={() => (open = "libraries")}>Libraries</button>
+      <button class:on={open === "tags"} onclick={() => (open = "tags")}>Tag changes</button>
+    </nav>
+  </div>
   <div class="sub">
     {#if open === "tags"}
       <TagChanges onchanged={ctx.refreshLibraries} />
@@ -37,20 +39,6 @@
     padding: 8px 16px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
-  }
-  .subtabs button {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font: inherit;
-    font-size: 13px;
-    padding: 4px 12px;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-  .subtabs button.on {
-    background: var(--accent-bg);
-    color: var(--text);
   }
   .sub {
     flex: 1;

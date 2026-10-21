@@ -20,7 +20,7 @@ use krate_core::sync::{self, LibraryRef, Side};
 /// The source library's playlists, for choosing what to sync.
 #[tauri::command]
 pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<PlaylistOutline>> {
-    blocking(move || Ok(parsers::outline(&parsers::load(&source)?.playlists))).await
+    blocking(move || Ok(parsers::outline_sized(&parsers::load(&source)?))).await
 }
 
 /// What a sync would change. Reads both libraries; writes nothing.
@@ -529,10 +529,92 @@ pub async fn stick_drives() -> CmdResult<Vec<krate_core::usb::Stick>> {
     blocking(|| Ok(krate_core::usb::drives())).await
 }
 
+/// What's on a stick now: its Rekordbox and Engine DJ playlists (paths).
+#[derive(Debug, Serialize)]
+pub struct StickContents {
+    pub rekordbox: Vec<String>,
+    pub engine: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn stick_contents(stick: String) -> CmdResult<StickContents> {
+    blocking(move || {
+        let root = std::path::Path::new(&stick);
+        let engine = engine_dj::parse(&convert::stick::engine_dir(root))
+            .map(|l| {
+                sync::playlists::snapshot(&l)
+                    .into_iter()
+                    .filter(|(_, e)| !e.folder)
+                    .map(|(p, _)| p)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(StickContents {
+            rekordbox: convert::stick::stick_playlists(root),
+            engine,
+        })
+    })
+    .await
+}
+
 /// Eject a stick so it can be unplugged safely.
 #[tauri::command]
 pub async fn stick_eject(stick: String) -> CmdResult<()> {
     blocking(move || Ok(krate_core::usb::eject(std::path::Path::new(&stick))?)).await
+}
+
+// ---- Importing playlists from a stick (by hand) ----
+
+/// The stick's library in one format: "rekordbox" or "engine".
+fn stick_library(stick: &str, format: &str) -> CmdResult<krate_core::model::ParsedLibrary> {
+    use krate_core::model::SourceKind;
+    let root = std::path::Path::new(stick);
+    Ok(match format {
+        "engine" => {
+            parsers::parse_source(SourceKind::EngineUsb, &convert::stick::engine_dir(root))?
+        }
+        _ => parsers::parse_source(SourceKind::RekordboxUsb, root)?,
+    })
+}
+
+/// A stick's playlists in one format, for choosing what to import.
+#[tauri::command]
+pub async fn stick_import_playlists(
+    stick: String,
+    format: String,
+) -> CmdResult<Vec<PlaylistOutline>> {
+    blocking(move || Ok(parsers::outline_sized(&stick_library(&stick, &format)?))).await
+}
+
+/// What importing the stick playlists `playlists` into the library
+/// `target` (Krate's id of Rekordbox's or Engine DJ's library on this
+/// computer) would do. Writes nothing; the edits are then saved with
+/// `edit_playlists`.
+#[tauri::command]
+pub async fn stick_import_preview(
+    app: AppHandle,
+    stick: String,
+    format: String,
+    target: i64,
+    playlists: Vec<String>,
+) -> CmdResult<convert::stick::ImportPlan> {
+    use krate_core::model::SourceKind;
+    blocking(move || {
+        let source = locked(&app.state::<AppState>())?
+            .sources()?
+            .into_iter()
+            .find(|s| s.id == target)
+            .ok_or_else(|| CommandError("that library isn't in Krate".into()))?;
+        if !matches!(source.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
+            return Err(CommandError(
+                "Playlists can be imported into Rekordbox's or Engine DJ's library on this computer".into(),
+            ));
+        }
+        let computer = parsers::parse_source(source.kind, std::path::Path::new(&source.path))?;
+        let from = stick_library(&stick, &format)?;
+        Ok(convert::stick::import_plan(&from, &computer, &playlists)?)
+    })
+    .await
 }
 
 /// The Rekordbox library a stick export reads, with its analysis files
@@ -565,20 +647,23 @@ pub async fn stick_export_preview(
     engine: bool,
 ) -> CmdResult<StickPreview> {
     blocking(move || {
+        log::info!(
+            "stick export preview: {} playlists to {stick} (Rekordbox {rekordbox}, Engine DJ {engine})",
+            playlists.len()
+        );
         let (lib, analysis) = stick_source(&source)?;
         let plan = convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?;
+        log::info!(
+            "stick export preview: {} playlists, {} tracks",
+            plan.summary.playlists.len(),
+            plan.summary.tracks
+        );
         Ok(StickPreview {
             engine: engine.then(|| convert::stick::engine_preview(&lib, &plan, &playlists)),
             rekordbox: rekordbox.then_some(plan.summary),
         })
     })
     .await
-}
-
-#[derive(Clone, Serialize)]
-struct StickProgress {
-    done: usize,
-    total: usize,
 }
 
 /// What an export did, per format.
@@ -602,6 +687,10 @@ pub async fn stick_export_apply(
     use tauri::Emitter;
     let root = backups_root(&app)?;
     blocking(move || {
+        log::info!(
+            "stick export: starting, {} playlists to {stick}",
+            playlists.len()
+        );
         let (lib, analysis) = stick_source(&source)?;
         let path = std::path::Path::new(&stick);
         let plan = convert::stick::plan(&lib, &analysis, path, &playlists)?;
@@ -623,8 +712,8 @@ pub async fn stick_export_apply(
                 "Engine DJ is open. Close it, then export again.".into(),
             ));
         }
-        let progress = |done: usize, total: usize| {
-            let _ = app.emit("stick-progress", StickProgress { done, total });
+        let progress = |p: &convert::stick::StickProgress| {
+            let _ = app.emit("stick-progress", p);
         };
         let rekordbox = match expected.rekordbox {
             Some(_) => Some(convert::stick::export(&plan, &root, progress)?),
