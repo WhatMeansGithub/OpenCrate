@@ -129,6 +129,11 @@ that in Settings → General.
   your library on the computer, then export); to bring a stick's playlists
   into your library, see [Importing from a USB stick](#importing-from-a-usb-stick).
   A stick leaves the sidebar when it's ejected or unplugged.
+- **Selecting tracks:** click a track to select it, **⌘-click** (Ctrl-click
+  on Windows) to add or remove one, **Shift-click** to select everything
+  between it and the last one you clicked. Ratings keys, **Remove from
+  playlist**, dragging onto a playlist and dragging to reorder work on all
+  selected tracks.
 - The **search** box filters by title, artist, album, genre, label and comment.
 - Click a **column header** to sort. Drag a header to move its column,
   and drag a header's right edge to make the column wider or narrower

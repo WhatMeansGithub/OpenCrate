@@ -336,10 +336,11 @@
 
   function dropTracks(e: DragEvent, source: Source, path: string) {
     dropOver = "";
-    const location = e.dataTransfer?.getData(LOCATION_MIME);
-    if (!location) return;
+    // One location per line (several selected tracks).
+    const locations = (e.dataTransfer?.getData(LOCATION_MIME) ?? "").split("\n").filter(Boolean);
+    if (!locations.length) return;
     e.preventDefault();
-    void save(source, [{ kind: "add_tracks", path, locations: [location] }], "Added to playlist");
+    void save(source, [{ kind: "add_tracks", path, locations }], "Added to playlist");
   }
 
   const kindLabel = {

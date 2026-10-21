@@ -1,5 +1,12 @@
 # What's new in Krate
 
+## 0.1.14
+
+### New
+- **Select several tracks:** ⌘-click (Ctrl-click on Windows) and
+  Shift-click. Rate, remove, drag onto a playlist or reorder them all at
+  once.
+
 ## 0.1.13
 
 ### Fixes
