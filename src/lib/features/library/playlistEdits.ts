@@ -1,18 +1,37 @@
-// Playlist edits made in Krate: saved into the library (and the others if
-// it's the primary library), then the libraries are read again.
+// Playlist edits made in Krate. The sidebar and track list show an edit at
+// once; this saves it into the library (and the others if it's the primary
+// library) in the background, each with its backup as before. Edits are
+// saved one after another in the order they were made. When the last one
+// is saved, the libraries are read again (quietly, so the screen doesn't
+// jump); if one fails, the screen is reloaded from the library so it never
+// shows a change that wasn't saved.
 import { editPlaylists, type PathEdit } from "$lib/api";
 import { flash, track } from "$lib/status.svelte";
 
-export async function savePlaylistEdits(sourceId: number, edits: PathEdit[], what: string): Promise<boolean> {
+let queue: Promise<unknown> = Promise.resolve();
+let pending = 0;
+
+async function save(sourceId: number, edits: PathEdit[], what: string): Promise<boolean> {
   try {
     const saved = await track("Saving playlists…", editPlaylists(sourceId, edits));
     let text = `${what}: saved in ${saved.saved_in.join(" and ")}`;
     if (saved.skipped.length) text += `; not in ${saved.skipped.join(", ")}`;
     flash(text, 8000);
-    window.dispatchEvent(new Event("krate:libraries-changed"));
     return true;
   } catch (e) {
     flash(`${what} not saved: ${e}`, 10000);
+    // Undo what the screen already shows.
+    window.dispatchEvent(new Event("krate:playlists-reload"));
     return false;
   }
+}
+
+export function savePlaylistEdits(sourceId: number, edits: PathEdit[], what: string): Promise<boolean> {
+  pending += 1;
+  const run = queue.then(() => save(sourceId, edits, what));
+  queue = run.finally(() => {
+    pending -= 1;
+    if (pending === 0) window.dispatchEvent(new Event("krate:libraries-changed"));
+  });
+  return run;
 }

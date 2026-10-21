@@ -155,7 +155,10 @@ that in Settings → General.
   it inside, or onto the library name to put it at the top; inside a
   playlist sorted by **#**, drag a track up or down to move it (drop it in the empty space below the list to move it to the end). Changes are saved into that library
   (backed up first; the app must be closed), and into your other
-  libraries too if it's the primary library (Settings → Sync).
+  libraries too if it's the primary library (Settings → Sync). Edits
+  show at once and are saved in the background, in order; if one can't be
+  saved (e.g. the app is open), Krate says so and puts the playlists back
+  as they are in the library.
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.

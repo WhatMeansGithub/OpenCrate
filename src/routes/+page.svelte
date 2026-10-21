@@ -65,8 +65,14 @@
     return () => window.removeEventListener("krate:libraries-changed", onChanged);
   });
 
+  // Asked again while refreshing: run once more after, so the last change
+  // isn't missed.
+  let refreshAgain = false;
   async function refreshChanged() {
-    if (refreshing) return;
+    if (refreshing) {
+      refreshAgain = true;
+      return;
+    }
     refreshing = true;
     try {
       // Playlist ids change on re-import: remember the open one by its path.
@@ -83,6 +89,10 @@
       error = `Couldn't update libraries: ${e}`;
     } finally {
       refreshing = false;
+      if (refreshAgain) {
+        refreshAgain = false;
+        void refreshChanged();
+      }
     }
   }
 

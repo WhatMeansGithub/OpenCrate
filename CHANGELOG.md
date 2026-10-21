@@ -1,5 +1,13 @@
 # What's new in Krate
 
+## 0.1.13
+
+### Fixes
+- Editing playlists feels instant: creating, renaming, moving, deleting
+  and reordering show straight away and are saved in the background
+  (backed up first, in the order you made them). If a save fails, Krate
+  says so and shows the playlists as they really are.
+
 ## 0.1.12
 
 ### New
