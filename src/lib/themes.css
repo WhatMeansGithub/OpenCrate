@@ -21,6 +21,8 @@
   --danger-btn-border: #7a3030;
   --danger-btn-text: #ffd6d6;
   --ok: #8fe3a9;
+  /* Tracks played this session in the track list. */
+  --played: #7ddc9a;
   --ok-bg: #173a26;
   --ok-border: #2f7a4d;
   --ok-text: #d4f5e0;
@@ -51,6 +53,8 @@
   --danger-btn-border: #e3a5a5;
   --danger-btn-text: #8a1f1f;
   --ok: #1e7a3e;
+  /* Tracks played this session in the track list. */
+  --played: #1b7f3f;
   --ok-bg: #e2f4e8;
   --ok-border: #8cc9a0;
   --ok-text: #134d27;
@@ -98,6 +102,8 @@
   --danger-btn-border: #ff5c5c;
   --danger-btn-text: #ff5c5c;
   --ok: #4dff88;
+  /* Tracks played this session in the track list. */
+  --played: #4dff88;
   --ok-bg: #002b12;
   --ok-border: #4dff88;
   --ok-text: #ffffff;
@@ -132,6 +138,8 @@
   --danger-btn-border: #ff4040;
   --danger-btn-text: #ffb0b0;
   --ok: #00ff00;
+  /* Tracks played this session in the track list. */
+  --played: #ffc94d;
   --ok-bg: #002a00;
   --ok-border: #00a000;
   --ok-text: #c8ffc8;

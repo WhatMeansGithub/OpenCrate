@@ -508,6 +508,7 @@
           class="row"
           class:odd={index % 2 === 1}
           class:selected={track && selected.has(track.id)}
+          class:played={track && ui.played.has(track.location)}
           style:transform="translateY({index * ROW_HEIGHT}px)"
           role="row"
           tabindex="-1"
@@ -608,6 +609,9 @@
     min-height: 0;
     flex: 1;
     font-size: 13px;
+  }
+  .row.played {
+    color: var(--played);
   }
   .row {
     /* Shift-click selects tracks, not text. */

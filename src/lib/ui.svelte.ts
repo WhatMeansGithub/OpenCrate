@@ -8,7 +8,14 @@ export const ui = $state({
   rowHeight: 24,
   /** The track selected in the track list. */
   selectedTrackId: null as number | null,
+  /** Files played in the player this session (shown in the played colour). */
+  played: new Set<string>(),
 });
+
+/** Mark a track (its file) as played this session. */
+export function markPlayed(location: string) {
+  if (!ui.played.has(location)) ui.played = new Set(ui.played).add(location);
+}
 
 /** Read the saved display settings (once, at startup). */
 export async function loadUi() {
