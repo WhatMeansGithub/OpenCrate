@@ -135,6 +135,10 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 - [ ] **Artwork missing on Engine DJ sticks** (developer, 2026-10-21, Denon SC6000): after a stick export with Engine DJ ticked, the tracks of "Krate test 2" play fine on the SC6000 but show no thumbnails. Krate's Engine stick export (`convert::stick::export_engine` → `engine_dj::apply`) probably writes no `AlbumArt` rows for added tracks (the fresh-library fix used `no_artwork_id`); write the artwork like Engine DJ does. Cues on the SC6000 not checked yet
 
+- [ ] **Removing tracks from a playlist doesn't reach Engine DJ** (developer, 2026-10-21, 0.1.13): removed from "Krate test A2" in Rekordbox (now 6 tracks there), Engine DJ's "Krate test A2" still has 11, both automatically and after a manual sync. Check: (1) `features::library::edit_playlists` only copies an edit into the other libraries when the edited library is the primary one (Settings → Sync), so is a primary library set, and does `engine_dj::apply_path_edits` handle `RemoveTracks` (the save message says "saved in …" per library); (2) manual sync is Merge, which by design never removes (removals pass only with automatic sync on, as agreed); decide with the developer whether playlist removals made in Krate should always pass on
+- [ ] **Adding tracks to a playlist doesn't start the automatic sync** (same day): only a manual sync brings them to Engine DJ. Find why the add isn't copied (same primary-library path as above) or why `sync_auto` doesn't see it
+- [ ] **Confirm before removing tracks from a playlist** (as for deleting playlists, which asks already), with **⌘-Delete** (Ctrl-Delete on Windows) removing the selected tracks (or the selected playlist in the sidebar) at once without asking, as in Rekordbox. Plain Delete/Backspace asks first
+
 ## Next, in priority order
 
 ### M1 — Finish what's in progress
