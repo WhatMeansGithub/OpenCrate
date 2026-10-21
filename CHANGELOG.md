@@ -1,5 +1,11 @@
 # What's new in Krate
 
+## 0.1.13
+
+### Fixes
+- A plugged-in USB stick shows in the sidebar within about a second, and
+  Krate no longer checks the drives over and over while nothing changes.
+
 ## 0.1.12
 
 ### New
