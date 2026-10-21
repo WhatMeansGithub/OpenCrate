@@ -248,8 +248,91 @@
   }
 
   async function save(source: Source, edits: PathEdit[], what: string) {
+    for (const e of edits) showNow(source, e);
     await savePlaylistEdits(source.id, edits, what);
   }
+
+  // ---- Showing an edit at once (saved in the background) ----
+
+  const splitPath = (path: string): [string, string] => {
+    const i = path.lastIndexOf(" / ");
+    return i < 0 ? ["", path] : [path.slice(0, i), path.slice(i + 3)];
+  };
+  /** The children of the folder at `folder` ("" = top level). */
+  function listAt(nodes: TreeNode[], folder: string): TreeNode[] | null {
+    let list = nodes;
+    if (!folder) return list;
+    for (const name of folder.split(" / ")) {
+      const n = list.find((x) => x.playlist.is_folder && x.playlist.name === name);
+      if (!n) return null;
+      list = n.children;
+    }
+    return list;
+  }
+  /** Stand-in ids for playlists made here, until the library is read again. */
+  let tempId = -1;
+
+  function showNow(source: Source, edit: PathEdit) {
+    const tree = trees.get(source.id);
+    if (!tree) return;
+    const nodes = $state.snapshot(tree.nodes) as TreeNode[];
+    const [parent, name] = splitPath(edit.path);
+    const list = listAt(nodes, parent);
+    const at = list ? list.findIndex((n) => n.playlist.name === name) : -1;
+    const below = (list: TreeNode[], after?: string) =>
+      after === undefined ? -1 : list.findIndex((n) => n.playlist.name === splitPath(after)[1]);
+    switch (edit.kind) {
+      case "create": {
+        if (!list) return;
+        const node = {
+          playlist: { id: tempId--, source_id: source.id, parent_id: null, name, is_folder: edit.folder, position: 0, track_count: 0 },
+          children: [],
+        };
+        const i = below(list, edit.after);
+        // Rekordbox puts a new one first, Engine DJ last (as when saved).
+        if (i >= 0) list.splice(i + 1, 0, node);
+        else if (source.kind === "engine_dj") list.push(node);
+        else list.unshift(node);
+        break;
+      }
+      case "rename":
+        if (at >= 0 && list) list[at].playlist.name = edit.name;
+        break;
+      case "delete":
+        if (at >= 0 && list) list.splice(at, 1);
+        break;
+      case "move": {
+        if (at < 0 || !list) return;
+        const [node] = list.splice(at, 1);
+        const into = listAt(nodes, edit.parent);
+        if (!into) return;
+        into.splice(below(into, edit.after) + 1, 0, node);
+        break;
+      }
+      case "add_tracks":
+      case "remove_tracks":
+        if (at >= 0 && list) {
+          const n = edit.locations.length * (edit.kind === "add_tracks" ? 1 : -1);
+          list[at].playlist.track_count = Math.max(0, list[at].playlist.track_count + n);
+        }
+        break;
+      default:
+        return;
+    }
+    trees = new Map(trees).set(source.id, { importedAt: tree.importedAt, nodes });
+  }
+
+  // A save failed: show the libraries' playlists as they really are.
+  $effect(() => {
+    const reload = () => {
+      for (const id of trees.keys()) {
+        const source = sources.find((s) => s.id === id);
+        if (source) void loadTree(source);
+      }
+    };
+    window.addEventListener("krate:playlists-reload", reload);
+    return () => window.removeEventListener("krate:playlists-reload", reload);
+  });
 
   function dropTracks(e: DragEvent, source: Source, path: string) {
     dropOver = "";

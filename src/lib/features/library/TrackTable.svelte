@@ -150,6 +150,36 @@
   const reorderable = $derived.by(() => playlistId !== null && sourceId !== null && sort === "position" && !descending);
   const trackAt = (i: number) => pages.get(Math.floor(i / PAGE_SIZE))?.[i % PAGE_SIZE];
 
+  /** Rearrange the loaded rows at once (the save follows in the
+   * background). Skipped (false) unless all of the list's rows are loaded:
+   * then the reread after saving shows it. */
+  function changeRows(fn: (rows: TrackRow[]) => TrackRow[]): boolean {
+    const all: TrackRow[] = [];
+    for (let i = 0; i * PAGE_SIZE < total; i++) {
+      const page = pages.get(i);
+      if (!page) return false;
+      all.push(...page);
+    }
+    const rows = fn(all).map((r, i) => ({ ...r, position: i + 1 }));
+    const next = new Map<number, TrackRow[]>();
+    for (let i = 0; i * PAGE_SIZE < rows.length; i++) next.set(i, rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE));
+    pages = next;
+    total = rows.length;
+    return true;
+  }
+
+  // A save failed: show the list as it really is.
+  $effect(() => {
+    const reload = () => {
+      const q = untrack(baseQuery);
+      generation += 1;
+      loading.clear();
+      for (const index of untrack(() => [...pages.keys()])) void loadPage(index, q, generation);
+    };
+    window.addEventListener("krate:playlists-reload", reload);
+    return () => window.removeEventListener("krate:playlists-reload", reload);
+  });
+
   async function dropOnRow(target: number) {
     const from = dragIndex;
     dragIndex = dropIndex = null;
@@ -162,6 +192,12 @@
     const before =
       target >= total ? undefined : from < target ? trackAt(target + 1)?.location : trackAt(target)?.location;
     const [source, list] = [sourceId, playlistId];
+    changeRows((rows) => {
+      const rest = rows.filter((r) => r.id !== moving.id);
+      const at = before === undefined ? -1 : rest.findIndex((r) => r.location === before);
+      rest.splice(at < 0 ? rest.length : at, 0, moving);
+      return rest;
+    });
     const path = await playlistPath(list);
     await savePlaylistEdits(
       source,
@@ -315,6 +351,7 @@
       items.push({
         label: "Remove from playlist",
         action: async () => {
+          changeRows((rows) => rows.filter((r) => r.id !== t.id));
           const path = await playlistPath(list);
           await savePlaylistEdits(source, [{ kind: "remove_tracks", path, locations: [t.location] }], "Removed from playlist");
         },
