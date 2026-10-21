@@ -6,6 +6,8 @@ export interface PlaylistOutline {
   name: string;
   is_folder: boolean;
   track_count: number;
+  /** The playlist's audio files in bytes (0 if unknown). */
+  bytes: number;
   children: PlaylistOutline[];
 }
 
@@ -156,7 +158,17 @@ export interface Drive {
   /** Holds a Rekordbox export / an Engine DJ library already. */
   rekordbox: boolean;
   engine: boolean;
+  total_bytes: number | null;
+  free_bytes: number | null;
 }
+
+/** What's on a stick now (playlist paths). */
+export interface StickContents {
+  rekordbox: string[];
+  engine: string[];
+}
+
+export const stickContents = (stick: string) => invoke<StickContents>("stick_contents", { stick });
 
 export interface StickSummary {
   playlists: string[];

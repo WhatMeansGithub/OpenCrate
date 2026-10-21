@@ -68,9 +68,92 @@ pub fn stick_playlists(stick: &Path) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// The computer's playlists (not folders) by path, with their tracks.
+fn playlist_tracks(lib: &ParsedLibrary) -> std::collections::BTreeMap<String, Vec<usize>> {
+    use crate::model::PlaylistNode;
+    fn walk(
+        nodes: &[PlaylistNode],
+        prefix: &str,
+        out: &mut std::collections::BTreeMap<String, Vec<usize>>,
+    ) {
+        for n in nodes {
+            match n {
+                PlaylistNode::Folder { name, children } => {
+                    walk(children, &format!("{prefix}{name}{SEP}"), out)
+                }
+                PlaylistNode::Playlist { name, tracks } => {
+                    out.insert(format!("{prefix}{name}"), tracks.clone());
+                }
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(&lib.playlists, "", &mut out);
+    out
+}
+
+/// The computer's playlist a stick playlist is: the same path, else the
+/// only one whose path ends with it ("DnB Jungle" on the stick ↔
+/// "Imported Playlists / DnB Jungle" on the computer).
+fn match_playlist(
+    stick_path: &str,
+    computer: &std::collections::BTreeMap<String, Vec<usize>>,
+) -> Option<String> {
+    // Spaces around names don't count (the stick may have them trimmed).
+    let norm = |p: &str| p.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP);
+    let stick_path = norm(stick_path);
+    if let Some(c) = computer.keys().find(|c| norm(c) == stick_path) {
+        return Some(c.clone());
+    }
+    let suffix = format!("{SEP}{stick_path}");
+    let mut found = computer.keys().filter(|c| norm(c).ends_with(&suffix));
+    match (found.next(), found.next()) {
+        (Some(c), None) => Some(c.clone()),
+        _ => None,
+    }
+}
+
+/// A playlist tree from (path, tracks), folders made as needed.
+fn tree_from<'a>(
+    items: impl Iterator<Item = (&'a str, Vec<usize>)>,
+) -> Vec<crate::model::PlaylistNode> {
+    use crate::model::PlaylistNode;
+    fn insert(nodes: &mut Vec<PlaylistNode>, parts: &[&str], tracks: Vec<usize>) {
+        let [first, rest @ ..] = parts else { return };
+        if rest.is_empty() {
+            nodes.push(PlaylistNode::Playlist {
+                name: first.to_string(),
+                tracks,
+            });
+            return;
+        }
+        let at = nodes
+            .iter()
+            .position(|n| matches!(n, PlaylistNode::Folder { name, .. } if name == first))
+            .unwrap_or_else(|| {
+                nodes.push(PlaylistNode::Folder {
+                    name: first.to_string(),
+                    children: Vec::new(),
+                });
+                nodes.len() - 1
+            });
+        if let PlaylistNode::Folder { children, .. } = &mut nodes[at] {
+            insert(children, rest, tracks);
+        }
+    }
+    let mut out = Vec::new();
+    for (path, tracks) in items {
+        // Names are trimmed: baken-export trims the names it's asked for
+        // but not the ones in the XML ("TrollKauk 3 " would never match).
+        let parts: Vec<&str> = path.split(SEP).map(str::trim).collect();
+        insert(&mut out, &parts, tracks);
+    }
+    out
+}
+
 /// "Folder / Name" → baken's "Folder/Name".
 fn baken_path(path: &str) -> String {
-    path.split(SEP).collect::<Vec<_>>().join("/")
+    path.split(SEP).map(str::trim).collect::<Vec<_>>().join("/")
 }
 
 /// Everything an export needs, worked out without writing to the stick.
@@ -95,31 +178,53 @@ pub fn plan(
     if !stick.is_dir() {
         return Err(Error::NotFound(stick.to_path_buf()));
     }
-    let on_computer: BTreeSet<String> = snapshot(lib)
-        .into_iter()
-        .filter(|(_, e)| !e.folder)
-        .map(|(p, _)| p)
-        .collect();
-    let chosen: BTreeSet<String> = chosen.iter().cloned().collect();
-    if let Some(missing) = chosen.iter().find(|p| !on_computer.contains(*p)) {
+    // The computer's playlists: path → tracks.
+    let on_computer = playlist_tracks(lib);
+    if let Some(missing) = chosen.iter().find(|p| !on_computer.contains_key(*p)) {
         return Err(Error::Unsupported(format!(
             "there's no playlist \"{missing}\" in this library"
         )));
     }
+    // Where each playlist goes on the stick (target path → the computer's
+    // playlist it's written from). A playlist already on the stick keeps
+    // its place there, also when the stick's folders differ from the
+    // computer's (e.g. a folder's playlists exported at the top level).
     let on_stick = stick_playlists(stick);
     let mut summary = StickSummary::default();
-    let mut write: BTreeSet<String> = chosen.clone();
-    for p in on_stick {
-        if on_computer.contains(&p) {
-            if !chosen.contains(&p) {
-                summary.kept_from_stick.push(p.clone());
+    let mut targets: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut placed: BTreeSet<String> = BTreeSet::new();
+    for s in on_stick {
+        match match_playlist(&s, &on_computer) {
+            Some(c) => {
+                if !chosen.contains(&c) {
+                    summary.kept_from_stick.push(s.clone());
+                }
+                placed.insert(c.clone());
+                targets.insert(s, c);
             }
-            write.insert(p);
-        } else {
-            summary.dropped_from_stick.push(p);
+            None => summary.dropped_from_stick.push(s),
         }
     }
-    summary.playlists = write.iter().cloned().collect();
+    for c in chosen {
+        if !placed.contains(c) {
+            targets.insert(c.clone(), c.clone());
+        }
+    }
+    summary.playlists = targets
+        .keys()
+        .map(|t| t.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP))
+        .collect();
+    // The library as the stick will hold it: its tracks, in the stick's
+    // playlist tree.
+    let staged = ParsedLibrary {
+        tracks: lib.tracks.clone(),
+        playlists: tree_from(
+            targets
+                .iter()
+                .map(|(t, c)| (t.as_str(), on_computer[c].clone())),
+        ),
+    };
+    let lib = &staged;
 
     let work = tempfile::Builder::new().prefix("krate-stick-").tempdir()?;
     let xml = work.path().join("collection.xml");
@@ -458,6 +563,66 @@ pub fn export(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stick_playlists_match_by_path_end() {
+        let computer: std::collections::BTreeMap<String, Vec<usize>> = [
+            ("Imported Playlists / DnB Jungle", vec![0]),
+            ("Imported Playlists / VanKost / Housy", vec![1]),
+            ("A / Techno", vec![2]),
+            ("B / Techno", vec![3]),
+            ("Levi Dry", vec![4]),
+        ]
+        .into_iter()
+        .map(|(p, t)| (p.to_string(), t))
+        .collect();
+        assert_eq!(
+            match_playlist("Levi Dry", &computer).as_deref(),
+            Some("Levi Dry")
+        );
+        assert_eq!(
+            match_playlist("DnB Jungle", &computer).as_deref(),
+            Some("Imported Playlists / DnB Jungle")
+        );
+        assert_eq!(
+            match_playlist("VanKost / Housy", &computer).as_deref(),
+            Some("Imported Playlists / VanKost / Housy")
+        );
+        assert_eq!(
+            match_playlist("Techno", &computer),
+            None,
+            "two candidates: not a match"
+        );
+        assert_eq!(match_playlist("Gone", &computer), None);
+    }
+
+    #[test]
+    fn trees_are_built_from_paths() {
+        use crate::model::PlaylistNode as N;
+        let t = tree_from([("A / X", vec![1]), ("A / Y", vec![2]), ("Z", vec![3])].into_iter());
+        assert_eq!(
+            t,
+            vec![
+                N::Folder {
+                    name: "A".into(),
+                    children: vec![
+                        N::Playlist {
+                            name: "X".into(),
+                            tracks: vec![1]
+                        },
+                        N::Playlist {
+                            name: "Y".into(),
+                            tracks: vec![2]
+                        },
+                    ],
+                },
+                N::Playlist {
+                    name: "Z".into(),
+                    tracks: vec![3]
+                },
+            ]
+        );
+    }
 
     #[test]
     fn paths_become_bakens() {

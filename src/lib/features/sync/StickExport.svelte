@@ -1,13 +1,16 @@
 <script lang="ts">
   // Sync → USB stick: export playlists from Rekordbox's library on this
-  // computer to a stick, in both Rekordbox formats (older and newer
-  // players), with the audio. Only ever by hand; the stick is a target.
+  // computer to a stick, for Rekordbox (Pioneer players, both formats) and/or
+  // Engine DJ (Denon players), with the music. Only ever by hand; the stick
+  // is a target. Laid out like Engine DJ's export: playlists left, drives
+  // right, selection and actions along the bottom.
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, type SourceSpec } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import {
+    stickContents,
     stickDrives,
     stickEject,
     stickExportApply,
@@ -15,6 +18,7 @@
     syncSourcePlaylists,
     type Drive,
     type PlaylistOutline,
+    type StickContents,
     type StickOutcome,
     type StickPreview,
   } from "./api";
@@ -22,20 +26,23 @@
   let source: SourceSpec | null = $state(null);
   let drives: Drive[] = $state([]);
   let stick = $state("");
+  let contents: StickContents | null = $state(null);
   let outline: PlaylistOutline[] = $state([]);
   let selected: string[][] = $state([]);
-  let preview: StickPreview | null = $state(null);
-  let result: StickOutcome | null = $state(null);
   let toRekordbox = $state(true);
   let toEngine = $state(false);
+  let preview: StickPreview | null = $state(null);
+  let result: StickOutcome | null = $state(null);
   let busy = $state("");
   let error = $state("");
   let progress: { done: number; total: number } | null = $state(null);
   let unlisten: UnlistenFn | undefined;
 
+  const drive = $derived(drives.find((d) => d.root === stick));
+
   async function loadDrives() {
     drives = await stickDrives().catch(() => []);
-    if (!drives.some((d) => d.root === stick)) stick = drives[0]?.root ?? "";
+    if (!drives.some((d) => d.root === stick)) stick = drives.find((d) => d.rekordbox || d.engine)?.root ?? drives[0]?.root ?? "";
   }
 
   onMount(async () => {
@@ -46,24 +53,39 @@
       return;
     }
     source = { kind: "rekordbox_db", path: rb.detected };
-    outline = await syncSourcePlaylists(source).catch((e) => ((error = String(e)), []));
     await loadDrives();
+    outline = await syncSourcePlaylists(source).catch((e) => ((error = String(e)), []));
   });
   onDestroy(() => unlisten?.());
 
-  /** The playlists (paths "Folder / Name") the ticks cover. */
+  // What's on the chosen stick now.
+  $effect(() => {
+    const root = stick;
+    contents = null;
+    if (root) stickContents(root).then((c) => stick === root && (contents = c)).catch(() => {});
+  });
+  // Engine DJ needs a library on the stick already.
+  $effect(() => {
+    if (drive && !drive.engine) toEngine = false;
+  });
+
+  /** The ticked playlists (paths "Folder / Name") and their size. */
   const chosen = $derived.by(() => {
-    const out: string[] = [];
+    const paths: string[] = [];
+    let bytes = 0;
     const walk = (nodes: PlaylistOutline[], path: string[], all: boolean) => {
       for (const n of nodes) {
         const p = [...path, n.name];
         const on = all || selected.some((s) => s.join("\u0000") === p.join("\u0000"));
         if (n.is_folder) walk(n.children, p, on);
-        else if (on) out.push(p.join(" / "));
+        else if (on) {
+          paths.push(p.join(" / "));
+          bytes += n.bytes;
+        }
       }
     };
     walk(outline, [], false);
-    return out;
+    return { paths, bytes };
   });
 
   // Changing what to export invalidates the preview.
@@ -71,22 +93,17 @@
     void [stick, chosen, toRekordbox, toEngine];
     preview = null;
   });
-  const drive = $derived(drives.find((d) => d.root === stick));
-  // Engine DJ needs a library on the stick already.
-  $effect(() => {
-    if (drive && !drive.engine) toEngine = false;
-  });
+
+  const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
+  const fits = $derived(!drive?.free_bytes || chosen.bytes <= drive.free_bytes);
 
   async function runPreview() {
-    if (!source || !stick || !chosen.length) return;
+    if (!source || !stick || !chosen.paths.length) return;
     busy = "Checking the stick…";
     error = "";
     result = null;
     try {
-      preview = await track(
-        "Preparing the stick export…",
-        stickExportPreview(source, stick, chosen, toRekordbox, toEngine),
-      );
+      preview = await track("Preparing the stick export…", stickExportPreview(source, stick, chosen.paths, toRekordbox, toEngine));
     } catch (e) {
       error = String(e);
     } finally {
@@ -100,7 +117,7 @@
     error = "";
     progress = null;
     try {
-      result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen, preview));
+      result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen.paths, preview));
       preview = null;
       await loadDrives();
     } catch (e) {
@@ -111,205 +128,295 @@
     }
   }
 
-  async function eject() {
-    const name = stickName;
+  async function eject(d: Drive) {
     busy = "Ejecting…";
     error = "";
     try {
-      await track(`Ejecting ${name}…`, stickEject(stick));
-      flash(`${name} was ejected: you can unplug it now.`, 8000);
+      await track(`Ejecting ${d.name}…`, stickEject(d.root));
+      flash(`${d.name} was ejected: you can unplug it now.`, 8000);
       result = null;
       preview = null;
       await loadDrives();
     } catch (e) {
-      error = `Couldn't eject ${name}: ${e}`;
+      error = `Couldn't eject ${d.name}: ${e}`;
     } finally {
       busy = "";
     }
   }
-
-  const stickName = $derived(drives.find((d) => d.root === stick)?.name ?? "the stick");
 </script>
 
 <div class="stick">
-  <form class="options" onsubmit={(e) => (e.preventDefault(), runPreview())}>
-    <h2>Export to a USB stick</h2>
-    <p class="hint">
-      Copies playlists from Rekordbox's library on this computer to a stick, with the music, cues, loops and grids:
-      for Pioneer players (both Rekordbox formats, older and newer players) and/or Denon players (Engine DJ).
-    </p>
-    <label class="row">
-      <span>Stick</span>
-      <select bind:value={stick}>
-        {#each drives as d (d.root)}
-          <option value={d.root}>{d.name}{d.rekordbox ? " · Rekordbox export" : ""}{d.engine ? " · Engine DJ" : ""}</option>
-        {:else}
-          <option value="">No stick connected</option>
-        {/each}
-      </select>
-      <button type="button" class="secondary" onclick={loadDrives}>Refresh</button>
-      <button type="button" class="secondary" onclick={eject} disabled={!stick || busy !== ""} title="Eject the stick so it can be unplugged safely">Eject</button>
-    </label>
-    <h3>Write for</h3>
-    <label class="check">
-      <input type="checkbox" bind:checked={toRekordbox} />
-      Rekordbox (Pioneer players)
-    </label>
-    <label class="check">
-      <input type="checkbox" bind:checked={toEngine} disabled={!drive?.engine} />
-      Engine DJ (Denon players)
-    </label>
-    {#if drive && !drive.engine}
-      <p class="hint">
-        This stick has no Engine DJ library yet. Plug it in with Engine DJ open once, so Engine DJ sets one up, then
-        refresh.
-      </p>
-    {/if}
-    <h3>Playlists</h3>
-    <div class="picker">
+  <section class="pane left">
+    <header>
+      <h2>Playlists to export</h2>
+      <span class="muted">Rekordbox · this computer</span>
+    </header>
+    <div class="tree">
       {#if outline.length}
         <PlaylistPicker nodes={outline} bind:selected />
       {:else}
-        <p class="muted">Loading playlists…</p>
+        <p class="muted">{error || "Loading playlists…"}</p>
       {/if}
     </div>
-    <button class="primary" type="submit" disabled={!stick || !chosen.length || (!toRekordbox && !toEngine) || busy !== ""}>
-      {busy || `Preview export (${chosen.length})`}
-    </button>
-  </form>
+  </section>
 
-  <section class="result">
-    {#if error}<p class="banner error">{error}</p>{/if}
-    {#if result}
-      <h2>Exported to {stickName}</h2>
-      {#if result.rekordbox}
-        {@const r = result.rekordbox}
-        <h3>Rekordbox</h3>
-        <ul class="stats">
-          <li><b>{r.summary.playlists.length}</b> playlists</li>
-          <li><b>{r.summary.tracks}</b> tracks ({r.copied} copied, {r.kept} already there)</li>
-        </ul>
-        {#if !r.onelibrary}
-          <p class="banner warn">
-            The database for newer players couldn't be written{r.onelibrary_error ? `: ${r.onelibrary_error}` : ""}. Older
-            players can use the stick.
-          </p>
-        {/if}
-        {#if r.backup_dir}<p class="hint">The stick's previous Rekordbox database was backed up: <code>{r.backup_dir}</code></p>{/if}
-      {/if}
-      {#if result.engine}
-        {@const e = result.engine}
-        <h3>Engine DJ</h3>
-        <ul class="stats">
-          <li><b>{e.tracks_added.length}</b> tracks added</li>
-          <li><b>{e.tracks_updated.length}</b> updated</li>
-          <li><b>{e.playlists_created.length}</b> playlists created</li>
-          <li><b>{e.playlists_changed.length}</b> changed</li>
-        </ul>
-        {#if e.skipped.length}<p class="hint">{e.skipped.length} tracks left out.</p>{/if}
-      {/if}
-      <div class="actions">
-        <button class="primary" onclick={eject} disabled={busy !== ""}>{busy || `Eject ${stickName}`}</button>
-      </div>
-    {:else if preview}
-      <h2>Preview</h2>
-      {#if preview.rekordbox}
-        {@const r = preview.rekordbox}
-        <h3>Rekordbox</h3>
-        <ul class="stats">
-          <li><b>{r.playlists.length}</b> playlists</li>
-          <li><b>{r.tracks}</b> tracks</li>
-          {#if r.skipped.length}<li><b>{r.skipped.length}</b> left out</li>{/if}
-        </ul>
-        {#if r.kept_from_stick.length}
-          <p class="hint">Already on the stick and exported again from your library: {r.kept_from_stick.join(", ")}.</p>
-        {/if}
-        {#if r.dropped_from_stick.length}
-          <p class="banner warn">
-            These playlists on the stick aren't in your library, so they'll leave the stick's Rekordbox list (their music
-            stays on the stick): {r.dropped_from_stick.join(", ")}.
-          </p>
-        {/if}
-        {#if r.skipped.length}
-          <details>
-            <summary>Left out ({r.skipped.length})</summary>
-            <ul>{#each r.skipped as [name, why]}<li>{name} <span class="muted">— {why}</span></li>{/each}</ul>
-          </details>
-        {/if}
-      {/if}
-      {#if preview.engine}
-        <h3>Engine DJ</h3>
-        <ul class="stats">
-          <li><b>{preview.engine.playlists.length}</b> playlists</li>
-          <li><b>{preview.engine.tracks}</b> tracks</li>
-        </ul>
-        <p class="hint">
-          Added to the stick's Engine DJ library (nothing on it is removed), using the same music files on the stick.
-          Engine DJ must be closed.
-        </p>
-      {/if}
-      {#if busy && progress}
-        <progress max={progress.total} value={progress.done}></progress>
-        <p class="hint">{progress.done} of {progress.total} files</p>
-      {/if}
-      <div class="actions">
-        <button class="primary" onclick={runExport} disabled={busy !== ""}>{busy || "Export now"}</button>
-      </div>
-    {:else}
-      <div class="empty">
-        <p>Choose a stick and playlists, then preview the export.</p>
-        <p class="muted">Nothing is written until you press “Export now”. The stick's current database is backed up first.</p>
+  <section class="pane right">
+    <header>
+      <h2>Drives</h2>
+      <button class="icon" onclick={loadDrives} title="Look for drives again" aria-label="Refresh">↻</button>
+    </header>
+    <div class="drives" role="listbox" aria-label="Drives">
+      {#each drives as d (d.root)}
+        <div class="drive" class:on={d.root === stick} role="option" aria-selected={d.root === stick} tabindex="0"
+          onclick={() => (stick = d.root)} onkeydown={(e) => e.key === "Enter" && (stick = d.root)}>
+          <div class="drive-top">
+            <span class="name">{d.name}</span>
+            {#if d.rekordbox}<span class="badge">Rekordbox</span>{/if}
+            {#if d.engine}<span class="badge">Engine DJ</span>{/if}
+            <button class="icon eject" title="Eject {d.name}" aria-label="Eject {d.name}" disabled={busy !== ""}
+              onclick={(e) => (e.stopPropagation(), eject(d))}>⏏</button>
+          </div>
+          {#if d.total_bytes && d.free_bytes !== null}
+            <div class="space"><div class="used" style:width="{100 - (d.free_bytes / d.total_bytes) * 100}%"></div></div>
+            <span class="muted small">{gb(d.free_bytes)} free of {gb(d.total_bytes)}</span>
+          {/if}
+        </div>
+      {:else}
+        <p class="muted">No drives connected. Plug in a stick and press ↻.</p>
+      {/each}
+    </div>
+
+    {#if drive}
+      <div class="formats">
+        <label class="chip" class:on={toRekordbox}>
+          <input type="checkbox" bind:checked={toRekordbox} /> Rekordbox <span class="muted">Pioneer</span>
+        </label>
+        <label class="chip" class:on={toEngine} class:off={!drive.engine}
+          title={drive.engine ? "" : "No Engine DJ library on this stick yet: plug it in with Engine DJ open once"}>
+          <input type="checkbox" bind:checked={toEngine} disabled={!drive.engine} /> Engine DJ <span class="muted">Denon</span>
+        </label>
       </div>
     {/if}
+
+    <div class="info">
+      {#if error}<p class="banner error">{error}</p>{/if}
+      {#if result}
+        <h3>Exported to {drive?.name ?? "the stick"}</h3>
+        {#if result.rekordbox}
+          {@const r = result.rekordbox}
+          <p><b>Rekordbox:</b> {r.summary.playlists.length} playlists, {r.summary.tracks} tracks ({r.copied} copied, {r.kept} already there){r.onelibrary ? "" : " · newer players' database not written"}</p>
+        {/if}
+        {#if result.engine}
+          {@const e = result.engine}
+          <p><b>Engine DJ:</b> {e.tracks_added.length} tracks added, {e.playlists_created.length} playlists created, {e.playlists_changed.length} changed</p>
+        {/if}
+      {:else if preview}
+        <h3>Preview</h3>
+        {#if preview.rekordbox}
+          {@const r = preview.rekordbox}
+          <p><b>Rekordbox:</b> {r.playlists.length} playlists, {r.tracks} tracks{r.kept_from_stick.length ? ` (${r.kept_from_stick.length} already on the stick, refreshed)` : ""}</p>
+          {#if r.dropped_from_stick.length}
+            <details class="warn">
+              <summary>{r.dropped_from_stick.length} stick playlists aren't in your library and leave the stick's list</summary>
+              <p class="small">Their music stays on the stick: {r.dropped_from_stick.join(", ")}</p>
+            </details>
+          {/if}
+          {#if r.skipped.length}
+            <details>
+              <summary>{r.skipped.length} tracks left out</summary>
+              <ul class="small">{#each r.skipped as [name, why]}<li>{name} — {why}</li>{/each}</ul>
+            </details>
+          {/if}
+        {/if}
+        {#if preview.engine}
+          <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, added (nothing removed)</p>
+        {/if}
+      {:else if contents}
+        <h3>On this stick</h3>
+        <div class="contents">
+          <details>
+            <summary>Rekordbox · {contents.rekordbox.length} playlists</summary>
+            <ul class="small">{#each contents.rekordbox as p}<li>{p}</li>{/each}</ul>
+          </details>
+          <details>
+            <summary>Engine DJ · {contents.engine.length} playlists</summary>
+            <ul class="small">{#each contents.engine as p}<li>{p}</li>{/each}</ul>
+          </details>
+        </div>
+      {/if}
+    </div>
   </section>
+
+  <footer class="bar">
+    <span>
+      <b>{chosen.paths.length}</b> playlists · <b>~{gb(chosen.bytes)}</b> selected
+      {#if !fits}<span class="warn-text"> · more than the stick's free space</span>{/if}
+    </span>
+    {#if busy && progress}
+      <progress max={progress.total} value={progress.done}></progress>
+    {/if}
+    {#if preview}
+      <button class="primary" onclick={runExport} disabled={busy !== ""}>{busy || `Export to ${drive?.name ?? "stick"}`}</button>
+    {:else}
+      <button class="primary" onclick={runPreview}
+        disabled={!stick || !chosen.paths.length || (!toRekordbox && !toEngine) || busy !== ""}>{busy || "Preview"}</button>
+    {/if}
+  </footer>
 </div>
 
 <style>
   .stick {
     display: grid;
-    grid-template-columns: minmax(340px, 420px) 1fr;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr auto;
     height: 100%;
     min-height: 0;
   }
-  .options {
-    padding: 16px 20px;
-    border-right: 1px solid var(--border);
-    overflow-y: auto;
+  .pane {
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    padding: 12px 16px;
+  }
+  .left {
+    border-right: 1px solid var(--border);
+  }
+  header {
+    display: flex;
+    align-items: baseline;
     gap: 10px;
+    margin-bottom: 8px;
   }
-  .result {
-    padding: 16px 24px;
-    overflow-y: auto;
+  h2 {
+    font-size: 15px;
+    margin: 0;
   }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  h3 {
+    font-size: 13px;
+    margin: 12px 0 6px;
   }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .row select {
+  .tree {
     flex: 1;
-  }
-  .picker {
-    max-height: 340px;
     overflow-y: auto;
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px;
   }
-  .stats {
-    display: flex;
-    gap: 18px;
-    list-style: none;
-    padding: 0;
+  .icon {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 15px;
+    padding: 0 6px;
+    border-radius: 4px;
   }
-  progress {
-    width: 100%;
+  .icon:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--hover);
+  }
+  header .icon {
+    margin-left: auto;
+  }
+  .drives {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 40%;
+    overflow-y: auto;
+  }
+  .drive {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    cursor: pointer;
+  }
+  .drive.on {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+  .drive-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .name {
+    font-weight: 600;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: var(--hover);
+    color: var(--muted);
+  }
+  .eject {
+    margin-left: auto;
+  }
+  .space {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--hover);
+    margin: 6px 0 2px;
+    overflow: hidden;
+  }
+  .used {
+    height: 100%;
+    background: var(--accent);
+  }
+  .small {
+    font-size: 12px;
+  }
+  .formats {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0 4px;
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  .chip.on {
+    border-color: var(--accent);
+  }
+  .chip.off {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .info {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .info p {
+    margin: 4px 0;
+  }
+  .contents details,
+  .info details {
+    margin: 4px 0;
+  }
+  .warn summary,
+  .warn-text {
+    color: var(--warn-text, var(--warn));
+  }
+  .bar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .bar progress {
+    flex: 1;
+  }
+  .bar button {
+    margin-left: auto;
   }
 </style>

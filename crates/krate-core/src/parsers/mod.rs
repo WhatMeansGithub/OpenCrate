@@ -111,6 +111,9 @@ pub struct PlaylistOutline {
     pub name: String,
     pub is_folder: bool,
     pub track_count: usize,
+    /// The playlist's audio files, in bytes (0 if unknown; see
+    /// [`outline_sized`]).
+    pub bytes: u64,
     pub children: Vec<PlaylistOutline>,
 }
 
@@ -122,14 +125,37 @@ pub fn outline(nodes: &[PlaylistNode]) -> Vec<PlaylistOutline> {
                 name: name.clone(),
                 is_folder: true,
                 track_count: 0,
+                bytes: 0,
                 children: outline(children),
             },
             PlaylistNode::Playlist { name, tracks } => PlaylistOutline {
                 name: name.clone(),
                 is_folder: false,
                 track_count: tracks.len(),
+                bytes: 0,
                 children: Vec::new(),
             },
         })
         .collect()
+}
+
+/// [`outline`] with each playlist's size (its tracks' files), e.g. for
+/// "how much goes on the stick".
+pub fn outline_sized(lib: &ParsedLibrary) -> Vec<PlaylistOutline> {
+    fn walk(nodes: &[PlaylistNode], out: &mut [PlaylistOutline], lib: &ParsedLibrary) {
+        for (n, o) in nodes.iter().zip(out.iter_mut()) {
+            match n {
+                PlaylistNode::Folder { children, .. } => walk(children, &mut o.children, lib),
+                PlaylistNode::Playlist { tracks, .. } => {
+                    o.bytes = tracks
+                        .iter()
+                        .filter_map(|&i| lib.tracks[i].1.file_size_bytes)
+                        .sum();
+                }
+            }
+        }
+    }
+    let mut out = outline(&lib.playlists);
+    walk(&lib.playlists, &mut out, lib);
+    out
 }

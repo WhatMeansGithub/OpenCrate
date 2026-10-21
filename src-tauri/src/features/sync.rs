@@ -20,7 +20,7 @@ use krate_core::sync::{self, LibraryRef, Side};
 /// The source library's playlists, for choosing what to sync.
 #[tauri::command]
 pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<PlaylistOutline>> {
-    blocking(move || Ok(parsers::outline(&parsers::load(&source)?.playlists))).await
+    blocking(move || Ok(parsers::outline_sized(&parsers::load(&source)?))).await
 }
 
 /// What a sync would change. Reads both libraries; writes nothing.
@@ -527,6 +527,34 @@ pub async fn edits_apply(
 #[tauri::command]
 pub async fn stick_drives() -> CmdResult<Vec<krate_core::usb::Stick>> {
     blocking(|| Ok(krate_core::usb::drives())).await
+}
+
+/// What's on a stick now: its Rekordbox and Engine DJ playlists (paths).
+#[derive(Debug, Serialize)]
+pub struct StickContents {
+    pub rekordbox: Vec<String>,
+    pub engine: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn stick_contents(stick: String) -> CmdResult<StickContents> {
+    blocking(move || {
+        let root = std::path::Path::new(&stick);
+        let engine = engine_dj::parse(&convert::stick::engine_dir(root))
+            .map(|l| {
+                sync::playlists::snapshot(&l)
+                    .into_iter()
+                    .filter(|(_, e)| !e.folder)
+                    .map(|(p, _)| p)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(StickContents {
+            rekordbox: convert::stick::stick_playlists(root),
+            engine,
+        })
+    })
+    .await
 }
 
 /// Eject a stick so it can be unplugged safely.

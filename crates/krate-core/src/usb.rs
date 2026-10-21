@@ -25,6 +25,19 @@ pub struct Stick {
     pub name: String,
     pub rekordbox: bool,
     pub engine: bool,
+    /// The drive's size and free space in bytes, if known.
+    pub total_bytes: Option<u64>,
+    pub free_bytes: Option<u64>,
+}
+
+/// A drive's (total, free) bytes.
+fn space(root: &Path) -> Option<(u64, u64)> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks
+        .list()
+        .iter()
+        .find(|d| d.mount_point() == root)
+        .map(|d| (d.total_space(), d.available_space()))
 }
 
 fn engine_dir(root: &Path) -> PathBuf {
@@ -33,7 +46,7 @@ fn engine_dir(root: &Path) -> PathBuf {
 
 /// The drive at `root`, with what DJ exports it holds (maybe none).
 fn drive_at(root: &Path) -> Stick {
-    stick_at(root).unwrap_or_else(|| Stick {
+    let mut s = stick_at(root).unwrap_or_else(|| Stick {
         root: root.to_path_buf(),
         name: root
             .file_name()
@@ -41,7 +54,14 @@ fn drive_at(root: &Path) -> Stick {
             .unwrap_or_else(|| root.to_string_lossy().into_owned()),
         rekordbox: false,
         engine: false,
-    })
+        total_bytes: None,
+        free_bytes: None,
+    });
+    if let Some((total, free)) = space(root) {
+        s.total_bytes = Some(total);
+        s.free_bytes = Some(free);
+    }
+    s
 }
 
 fn stick_at(root: &Path) -> Option<Stick> {
@@ -56,6 +76,8 @@ fn stick_at(root: &Path) -> Option<Stick> {
             .unwrap_or_else(|| root.to_string_lossy().into_owned()),
         rekordbox,
         engine,
+        total_bytes: None,
+        free_bytes: None,
     })
 }
 
