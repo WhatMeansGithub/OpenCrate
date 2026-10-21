@@ -1,6 +1,6 @@
 {
   "name": "krate",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Krate - DJ library manager",
   "type": "module",
   "scripts": {
