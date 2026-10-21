@@ -563,6 +563,60 @@ pub async fn stick_eject(stick: String) -> CmdResult<()> {
     blocking(move || Ok(krate_core::usb::eject(std::path::Path::new(&stick))?)).await
 }
 
+// ---- Importing playlists from a stick (by hand) ----
+
+/// The stick's library in one format: "rekordbox" or "engine".
+fn stick_library(stick: &str, format: &str) -> CmdResult<krate_core::model::ParsedLibrary> {
+    use krate_core::model::SourceKind;
+    let root = std::path::Path::new(stick);
+    Ok(match format {
+        "engine" => {
+            parsers::parse_source(SourceKind::EngineUsb, &convert::stick::engine_dir(root))?
+        }
+        _ => parsers::parse_source(SourceKind::RekordboxUsb, root)?,
+    })
+}
+
+/// A stick's playlists in one format, for choosing what to import.
+#[tauri::command]
+pub async fn stick_import_playlists(
+    stick: String,
+    format: String,
+) -> CmdResult<Vec<PlaylistOutline>> {
+    blocking(move || Ok(parsers::outline_sized(&stick_library(&stick, &format)?))).await
+}
+
+/// What importing the stick playlists `playlists` into the library
+/// `target` (Krate's id of Rekordbox's or Engine DJ's library on this
+/// computer) would do. Writes nothing; the edits are then saved with
+/// `edit_playlists`.
+#[tauri::command]
+pub async fn stick_import_preview(
+    app: AppHandle,
+    stick: String,
+    format: String,
+    target: i64,
+    playlists: Vec<String>,
+) -> CmdResult<convert::stick::ImportPlan> {
+    use krate_core::model::SourceKind;
+    blocking(move || {
+        let source = locked(&app.state::<AppState>())?
+            .sources()?
+            .into_iter()
+            .find(|s| s.id == target)
+            .ok_or_else(|| CommandError("that library isn't in Krate".into()))?;
+        if !matches!(source.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
+            return Err(CommandError(
+                "Playlists can be imported into Rekordbox's or Engine DJ's library on this computer".into(),
+            ));
+        }
+        let computer = parsers::parse_source(source.kind, std::path::Path::new(&source.path))?;
+        let from = stick_library(&stick, &format)?;
+        Ok(convert::stick::import_plan(&from, &computer, &playlists)?)
+    })
+    .await
+}
+
 /// The Rekordbox library a stick export reads, with its analysis files
 /// (needed to match tracks to them).
 fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf)> {

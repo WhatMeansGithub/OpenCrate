@@ -1,6 +1,6 @@
 // IPC wrappers for the sync feature (see $lib/api.ts for shared ones).
 import { invoke } from "@tauri-apps/api/core";
-import type { AppId, SourceSpec, SyncGroup, SyncSide, SyncSummary } from "$lib/api";
+import type { AppId, PathEdit, SourceSpec, SyncGroup, SyncSide, SyncSummary } from "$lib/api";
 
 export interface PlaylistOutline {
   name: string;
@@ -224,3 +224,26 @@ export const stickExportPreview = (source: SourceSpec, stick: string, playlists:
   invoke<StickPreview>("stick_export_preview", { source, stick, playlists, rekordbox, engine });
 export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickPreview) =>
   invoke<StickOutcome>("stick_export_apply", { source, stick, playlists, expected });
+
+/** One stick playlist in an import (mirrors `convert::stick::ImportPlaylist`). */
+export interface ImportPlaylist {
+  stick_path: string;
+  path: string;
+  exists: boolean;
+  matched: number;
+  added: number;
+  missing: string[];
+}
+
+export interface ImportPlan {
+  playlists: ImportPlaylist[];
+  edits: PathEdit[];
+}
+
+/** A stick's playlists in one format ("rekordbox" or "engine"). */
+export const stickImportPlaylists = (stick: string, format: "rekordbox" | "engine") =>
+  invoke<PlaylistOutline[]>("stick_import_playlists", { stick, format });
+
+/** What importing stick playlists into a library on this computer would do. */
+export const stickImportPreview = (stick: string, format: "rekordbox" | "engine", target: number, playlists: string[]) =>
+  invoke<ImportPlan>("stick_import_preview", { stick, format, target, playlists });

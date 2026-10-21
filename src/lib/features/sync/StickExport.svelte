@@ -1,12 +1,15 @@
 <script lang="ts">
-  // Sync → USB stick: export playlists from Rekordbox's library on this
-  // computer to a stick, for Rekordbox (Pioneer players, both formats) and/or
-  // Engine DJ (Denon players), with the music. Only ever by hand; the stick
-  // is a target. Laid out like Engine DJ's export: playlists left, drives
-  // right, selection and actions along the bottom.
+  // Sync → USB stick, both ways and only ever by hand:
+  // - Export: playlists from Rekordbox's library on this computer to a
+  //   stick, for Rekordbox (Pioneer players, both formats) and/or Engine DJ
+  //   (Denon players), with the music.
+  // - Import: a stick's playlists into a library on this computer, matched
+  //   to the computer's own files (only adds; nothing is copied).
+  // Laid out like Engine DJ's export: playlists left, drives right,
+  // selection and actions along the bottom.
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { djApps, type SourceSpec } from "$lib/api";
+  import { djApps, editPlaylists, listSources, type Source, type SourceSpec } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import {
@@ -15,7 +18,10 @@
     stickEject,
     stickExportApply,
     stickExportPreview,
+    stickImportPlaylists,
+    stickImportPreview,
     syncSourcePlaylists,
+    type ImportPlan,
     type Drive,
     type PlaylistOutline,
     type StickContents,
@@ -44,6 +50,82 @@
   let unlisten: UnlistenFn | undefined;
 
   const drive = $derived(drives.find((d) => d.root === stick));
+
+  // ---- Import from the stick ----
+  let direction: "export" | "import" = $state("export");
+  let format: "rekordbox" | "engine" = $state("rekordbox");
+  let stickOutline: PlaylistOutline[] = $state([]);
+  let stickSelected: string[][] = $state([]);
+  let targets: Source[] = $state([]);
+  let target: number | null = $state(null);
+  let importPlan: ImportPlan | null = $state(null);
+  let imported: { saved_in: string[]; skipped: string[]; playlists: number; tracks: number } | null = $state(null);
+
+  // The stick's playlists in the chosen format.
+  $effect(() => {
+    if (direction !== "import" || !drive) return;
+    if (format === "rekordbox" && !drive.rekordbox && drive.engine) format = "engine";
+    if (format === "engine" && !drive.engine && drive.rekordbox) format = "rekordbox";
+    const [root, f] = [drive.root, format];
+    stickOutline = [];
+    stickSelected = [];
+    if (!(f === "rekordbox" ? drive.rekordbox : drive.engine)) return;
+    stickImportPlaylists(root, f)
+      .then((o) => stick === root && format === f && (stickOutline = o))
+      .catch((e) => (error = String(e)));
+  });
+  $effect(() => {
+    if (direction !== "import" || targets.length) return;
+    listSources()
+      .then((all) => {
+        targets = all.filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
+        target ??= targets[0]?.id ?? null;
+      })
+      .catch(() => {});
+  });
+  const toImport = $derived(paths(stickOutline, stickSelected).paths);
+  $effect(() => {
+    void [stick, format, target, toImport, direction];
+    importPlan = null;
+  });
+
+  async function runImportPreview() {
+    if (!stick || target === null || !toImport.length) return;
+    busy = "Checking…";
+    error = "";
+    imported = null;
+    try {
+      importPlan = await track("Matching the stick's tracks…", stickImportPreview(stick, format, target, toImport));
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function runImport() {
+    if (!importPlan || target === null) return;
+    const plan = importPlan;
+    busy = "Importing…";
+    error = "";
+    try {
+      const saved = plan.edits.length
+        ? await track("Importing playlists…", editPlaylists(target, plan.edits))
+        : { saved_in: [], skipped: [] };
+      imported = {
+        ...saved,
+        playlists: plan.playlists.filter((p) => !p.exists).length,
+        tracks: plan.playlists.reduce((n, p) => n + p.added, 0),
+      };
+      importPlan = null;
+      window.dispatchEvent(new Event("krate:libraries-changed"));
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+  const targetName = $derived(targets.find((t) => t.id === target)?.name ?? "the library");
 
   async function loadDrives() {
     drives = await stickDrives().catch(() => []);
@@ -74,24 +156,25 @@
     if (drive && !drive.engine) toEngine = false;
   });
 
-  /** The ticked playlists (paths "Folder / Name") and their size. */
-  const chosen = $derived.by(() => {
-    const paths: string[] = [];
+  /** The ticked playlists of a tree (paths "Folder / Name") and their size. */
+  function paths(tree: PlaylistOutline[], ticked: string[][]) {
+    const out: string[] = [];
     let bytes = 0;
     const walk = (nodes: PlaylistOutline[], path: string[], all: boolean) => {
       for (const n of nodes) {
         const p = [...path, n.name];
-        const on = all || selected.some((s) => s.join("\u0000") === p.join("\u0000"));
+        const on = all || ticked.some((s) => s.join("\u0000") === p.join("\u0000"));
         if (n.is_folder) walk(n.children, p, on);
         else if (on) {
-          paths.push(p.join(" / "));
+          out.push(p.join(" / "));
           bytes += n.bytes;
         }
       }
     };
-    walk(outline, [], false);
-    return { paths, bytes };
-  });
+    walk(tree, [], false);
+    return { paths: out, bytes };
+  }
+  const chosen = $derived(paths(outline, selected));
 
   // Changing what to export invalidates the preview.
   $effect(() => {
@@ -177,17 +260,46 @@
 
 <div class="stick">
   <section class="pane left">
-    <header>
-      <h2>Playlists to export</h2>
-      <span class="muted">Rekordbox · this computer</span>
-    </header>
-    <div class="tree">
-      {#if outline.length}
-        <PlaylistPicker nodes={outline} bind:selected />
-      {:else}
-        <p class="muted">{error || "Loading playlists…"}</p>
-      {/if}
+    <div class="direction" role="tablist" aria-label="Direction">
+      <button role="tab" aria-selected={direction === "export"} class:on={direction === "export"}
+        onclick={() => ((direction = "export"), (error = ""))}>Export to stick</button>
+      <button role="tab" aria-selected={direction === "import"} class:on={direction === "import"}
+        onclick={() => ((direction = "import"), (error = ""))}>Import from stick</button>
     </div>
+    {#if direction === "export"}
+      <header>
+        <h2>Playlists to export</h2>
+        <span class="muted">Rekordbox · this computer</span>
+      </header>
+      <div class="tree">
+        {#if outline.length}
+          <PlaylistPicker nodes={outline} bind:selected />
+        {:else}
+          <p class="muted">{error || "Loading playlists…"}</p>
+        {/if}
+      </div>
+    {:else}
+      <header>
+        <h2>Playlists on {drive?.name ?? "the stick"}</h2>
+        {#if drive?.rekordbox && drive?.engine}
+          <span class="pick">
+            <button class:on={format === "rekordbox"} onclick={() => (format = "rekordbox")}>Rekordbox</button>
+            <button class:on={format === "engine"} onclick={() => (format = "engine")}>Engine DJ</button>
+          </span>
+        {:else if drive}
+          <span class="muted">{drive.engine ? "Engine DJ" : "Rekordbox"}</span>
+        {/if}
+      </header>
+      <div class="tree">
+        {#if !drive || !(drive.rekordbox || drive.engine)}
+          <p class="muted">Choose a stick with a Rekordbox export or an Engine DJ library.</p>
+        {:else if stickOutline.length}
+          <PlaylistPicker nodes={stickOutline} bind:selected={stickSelected} />
+        {:else}
+          <p class="muted">{error || "Reading the stick…"}</p>
+        {/if}
+      </div>
+    {/if}
   </section>
 
   <section class="pane right">
@@ -216,7 +328,18 @@
       {/each}
     </div>
 
-    {#if drive}
+    {#if direction === "import"}
+      <h3>Import into</h3>
+      <div class="formats">
+        {#each targets as t (t.id)}
+          <label class="chip" class:on={target === t.id}>
+            <input type="radio" name="target" value={t.id} bind:group={target} /> {t.name} <span class="muted">this computer</span>
+          </label>
+        {:else}
+          <span class="muted">Add Rekordbox or Engine DJ to Krate first.</span>
+        {/each}
+      </div>
+    {:else if drive}
       <div class="formats">
         <label class="chip" class:on={toRekordbox}>
           <input type="checkbox" bind:checked={toRekordbox} /> Rekordbox <span class="muted">Pioneer</span>
@@ -230,7 +353,39 @@
 
     <div class="info">
       {#if error}<p class="banner error">{error}</p>{/if}
-      {#if result}
+      {#if direction === "import"}
+        {#if imported}
+          <h3>Imported into {targetName}</h3>
+          <p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>
+          {#each imported.skipped as s}<p class="small warn-text">{s}</p>{/each}
+        {:else if importPlan}
+          {@const plan = importPlan}
+          {@const missing = plan.playlists.reduce((n, p) => n + p.missing.length, 0)}
+          <h3>Preview · into {targetName}</h3>
+          <p class="small muted">Only adds: nothing is removed or copied from the stick. A backup is made first.</p>
+          <table class="plan small">
+            <tbody>
+              {#each plan.playlists as p (p.stick_path)}
+                <tr>
+                  <td title={p.stick_path}>{p.path}</td>
+                  <td>{p.exists ? (p.added ? `+${p.added} tracks` : "up to date") : `new · ${p.matched} tracks`}</td>
+                  <td class="warn-text">{p.missing.length ? `${p.missing.length} not on this computer` : ""}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if missing}
+            <details class="warn">
+              <summary>{missing} tracks aren't in {targetName} and are left out</summary>
+              <ul class="small">
+                {#each plan.playlists.filter((p) => p.missing.length) as p}
+                  <li><b>{p.path}:</b> {p.missing.join(", ")}</li>
+                {/each}
+              </ul>
+            </details>
+          {/if}
+        {/if}
+      {:else if result}
         <h3>Exported to {drive?.name ?? "the stick"}</h3>
         {#if result.rekordbox}
           {@const r = result.rekordbox}
@@ -302,13 +457,23 @@
           <span class="count"><b>0%</b><span>Backing up the stick's database and getting ready…</span></span>
         </div>
       </div>
+    {:else if direction === "import"}
+      <span><b>{toImport.length}</b> playlists selected on {drive?.name ?? "the stick"}</span>
     {:else}
       <span>
         <b>{chosen.paths.length}</b> playlists · <b>~{gb(chosen.bytes)}</b> selected
         {#if !fits}<span class="warn-text"> · more than the stick's free space</span>{/if}
       </span>
     {/if}
-    {#if preview}
+    {#if direction === "import"}
+      {#if importPlan}
+        <button class="primary" onclick={runImport} disabled={busy !== "" || !importPlan.edits.length}>
+          {busy || (importPlan.edits.length ? `Import into ${targetName}` : "Nothing to import")}</button>
+      {:else}
+        <button class="primary" onclick={runImportPreview} disabled={!stick || target === null || !toImport.length || busy !== ""}>
+          {busy || "Preview"}</button>
+      {/if}
+    {:else if preview}
       <button class="primary" onclick={runExport} disabled={busy !== ""}>{busy || `Export to ${drive?.name ?? "stick"}`}</button>
     {:else}
       <button class="primary" onclick={runPreview}
@@ -354,6 +519,46 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px;
+  }
+  .direction,
+  .pick {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .direction {
+    align-self: flex-start;
+    margin-bottom: 10px;
+  }
+  .direction button,
+  .pick button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    padding: 4px 12px;
+    cursor: pointer;
+    font: inherit;
+  }
+  .pick button {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .direction button.on,
+  .pick button.on {
+    background: var(--accent-bg);
+    color: var(--text);
+  }
+  .plan {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .plan td {
+    padding: 2px 8px 2px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .plan td:first-child {
+    width: 55%;
   }
   .icon {
     background: none;

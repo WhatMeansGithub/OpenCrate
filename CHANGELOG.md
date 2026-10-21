@@ -1,5 +1,28 @@
 # What's new in Krate
 
+## 0.1.12
+
+### New
+- **Your USB sticks in the sidebar:** a plugged-in stick shows under
+  **Devices** with its free space and an eject button; browse its
+  Rekordbox and Engine DJ playlists like a library.
+- **Import playlists from a stick** (Sync → USB stick → Import from
+  stick): a stick's playlists go into Rekordbox or Engine DJ on this
+  computer, matched to the music you already have. Only adds; nothing is
+  removed.
+- **See what the export is doing:** the track being written and its
+  playlists, whether it was copied or already on the stick, the transfer
+  speed and time left, and a percentage in the progress bar.
+- **New export screen:** your playlists on the left, the drives with their
+  free space and eject buttons on the right, and how much you've selected
+  along the bottom.
+
+### Fixes
+- Exporting no longer says it will remove your other playlists from a
+  stick whose playlists sit in different folders than on your computer
+  (for example without the "Imported Playlists" folder).
+- A playlist whose name ends in a space no longer breaks the export.
+
 ## 0.1.11
 
 ### New
