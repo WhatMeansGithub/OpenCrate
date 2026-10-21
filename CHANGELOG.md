@@ -1,13 +1,14 @@
 # What's new in Krate
 
-## 0.1.14
+## 0.1.13
 
 ### New
 - **Select several tracks:** ⌘-click (Ctrl-click on Windows) and
   Shift-click. Rate, remove, drag onto a playlist or reorder them all at
   once.
-
-## 0.1.13
+- **Played tracks are marked:** tracks you've played in Krate's player
+  show in green in the track list (amber in the Winamp theme) until you
+  quit Krate.
 
 ### Fixes
 - Editing playlists feels instant: creating, renaming, moving, deleting

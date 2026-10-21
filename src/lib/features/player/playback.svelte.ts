@@ -4,6 +4,7 @@
 // drawing.
 import { ask } from "@tauri-apps/plugin-dialog";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
+import { markPlayed } from "$lib/ui.svelte";
 import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
 import { onBattery } from "$lib/power.svelte";
 
@@ -430,6 +431,7 @@ export async function play(deck: number) {
   if (!d.loaded) return;
   await deckPlay(deck);
   d.playing = true;
+  markPlayed(d.loaded.track.location);
   d.polledAt = performance.now();
   startPolling();
   setTimeout(() => void checkAudio(), 1600);

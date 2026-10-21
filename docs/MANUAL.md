@@ -134,6 +134,9 @@ that in Settings → General.
   between it and the last one you clicked. Ratings keys, **Remove from
   playlist**, dragging onto a playlist and dragging to reorder work on all
   selected tracks.
+- **Played tracks:** a track you've played in Krate's player shows in
+  green in the track list (amber in the Winamp theme), wherever it
+  appears, until you quit Krate.
 - The **search** box filters by title, artist, album, genre, label and comment.
 - Click a **column header** to sort. Drag a header to move its column,
   and drag a header's right edge to make the column wider or narrower
