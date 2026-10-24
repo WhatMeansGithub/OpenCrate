@@ -112,6 +112,36 @@ pub fn fit(beats_ms: &[f64]) -> Option<Line> {
         }
         span *= 2.0;
     }
+    // The straight line is settled on the beats that really are on it: fills
+    // and the odd stray detection (up to a quarter beat off) tilted it
+    // before (130.00 BPM came out as 130.05, 100 ms adrift by the end).
+    for _ in 0..4 {
+        let residual =
+            |x: f64, offset: f64, step: f64| x - (offset + index(x, offset, step) * step);
+        let mut r: Vec<f64> = t
+            .iter()
+            .zip(&keep)
+            .filter(|&(_, &k)| k)
+            .map(|(&x, _)| residual(x, offset, step).abs())
+            .collect();
+        if r.len() < 8 {
+            break;
+        }
+        r.sort_by(f64::total_cmp);
+        let limit = (r[r.len() / 2] * 3.0).clamp(15.0, step / 4.0);
+        let points: Vec<(f64, f64, f64)> = t
+            .iter()
+            .filter(|&&x| residual(x, offset, step).abs() < limit)
+            .map(|&x| (index(x, offset, step), x, 1.0))
+            .collect();
+        match weighted_line(&points) {
+            Some((o, s)) if points.len() >= 8 && s > 0.0 => (offset, step) = (o, s),
+            _ => break,
+        }
+        for (x, k) in t.iter().zip(keep.iter_mut()) {
+            *k = residual(*x, offset, step).abs() < limit;
+        }
+    }
     let kept: Vec<i64> = t
         .iter()
         .zip(&keep)
@@ -144,6 +174,22 @@ pub fn bar_phase(line: &Line, downbeats_ms: &[f64]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stray_beats_near_the_line_do_not_tilt_it() {
+        // 130 BPM, 600 beats ±10 ms of noise; the first ones sit a fifth of
+        // a beat late (a slow intro), so a plain fit would tilt the tempo.
+        let step = 60_000.0 / 130.0;
+        let beats: Vec<f64> = (0..600)
+            .map(|k| {
+                let noise = ((k * 37) % 21) as f64 - 10.0;
+                let late = if k < 12 { step / 5.0 } else { 0.0 };
+                500.0 + k as f64 * step + noise + late
+            })
+            .collect();
+        let line = fit(&beats).unwrap();
+        assert!((line.bpm() - 130.0).abs() < 0.005, "{}", line.bpm());
+    }
 
     #[test]
     fn fit_survives_a_rough_beat_length_on_long_tracks() {

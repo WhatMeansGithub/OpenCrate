@@ -139,10 +139,9 @@ that in Settings → General.
   named after the file). The files themselves are never changed or moved,
   and a song that's already in OpenCrate's library isn't added twice.
   Removing the library with **×** deletes only its list (tracks and
-  playlists), not your music. **On a Mac you can also drag files and
-  folders in from Finder** onto the OpenCrate window: folders become
-  playlists, files go into the library (or into the OpenCrate playlist
-  that's open). On Windows, use the **+** menu for now. For now these
+  playlists), not your music. Add music with the **+** menu (or a
+  playlist's **+**); dragging files in from Finder or Explorer isn't
+  possible yet. For now these
   tracks can be browsed, searched and played; analysing them and sending
   them to Rekordbox, Engine DJ or a USB stick comes next, and so does
   adding tracks from your DJ libraries to it.
