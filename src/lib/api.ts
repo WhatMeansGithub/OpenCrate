@@ -437,6 +437,24 @@ export const artworkCacheClear = (playlists: number[] | null) =>
  * on an empty stand-in and must ask for an update). */
 export const newerLibrary = () => invoke<boolean>("newer_library");
 
+/** Where OpenCrate keeps its own data (Settings → General). */
+export interface DataLocation {
+  /** The folder in use now. */
+  folder: string;
+  standard: string;
+  /** A folder the user chose (not the standard one). */
+  custom: boolean;
+  /** The chosen folder can't be used (e.g. its drive is unplugged). */
+  problem: string | null;
+}
+export const dataLocation = () => invoke<DataLocation>("data_location");
+/** Set when the chosen data folder isn't available at startup. */
+export const dataProblem = () => invoke<string | null>("data_problem");
+/** Copy OpenCrate's data into an empty folder and use it from the next start. */
+export const moveData = (folder: string) => invoke<string>("move_data", { folder });
+/** Use the standard data folder from the next start. */
+export const useStandardDataFolder = () => invoke<void>("use_standard_data_folder");
+
 /** Open the downloads page in the browser. */
 export const openDownloads = () => invoke<void>("open_downloads");
 

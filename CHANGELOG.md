@@ -9,6 +9,11 @@
   Rekordbox or Engine DJ. Your files are only read, never changed. These
   tracks can be browsed, searched and played; analysing them and sending
   them to your DJ apps comes in the next versions.
+- **Choose where OpenCrate keeps its data** (Settings → General): move
+  its library, backups and modules to another folder or drive. The copy
+  is checked first, the old folder is left alone, and if the folder is
+  missing at startup (an unplugged drive) OpenCrate tells you instead of
+  opening an older copy.
 
 ## 0.1.14
 

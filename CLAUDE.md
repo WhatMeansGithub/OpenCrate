@@ -213,6 +213,15 @@ cargo fmt --all            # Rust formatting
   structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
+**Where data lives**
+- OpenCrate's own data (library DB, `backups/`, `tag-backups/`, `modules/`)
+  is in the data folder: the standard per-user app data folder, or the one
+  the user chose (pointer file `data-location.json` in the standard folder,
+  `krate_core::datadir`, applied at startup). Always get paths through
+  `state::data_dir` / `backups_root` / `tag_backups_root`, never
+  `app_data_dir()` directly. A chosen folder that's missing is an error
+  (never fall back to the standard one: it holds an older library).
+
 **Development data**
 - `npm run tauri dev` (debug builds) keeps OpenCrate's database in the app data
   folder's `dev/` subfolder, first seeded with a copy of the installed

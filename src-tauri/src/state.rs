@@ -7,6 +7,30 @@ use krate_core::library::Library;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+/// Where OpenCrate's data lives this run (chosen once at startup, see
+/// `krate_core::datadir`; a change in Settings applies at the next start).
+static DATA_LOCATION: std::sync::OnceLock<krate_core::datadir::Resolved> =
+    std::sync::OnceLock::new();
+
+pub(crate) fn set_data_location(location: krate_core::datadir::Resolved) {
+    let _ = DATA_LOCATION.set(location);
+}
+
+/// The data folder of this run: the user's choice, else the standard one.
+pub(crate) fn data_dir(app: &AppHandle) -> CmdResult<PathBuf> {
+    match DATA_LOCATION.get() {
+        Some(l) => Ok(l.folder.clone()),
+        None => default_data_dir(app),
+    }
+}
+
+/// The standard per-user data folder (holds the pointer to a chosen one).
+pub(crate) fn default_data_dir(app: &AppHandle) -> CmdResult<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+}
+
 /// Shared app state. `Mutex` because commands run on several threads and
 /// a SQLite connection must only be used by one at a time; `lock()` waits
 /// for exclusive access and releases it when the guard goes out of scope.
@@ -14,6 +38,10 @@ pub struct AppState {
     /// OpenCrate's database was upgraded by a newer version: it's left alone,
     /// `library` is an empty stand-in, and the window asks for an update.
     pub newer_library: bool,
+    /// The data folder the user chose can't be used (unplugged drive...):
+    /// `library` is an empty stand-in that's never saved, and the window
+    /// says why.
+    pub data_problem: Option<String>,
     pub library: Mutex<Library>,
     /// The most recently parsed DJ library, so cleanup screens don't
     /// re-read it for every action. Keyed by source and file fingerprint.
@@ -75,10 +103,7 @@ pub(crate) fn artwork_cache(
 }
 
 pub(crate) fn backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .map(|d| d.join("backups"))
-        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+    data_dir(app).map(|d| d.join("backups"))
 }
 
 /// Runs blocking work off the main thread (see `import_rekordbox_xml`).
@@ -95,10 +120,7 @@ pub(crate) fn rbox_running() -> bool {
 }
 
 pub(crate) fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .map(|d| d.join("tag-backups"))
-        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+    data_dir(app).map(|d| d.join("tag-backups"))
 }
 
 /// How many backups to keep per library; older ones are pruned after writes.

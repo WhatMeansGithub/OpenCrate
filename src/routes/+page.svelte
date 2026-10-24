@@ -1,10 +1,11 @@
 <script lang="ts">
   import { track } from "$lib/status.svelte";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import "$lib/themes.css";
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -154,6 +155,17 @@
 
   // Library upgraded by a newer OpenCrate: show only the update notice.
   let tooOld = $state(false);
+  // The chosen data folder isn't available (e.g. its drive is unplugged).
+  let dataProblem: string | null = $state(null);
+  let dataMessage = $state("");
+  async function standardFolderInstead() {
+    try {
+      await useStandardDataFolder();
+      await relaunch();
+    } catch (e) {
+      dataMessage = String(e);
+    }
+  }
 
   // Sidebar: drag its edge to resize; past the minimum it collapses.
   let resizing = $state(false);
@@ -199,6 +211,9 @@
     loadLayout();
     newerLibrary()
       .then((v) => (tooOld = v))
+      .catch(() => {});
+    dataProblemApi()
+      .then((p) => (dataProblem = p))
       .catch(() => {});
     loadSources()
       .catch((e) => (error = String(e)))
@@ -309,7 +324,23 @@
   }
 </script>
 
-{#if tooOld}
+{#if dataProblem}
+  <div class="too-old">
+    <div class="box">
+      <h1>OpenCrate's data folder isn't available</h1>
+      <p>{dataProblem}</p>
+      <p>
+        OpenCrate hasn't opened anything else in its place, so nothing was changed. Connect the drive and restart, or go
+        back to the standard folder (which holds your data as it was when you moved it away).
+      </p>
+      <p>
+        <button onclick={() => relaunch()}>Restart OpenCrate</button>
+        <button onclick={standardFolderInstead}>Use the standard folder</button>
+      </p>
+      {#if dataMessage}<p class="hint">{dataMessage}</p>{/if}
+    </div>
+  </div>
+{:else if tooOld}
   <div class="too-old">
     <UpdateBanner />
     <div class="box">

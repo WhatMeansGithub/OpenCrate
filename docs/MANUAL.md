@@ -687,6 +687,19 @@ Settings are grouped in a sidebar:
   - **Don't check for updates.**
   - **Check now** looks right away. If you skipped a version, **Offer it
     again** brings it back.
+- **General → OpenCrate's data:** the folder where OpenCrate keeps its own
+  data: its library (OpenCrate's own playlists, the list of your DJ
+  libraries), the backups it makes before changing your DJ libraries, and
+  downloaded modules. Your music and your DJ apps' libraries aren't part
+  of it. **Change folder…** copies everything into an empty folder you
+  choose (for example on a bigger or external drive), checks the copy,
+  and uses it after you restart OpenCrate; the old folder is left as it
+  is, so you can delete it yourself once you're happy. **Use the standard
+  folder** goes back (after a restart) to the standard folder, which holds
+  your data as it was when you moved it away; anything done since then
+  stays in your folder. If your folder can't be found when OpenCrate
+  starts (an unplugged drive), OpenCrate says so and doesn't open
+  anything else in its place: connect the drive and restart.
 - **General → DJ libraries:** the libraries you chose not to be asked
   about at startup. **Ask again** offers one again the next time OpenCrate
   starts.

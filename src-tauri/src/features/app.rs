@@ -1,7 +1,9 @@
 //! App-level commands: version, update notices, links, which DJ apps run.
 
+use std::path::PathBuf;
+
 use krate_core::convert::{self};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::*;
 
@@ -10,6 +12,119 @@ use crate::state::*;
 #[tauri::command]
 pub fn newer_library(state: State<'_, AppState>) -> bool {
     state.newer_library
+}
+
+/// Where OpenCrate keeps its own data (library database, backups, tag
+/// backups, modules), for Settings → General.
+#[derive(Debug, serde::Serialize)]
+pub struct DataLocation {
+    /// The folder in use this run.
+    pub folder: String,
+    /// The standard folder (also where the pointer to a chosen one lives).
+    pub standard: String,
+    /// The user chose a folder (it isn't the standard one).
+    pub custom: bool,
+    /// Set when the chosen folder can't be used (see `AppState`).
+    pub problem: Option<String>,
+}
+
+#[tauri::command]
+pub fn data_location(app: AppHandle, state: State<'_, AppState>) -> CmdResult<DataLocation> {
+    let standard = default_data_dir(&app)?;
+    let resolved = krate_core::datadir::resolve(&standard);
+    // What was chosen since the start applies at the next one: show the
+    // folder in use now.
+    let folder = data_dir(&app)?;
+    Ok(DataLocation {
+        custom: folder != standard,
+        folder: folder.to_string_lossy().into_owned(),
+        standard: standard.to_string_lossy().into_owned(),
+        problem: state.data_problem.clone().or(resolved.problem),
+    })
+}
+
+/// Progress of [`move_data`], for the Settings screen.
+#[derive(Clone, serde::Serialize)]
+struct MoveProgress {
+    stage: &'static str,
+    done: u64,
+    total: u64,
+}
+
+/// Move OpenCrate's own data (library, backups, tag backups, modules) to the
+/// empty folder `folder`: copy, verify, then switch at the next start. The
+/// old folder is left as it is. Returns what was copied.
+#[tauri::command]
+pub async fn move_data(app: AppHandle, folder: String) -> CmdResult<String> {
+    use krate_core::datadir as dd;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if let Some(problem) = &state.data_problem {
+            return Err(CommandError(problem.clone()));
+        }
+        let from = data_dir(&app)?;
+        let standard = default_data_dir(&app)?;
+        let to = PathBuf::from(&folder);
+        dd::check_destination(&from, &to)?;
+        std::fs::create_dir_all(&to).map_err(krate_core::Error::from)?;
+        log::info!(
+            "moving OpenCrate's data from {} to {}",
+            from.display(),
+            to.display()
+        );
+        // Databases are copied by SQLite itself; their -wal / -shm files
+        // belong to them.
+        let skip = |p: &std::path::Path| dd::is_database(p) || dd::is_database_companion(p);
+        let emit = |stage: &'static str| {
+            let last = std::cell::Cell::new(std::time::Instant::now());
+            let app = app.clone();
+            move |done: u64, total: u64| {
+                if done == total || last.get().elapsed().as_millis() >= 150 {
+                    last.set(std::time::Instant::now());
+                    let _ = app.emit("data-move-progress", MoveProgress { stage, done, total });
+                }
+            }
+        };
+        let first = dd::copy_missing(&from, &to, &skip, &emit("Copying backups and modules"))?;
+        for rel in dd::databases(&from)? {
+            dd::snapshot_database(&from.join(&rel), &to.join(&rel))?;
+        }
+        // Whatever was written to the old folder meanwhile.
+        let second = dd::copy_missing(&from, &to, &skip, &|_, _| {})?;
+        if let Some(rel) = dd::first_difference(&from, &to, &skip)? {
+            return Err(CommandError(format!(
+                "the copy of {} doesn't match the original; nothing was changed",
+                rel.display()
+            )));
+        }
+        dd::set_pointer(&standard, &to)?;
+        log::info!(
+            "OpenCrate's data copied to {}; the new folder is used from the next start",
+            to.display()
+        );
+        Ok(format!(
+            "{} files ({} MB) copied",
+            first.files + second.files,
+            (first.bytes + second.bytes) / 1_000_000
+        ))
+    })
+    .await
+}
+
+/// Go back to the standard data folder from the next start (nothing is
+/// copied: it holds what it held when the data was moved away).
+#[tauri::command]
+pub fn use_standard_data_folder(app: AppHandle) -> CmdResult<()> {
+    let standard = default_data_dir(&app)?;
+    krate_core::datadir::clear_pointer(&standard)?;
+    log::info!("the standard data folder will be used from the next start");
+    Ok(())
+}
+
+/// A chosen data folder that can't be used (see `AppState::data_problem`).
+#[tauri::command]
+pub fn data_problem(state: State<'_, AppState>) -> Option<String> {
+    state.data_problem.clone()
 }
 
 pub(crate) const RELEASES: &str = "https://github.com/WhatMeansGithub/OpenCrate-releases/releases";
