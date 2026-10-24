@@ -4,10 +4,22 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb";
+export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb" | "opencrate";
 
 /** A library on a USB stick (read-only, shown while plugged in). */
 export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
+
+/** What adding music to OpenCrate's own library did. */
+export interface MusicAdded {
+  added: number;
+  already_there: number;
+  /** Playlists made from picked folders. */
+  playlists: string[];
+}
+
+/** Add files and folders to OpenCrate's own library (the files are only read). */
+export const addMusic = (paths: string[], foldersAsPlaylists: boolean) =>
+  invoke<MusicAdded>("add_music", { paths, foldersAsPlaylists });
 
 /** A connected stick and OpenCrate's ids for the libraries on it. */
 export interface Device {

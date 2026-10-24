@@ -122,6 +122,20 @@ that in Settings → General.
   folders. The small number in front of a playlist is how many tracks it
   has. Click a playlist to show its tracks; click the library name for all
   tracks.
+- **OpenCrate's own library:** the **+** next to **Libraries** adds music
+  straight from your computer, without Rekordbox or Engine DJ:
+  **Add files…** (songs), **Add folder…** (everything inside, any depth)
+  or **Add folder as playlist…** (also makes a playlist named after each
+  folder). MP3, M4A, WAV, AIFF and FLAC files are added; title, artist,
+  album, genre, year, length and bitrate are read from the file's tags (a
+  file with unreadable tags still appears, named after the file). The
+  files themselves are never changed or moved, and a song that's already
+  in OpenCrate's library isn't added twice. The library shows in the
+  sidebar as **OpenCrate**; removing it with **×** deletes only its list
+  (tracks and playlists), not your music. For now these tracks can be
+  browsed, searched and played; analysing them and sending them to
+  Rekordbox, Engine DJ or a USB stick comes next, and so do dragging
+  files in from Finder / Explorer and editing OpenCrate's playlists.
 - **Devices:** a plugged-in USB stick with a Rekordbox export or an Engine
   DJ library shows under **Devices** in the sidebar, with its free space
   and an **⏏** button to eject it. Browse its Rekordbox and Engine DJ

@@ -125,6 +125,7 @@ pub fn run() {
             features::library::remove_source,
             features::library::devices,
             features::library::save_track_edits,
+            features::library::add_music,
             features::library::save_pending_edits,
             features::library::device_eject,
             features::library::list_playlists,

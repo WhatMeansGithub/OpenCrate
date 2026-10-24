@@ -34,6 +34,42 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
 }
 
+/// What adding music to OpenCrate's own library did.
+#[derive(Debug, Default, Serialize)]
+pub struct MusicAdded {
+    pub added: usize,
+    pub already_there: usize,
+    /// Playlists made from picked folders.
+    pub playlists: Vec<String>,
+}
+
+/// Add the picked files and folders to OpenCrate's own library (read-only on
+/// the files; only OpenCrate's database changes). With
+/// `folders_as_playlists`, each picked folder also becomes a playlist.
+#[tauri::command]
+pub async fn add_music(
+    app: AppHandle,
+    paths: Vec<String>,
+    folders_as_playlists: bool,
+) -> CmdResult<MusicAdded> {
+    use krate_core::audio::import;
+    blocking(move || {
+        let picked: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        let mut out = MusicAdded::default();
+        for group in import::groups(&picked, folders_as_playlists) {
+            // Read the files without holding the library lock.
+            let tracks: Vec<_> = group.files.iter().map(|f| import::read_track(f)).collect();
+            let state = app.state::<AppState>();
+            let added = locked(&state)?.own_add(&tracks, group.playlist.as_deref())?;
+            out.added += added.added;
+            out.already_there += added.already_there;
+            out.playlists.extend(group.playlist);
+        }
+        Ok(out)
+    })
+    .await
+}
+
 /// DJ libraries found in their default locations on this computer.
 #[derive(Debug, Serialize)]
 pub struct DetectedLibraries {
@@ -818,7 +854,7 @@ pub async fn set_ratings(
             let open = match own.kind {
                 SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
                 SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
-                SourceKind::RekordboxXml => None,
+                SourceKind::RekordboxXml | SourceKind::OpenCrate => None,
                 SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
                     return Err(CommandError(STICK_READ_ONLY.into()));
                 }
@@ -850,12 +886,15 @@ pub async fn set_ratings(
                         library_dir: PathBuf::from(&s.path),
                     },
                 )),
-                SourceKind::RekordboxXml | SourceKind::RekordboxUsb | SourceKind::EngineUsb => {}
+                SourceKind::RekordboxXml
+                | SourceKind::RekordboxUsb
+                | SourceKind::EngineUsb
+                | SourceKind::OpenCrate => {}
             }
         }
         if todo.is_empty() {
             return Err(CommandError(if waiting_for.is_empty() {
-                "Ratings are saved into Rekordbox's own library or Engine DJ, not into an XML export".into()
+                "Ratings are saved into Rekordbox's own library or Engine DJ, not into an XML export or (yet) OpenCrate's own library".into()
             } else {
                 format!("Close {} to save ratings", waiting_for.join(" or "))
             }));
@@ -939,6 +978,11 @@ pub async fn edit_playlists(
                 SourceKind::RekordboxXml => {
                     return Err(CommandError(
                         "playlists can't be edited in an XML export".into(),
+                    ));
+                }
+                SourceKind::OpenCrate => {
+                    return Err(CommandError(
+                        "playlists in OpenCrate's own library can't be edited yet".into(),
                     ));
                 }
                 SourceKind::RekordboxUsb | SourceKind::EngineUsb => {

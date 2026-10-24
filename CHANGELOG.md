@@ -1,5 +1,14 @@
 # What's new in OpenCrate
 
+## 0.1.15
+
+### New
+- **OpenCrate's own library:** the **+** next to Libraries adds music
+  from your computer (files, folders, or folders as playlists) without
+  Rekordbox or Engine DJ. Your files are only read, never changed. These
+  tracks can be browsed, searched and played; analysing them and sending
+  them to your DJ apps comes in the next versions.
+
 ## 0.1.14
 
 ### New

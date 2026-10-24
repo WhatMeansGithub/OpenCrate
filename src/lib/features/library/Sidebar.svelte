@@ -30,12 +30,14 @@
     selectedPlaylist: number | null;
     onselect: (sourceId: number, playlistId: number | null) => void;
     onremove: (source: Source) => void;
+    /** Add music to OpenCrate's own library (file / folder pickers). */
+    onaddmusic: (mode: "files" | "folder" | "playlists") => void;
     /** Hide the sidebar. */
     oncollapse?: () => void;
     /** A stick's libraries were read, changed or went away. */
     ondevices?: () => void;
   }
-  let { sources, selectedSource, selectedPlaylist, onselect, onremove, oncollapse, ondevices }: Props = $props();
+  let { sources, selectedSource, selectedPlaylist, onselect, onremove, onaddmusic, oncollapse, ondevices }: Props = $props();
 
   // ---- Devices (USB sticks), checked every few seconds while visible ----
 
@@ -387,6 +389,7 @@
     engine_dj: "Engine DJ",
     rekordbox_usb: "Rekordbox",
     engine_usb: "Engine DJ",
+    opencrate: "OpenCrate",
   } as const;
 </script>
 
@@ -394,6 +397,23 @@
 <nav onkeydown={onNavKey}>
   <div class="head">
     <h2>Libraries</h2>
+    <button
+      class="collapse addmusic"
+      title="Add music to OpenCrate"
+      aria-label="Add music to OpenCrate"
+      onclick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        menu = {
+          x: r.left,
+          y: r.bottom + 2,
+          items: [
+            { label: "Add files…", action: () => onaddmusic("files"), hint: "Songs from anywhere on this computer" },
+            { label: "Add folder…", action: () => onaddmusic("folder"), hint: "Everything inside, without making a playlist" },
+            { label: "Add folder as playlist…", action: () => onaddmusic("playlists"), hint: "A playlist named after each folder" },
+          ],
+        };
+      }}>+</button
+    >
     {#if oncollapse}
       <button class="collapse" onclick={oncollapse} title="Hide the sidebar" aria-label="Hide the sidebar">‹</button>
     {/if}
@@ -639,6 +659,11 @@
   .collapse:hover {
     color: var(--text);
     background: var(--hover);
+  }
+  /* Next to the collapse arrow, not in the middle of the header. */
+  .addmusic {
+    margin-left: auto;
+    font-size: 17px;
   }
   h2 {
     font-size: 11px;

@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -251,11 +251,45 @@
     await runImport(() => importRekordboxXml(path));
   }
 
+  /** Pick music files or folders and add them to OpenCrate's own library. */
+  async function addMusic(mode: "files" | "folder" | "playlists") {
+    try {
+      const picked = await open(
+        mode === "files"
+          ? {
+              title: "Add music to OpenCrate",
+              multiple: true,
+              filters: [{ name: "Music", extensions: ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac"] }],
+            }
+          : { title: mode === "folder" ? "Add folders to OpenCrate" : "Add folders as playlists", multiple: true, directory: true },
+      );
+      if (!picked) return;
+      const paths = Array.isArray(picked) ? picked : [picked];
+      const r = await track("Adding music…", addMusicToLibrary(paths, mode === "playlists"));
+      await loadSources();
+      const own = sources.find((s) => s.kind === "opencrate");
+      if (own) {
+        selectedSource = own.id;
+        selectedPlaylist = null;
+      }
+      revision += 1;
+      const parts = [`Added ${r.added.toLocaleString()} ${r.added === 1 ? "track" : "tracks"} to OpenCrate`];
+      if (r.already_there) parts.push(`${r.already_there.toLocaleString()} were already there`);
+      if (r.playlists.length) parts.push(`playlists: ${r.playlists.join(", ")}`);
+      notice = parts.join("; ") + (r.added + r.already_there === 0 ? ". No music files found." : ".");
+    } catch (e) {
+      error = `Couldn't add music: ${e}`;
+    }
+  }
+
   async function remove(source: Source) {
     // The dialog plugin's `ask`, not `window.confirm`: native webviews
     // don't all implement the browser dialogs.
+    const own = source.kind === "opencrate";
     const ok = await ask(
-      "This only removes it from OpenCrate's list. Your Rekordbox/Engine DJ library and audio files are not touched.",
+      own
+        ? "This empties OpenCrate's own library: its tracks, playlists and (later) OpenCrate's analyses are deleted. Your music files and your Rekordbox/Engine DJ libraries are not touched."
+        : "This only removes it from OpenCrate's list. Your Rekordbox/Engine DJ library and audio files are not touched.",
       { title: `Remove "${source.name}" from OpenCrate?`, kind: "warning", okLabel: "Remove" },
     );
     if (!ok) return;
@@ -350,6 +384,7 @@
         {selectedPlaylist}
         onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
         onremove={remove}
+        onaddmusic={addMusic}
         oncollapse={() => setCollapsed(true)}
         ondevices={async () => {
           await loadSources();

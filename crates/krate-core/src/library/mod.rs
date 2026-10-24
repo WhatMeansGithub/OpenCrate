@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
+mod own;
+pub use own::OwnAdded;
+
 /// An imported DJ app library.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Source {

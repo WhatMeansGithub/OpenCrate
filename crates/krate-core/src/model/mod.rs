@@ -27,6 +27,9 @@ pub enum SourceKind {
     /// An Engine DJ library on a USB stick, path = its `Engine Library`
     /// folder. Read-only in OpenCrate; shown while plugged in.
     EngineUsb,
+    /// OpenCrate's own library: tracks added from files and folders, with
+    /// playlists kept only in OpenCrate's database (never re-read from files).
+    OpenCrate,
 }
 
 impl SourceKind {
@@ -37,6 +40,7 @@ impl SourceKind {
             SourceKind::EngineDj => "engine_dj",
             SourceKind::RekordboxUsb => "rekordbox_usb",
             SourceKind::EngineUsb => "engine_usb",
+            SourceKind::OpenCrate => "opencrate",
         }
     }
 
@@ -52,6 +56,7 @@ impl SourceKind {
             "engine_dj" => Some(SourceKind::EngineDj),
             "rekordbox_usb" => Some(SourceKind::RekordboxUsb),
             "engine_usb" => Some(SourceKind::EngineUsb),
+            "opencrate" => Some(SourceKind::OpenCrate),
             _ => None,
         }
     }
