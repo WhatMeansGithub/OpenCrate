@@ -353,6 +353,13 @@ its own. Start with a short plan and wait for approval.
 - [ ] Play history across apps; "not played in X months"; tracklist export
 - [ ] Scheduled backups
 
+### M3b — OpenCrate's own library (the goal: OpenCrate as the main library)
+Agreed with the developer 2026-10-24. The end goal: drag files, folders or whole playlists into OpenCrate that no DJ app has analysed, have OpenCrate analyse them, and send them to Rekordbox, Engine DJ or a USB stick (either format), or keep them only in OpenCrate. Later OpenCrate is the main library and the DJ apps follow it.
+- [ ] **OpenCrate library as a source** (new source kind): drag and drop files / folders, or add a folder as a playlist in the sidebar; tags, length and bitrate read from the files (never changed), playlists kept in OpenCrate's own database only
+- [ ] **Which analysis a track uses** (grid, tempo, key; later cues): when a playlist from Rekordbox / Engine DJ / another app is added to the OpenCrate library, the developer chooses per library, playlist or track whether OpenCrate **keeps that app's analysis** or **uses OpenCrate's own**. Same for every app, today's and future ones. Proposed default: keep the app's own where it has one, OpenCrate's only where there is none (as Sync's "fill gaps" rule); replacing an app's grid with OpenCrate's is an explicit opt-in, backed up and previewed like every write. Needs both analyses stored per track (the app's, linked by path via `sync::identity`, and OpenCrate's), with the chosen one marked, and the conflict rules of the sync design applied (`always from library X / OpenCrate's own / ask`)
+- [ ] **Analyse** the tracks without an analysis (the Analysis module, `analysis::analyse`; background queue; result stored in OpenCrate, shown in the player)
+- [ ] **Outputs from the OpenCrate library**, easiest and safest first (the stick exporter and Engine's writer already take any `ParsedLibrary`): USB stick in either format (Rekordbox sticks need analysis files: `baken-export` can generate them from audio, to confirm for unanalysed tracks), then Engine DJ, then Rekordbox last (new tracks plus their analysis files into `master.db` is the riskiest write)
+
 ### M8 — Import pipeline
 - [ ] Watched inbox folder: convert to default format, organize, tag, add to playlists, sync
 - [ ] Settings: target folder, default format, optional per-track subfolders, auto-add to playlists
