@@ -187,8 +187,6 @@ export const editPlaylists = (sourceId: number, edits: PathEdit[]) =>
 
 export const playlistPath = (playlistId: number) => invoke<string>("playlist_path", { playlistId });
 
-/** Drag data: the dragged track's file location. */
-export const LOCATION_MIME = "application/x-krate-location";
 
 /** Where saved ratings went (see `features::library::set_ratings`). */
 export interface RatingsSaved {

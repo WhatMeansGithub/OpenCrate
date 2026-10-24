@@ -5,12 +5,13 @@
   import { untrack } from "svelte";
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
-  import { TRACK_MIME, runPrimaryTrackAction, trackMenu } from "./actions";
+  import { runPrimaryTrackAction, trackMenu } from "./actions";
+  import { dragScroll, dragSource, dropZone, type Point } from "$lib/drag.svelte";
   import { ui } from "$lib/ui.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
-  import { LOCATION_MIME, listPlaylists, playlistPath, queryTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+  import { listPlaylists, playlistPath, queryTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
   import { savePlaylistEdits } from "./playlistEdits";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
@@ -109,24 +110,21 @@
   }
 
   // Moving a column by dragging its header.
-  const COLUMN_MIME = "application/x-krate-column";
   let dropAt: { key: string; after: boolean } | null = $state(null);
-  function columnDragOver(e: DragEvent, key: string) {
-    if (!e.dataTransfer?.types.includes(COLUMN_MIME)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    dropAt = { key, after: e.clientX > r.left + r.width / 2 };
+  const isAfter = (at: Point, node: HTMLElement) => {
+    const r = node.getBoundingClientRect();
+    return at.x > r.left + r.width / 2;
+  };
+  function columnOver(moved: string, key: string, at: Point, node: HTMLElement) {
+    if (moved === key) return;
+    const after = isAfter(at, node);
+    if (dropAt?.key !== key || dropAt.after !== after) dropAt = { key, after };
   }
-  function columnDrop(e: DragEvent) {
-    const moved = e.dataTransfer?.getData(COLUMN_MIME);
-    const target = dropAt;
-    dropAt = null;
-    if (!moved || !target || moved === target.key) return;
-    e.preventDefault();
+  function columnDrop(moved: string, key: string, at: Point, node: HTMLElement) {
+    if (moved === key) return;
     const keys = ordered.map((c) => c.key as string).filter((k) => k !== moved);
-    const i = keys.indexOf(target.key);
-    keys.splice(target.after ? i + 1 : i, 0, moved);
+    const i = keys.indexOf(key);
+    keys.splice(isAfter(at, node) ? i + 1 : i, 0, moved);
     layout.columnOrder = keys;
     saveLayout();
   }
@@ -517,16 +515,18 @@
         class:drop-before={dropAt?.key === col.key && !dropAt.after}
         class:drop-after={dropAt?.key === col.key && dropAt.after}
         onclick={() => !swallowClick && toggleSort(col.key)}
-        draggable={resizingCol === null}
-        ondragstart={(e) => {
-          if (resizingCol !== null || !e.dataTransfer) return e.preventDefault();
-          e.dataTransfer.setData(COLUMN_MIME, col.key);
-          e.dataTransfer.effectAllowed = "move";
+        use:dragSource={{
+          payload: () => (resizingCol === null ? { kind: "column", key: col.key as string, label: col.label } : null),
+          ignore: ".grip",
         }}
-        ondragover={(e) => columnDragOver(e, col.key)}
-        ondragleave={() => dropAt?.key === col.key && (dropAt = null)}
-        ondrop={columnDrop}
-        ondragend={() => (dropAt = null)}
+        use:dropZone={{
+          accepts: (p) => p.kind === "column",
+          over: (p, at, node) => p.kind === "column" && columnOver(p.key, col.key as string, at, node),
+          leave: () => {
+            if (dropAt?.key === col.key) dropAt = null;
+          },
+          drop: (p, at, node) => p.kind === "column" && columnDrop(p.key, col.key as string, at, node),
+        }}
         title="Click to sort, drag to move, drag the right edge to resize"
       >
         {col.label}
@@ -554,16 +554,12 @@
     bind:this={viewport}
     bind:clientHeight={viewportHeight}
     onscroll={onScroll}
-    ondragover={(e) => {
+    use:dragScroll
+    use:dropZone={{
       // Below the last row: the track goes to the end.
-      if (!reorderable || dragIndex === null) return;
-      e.preventDefault();
-      dropIndex = total;
-    }}
-    ondrop={(e) => {
-      if (!reorderable || dragIndex === null) return;
-      e.preventDefault();
-      void dropOnRow(total);
+      accepts: (p) => p.kind === "tracks" && reorderable && dragIndex !== null,
+      over: () => (dropIndex = total),
+      drop: () => void dropOnRow(total),
     }}
   >
     {#if error}
@@ -585,30 +581,26 @@
           aria-selected={track !== undefined && selected.has(track.id)}
           onclick={(e) => track && clickRow(e, index, track)}
           ondblclick={() => track && runPrimaryTrackAction(track.id)}
-          draggable={track !== undefined}
-          ondragstart={(e) => {
-            if (!track || !e.dataTransfer) return;
-            e.dataTransfer.setData(TRACK_MIME, String(track.id));
-            // All selected tracks when dragging one of them (one per line).
-            e.dataTransfer.setData(LOCATION_MIME, selectionWith(track).map((r) => r.location).join("\n"));
-            dragIndex = index;
-            e.dataTransfer.setData("text/plain", `${track.artist} - ${track.title}`);
-            e.dataTransfer.effectAllowed = "copy";
+          use:dragSource={{
+            payload: () => {
+              if (!track) return null;
+              // All selected tracks when dragging one of them.
+              const rows = selectionWith(track);
+              return {
+                kind: "tracks",
+                id: track.id,
+                locations: rows.map((r) => r.location),
+                label: rows.length > 1 ? `${rows.length} tracks` : `${track.artist} - ${track.title}`,
+              };
+            },
+            start: () => (dragIndex = index),
+            end: () => (dragIndex = dropIndex = null),
           }}
-          ondragover={(e) => {
-            if (!reorderable || dragIndex === null) return;
-            e.preventDefault();
-            e.stopPropagation();
-            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-            dropIndex = index;
+          use:dropZone={{
+            accepts: (p) => p.kind === "tracks" && reorderable && dragIndex !== null,
+            over: () => (dropIndex = index),
+            drop: () => void dropOnRow(index),
           }}
-          ondrop={(e) => {
-            if (!reorderable || dragIndex === null) return;
-            e.preventDefault();
-            e.stopPropagation();
-            void dropOnRow(index);
-          }}
-          ondragend={() => (dragIndex = dropIndex = null)}
           class:drop-below={dragIndex !== null &&
             ((dropIndex === index && dragIndex < index) || (dropIndex === total && index === total - 1))}
           class:drop-above={dropIndex === index && dragIndex !== null && dragIndex > index}

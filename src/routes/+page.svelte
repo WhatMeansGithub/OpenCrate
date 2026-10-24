@@ -280,11 +280,28 @@
     await runImport(() => importRekordboxXml(path));
   }
 
-  // Files dragged in from Finder / Explorer. Where the window gets native
-  // drops (macOS), they're added: folders become playlists, files go to the
-  // library, or into the OpenCrate playlist that's open. Everywhere, a
-  // dropped file must never make the window open it.
-  let dropping = $state(false);
+  // Files dragged in from Finder / Explorer (the window's native file drop;
+  // dragging inside the window is pointer-based, see `$lib/drag.svelte`):
+  // folders become playlists. Files go where they're dropped: onto an
+  // OpenCrate playlist or the OpenCrate library in the sidebar (that row
+  // lights up while you hold them over it), else into the OpenCrate
+  // playlist that's open, else into the library. A dropped file must never
+  // make the window open it.
+  let fileTarget: HTMLElement | null = null;
+  /** The sidebar row (marked `data-oc-drop`) under a native drop position. */
+  function dropRowAt(x: number, y: number): HTMLElement | null {
+    // macOS reports the position in page pixels (measured 2026-10-25: it
+    // moves 1:1 with the pointer on a 2x display); Windows in device pixels.
+    const scale = navigator.userAgent.includes("Mac") ? 1 : window.devicePixelRatio;
+    const el = document.elementFromPoint(x / scale, y / scale);
+    return el?.closest<HTMLElement>("[data-oc-drop]") ?? null;
+  }
+  function lightRow(row: HTMLElement | null) {
+    if (row === fileTarget) return;
+    fileTarget?.classList.remove("file-drop");
+    row?.classList.add("file-drop");
+    fileTarget = row;
+  }
   $effect(() => {
     const block = (e: DragEvent) => {
       if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
@@ -296,14 +313,17 @@
     getCurrentWebview()
       .onDragDropEvent(async (event) => {
         const p = event.payload;
-        if (p.type === "enter" || p.type === "over") dropping = true;
-        else if (p.type === "leave") dropping = false;
+        if (p.type === "enter" || p.type === "over") lightRow(dropRowAt(p.position.x, p.position.y));
+        else if (p.type === "leave") lightRow(null);
         else if (p.type === "drop") {
-          dropping = false;
+          const row = dropRowAt(p.position.x, p.position.y);
+          lightRow(null);
           if (!p.paths.length) return;
           const own = sources.find((s) => s.kind === "opencrate");
           let into: string | undefined;
-          if (own && selectedSource === own.id && selectedPlaylist !== null) {
+          if (row) {
+            into = row.dataset.ocDrop || undefined;
+          } else if (own && selectedSource === own.id && selectedPlaylist !== null) {
             into = await playlistPath(selectedPlaylist).catch(() => undefined);
           }
           await addPaths(p.paths, true, into);
@@ -416,9 +436,6 @@
   </div>
 {:else}
 <div class="app">
-  {#if dropping}
-    <div class="drop-overlay">Drop music or folders to add them to OpenCrate</div>
-  {/if}
   <header>
     <h1>OpenCrate</h1>
     <nav class="tabs">
@@ -554,19 +571,10 @@
 {/snippet}
 
 <style>
-  .drop-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 200;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: color-mix(in srgb, var(--accent, #3b82f6) 22%, transparent);
-    border: 3px dashed var(--accent, #3b82f6);
-    color: var(--text);
-    font-size: 18px;
-    font-weight: 600;
-    pointer-events: none;
+  /* The OpenCrate library or playlist a Finder file is held over. */
+  :global(.file-drop) {
+    outline: 1px solid var(--accent);
+    background: var(--accent-bg);
   }
   .too-old {
     height: 100vh;
@@ -598,6 +606,14 @@
     background: var(--accent);
     color: var(--accent-text);
     cursor: pointer;
+  }
+
+  /* While something is dragged inside the window (src/lib/drag.svelte.ts). */
+  :global(body.dragging),
+  :global(body.dragging *) {
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grabbing !important;
   }
 
   :global(body) {
