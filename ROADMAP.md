@@ -181,6 +181,7 @@ Keep this list current: add what the developer reports, move fixes to
 | Covers in Engine DJ desktop | Written as on sticks; Engine 4 desktop rows have no image data, so it may keep its own covers elsewhere | A synced track in Engine DJ desktop. **SC6000 confirmed 2026-10-24** |
 | Repair broken dates | `tidy-fix-year` | Tidy → Smart fixes on the Rekordbox library: one track (Blaze – Lovelee Dae (Original), year 25 → 2017); apply, check Rekordbox and the cover after the next Engine sync |
 | "Playlists show empty" on a stick | Not reproduced | Recheck |
+| Playlist removals didn't reach Engine DJ, adds didn't sync | Branch `primary-library-default` (developer's go 2026-10-24): never chosen → Rekordbox's library is primary when Engine DJ's is there too (`Library::primary_library`, used by every edit path); "None" stays none | Remove / add tracks in a Rekordbox playlist in OpenCrate with Engine DJ closed: both change. Removals made in Rekordbox itself still need Rewrite (Merge never removes) |
 
 **Open:**
 
@@ -194,10 +195,13 @@ Keep this list current: add what the developer reports, move fixes to
 | Engine DJ's own export copies the music a second time | Developer chose to keep that for now |
 
 **Decisions waiting for the developer:**
-1. **Primary library by default.** Playlist removals didn't reach Engine DJ and adds didn't sync: no primary library was set, and Merge never removes. Proposed: Rekordbox is primary by default when both are present (or ask once)
-2. **Importing a foreign stick with its tracks** (copy files, add them to Rekordbox / Engine DJ), plus "keep my player preferences or take the stick's"; where copies go (e.g. `Music/OpenCrate Imports/<stick>`)
-3. **Engine DJ analysis:** write Engine's waveform / analysis data so it doesn't re-analyse, with OpenCrate as the analyser (M3); the developer finds its analysis faster and more accurate than Engine's
-4. **Sizes in GiB like Engine DJ?** (Finder / OpenCrate 962 GB, Engine 896 "GB"; left as is)
+1. **Engine DJ analysis / OpenCrate as the analyser** (M3): write Engine's waveform / analysis data so it doesn't re-analyse; the developer wants OpenCrate to analyse tracks itself (needed for adding tracks straight into OpenCrate) and sync the results to Rekordbox and Engine DJ. Discussed 2026-10-24, plan to be agreed
+
+**Decided 2026-10-24:**
+- Rekordbox is the primary library by default (branch `primary-library-default`)
+- Importing a foreign stick with its tracks: yes, as proposed (copy the files, add them to Rekordbox / Engine DJ, "keep my player preferences or take the stick's", copies in e.g. `Music/OpenCrate Imports/<stick>`). Not started
+- Sizes stay in GB as macOS shows them (1 GB = 10⁹ bytes; Engine DJ's "GB" are GiB)
+- Steady grids fitted to Rekordbox's beats when they drift (branch `variable-tempo-grids`)
 
 **Explained, not bugs:** 100+ GB missing on the stick = deleted `Engine
 Library` folders in its `.Trashes` (emptying the Trash freed them). The
