@@ -470,9 +470,10 @@ fn copy_music(from: &Path, to: &Path) -> Result<bool> {
 /// own export's copy in `Engine Library/Music`, or its import of the
 /// stick's Rekordbox export): then that row is used, so the song isn't
 /// added twice. Same song = the same file size (of the source or of its
-/// copy on the stick), else the only Engine track with that title and the
-/// same artist (or, for Engine's import rows, which have no artist, the
-/// same file type).
+/// copy on the stick), else the same title and artist (for Engine's import
+/// rows, which have no artist, the same file type) with a size within
+/// 1 MB (Engine writes its tags into the files it copies), else the only
+/// track like that.
 fn engine_locations(
     lib: &ParsedLibrary,
     plan: &StickPlan,
@@ -522,22 +523,51 @@ fn engine_locations(
                     many => many.iter().copied().find(|t| lower(&t.title) == title),
                 })
             };
-            let twin = [source.as_path(), on_stick.as_path()]
+            let sizes: Vec<u64> = [source.as_path(), on_stick.as_path()]
                 .into_iter()
                 .filter_map(|p| std::fs::metadata(p).ok().map(|m| m.len()))
-                .find_map(by_file_size)
-                .or_else(|| match by_title.get(&title).map(Vec::as_slice) {
-                    Some([one]) if !title.is_empty() => {
-                        let theirs = lower(&one.artist);
-                        let same = if theirs.is_empty() {
-                            extension(&one.location) == extension(&source.to_string_lossy())
-                        } else {
-                            theirs == artist
-                        };
-                        same.then_some(*one)
-                    }
+                .collect();
+            // The same title, by the same artist (or, for Engine's import
+            // rows, which have no artist, the same file type).
+            let same_song = |t: &&Track| {
+                let theirs = lower(&t.artist);
+                if theirs.is_empty() {
+                    extension(&t.location) == extension(&source.to_string_lossy())
+                } else {
+                    theirs == artist
+                }
+            };
+            // Engine DJ writes its tags into the files it copies, so its
+            // copy can be a little bigger: within 1 MB counts, the closest
+            // first; of several equal copies (a library holding a song
+            // twice), the first.
+            let off = |t: &Track| {
+                let theirs = t.file_size_bytes.unwrap_or(0);
+                sizes
+                    .iter()
+                    .map(|s| s.abs_diff(theirs))
+                    .min()
+                    .unwrap_or(u64::MAX)
+            };
+            let twin = sizes.iter().find_map(|&s| by_file_size(s)).or_else(|| {
+                let candidates: Vec<&Track> = by_title
+                    .get(&title)
+                    .filter(|_| !title.is_empty())
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|t| same_song(t))
+                    .collect();
+                let close = candidates
+                    .iter()
+                    .copied()
+                    .filter(|t| off(t) <= 1 << 20)
+                    .min_by_key(|t| off(t));
+                close.or(match candidates.as_slice() {
+                    [one] => Some(*one),
                     _ => None,
-                });
+                })
+            });
             if let Some(t) = twin {
                 target = t.location.clone();
             }
@@ -557,20 +587,25 @@ pub struct EnginePreview {
     pub tracks: usize,
     /// Of those, tracks Engine DJ's library on the stick doesn't have yet.
     pub new_tracks: usize,
+    /// Their names ("Artist - Title"), for the preview's details.
+    pub new_names: Vec<String>,
 }
 
 /// The Engine DJ part of an export of `chosen`, for the preview.
 pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) -> EnginePreview {
     let sub = subset(lib, chosen, &engine_locations(lib, plan));
     let dir = engine_dir(&plan.plan.device);
-    let new_tracks = crate::convert::engine_dj::plan(&sub, &dir, &engine_options())
-        .map(|s| s.tracks_added.len())
-        .unwrap_or(sub.tracks.len());
+    let added = crate::convert::engine_dj::plan(&sub, &dir, &engine_options())
+        .map(|s| s.tracks_added)
+        .ok();
+    let new_tracks = added.as_ref().map_or(sub.tracks.len(), Vec::len);
+    let new_names = added.unwrap_or_default();
     EnginePreview {
         has_library: has_engine(&plan.plan.device),
         playlists: chosen.to_vec(),
         tracks: sub.tracks.len(),
         new_tracks,
+        new_names,
     }
 }
 

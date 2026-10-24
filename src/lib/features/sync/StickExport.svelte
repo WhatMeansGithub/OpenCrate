@@ -436,6 +436,12 @@
         {/if}
         {#if preview.engine}
           <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
+          {#if preview.engine.new_names.length}
+            <details>
+              <summary>{preview.engine.new_names.length} tracks Engine DJ doesn't have on the stick yet</summary>
+              <ul class="small">{#each preview.engine.new_names as n}<li>{n}</li>{/each}</ul>
+            </details>
+          {/if}
         {/if}
       {:else if contents}
         <h3>On this stick</h3>
