@@ -14,7 +14,8 @@ export type Fix =
   | { kind: "remove_number_prefix" }
   | { kind: "remove_urls"; whole_comment: boolean }
   | { kind: "add_mix_parentheses" }
-  | { kind: "tidy_spacing" };
+  | { kind: "tidy_spacing" }
+  | { kind: "repair_dates" };
 
 export interface TrackFix {
   location: string;

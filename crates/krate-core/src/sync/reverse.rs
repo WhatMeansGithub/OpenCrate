@@ -58,6 +58,7 @@ fn tag_name(f: Field) -> &'static str {
         Field::Label => "label",
         Field::Remixer => "remixer",
         Field::Comment => "comment",
+        Field::Year => "year",
     }
 }
 
@@ -81,7 +82,7 @@ pub fn plan(memory: &Memory, source: &ParsedLibrary, target: &ParsedLibrary) -> 
         if groups.contains(&Group::Tags) {
             // Only the fields Engine changed (year and key aren't written to
             // Rekordbox yet).
-            let fields: Vec<(Field, String)> = Field::ALL
+            let fields: Vec<(Field, String)> = Field::TEXT
                 .iter()
                 .filter(|f| r.tag_fields.iter().any(|n| n == tag_name(**f)))
                 .map(|f| (*f, f.get(en).to_string()))

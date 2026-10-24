@@ -10,6 +10,9 @@
 //! v2.4 stays v2.4 (v2.3 has no place for some v2.4 frames, e.g. release
 //! date, so downgrading would lose data); v2.3 and old v2.2 tags are
 //! written as v2.3, which every player reads.
+//!
+//! A year change first repairs the file's broken dates (`id3_dates`), which
+//! otherwise make lofty refuse the whole file.
 
 use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
@@ -18,11 +21,13 @@ use std::path::Path;
 use lofty::TextEncoding;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, FileType};
-use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, TextInformationFrame};
+use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, TextInformationFrame, TimestampFrame};
 use lofty::prelude::*;
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
+use lofty::tag::items::Timestamp;
 
+use super::id3_dates;
 use crate::cleanup::Field;
 use crate::{Error, Result};
 
@@ -43,12 +48,31 @@ pub fn write_fields(path: &Path, changes: &[(Field, String)]) -> Result<()> {
         .tempfile_in(dir)?;
     fs::copy(path, tmp.path())?;
 
+    let repairs_dates = changes.iter().any(|(f, _)| *f == Field::Year);
+    if repairs_dates {
+        id3_dates::repair(tmp.path())?;
+    }
     {
         let mut file = OpenOptions::new().read(true).write(true).open(tmp.path())?;
-        edit(&mut file, tmp.path(), changes)?;
+        if let Err(e) = edit(&mut file, tmp.path(), changes) {
+            // Explain the commonest cause of "can't read this file".
+            let bad = id3_dates::bad_dates(tmp.path()).unwrap_or_default();
+            if let Some(b) = bad.first() {
+                return Err(Error::Tags(format!(
+                    "the file's date tag is broken ({:?}); tick \"Repair broken dates\" in Smart fixes to fix it",
+                    b.text
+                )));
+            }
+            return Err(e);
+        }
         file.sync_all()?;
     }
     verify(tmp.path(), changes)?;
+    if repairs_dates && !id3_dates::bad_dates(tmp.path())?.is_empty() {
+        return Err(Error::Tags(
+            "a broken date is still there after writing".into(),
+        ));
+    }
 
     // Keep the original's permissions (temp files are created private).
     fs::set_permissions(tmp.path(), fs::metadata(path)?.permissions())?;
@@ -193,7 +217,23 @@ fn apply_accessor(tag: &mut impl Accessor, changes: &[(Field, String)]) {
             (Field::Comment, true) => tag.remove_comment(),
             // Label/remixer have no Accessor; handled per format.
             (Field::Label | Field::Remixer, _) => {}
+            (Field::Year, _) => set_year(tag, value),
         }
+    }
+}
+
+/// Make the tag's date say `year`. A date that already has that year is
+/// kept as it is (with its month and day); an empty value changes nothing,
+/// as the year change only ever repairs or corrects one.
+fn set_year(tag: &mut impl Accessor, year: &str) {
+    let Ok(year) = year.trim().parse::<u16>() else {
+        return;
+    };
+    if tag.date().map(|d| d.year) != Some(year) {
+        tag.set_date(Timestamp {
+            year,
+            ..Timestamp::default()
+        });
     }
 }
 
@@ -216,12 +256,22 @@ fn riff_info_from(id3: &Id3v2Tag) -> lofty::iff::wav::RiffInfoList {
     if let Some(v) = id3.comment() {
         info.set_comment(v.into_owned());
     }
+    if let Some(v) = id3.date() {
+        info.set_date(v);
+    }
     info
 }
 
 fn apply_id3(tag: &mut Id3v2Tag, changes: &[(Field, String)]) {
     repair_languages(tag);
-    apply_accessor(tag, changes);
+    let (years, others): (Vec<_>, Vec<_>) = changes
+        .iter()
+        .cloned()
+        .partition(|(f, _)| *f == Field::Year);
+    apply_accessor(tag, &others);
+    for (_, value) in &years {
+        set_id3_year(tag, value);
+    }
     for (field, value) in changes {
         let id = match field {
             Field::Label => "TPUB",
@@ -238,6 +288,28 @@ fn apply_id3(tag: &mut Id3v2Tag, changes: &[(Field, String)]) {
             )));
         }
     }
+}
+
+/// Like [`set_year`], for ID3. lofty's own `set_date` stores TDRC as a
+/// plain text frame, which its ID3v2.3 writer then drops; a timestamp
+/// frame is written as TYER in v2.3 and TDRC in v2.4.
+fn set_id3_year(tag: &mut Id3v2Tag, year: &str) {
+    let Ok(year) = year.trim().parse::<u16>() else {
+        return;
+    };
+    if tag.date().map(|d| d.year) == Some(year) {
+        return;
+    }
+    let id = FrameId::Valid(Cow::Borrowed("TDRC"));
+    let _ = tag.remove(&id).count();
+    tag.insert(Frame::Timestamp(TimestampFrame::new(
+        id,
+        TextEncoding::Latin1,
+        Timestamp {
+            year,
+            ..Timestamp::default()
+        },
+    )));
 }
 
 /// Comment and lyrics frames carry a 3-letter language code. Some tools
@@ -276,6 +348,9 @@ fn verify(path: &Path, changes: &[(Field, String)]) -> Result<()> {
                 .or_else(|| tag.get_string(ItemKey::Publisher))
                 .map(Cow::Borrowed),
             Field::Remixer => tag.get_string(ItemKey::Remixer).map(Cow::Borrowed),
+            // An empty year changes nothing (see `set_year`).
+            Field::Year if expected.is_empty() => continue,
+            Field::Year => tag.date().map(|d| Cow::Owned(d.year.to_string())),
         };
         let actual = actual.map(|c| c.into_owned()).unwrap_or_default();
         if actual != *expected {
@@ -369,5 +444,75 @@ mod tests {
         assert_eq!(info.title().as_deref(), Some("A Title"));
         assert_eq!(info.artist().as_deref(), Some("Someone"));
         assert_eq!(wav.id3v2().unwrap().title().as_deref(), Some("A Title"));
+    }
+}
+
+#[cfg(test)]
+mod year_tests {
+    use super::*;
+    use crate::audio::id3_dates::tests::{aiff, frame, mp3, tag};
+
+    #[test]
+    fn writes_a_year_into_mp3_v23_and_v24() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        fs::write(&path, mp3(tag(&[frame(b"TIT2", b"\x00Song")]))).unwrap();
+        write_fields(&path, &[(Field::Year, "1999".into())]).unwrap();
+        let read = |p: &Path| {
+            let t = lofty::read_from_path(p).unwrap();
+            let tag = t.primary_tag().unwrap();
+            (
+                tag.date().map(|d| d.year),
+                tag.title().map(|t| t.into_owned()),
+            )
+        };
+        assert_eq!(read(&path), (Some(1999), Some("Song".into())));
+        let raw = fs::read(&path).unwrap();
+        assert_eq!(raw[3], 3, "stays ID3v2.3");
+        assert!(raw.windows(4).any(|w| w == b"TYER"));
+
+        // v2.4 keeps v2.4 and writes TDRC.
+        let mut v24 = tag(&[frame(b"TIT2", b"\x00Song")]);
+        v24[3] = 4;
+        fs::write(&path, mp3(v24)).unwrap();
+        write_fields(&path, &[(Field::Year, "2001".into())]).unwrap();
+        assert_eq!(read(&path), (Some(2001), Some("Song".into())));
+        assert!(fs::read(&path).unwrap().windows(4).any(|w| w == b"TDRC"));
+    }
+
+    #[test]
+    fn repairs_a_broken_date_and_keeps_everything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.aiff");
+        fs::write(
+            &path,
+            aiff(tag(&[
+                frame(b"TIT2", b"\x00Lovelee Dae"),
+                frame(b"TPE1", b"\x00Blaze"),
+                frame(b"TYER", b"\x0025-08-2017\x00"),
+                frame(b"TXXX", b"\x00SERATO_MARKERS\x00abc"),
+            ])),
+        )
+        .unwrap();
+        // Other fixes explain what's wrong instead of failing obscurely.
+        let err = write_fields(&path, &[(Field::Title, "X".into())]).unwrap_err();
+        assert!(err.to_string().contains("Repair broken dates"), "{err}");
+
+        write_fields(&path, &[(Field::Year, "2017".into())]).unwrap();
+        let t = lofty::read_from_path(&path).unwrap();
+        let tag = t.primary_tag().unwrap();
+        assert_eq!(tag.date().map(|d| d.year), Some(2017));
+        assert_eq!(tag.title().as_deref(), Some("Lovelee Dae"));
+        assert_eq!(tag.artist().as_deref(), Some("Blaze"));
+        let raw = fs::read(&path).unwrap();
+        assert!(
+            raw.windows(14).any(|w| w == b"SERATO_MARKERS"),
+            "other apps' data stays"
+        );
+        assert!(
+            crate::audio::id3_dates::bad_dates(&path)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

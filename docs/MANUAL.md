@@ -562,6 +562,7 @@ A checklist of fixes that run together:
 | Fill in the remixer | from titles like `Track (Someone Remix)` |
 | Fix ALL CAPS / all lowercase | Title Case for titles, artists and albums written entirely in capitals or lowercase |
 | Tidy spacing | double spaces, spaces at the ends, stray separators |
+| Repair broken dates | dates in a file's tags that apps can't read, such as a year written `25-08-2017`: Rekordbox shows the year as 25, and Krate can't read the file's artwork or change its tags. The file and your libraries get the year it contains (2017); the preview shows what the file says. Only MP3, WAV and AIFF files have this kind of date |
 
 1. Tick the fixes you want and click **Scan with … fixes**.
 2. The list on the right shows every change (before → after). Click a fix

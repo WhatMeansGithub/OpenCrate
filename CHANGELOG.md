@@ -1,5 +1,14 @@
 # What's new in Krate
 
+## 0.1.14
+
+### New
+- **Tidy → Smart fixes → Repair broken dates:** finds files whose date tag
+  apps can't read (e.g. a year written "25-08-2017", which Rekordbox shows
+  as 25 and which hid the file's artwork) and puts the year (2017) into
+  the file and your libraries. As with every fix, you see it first, the
+  file is backed up and you can undo it.
+
 ## 0.1.13
 
 ### New

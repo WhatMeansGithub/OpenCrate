@@ -5,6 +5,7 @@
 pub mod apply;
 pub mod text;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -12,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{ParsedLibrary, Track};
 
-/// A text field of a track that cleanup can change.
+/// A field of a track that cleanup can change. All are text except
+/// `Year`, which is handled as its digits ("2017", "" for none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Field {
@@ -23,10 +25,12 @@ pub enum Field {
     Label,
     Remixer,
     Comment,
+    Year,
 }
 
 impl Field {
-    pub const ALL: [Field; 7] = [
+    /// The text fields (what the text fixes and renames work on).
+    pub const TEXT: [Field; 7] = [
         Field::Title,
         Field::Artist,
         Field::Album,
@@ -35,16 +39,29 @@ impl Field {
         Field::Remixer,
         Field::Comment,
     ];
+    pub const ALL: [Field; 8] = [
+        Field::Title,
+        Field::Artist,
+        Field::Album,
+        Field::Genre,
+        Field::Label,
+        Field::Remixer,
+        Field::Comment,
+        Field::Year,
+    ];
 
-    pub fn get(self, t: &Track) -> &str {
+    /// The track's value. `Cow` ("clone on write") lets the text fields
+    /// be borrowed while the year is turned into a new string.
+    pub fn get(self, t: &Track) -> Cow<'_, str> {
         match self {
-            Field::Title => &t.title,
-            Field::Artist => &t.artist,
-            Field::Album => &t.album,
-            Field::Genre => &t.genre,
-            Field::Label => &t.label,
-            Field::Remixer => &t.remixer,
-            Field::Comment => &t.comment,
+            Field::Title => Cow::Borrowed(&t.title),
+            Field::Artist => Cow::Borrowed(&t.artist),
+            Field::Album => Cow::Borrowed(&t.album),
+            Field::Genre => Cow::Borrowed(&t.genre),
+            Field::Label => Cow::Borrowed(&t.label),
+            Field::Remixer => Cow::Borrowed(&t.remixer),
+            Field::Comment => Cow::Borrowed(&t.comment),
+            Field::Year => Cow::Owned(t.year.map(|y| y.to_string()).unwrap_or_default()),
         }
     }
 }
@@ -73,6 +90,9 @@ pub enum Fix {
     },
     AddMixParentheses,
     TidySpacing,
+    /// Dates in the file's tags that apps can't read ("25-08-2017"): the
+    /// year they contain goes into the file and the library.
+    RepairDates,
 }
 
 /// One field change on one track.
@@ -85,6 +105,10 @@ pub struct FieldChange {
     /// "fix_casing"), so the UI can filter by fix. Empty for renames.
     #[serde(default)]
     pub by: Vec<String>,
+    /// What the file itself says, when it differs from the library and
+    /// is what the change repairs (e.g. the date "25-08-2017").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_before: Option<String>,
 }
 
 /// All proposed changes for one track.
@@ -113,22 +137,32 @@ pub fn scan_all(fixes: &[Fix], library: &ParsedLibrary) -> Vec<TrackFix> {
     for (_, original) in &library.tracks {
         let mut working = original.clone();
         let mut by: HashMap<Field, Vec<String>> = HashMap::new();
+        let mut file_before: HashMap<Field, String> = HashMap::new();
         for fix in &ordered {
             for change in fix_track(fix, &working) {
                 by.entry(change.field)
                     .or_default()
                     .push(fix.kind_name().to_string());
+                if let Some(file) = change.file_before {
+                    file_before.insert(change.field, file);
+                }
                 set_field(&mut working, change.field, change.after);
             }
         }
-        let changes: Vec<FieldChange> = Field::ALL
-            .iter()
-            .filter(|f| f.get(original) != f.get(&working))
-            .map(|&field| FieldChange {
+        // A change counts if the library value changes, or if the file
+        // needs repairing even though the library is already right.
+        let changed: Vec<Field> = Field::ALL
+            .into_iter()
+            .filter(|f| f.get(original) != f.get(&working) || file_before.contains_key(f))
+            .collect();
+        let changes: Vec<FieldChange> = changed
+            .into_iter()
+            .map(|field| FieldChange {
                 field,
-                before: field.get(original).to_string(),
-                after: field.get(&working).to_string(),
+                before: field.get(original).into_owned(),
+                after: field.get(&working).into_owned(),
                 by: by.remove(&field).unwrap_or_default(),
+                file_before: file_before.remove(&field),
             })
             .collect();
         if !changes.is_empty() {
@@ -159,14 +193,17 @@ impl Fix {
             Fix::RemoveUrls { .. } => "remove_urls",
             Fix::AddMixParentheses => "add_mix_parentheses",
             Fix::TidySpacing => "tidy_spacing",
+            Fix::RepairDates => "repair_dates",
         }
     }
 }
 
 /// Position of a fix in the combined run: repair text first, then remove
-/// junk, then restructure, then cosmetics.
+/// junk, then restructure, then cosmetics. Dates are separate from the
+/// text fields, so their place doesn't matter.
 fn order(fix: &Fix) -> u8 {
     match fix {
+        Fix::RepairDates => 0,
         Fix::RemoveGarbage => 0,
         Fix::FixEncoded => 1,
         Fix::RemovePromo => 2,
@@ -191,6 +228,7 @@ pub(crate) fn set_field(t: &mut Track, field: Field, value: String) {
         Field::Label => t.label = value,
         Field::Remixer => t.remixer = value,
         Field::Comment => t.comment = value,
+        Field::Year => t.year = value.trim().parse().ok().filter(|y| *y > 0),
     }
 }
 
@@ -202,9 +240,10 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
         if after != before {
             changes.push(FieldChange {
                 field,
-                before: before.to_string(),
+                before: before.into_owned(),
                 after,
                 by: Vec::new(),
+                file_before: None,
             });
         }
     };
@@ -213,7 +252,7 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
         for &field in fields {
             let value = field.get(t);
             if !value.is_empty() {
-                set(field, f(value));
+                set(field, f(&value));
             }
         }
     };
@@ -228,9 +267,9 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
         Fix::ReplaceWithSpace { chars } => each(&[Title, Artist, Album], &|v| {
             text::replace_with_space(v, chars)
         }),
-        Fix::FixEncoded => each(&Field::ALL, &text::decode_entities),
-        Fix::RemoveGarbage => each(&Field::ALL, &text::fix_garbage),
-        Fix::RemovePromo => each(&Field::ALL, &text::remove_promo),
+        Fix::FixEncoded => each(&Field::TEXT, &text::decode_entities),
+        Fix::RemoveGarbage => each(&Field::TEXT, &text::fix_garbage),
+        Fix::RemovePromo => each(&Field::TEXT, &text::remove_promo),
         Fix::RemoveUrls { whole_comment } => {
             each(
                 &[Title, Artist, Album, Genre, Label, Remixer],
@@ -242,7 +281,7 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
                 each(&[Comment], &text::remove_urls);
             }
         }
-        Fix::TidySpacing => each(&Field::ALL, &text::tidy),
+        Fix::TidySpacing => each(&Field::TEXT, &text::tidy),
         Fix::RemoveNumberPrefix => each(&[Title], &|v| text::remove_number_prefix(v, None)),
         // Only when the artist has its own field: in "Artist - Title Remix"
         // the dash separates the artist, not the mix name.
@@ -273,8 +312,43 @@ fn fix_track(fix: &Fix, t: &Track) -> Vec<FieldChange> {
                 set(Remixer, remixer);
             }
         }
+        Fix::RepairDates => {
+            if let Some(change) = repair_dates(t) {
+                changes.push(change);
+            }
+        }
     }
     changes
+}
+
+/// The Year change that repairs the file's broken dates, if it has any.
+/// The year found in a broken recording date becomes the track's year;
+/// with none there (e.g. only the original-release date is broken), the
+/// library's year stays and only the file is repaired. Reads the file.
+fn repair_dates(t: &Track) -> Option<FieldChange> {
+    let bad = crate::audio::id3_dates::bad_dates(Path::new(&t.location)).ok()?;
+    if bad.is_empty() {
+        return None;
+    }
+    let before = Field::Year.get(t).into_owned();
+    let after = bad
+        .iter()
+        .filter(|b| b.is_year())
+        .find_map(|b| b.year)
+        .map(|y| y.to_string())
+        .unwrap_or_else(|| before.clone());
+    let file_before = bad
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(FieldChange {
+        field: Field::Year,
+        before,
+        after,
+        by: Vec::new(),
+        file_before: Some(file_before),
+    })
 }
 
 /// A distinct value of a field (e.g. a genre) and how many tracks use it.
@@ -288,7 +362,8 @@ pub struct ValueCount {
 pub fn values(field: Field, library: &ParsedLibrary) -> Vec<ValueCount> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for (_, t) in &library.tracks {
-        let v = field.get(t).trim();
+        let v = field.get(t);
+        let v = v.trim();
         if !v.is_empty() {
             *counts.entry(v.to_string()).or_default() += 1;
         }
@@ -308,16 +383,18 @@ pub fn rename(field: Field, from: &[String], to: &str, library: &ParsedLibrary) 
     let to = to.trim();
     let mut out = Vec::new();
     for (_, t) in &library.tracks {
-        let current = field.get(t).trim();
+        let value = field.get(t);
+        let current = value.trim();
         if from.iter().any(|f| f.trim() == current) && current != to {
             out.push(TrackFix {
                 location: t.location.clone(),
                 display: display(t),
                 changes: vec![FieldChange {
                     field,
-                    before: field.get(t).to_string(),
+                    before: value.to_string(),
                     after: to.to_string(),
                     by: Vec::new(),
+                    file_before: None,
                 }],
             });
         }
@@ -379,13 +456,15 @@ mod tests {
                     field: Field::Title,
                     before: "Caniche - Moaning Slow".into(),
                     after: "Moaning Slow".into(),
-                    by: vec!["extract_artist".into()]
+                    by: vec!["extract_artist".into()],
+                    file_before: None,
                 },
                 FieldChange {
                     field: Field::Artist,
                     before: "".into(),
                     after: "Caniche".into(),
-                    by: vec!["extract_artist".into()]
+                    by: vec!["extract_artist".into()],
+                    file_before: None,
                 },
             ]
         );

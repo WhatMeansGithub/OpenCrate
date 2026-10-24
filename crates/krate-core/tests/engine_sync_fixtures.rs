@@ -515,6 +515,7 @@ fn tidy_apply_and_undo_end_to_end() {
     std::fs::create_dir_all(&music).unwrap();
     let conn = Connection::open(engine_dj::database_path(&lib)).unwrap();
     let mut picked = Vec::new();
+    let mut years = Vec::new();
     for ext in ["mp3", "aiff"] {
         let (id, track) = parsed
             .tracks
@@ -533,7 +534,9 @@ fn tidy_apply_and_undo_end_to_end() {
         )
         .unwrap();
         picked.push((copy, track.title.clone()));
+        years.push(track.year);
     }
+    let new_year = |old: Option<i32>| if old == Some(1999) { 1998 } else { 1999 };
     drop(conn);
     let originals: Vec<Vec<u8>> = picked
         .iter()
@@ -542,15 +545,26 @@ fn tidy_apply_and_undo_end_to_end() {
 
     let fixes: Vec<TrackFix> = picked
         .iter()
-        .map(|(p, title)| TrackFix {
+        .zip(&years)
+        .map(|((p, title), year)| TrackFix {
             location: p.to_string_lossy().into_owned(),
             display: title.clone(),
-            changes: vec![FieldChange {
-                field: Field::Title,
-                before: title.clone(),
-                after: format!("{title} (Tidied)"),
-                by: vec![],
-            }],
+            changes: vec![
+                FieldChange {
+                    field: Field::Title,
+                    before: title.clone(),
+                    after: format!("{title} (Tidied)"),
+                    by: vec![],
+                    file_before: None,
+                },
+                FieldChange {
+                    field: Field::Year,
+                    before: year.map(|y| y.to_string()).unwrap_or_default(),
+                    after: new_year(*year).to_string(),
+                    by: vec![],
+                    file_before: None,
+                },
+            ],
         })
         .collect();
 
@@ -581,9 +595,9 @@ fn tidy_apply_and_undo_end_to_end() {
     let engine_outcome = set.engine.as_ref().unwrap();
     assert_eq!(engine_outcome.tracks_updated, 2, "{engine_outcome:?}");
 
-    // Files and Engine both show the new titles.
+    // Files and Engine both show the new titles and years.
     let after = engine_dj::parse(&lib).unwrap();
-    for (p, title) in &picked {
+    for ((p, title), year) in picked.iter().zip(&years) {
         let t = &after
             .tracks
             .iter()
@@ -591,11 +605,20 @@ fn tidy_apply_and_undo_end_to_end() {
             .unwrap()
             .1;
         assert_eq!(t.title, format!("{title} (Tidied)"));
+        assert_eq!(t.year, Some(new_year(*year)));
         let tagged = lofty::read_from_path(p).unwrap();
         use lofty::prelude::*;
         assert_eq!(
             tagged.primary_tag().unwrap().title().unwrap(),
             format!("{title} (Tidied)")
+        );
+        assert_eq!(
+            tagged
+                .primary_tag()
+                .unwrap()
+                .date()
+                .map(|d| i32::from(d.year)),
+            Some(new_year(*year))
         );
     }
     assert_eq!(apply::list(&root).unwrap().len(), 1);
@@ -629,7 +652,7 @@ fn tidy_apply_and_undo_end_to_end() {
     .unwrap();
     assert_eq!(undone.files_restored, 2);
     assert!(undone.failed.is_empty(), "{:?}", undone.failed);
-    for ((p, title), original) in picked.iter().zip(&originals) {
+    for (((p, title), original), year) in picked.iter().zip(&originals).zip(&years) {
         assert_eq!(
             &std::fs::read(p).unwrap(),
             original,
@@ -643,6 +666,7 @@ fn tidy_apply_and_undo_end_to_end() {
             .unwrap()
             .1;
         assert_eq!(&t.title, title);
+        assert_eq!(t.year, *year);
     }
     assert!(apply::list(&root).unwrap()[0].undone_at.is_some());
     // Undone changes are no longer pending anywhere.

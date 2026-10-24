@@ -723,7 +723,17 @@ pub fn update_metadata(
                 Field::Label => "label",
                 Field::Remixer => "remixer",
                 Field::Comment => "comment",
+                Field::Year => "year",
             };
+            if *field == Field::Year {
+                // A number, or NULL for none (as Engine stores it).
+                let year: Option<i64> = value.trim().parse().ok().filter(|y| *y > 0);
+                tx.execute(
+                    "UPDATE Track SET year = ?1 WHERE id = ?2",
+                    params![year, id],
+                )?;
+                continue;
+            }
             tx.execute(
                 &format!("UPDATE Track SET {column} = ?1 WHERE id = ?2"),
                 params![value, id],

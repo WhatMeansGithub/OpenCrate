@@ -1,7 +1,7 @@
 <script lang="ts">
   // Proposed changes with a checkbox per field change, plus per-field
   // toggles to include/exclude whole groups (e.g. all Comment changes).
-  import type { Field } from "$lib/api";
+  import { beforeText, type Field } from "$lib/api";
 import type { TrackFix } from "$lib/features/tidy/api";
 
   interface Props {
@@ -19,6 +19,7 @@ import type { TrackFix } from "$lib/features/tidy/api";
     label: "Label",
     remixer: "Remixer",
     comment: "Comment",
+    year: "Year",
   };
   const key = (location: string, field: Field) => `${location}\u0000${field}`;
 
@@ -92,7 +93,7 @@ import type { TrackFix } from "$lib/features/tidy/api";
           <label class="change">
             <input type="checkbox" checked={selected.has(key(f.location, c.field))} onchange={() => toggle(f.location, c.field)} />
             <span class="field">{fieldLabel[c.field]}</span>
-            <span class="before">{c.before || "(empty)"}</span>
+            <span class="before">{beforeText(c)}</span>
             <span class="arrow">→</span>
             <span class="after">{c.after || "(empty)"}</span>
           </label>

@@ -262,7 +262,7 @@ export const djApps = () => invoke<AppInfo[]>("dj_apps");
 /** Validate a hand-picked library location; resolves to the path Krate uses. */
 export const locateLibrary = (app: AppId, path: string) => invoke<string>("locate_library", { app, path });
 
-export type Field = "title" | "artist" | "album" | "genre" | "label" | "remixer" | "comment";
+export type Field = "title" | "artist" | "album" | "genre" | "label" | "remixer" | "comment" | "year";
 
 export interface FieldChange {
   field: Field;
@@ -270,7 +270,13 @@ export interface FieldChange {
   after: string;
   /** Fix kinds that contributed to this change (empty for renames). */
   by: string[];
+  /** What the file itself says, when that's what the change repairs (e.g. a date "25-08-2017"). */
+  file_before?: string;
 }
+
+/** A change's old value as shown in previews: the library's, plus the file's when it differs. */
+export const beforeText = (c: FieldChange) =>
+  c.file_before ? `${c.before || "none"} (file: “${c.file_before}”)` : c.before || "(empty)";
 
 export type FileBackupMode = "tags" | "full";
 

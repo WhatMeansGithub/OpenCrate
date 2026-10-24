@@ -6,6 +6,7 @@ pub mod decode;
 pub mod engine;
 pub mod eq;
 pub mod ffmpeg;
+pub mod id3_dates;
 pub mod mp3;
 pub mod tags;
 pub mod waveform;

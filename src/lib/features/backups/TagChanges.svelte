@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { type ChangeSet, type Field } from "$lib/api";
-import { appliedEntries } from "$lib/api";
+import { appliedEntries, beforeText } from "$lib/api";
 import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
 
   interface Props {
@@ -31,6 +31,7 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
     label: "Label",
     remixer: "Remixer",
     comment: "Comment",
+    year: "Year",
   };
   const when = (s: ChangeSet) => new Date(s.created_at * 1000).toLocaleString();
 
@@ -144,7 +145,7 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
             {#each e.changes as c (c.field)}
               <div class="change">
                 <span class="field">{fieldLabel[c.field]}</span>
-                <span class="before">{c.before || "(empty)"}</span>
+                <span class="before">{beforeText(c)}</span>
                 <span class="arrow">→</span>
                 <span class="after">{c.after || "(empty)"}</span>
               </div>

@@ -477,11 +477,12 @@ pub fn pending(root: &Path, library: &ParsedLibrary) -> Result<Vec<PendingTrack>
             .filter_map(|&field| {
                 let (before, after) = written.get(&(track.location.clone(), field))?;
                 let shown = field.get(track);
-                (shown == before && shown != after).then(|| FieldChange {
+                (shown == before.as_str() && shown != after.as_str()).then(|| FieldChange {
                     field,
                     before: before.clone(),
                     after: after.clone(),
                     by: Vec::new(),
+                    file_before: None,
                 })
             })
             .collect();
@@ -584,6 +585,7 @@ mod tests {
             before: before.into(),
             after: after.into(),
             by: Vec::new(),
+            file_before: None,
         }
     }
 
