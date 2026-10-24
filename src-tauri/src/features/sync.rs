@@ -619,7 +619,9 @@ pub async fn stick_import_preview(
 
 /// The Rekordbox library a stick export reads, with its analysis files
 /// (needed to match tracks to them).
-fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf)> {
+fn stick_source(
+    source: &SourceSpec,
+) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf, Option<u32>)> {
     if !matches!(source, SourceSpec::RekordboxDb { .. }) {
         return Err(CommandError(
             "Exporting to a stick works from Rekordbox's own library for now".into(),
@@ -628,7 +630,13 @@ fn stick_source(source: &SourceSpec) -> CmdResult<(krate_core::model::ParsedLibr
     let db = PathBuf::from(LibraryRef::from_source(source)?.path);
     let location = rekordbox_db::Location::from_db_path(&db);
     let lib = rekordbox_db::parse(&location)?;
-    Ok((lib, location.analysis_root))
+    // Not knowing it only means Rekordbox treats the stick as another
+    // library's, as before.
+    let library_id = rekordbox_db::library_id(&location).unwrap_or_else(|e| {
+        log::warn!("couldn't read the Rekordbox library's id: {e}");
+        None
+    });
+    Ok((lib, location.analysis_root, library_id))
 }
 
 /// What an export to the stick would do, per format. Writes nothing.
@@ -651,8 +659,14 @@ pub async fn stick_export_preview(
             "stick export preview: {} playlists to {stick} (Rekordbox {rekordbox}, Engine DJ {engine})",
             playlists.len()
         );
-        let (lib, analysis) = stick_source(&source)?;
-        let plan = convert::stick::plan(&lib, &analysis, std::path::Path::new(&stick), &playlists)?;
+        let (lib, analysis, library_id) = stick_source(&source)?;
+        let plan = convert::stick::plan(
+            &lib,
+            &analysis,
+            std::path::Path::new(&stick),
+            &playlists,
+            library_id,
+        )?;
         log::info!(
             "stick export preview: {} playlists, {} tracks",
             plan.summary.playlists.len(),
@@ -691,9 +705,9 @@ pub async fn stick_export_apply(
             "stick export: starting, {} playlists to {stick}",
             playlists.len()
         );
-        let (lib, analysis) = stick_source(&source)?;
+        let (lib, analysis, library_id) = stick_source(&source)?;
         let path = std::path::Path::new(&stick);
-        let plan = convert::stick::plan(&lib, &analysis, path, &playlists)?;
+        let plan = convert::stick::plan(&lib, &analysis, path, &playlists, library_id)?;
         let now = StickPreview {
             rekordbox: expected.rekordbox.as_ref().map(|_| plan.summary.clone()),
             engine: expected

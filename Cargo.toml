@@ -43,3 +43,6 @@ strip = true
 # (vendor/rbox/KRATE-VENDORED.md).
 [patch.crates-io]
 rbox = { path = "vendor/rbox" }
+# Our copy of baken-export (MIT), changed to keep a stick's track numbers
+# stable between exports (vendor/baken-export/KRATE-VENDORED.md).
+baken-export = { path = "vendor/baken-export" }

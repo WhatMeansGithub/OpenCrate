@@ -188,12 +188,15 @@ pub struct StickPlan {
 /// library whose analysis files are under `analysis_root`, its `share`
 /// folder) to the stick mounted at `stick`. `lib` must have been read with
 /// its analysis files: tracks are matched to them by file name and
-/// beatgrid.
+/// beatgrid. `library_id` is the library's own id (`djmdProperty.DBID`):
+/// written on the stick with each track's Rekordbox id, so Rekordbox knows
+/// the stick and its tracks as its own.
 pub fn plan(
     lib: &ParsedLibrary,
     analysis_root: &Path,
     stick: &Path,
     chosen: &[String],
+    library_id: Option<u32>,
 ) -> Result<StickPlan> {
     if !stick.is_dir() {
         return Err(Error::NotFound(stick.to_path_buf()));
@@ -284,6 +287,21 @@ pub fn plan(
         no_settings: true,
         onelibrary: true,
         artwork: true,
+        // Each file and playlist keeps its number from the stick's last
+        // export: players' history and Rekordbox's records of the stick
+        // stay right, and Engine DJ doesn't see new tracks.
+        stick_ids: {
+            let kept = rekordbox_pdb::stick_numbers(stick);
+            let mut ids = baken_export::build::StickIds {
+                tracks: kept.tracks,
+                playlists: kept.playlists,
+                ..Default::default()
+            };
+            if let Some(id) = library_id {
+                ids.master_db_id = id;
+            }
+            ids
+        },
         ..Default::default()
     };
     let plan = baken_export::plan(&options)

@@ -88,6 +88,37 @@ pub fn parse(location: &Location) -> Result<ParsedLibrary> {
     parsed
 }
 
+/// The library's own id (`djmdProperty.DBID`), which Rekordbox writes on
+/// every stick it exports to, so it can tell its own sticks (and their
+/// tracks) from other libraries'. Read from a snapshot, like [`parse`].
+pub fn library_id(location: &Location) -> Result<Option<u32>> {
+    if !location.db_path.is_file() {
+        return Err(Error::NotFound(location.db_path.clone()));
+    }
+    let snapshot_dir = tempfile::Builder::new()
+        .prefix("krate-rekordbox-")
+        .tempdir()?;
+    let snapshot = snapshot_dir.path().join("master.db");
+    std::fs::copy(&location.db_path, &snapshot)?;
+    let wal = sibling_with_suffix(&location.db_path, "-wal");
+    if wal.is_file() {
+        std::fs::copy(&wal, sibling_with_suffix(&snapshot, "-wal"))?;
+    }
+    let options = RekordboxOptions {
+        db_path: snapshot.clone(),
+        analysis_root: location.analysis_root.clone(),
+        settings_root: snapshot_dir.path().to_path_buf(),
+    };
+    let mut db = MasterDb::from_options(&options)?;
+    let id = db
+        .get_properties()?
+        .into_iter()
+        .find_map(|p| p.db_id.trim().parse::<u32>().ok());
+    drop(db);
+    drop(snapshot_dir);
+    Ok(id)
+}
+
 fn sibling_with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s = path.as_os_str().to_os_string();
     s.push(suffix);

@@ -35,7 +35,14 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
 
     let dnb = "Imported Playlists / DnB Jungle".to_string();
     let house = "Imported Playlists / House".to_string();
-    let first = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&dnb)).unwrap();
+    let first = stick::plan(
+        &lib,
+        &analysis,
+        &usb,
+        std::slice::from_ref(&dnb),
+        Some(1234567),
+    )
+    .unwrap();
     assert_eq!(first.summary.playlists, std::slice::from_ref(&dnb));
     assert!(
         first.summary.skipped.is_empty(),
@@ -59,13 +66,42 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         done.backup_dir.is_none(),
         "an empty stick has nothing to back up"
     );
+    // The stick names this library and each track's Rekordbox id, so
+    // Rekordbox knows them as its own.
+    let one = rbox::one_library::OneLibrary::new(&usb.join("PIONEER/rekordbox/exportLibrary.db"))
+        .unwrap();
+    let ours: std::collections::HashSet<String> =
+        lib.tracks.iter().map(|(id, _)| id.clone()).collect();
+    for c in one.get_contents().unwrap() {
+        assert_eq!(c.master_db_id, Some(1234567));
+        let id = c.master_content_id.unwrap().to_string();
+        assert!(ours.contains(&id), "{id} isn't a Rekordbox track id");
+    }
+    let first_numbers = rekordbox_pdb::stick_numbers(&usb);
+    assert_eq!(first_numbers.tracks.len(), 3);
 
     // A second export keeps DnB Jungle (re-exported) and backs up first.
-    let second = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house)).unwrap();
+    let second = stick::plan(
+        &lib,
+        &analysis,
+        &usb,
+        std::slice::from_ref(&house),
+        Some(1234567),
+    )
+    .unwrap();
     assert_eq!(second.summary.kept_from_stick, std::slice::from_ref(&dnb));
     assert!(second.summary.dropped_from_stick.is_empty());
     let again = std::sync::Mutex::new(Vec::new());
     let done = stick::export(&second, &backups, |p| again.lock().unwrap().push(p.clone())).unwrap();
+    // Tracks and playlists already on the stick keep their numbers.
+    let second_numbers = rekordbox_pdb::stick_numbers(&usb);
+    for (path, n) in &first_numbers.tracks {
+        assert_eq!(second_numbers.tracks.get(path), Some(n), "{path}");
+    }
+    for (path, n) in &first_numbers.playlists {
+        assert_eq!(second_numbers.playlists.get(path), Some(n), "{path}");
+    }
+    assert!(second_numbers.tracks.len() > 3);
     assert!(done.backup_dir.is_some());
     // DnB Jungle's files were on the stick already: not copied again.
     assert!(
@@ -112,7 +148,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         )
         .unwrap();
     assert!(stick::has_engine(&usb));
-    let both = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house)).unwrap();
+    let both = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house), None).unwrap();
     let done = stick::export_engine(
         &lib,
         &both,
