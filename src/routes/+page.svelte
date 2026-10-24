@@ -1,6 +1,7 @@
 <script lang="ts">
   import { track } from "$lib/status.svelte";
   import { relaunch } from "@tauri-apps/plugin-process";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import "$lib/themes.css";
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
@@ -272,6 +273,45 @@
     await runImport(() => importRekordboxXml(path));
   }
 
+  // Files dragged in from Finder / Explorer. Where the window gets native
+  // drops (macOS), they're added: folders become playlists, files go to the
+  // library, or into the OpenCrate playlist that's open. Everywhere, a
+  // dropped file must never make the window open it.
+  let dropping = $state(false);
+  $effect(() => {
+    const block = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    let off: (() => void) | undefined;
+    let gone = false;
+    getCurrentWebview()
+      .onDragDropEvent(async (event) => {
+        const p = event.payload;
+        if (p.type === "enter" || p.type === "over") dropping = true;
+        else if (p.type === "leave") dropping = false;
+        else if (p.type === "drop") {
+          dropping = false;
+          if (!p.paths.length) return;
+          const own = sources.find((s) => s.kind === "opencrate");
+          let into: string | undefined;
+          if (own && selectedSource === own.id && selectedPlaylist !== null) {
+            into = await playlistPath(selectedPlaylist).catch(() => undefined);
+          }
+          await addPaths(p.paths, true, into);
+        }
+      })
+      .then((f) => (gone ? f() : (off = f)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      off?.();
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  });
+
   /** Pick music files or folders and add them to OpenCrate's own library. */
   async function addMusic(mode: "files" | "folder" | "playlists", intoPlaylist?: string) {
     try {
@@ -285,8 +325,16 @@
           : { title: mode === "folder" ? "Add folders to OpenCrate" : "Add folders as playlists", multiple: true, directory: true },
       );
       if (!picked) return;
-      const paths = Array.isArray(picked) ? picked : [picked];
-      const r = await track("Adding music…", addMusicToLibrary(paths, mode === "playlists", intoPlaylist));
+      await addPaths(Array.isArray(picked) ? picked : [picked], mode === "playlists", intoPlaylist);
+    } catch (e) {
+      error = `Couldn't add music: ${e}`;
+    }
+  }
+
+  /** Add these files / folders to OpenCrate's own library (see `add_music`). */
+  async function addPaths(paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) {
+    try {
+      const r = await track("Adding music…", addMusicToLibrary(paths, foldersAsPlaylists, intoPlaylist));
       await loadSources();
       const own = sources.find((s) => s.kind === "opencrate");
       if (own && !intoPlaylist) {
@@ -355,6 +403,9 @@
   </div>
 {:else}
 <div class="app">
+  {#if dropping}
+    <div class="drop-overlay">Drop music or folders to add them to OpenCrate</div>
+  {/if}
   <header>
     <h1>OpenCrate</h1>
     <nav class="tabs">
@@ -484,6 +535,20 @@
 {/snippet}
 
 <style>
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--accent, #3b82f6) 22%, transparent);
+    border: 3px dashed var(--accent, #3b82f6);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 600;
+    pointer-events: none;
+  }
   .too-old {
     height: 100vh;
     display: flex;

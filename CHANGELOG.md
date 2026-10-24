@@ -8,7 +8,8 @@
   your computer (files, folders, or folders as playlists), without
   Rekordbox or Engine DJ. Your files are only read, never changed. These
   tracks can be browsed, searched and played; analysing them and sending
-  them to your DJ apps comes in the next versions.
+  them to your DJ apps comes in the next versions. On a Mac you can also
+  drag files and folders in from Finder.
 - **Choose where OpenCrate keeps its data** (Settings → General): move
   its library, backups and modules to another folder or drive. The copy
   is checked first, the old folder is left alone, and if the folder is
