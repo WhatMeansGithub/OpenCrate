@@ -242,6 +242,7 @@
     try {
       result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen.paths, preview));
       preview = null;
+      window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
     } catch (e) {
       error = String(e);
@@ -257,6 +258,7 @@
     try {
       await track(`Ejecting ${d.name}…`, stickEject(d.root));
       flash(`${d.name} was ejected: you can unplug it now.`, 8000);
+      window.dispatchEvent(new Event("krate:devices-changed"));
       result = null;
       preview = null;
       await loadDrives();
@@ -433,7 +435,13 @@
           {/if}
         {/if}
         {#if preview.engine}
-          <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, added (nothing removed)</p>
+          <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
+          {#if preview.engine.new_names.length}
+            <details>
+              <summary>{preview.engine.new_names.length} tracks Engine DJ doesn't have on the stick yet</summary>
+              <ul class="small">{#each preview.engine.new_names as n}<li>{n}</li>{/each}</ul>
+            </details>
+          {/if}
         {/if}
       {:else if contents}
         <h3>On this stick</h3>

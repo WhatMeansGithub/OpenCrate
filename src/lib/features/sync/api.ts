@@ -192,6 +192,10 @@ export interface EnginePreview {
   has_library: boolean;
   playlists: string[];
   tracks: number;
+  /** Of those, tracks the stick's Engine DJ library doesn't have yet. */
+  new_tracks: number;
+  /** Their names ("Artist - Title"). */
+  new_names: string[];
 }
 
 /** What an export would do, per format (null = not chosen). */

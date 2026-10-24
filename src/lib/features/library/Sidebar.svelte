@@ -56,7 +56,7 @@
       ids.length !== known.length ||
       ids.some((id) => !known.some((s) => s.id === id)) ||
       next.some((d) => d.rekordbox !== null && !byId(d.rekordbox));
-    if (stale) ondevices?.();
+    if (stale || next.some((d) => d.changed)) ondevices?.();
   }
 
   // Right away, when a drive is plugged in or out (Krate's drive watcher),
@@ -81,11 +81,14 @@
     void listen("drives-changed", onShow).then((u) => (gone ? u() : (unlisten = u)));
     window.addEventListener("focus", onShow);
     document.addEventListener("visibilitychange", onShow);
+    // Another screen wrote to or ejected a stick.
+    window.addEventListener("krate:devices-changed", onShow);
     return () => {
       clearInterval(timer);
       gone = true;
       unlisten?.();
       window.removeEventListener("focus", onShow);
+      window.removeEventListener("krate:devices-changed", onShow);
       document.removeEventListener("visibilitychange", onShow);
     };
   });
@@ -227,18 +230,53 @@
       },
       {
         label: p.is_folder ? "Delete folder…" : "Delete playlist…",
-        action: async () => {
-          const ok = await ask(
-            p.is_folder
-              ? `Delete the folder "${p.name}" and everything in it from ${source.name}? Your tracks stay in the collection. A backup is made first.`
-              : `Delete the playlist "${p.name}" from ${source.name}? Its tracks stay in the collection. A backup is made first.`,
-            { title: "Delete?", kind: "warning", okLabel: "Delete" },
-          );
-          if (ok) save(source, [{ kind: "delete", path }], "Deleted");
-        },
+        hint: "⌫",
+        action: () => void deleteItem(source, path, p, false),
       },
     );
     menu = { x: e.clientX, y: e.clientY, items };
+  }
+
+  /** The selected playlist's library and path, if Krate can edit it. */
+  function selectedItem(): { source: Source; path: string; p: PlaylistRow } | null {
+    if (selectedPlaylist === null) return null;
+    const source = sources.find((s) => s.id === selectedSource);
+    if (!source || !editable(source)) return null;
+    const find = (list: TreeNode[], prefix: string): { path: string; p: PlaylistRow } | null => {
+      for (const n of list) {
+        const path = join(prefix, n.playlist.name);
+        if (n.playlist.id === selectedPlaylist) return { path, p: n.playlist };
+        const inner = find(n.children, path);
+        if (inner) return inner;
+      }
+      return null;
+    };
+    const hit = find(trees.get(source.id)?.nodes ?? [], "");
+    return hit && { source, ...hit };
+  }
+
+  /** Delete a playlist or folder; asks first unless `now` (⌘/Ctrl-Delete). */
+  async function deleteItem(source: Source, path: string, p: PlaylistRow, now: boolean) {
+    if (!now) {
+      const ok = await ask(
+        p.is_folder
+          ? `Delete the folder "${p.name}" and everything in it from ${source.name}? Your tracks stay in the collection. A backup is made first.`
+          : `Delete the playlist "${p.name}" from ${source.name}? Its tracks stay in the collection. A backup is made first.`,
+        { title: "Delete?", kind: "warning", okLabel: "Delete" },
+      );
+      if (!ok) return;
+    }
+    await save(source, [{ kind: "delete", path }], "Deleted");
+  }
+
+  // Delete / Backspace in the sidebar deletes the selected playlist (asks
+  // first; with ⌘/Ctrl at once, as in Rekordbox).
+  function onNavKey(e: KeyboardEvent) {
+    if (nameBox || (e.key !== "Delete" && e.key !== "Backspace") || e.altKey) return;
+    const item = selectedItem();
+    if (!item) return;
+    e.preventDefault();
+    void deleteItem(item.source, item.path, item.p, e.metaKey || e.ctrlKey);
   }
 
   function sourceMenu(e: MouseEvent, source: Source) {
@@ -352,7 +390,8 @@
   } as const;
 </script>
 
-<nav>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<nav onkeydown={onNavKey}>
   <div class="head">
     <h2>Libraries</h2>
     {#if oncollapse}

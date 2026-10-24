@@ -38,6 +38,48 @@ pub fn parse(stick_root: &Path) -> Result<ParsedLibrary> {
     Ok(read_library(&db, stick_root))
 }
 
+/// The numbers the stick's Device Library gives its tracks and playlists,
+/// so a new export can keep them (`convert::stick`).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct StickNumbers {
+    /// Track number by stick path (`/Contents/...`, lower case).
+    pub tracks: HashMap<String, u32>,
+    /// Playlist / folder id by path (`Folder/Name`, names trimmed).
+    pub playlists: HashMap<String, u32>,
+}
+
+/// Read [`StickNumbers`] from the stick at `stick_root`; empty when it has
+/// no readable `export.pdb`.
+pub fn stick_numbers(stick_root: &Path) -> StickNumbers {
+    let Ok(bytes) = std::fs::read(database_path(stick_root)) else {
+        return StickNumbers::default();
+    };
+    let Ok(Ok(db)) = std::panic::catch_unwind(move || Database::from_bytes(bytes)) else {
+        return StickNumbers::default();
+    };
+    let tracks = db
+        .tracks
+        .iter()
+        .map(|t| (t.file_path().to_lowercase(), t.id))
+        .collect();
+    let by_id: HashMap<u32, &PlaylistTreeNode> =
+        db.playlist_tree.iter().map(|n| (n.id, n)).collect();
+    let mut playlists = HashMap::new();
+    for n in &db.playlist_tree {
+        let mut parts = vec![n.name.trim().to_string()];
+        let mut parent = n.parent_id;
+        // A damaged tree could loop back on itself.
+        while parent != 0 && parts.len() <= 64 {
+            let Some(p) = by_id.get(&parent) else { break };
+            parts.push(p.name.trim().to_string());
+            parent = p.parent_id;
+        }
+        parts.reverse();
+        playlists.insert(parts.join("/"), n.id);
+    }
+    StickNumbers { tracks, playlists }
+}
+
 fn read_library(db: &Database, stick_root: &Path) -> ParsedLibrary {
     let names = |rows: Vec<(u32, &String)>| -> HashMap<u32, String> {
         rows.into_iter().map(|(id, n)| (id, n.clone())).collect()

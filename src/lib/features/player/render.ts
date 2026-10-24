@@ -286,13 +286,29 @@ function drawBeats(
       if (t >= end || t > toMs) break;
       const bar = (m.beat_number - 1 + n) % m.beats_per_bar === 0;
       const x = Math.round(xOf(t)) + 0.5;
-      ctx.strokeStyle = bar ? colors.text : colors.muted;
-      ctx.globalAlpha = bar ? 0.6 : 0.3;
-      ctx.beginPath();
       if (bar) {
+        // Downbeats (beat 1 of a bar) stand out, as in Rekordbox: a solid
+        // red line with a small marker at the top.
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = DOWNBEAT;
+        ctx.fillStyle = DOWNBEAT;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, h);
-      } else {
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - 4, 0);
+        ctx.lineTo(x + 4, 0);
+        ctx.lineTo(x, 6);
+        ctx.fill();
+        ctx.lineWidth = 1;
+        continue;
+      }
+      ctx.strokeStyle = colors.muted;
+      ctx.globalAlpha = 0.3;
+      ctx.beginPath();
+      {
         ctx.moveTo(x, 0);
         ctx.lineTo(x, 8);
         ctx.moveTo(x, h - 8);
@@ -303,6 +319,9 @@ function drawBeats(
   }
   ctx.globalAlpha = 1;
 }
+
+/** Downbeat lines in the waveforms (readable on every theme's dark wave background). */
+const DOWNBEAT = "#ff4d4d";
 
 function drawCue(ctx: CanvasRenderingContext2D, c: Cue, x: number, h: number) {
   if (c.slot === null) {

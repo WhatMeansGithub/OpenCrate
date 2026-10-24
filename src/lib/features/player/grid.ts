@@ -124,10 +124,18 @@ export function steadyGrid(beats: Beat[], anchorMs: number, bpm: number, duratio
   return out;
 }
 
-/** The grid's tempo around `ms` (from neighbouring beats). */
+/** The grid's tempo around `ms`: from the median of up to 8 beat
+ * intervals on each side, so one odd interval (a marker moved by hand)
+ * doesn't change it. Matches the audio engine's sync. */
 export function bpmAt(beats: Beat[], ms: number): number | null {
   const k = nearestBeat(beats, ms);
   if (k < 0 || beats.length < 2) return null;
-  const a = k + 1 < beats.length ? k : k - 1;
-  return 60000 / (beats[a + 1].t - beats[a].t);
+  const lens: number[] = [];
+  for (let j = Math.max(0, k - 8); j < Math.min(beats.length - 1, k + 9); j++) {
+    const len = beats[j + 1].t - beats[j].t;
+    if (len > 0) lens.push(len);
+  }
+  if (!lens.length) return null;
+  lens.sort((a, b) => a - b);
+  return 60000 / lens[Math.floor(lens.length / 2)];
 }

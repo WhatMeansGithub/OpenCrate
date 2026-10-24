@@ -188,12 +188,15 @@ pub struct StickPlan {
 /// library whose analysis files are under `analysis_root`, its `share`
 /// folder) to the stick mounted at `stick`. `lib` must have been read with
 /// its analysis files: tracks are matched to them by file name and
-/// beatgrid.
+/// beatgrid. `library_id` is the library's own id (`djmdProperty.DBID`):
+/// written on the stick with each track's Rekordbox id, so Rekordbox knows
+/// the stick and its tracks as its own.
 pub fn plan(
     lib: &ParsedLibrary,
     analysis_root: &Path,
     stick: &Path,
     chosen: &[String],
+    library_id: Option<u32>,
 ) -> Result<StickPlan> {
     if !stick.is_dir() {
         return Err(Error::NotFound(stick.to_path_buf()));
@@ -284,6 +287,21 @@ pub fn plan(
         no_settings: true,
         onelibrary: true,
         artwork: true,
+        // Each file and playlist keeps its number from the stick's last
+        // export: players' history and Rekordbox's records of the stick
+        // stay right, and Engine DJ doesn't see new tracks.
+        stick_ids: {
+            let kept = rekordbox_pdb::stick_numbers(stick);
+            let mut ids = baken_export::build::StickIds {
+                tracks: kept.tracks,
+                playlists: kept.playlists,
+                ..Default::default()
+            };
+            if let Some(id) = library_id {
+                ids.master_db_id = id;
+            }
+            ids
+        },
         ..Default::default()
     };
     let plan = baken_export::plan(&options)
@@ -446,6 +464,119 @@ fn copy_music(from: &Path, to: &Path) -> Result<bool> {
     Ok(true)
 }
 
+/// Where each exported track's Engine DJ row on the stick should point,
+/// by the source file's path key: its file under `/Contents`, unless Engine
+/// DJ's library on the stick already has that song under another path (its
+/// own export's copy in `Engine Library/Music`, or its import of the
+/// stick's Rekordbox export): then that row is used, so the song isn't
+/// added twice. Same song = the same file size (of the source or of its
+/// copy on the stick), else the same title and artist (for Engine's import
+/// rows, which have no artist, the same file type) with a size within
+/// 1 MB (Engine writes its tags into the files it copies), else the only
+/// track like that.
+fn engine_locations(
+    lib: &ParsedLibrary,
+    plan: &StickPlan,
+) -> std::collections::HashMap<String, String> {
+    use crate::model::Track;
+    use crate::sync::identity::path_key;
+    use std::collections::HashMap;
+    let stick = &plan.plan.device;
+    let engine = crate::parsers::engine_dj::parse(&engine_dir(stick)).ok();
+    let rows: Vec<&Track> = engine
+        .iter()
+        .flat_map(|l| l.tracks.iter().map(|(_, t)| t))
+        .collect();
+    let known: BTreeSet<String> = rows.iter().map(|t| path_key(&t.location)).collect();
+    let lower = |s: &str| s.trim().to_lowercase();
+    let extension = |p: &str| {
+        Path::new(p)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    };
+    let mut by_size: HashMap<u64, Vec<&Track>> = HashMap::new();
+    let mut by_title: HashMap<String, Vec<&Track>> = HashMap::new();
+    for &t in &rows {
+        if let Some(size) = t.file_size_bytes.filter(|&s| s > 0) {
+            by_size.entry(size).or_default().push(t);
+        }
+        by_title.entry(lower(&t.title)).or_default().push(t);
+    }
+    let sources: HashMap<String, &Track> = lib
+        .tracks
+        .iter()
+        .map(|(_, t)| (path_key(&t.location), t))
+        .collect();
+    let mut out = HashMap::new();
+    for (source, usb) in plan.music() {
+        let key = path_key(&source.to_string_lossy());
+        let on_stick = stick.join(usb.trim_start_matches('/'));
+        let mut target = on_stick.to_string_lossy().into_owned();
+        if !known.contains(&path_key(&target)) {
+            let ours = sources.get(&key);
+            let title = ours.map(|t| lower(&t.title)).unwrap_or_default();
+            let artist = ours.map(|t| lower(&t.artist)).unwrap_or_default();
+            let by_file_size = |size: u64| {
+                by_size.get(&size).and_then(|c| match c.as_slice() {
+                    [one] => Some(*one),
+                    many => many.iter().copied().find(|t| lower(&t.title) == title),
+                })
+            };
+            let sizes: Vec<u64> = [source.as_path(), on_stick.as_path()]
+                .into_iter()
+                .filter_map(|p| std::fs::metadata(p).ok().map(|m| m.len()))
+                .collect();
+            // The same title, by the same artist (or, for Engine's import
+            // rows, which have no artist, the same file type).
+            let same_song = |t: &&Track| {
+                let theirs = lower(&t.artist);
+                if theirs.is_empty() {
+                    extension(&t.location) == extension(&source.to_string_lossy())
+                } else {
+                    theirs == artist
+                }
+            };
+            // Engine DJ writes its tags into the files it copies, so its
+            // copy can be a little bigger: within 1 MB counts, the closest
+            // first; of several equal copies (a library holding a song
+            // twice), the first.
+            let off = |t: &Track| {
+                let theirs = t.file_size_bytes.unwrap_or(0);
+                sizes
+                    .iter()
+                    .map(|s| s.abs_diff(theirs))
+                    .min()
+                    .unwrap_or(u64::MAX)
+            };
+            let twin = sizes.iter().find_map(|&s| by_file_size(s)).or_else(|| {
+                let candidates: Vec<&Track> = by_title
+                    .get(&title)
+                    .filter(|_| !title.is_empty())
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|t| same_song(t))
+                    .collect();
+                let close = candidates
+                    .iter()
+                    .copied()
+                    .filter(|t| off(t) <= 1 << 20)
+                    .min_by_key(|t| off(t));
+                close.or(match candidates.as_slice() {
+                    [one] => Some(*one),
+                    _ => None,
+                })
+            });
+            if let Some(t) = twin {
+                target = t.location.clone();
+            }
+        }
+        out.insert(key, target);
+    }
+    out
+}
+
 /// What writing the stick's Engine DJ library would cover, for the
 /// preview.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -454,25 +585,34 @@ pub struct EnginePreview {
     pub has_library: bool,
     pub playlists: Vec<String>,
     pub tracks: usize,
+    /// Of those, tracks Engine DJ's library on the stick doesn't have yet.
+    pub new_tracks: usize,
+    /// Their names ("Artist - Title"), for the preview's details.
+    pub new_names: Vec<String>,
 }
 
 /// The Engine DJ part of an export of `chosen`, for the preview.
 pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) -> EnginePreview {
-    let relocate = plan
-        .music()
-        .into_iter()
-        .map(|(source, usb)| {
-            (
-                crate::sync::identity::path_key(&source.to_string_lossy()),
-                usb,
-            )
-        })
-        .collect();
-    let sub = subset(lib, chosen, &relocate);
+    let sub = subset(lib, chosen, &engine_locations(lib, plan));
+    let dir = engine_dir(&plan.plan.device);
+    let added = crate::convert::engine_dj::plan(&sub, &dir, &engine_options())
+        .map(|s| s.tracks_added)
+        .ok();
+    let new_tracks = added.as_ref().map_or(sub.tracks.len(), Vec::len);
+    let new_names = added.unwrap_or_default();
     EnginePreview {
         has_library: has_engine(&plan.plan.device),
         playlists: chosen.to_vec(),
         tracks: sub.tracks.len(),
+        new_tracks,
+        new_names,
+    }
+}
+
+fn engine_options() -> crate::convert::SyncOptions {
+    crate::convert::SyncOptions {
+        lock_beatgrids: true,
+        ..Default::default()
     }
 }
 
@@ -498,12 +638,19 @@ pub fn export_engine(
         ));
     }
     let music = plan.music();
-    let mut relocate = std::collections::HashMap::new();
+    let relocate = engine_locations(lib, plan);
     let mut bytes = 0;
     for (n, (source, usb)) in music.iter().enumerate() {
         let on_stick = stick.join(usb.trim_start_matches('/'));
+        // A song Engine DJ has under another path needs no copy.
+        let elsewhere = relocate
+            .get(&crate::sync::identity::path_key(&source.to_string_lossy()))
+            .is_some_and(|t| {
+                crate::sync::identity::path_key(t)
+                    != crate::sync::identity::path_key(&on_stick.to_string_lossy())
+            });
         if copy {
-            let copied = copy_music(source, &on_stick)?;
+            let copied = !elsewhere && copy_music(source, &on_stick)?;
             if copied {
                 bytes += std::fs::metadata(&on_stick).map(|m| m.len()).unwrap_or(0);
             }
@@ -517,16 +664,9 @@ pub fn export_engine(
                 bytes,
             });
         }
-        relocate.insert(
-            crate::sync::identity::path_key(&source.to_string_lossy()),
-            on_stick.to_string_lossy().into_owned(),
-        );
     }
     let sub = subset(lib, chosen, &relocate);
-    let options = crate::convert::SyncOptions {
-        lock_beatgrids: true,
-        ..Default::default()
-    };
+    let options = engine_options();
     let summary = engine_dj::plan(&sub, &dir, &options)?;
     let proof = backup::create(
         &Target::EngineDj {

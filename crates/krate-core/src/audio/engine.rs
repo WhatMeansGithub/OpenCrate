@@ -435,6 +435,29 @@ fn beat_at(beats: &[f64], pos: f64) -> Option<(f64, f64)> {
     Some((k as f64 + (pos - beats[k]) / len, len))
 }
 
+/// The typical beat length (frames) at `pos`: the median of up to 8 beat
+/// intervals on each side. One odd interval (a marker moved by hand, a
+/// first beat placed off the grid) then doesn't change the tempo sync
+/// follows (it made a 131.9 BPM track sync as 98.9 BPM, +37 %).
+fn typical_beat_len(beats: &[f64], pos: f64) -> Option<f64> {
+    if beats.len() < 2 {
+        return None;
+    }
+    let i = beats.partition_point(|b| *b <= pos);
+    let k = i.saturating_sub(1).min(beats.len() - 2);
+    let from = k.saturating_sub(8);
+    let to = (k + 9).min(beats.len() - 1);
+    let mut lens: Vec<f64> = (from..to)
+        .map(|j| beats[j + 1] - beats[j])
+        .filter(|l| *l > 0.0)
+        .collect();
+    if lens.is_empty() {
+        return None;
+    }
+    lens.sort_by(f64::total_cmp);
+    Some(lens[lens.len() / 2])
+}
+
 /// `pos` (frames) folded back into the loop (start, end) once it's past
 /// the loop's end.
 fn in_loop(looping: Option<(f64, f64)>, pos: f64) -> f64 {
@@ -513,6 +536,13 @@ impl Deck {
         self.track
             .as_ref()
             .and_then(|t| beat_at(&t.beats, self.position))
+    }
+
+    /// [`typical_beat_len`] at the deck's position.
+    fn typical_beat_len(&self) -> Option<f64> {
+        self.track
+            .as_ref()
+            .and_then(|t| typical_beat_len(&t.beats, self.position))
     }
 
     /// Render `n` frames into `buf`; false if the deck is silent.
@@ -828,8 +858,10 @@ impl Mixer {
     fn sync_target(&self, i: usize) -> Option<(f64, f64)> {
         let m = self.master.filter(|m| *m != i)?;
         let (master, deck) = (&self.decks[m], &self.decks[i]);
-        let (m_beat, m_len) = master.beat()?;
-        let (d_beat, d_len) = deck.beat()?;
+        let (m_beat, _) = master.beat()?;
+        let (d_beat, _) = deck.beat()?;
+        // Tempos from the typical beat, not the one under the playhead.
+        let (m_len, d_len) = (master.typical_beat_len()?, deck.typical_beat_len()?);
         let m_rate = master.track.as_ref()?.audio.sample_rate as f64;
         let d_rate = deck.track.as_ref()?.audio.sample_rate as f64;
         let m_bpm = 60.0 * m_rate / m_len * master.tempo;
@@ -1035,6 +1067,25 @@ fn build<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_tempo_ignores_one_odd_beat() {
+        // 131.9 BPM at 44.1 kHz, with the first interval a third longer
+        // (beat 1 moved by hand).
+        let len = 60.0 * 44_100.0 / 131.9;
+        let mut beats = vec![0.0, len * 4.0 / 3.0];
+        for n in 1..32 {
+            beats.push(beats[1] + n as f64 * len);
+        }
+        // At the very start the single interval says 98.9 BPM...
+        let (_, here) = beat_at(&beats, 0.0).unwrap();
+        assert!((60.0 * 44_100.0 / here - 98.9).abs() < 0.1);
+        // ...the typical one says 131.9, there and further on.
+        for pos in [0.0, len * 5.0, len * 20.0] {
+            let typical = typical_beat_len(&beats, pos).unwrap();
+            assert!((60.0 * 44_100.0 / typical - 131.9).abs() < 0.01, "{pos}");
+        }
+    }
 
     fn mixer() -> (Mixer, Sender<Command>) {
         let (tx, rx) = mpsc::channel();

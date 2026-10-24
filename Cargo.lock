@@ -154,8 +154,6 @@ dependencies = [
 [[package]]
 name = "baken-export"
 version = "4.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "992015fd4a03f3ca5b39b1151148a57ad5098a43c0be426d891d96ee268f835e"
 dependencies = [
  "aes",
  "anyhow",

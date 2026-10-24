@@ -12,6 +12,7 @@
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
   import { LOCATION_MIME, playlistPath, queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
   import { savePlaylistEdits } from "./playlistEdits";
+  import { ask } from "@tauri-apps/plugin-dialog";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
 
   interface Props {
@@ -248,11 +249,44 @@
   const ratingOf = (t: TrackRow) =>
     (sourceId !== null ? ratingOverrides[key(sourceId, t.location)] : undefined) ?? t.rating ?? 0;
 
-  // 0-5 rates the selected tracks (not while typing or on a slider).
+  /** Take `these` out of the open playlist; asks first unless `now`
+   * (⌘/Ctrl-Delete, as in Rekordbox). The tracks stay in the collection. */
+  async function removeFromPlaylist(these: TrackRow[], now: boolean) {
+    if (playlistId === null || sourceId === null || !these.length) return;
+    const [source, list] = [sourceId, playlistId];
+    if (!now) {
+      const what = these.length > 1 ? `${these.length} tracks` : `"${these[0].title}"`;
+      const ok = await ask(`Remove ${what} from this playlist? The tracks stay in your collection. A backup is made first.`, {
+        title: "Remove from playlist?",
+        kind: "warning",
+        okLabel: "Remove",
+      });
+      if (!ok) return;
+    }
+    const ids = new Set(these.map((r) => r.id));
+    changeRows((rows) => rows.filter((r) => !ids.has(r.id)));
+    selected = new Set();
+    const path = await playlistPath(list);
+    await savePlaylistEdits(
+      source,
+      [{ kind: "remove_tracks", path, locations: these.map((r) => r.location) }],
+      "Removed from playlist",
+    );
+  }
+
+  // 0-5 rates the selected tracks; Delete / Backspace removes them from the
+  // open playlist (⌘/Ctrl too: without asking). Not while typing, on a
+  // slider or in the sidebar (which deletes playlists with these keys).
   function onKey(e: KeyboardEvent) {
-    if (selectedId === null || e.metaKey || e.ctrlKey || e.altKey || !/^[0-5]$/.test(e.key)) return;
     const el = e.target as HTMLElement | null;
-    if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true]")) return;
+    if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true], nav")) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && playlistId !== null && selected.size) {
+      e.preventDefault();
+      const rows = [...pages.values()].flat().filter((x) => selected.has(x.id));
+      void removeFromPlaylist(rows, e.metaKey || e.ctrlKey);
+      return;
+    }
+    if (selectedId === null || e.metaKey || e.ctrlKey || e.altKey || !/^[0-5]$/.test(e.key)) return;
     if (sourceId === null) return;
     const ids = selected.size ? selected : new Set([selectedId]);
     const rows = [...pages.values()].flat().filter((x) => ids.has(x.id));
@@ -385,20 +419,11 @@
     // Inside a playlist: take the track out of it.
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
     if (playlistId !== null && sourceId !== null && t) {
-      const [source, list] = [sourceId, playlistId];
       const these = selectionWith(t);
-      const ids = new Set(these.map((r) => r.id));
       items.push({
         label: these.length > 1 ? `Remove ${these.length} tracks from playlist` : "Remove from playlist",
-        action: async () => {
-          changeRows((rows) => rows.filter((r) => !ids.has(r.id)));
-          const path = await playlistPath(list);
-          await savePlaylistEdits(
-            source,
-            [{ kind: "remove_tracks", path, locations: these.map((r) => r.location) }],
-            "Removed from playlist",
-          );
-        },
+        hint: "⌫",
+        action: () => void removeFromPlaylist(these, false),
       });
     }
     if (items.length > 0) menu = { x, y, items };

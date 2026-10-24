@@ -183,10 +183,27 @@ pub fn write(lib: &ParsedLibrary, only: Option<&[String]>) -> String {
     } else {
         wanted.extend(0..lib.tracks.len());
     }
+    // The library's own track ids when they're numbers (Rekordbox's
+    // content ids): a stick export carries them, so Rekordbox recognises
+    // its tracks there. Else (or if any repeat) numbered from 1.
+    let own: Vec<Option<usize>> = wanted
+        .iter()
+        .map(|&i| lib.tracks[i].0.parse::<u32>().ok().map(|n| n as usize))
+        .collect();
+    let unique = own.iter().flatten().collect::<BTreeSet<_>>().len() == wanted.len();
     let ids: HashMap<usize, usize> = wanted
         .iter()
         .enumerate()
-        .map(|(n, &i)| (i, n + 1))
+        .map(|(n, &i)| {
+            (
+                i,
+                if unique {
+                    own[n].unwrap_or(n + 1)
+                } else {
+                    n + 1
+                },
+            )
+        })
         .collect();
 
     let mut out = String::new();

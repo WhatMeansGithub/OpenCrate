@@ -18,6 +18,8 @@ export interface Device {
   rekordbox: number | null;
   engine: number | null;
   error: string | null;
+  /** Its libraries were read again just now (they changed on the stick). */
+  changed: boolean;
 }
 
 /** Connected sticks; their libraries are read into Krate when they changed. */
