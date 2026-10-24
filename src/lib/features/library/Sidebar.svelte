@@ -17,7 +17,8 @@
 <script lang="ts">
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
-  import { LOCATION_MIME, canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
+  import { canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
+  import { dragSource, dropZone } from "$lib/drag.svelte";
   import { flash, track } from "$lib/status.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { ask } from "@tauri-apps/plugin-dialog";
@@ -169,25 +170,18 @@
     $state(null);
   /** The row a dragged track or playlist is over ("<source>:<path>"). */
   let dropOver = $state("");
-  /** The playlist or folder being dragged. */
-  let dragging: { sourceId: number; path: string } | null = $state(null);
+  type Moving = { sourceId: number; path: string };
   /** Can the dragged playlist go into or below the row at `path`? Not into
    * another library, onto itself, or into its own folders. */
-  const canMoveTo = (source: Source, path: string) =>
-    dragging !== null &&
-    dragging.sourceId === source.id &&
-    path !== dragging.path &&
-    !path.startsWith(`${dragging.path} / `);
+  const canMoveTo = (moving: Moving, source: Source, path: string) =>
+    moving.sourceId === source.id && path !== moving.path && !path.startsWith(`${moving.path} / `);
 
   /** Drop the dragged playlist: into a folder (first), below a playlist,
    * or at the top of the library (`path` ""). */
-  function dropPlaylist(source: Source, path: string, isFolder: boolean) {
-    const moving = dragging;
-    // Check before forgetting the drag (`canMoveTo` looks at it).
-    const allowed = moving !== null && (path === "" ? moving.sourceId === source.id : canMoveTo(source, path));
-    dragging = null;
+  function dropPlaylist(moving: Moving, source: Source, path: string, isFolder: boolean) {
+    const allowed = path === "" ? moving.sourceId === source.id : canMoveTo(moving, source, path);
     dropOver = "";
-    if (!moving || !allowed) return;
+    if (!allowed) return;
     const name = moving.path.split(" / ").pop() ?? moving.path;
     const parent = isFolder || path === "" ? path : path.includes(" / ") ? path.slice(0, path.lastIndexOf(" / ")) : "";
     const after = isFolder || path === "" ? undefined : path;
@@ -392,12 +386,9 @@
     return () => window.removeEventListener("krate:playlists-reload", reload);
   });
 
-  function dropTracks(e: DragEvent, source: Source, path: string) {
+  function dropTracks(locations: string[], source: Source, path: string) {
     dropOver = "";
-    // One location per line (several selected tracks).
-    const locations = (e.dataTransfer?.getData(LOCATION_MIME) ?? "").split("\n").filter(Boolean);
     if (!locations.length) return;
-    e.preventDefault();
     void save(source, [{ kind: "add_tracks", path, locations }], "Added to playlist");
   }
 
@@ -452,16 +443,13 @@
         class:selected={selectedSource === source.id && selectedPlaylist === null}
         class:drop={dropOver === `${source.id}:`}
         oncontextmenu={(e) => sourceMenu(e, source)}
-        ondragover={(e) => {
-          if (dragging?.sourceId !== source.id) return;
-          e.preventDefault();
-          dropOver = `${source.id}:`;
-        }}
-        ondragleave={() => dropOver === `${source.id}:` && (dropOver = "")}
-        ondrop={(e) => {
-          if (dragging?.sourceId !== source.id) return;
-          e.preventDefault();
-          dropPlaylist(source, "", false);
+        use:dropZone={{
+          accepts: (p) => p.kind === "playlist" && p.sourceId === source.id,
+          over: () => (dropOver = `${source.id}:`),
+          leave: () => {
+            if (dropOver === `${source.id}:`) dropOver = "";
+          },
+          drop: (p) => p.kind === "playlist" && dropPlaylist(p, source, "", false),
         }}
       >
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source)}>
@@ -513,33 +501,24 @@
       class:drop={dropOver === dropKey}
       style:padding-left="{depth * 14}px"
       oncontextmenu={(e) => nodeMenu(e, source, path, p)}
-      draggable={editable(source)}
-      ondragstart={(e) => {
-        dragging = { sourceId: source.id, path };
-        if (e.dataTransfer) {
-          e.dataTransfer.setData("text/plain", path);
-          e.dataTransfer.effectAllowed = "move";
-        }
+      use:dragSource={{
+        payload: () => (editable(source) ? { kind: "playlist", sourceId: source.id, path, label: p.name } : null),
+        end: () => (dropOver = ""),
+        ignore: "input",
       }}
-      ondragend={() => ((dragging = null), (dropOver = ""))}
-      ondragover={(e) => {
-        if (dragging) {
-          if (!canMoveTo(source, path)) return;
-          e.preventDefault();
-          dropOver = dropKey;
-          return;
-        }
-        if (p.is_folder || !editable(source) || !e.dataTransfer?.types.includes(LOCATION_MIME)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "copy";
-        dropOver = dropKey;
-      }}
-      ondragleave={() => dropOver === dropKey && (dropOver = "")}
-      ondrop={(e) => {
-        if (dragging) {
-          e.preventDefault();
-          dropPlaylist(source, path, p.is_folder);
-        } else if (!p.is_folder) dropTracks(e, source, path);
+      use:dropZone={{
+        accepts: (d) =>
+          d.kind === "playlist"
+            ? canMoveTo(d, source, path)
+            : d.kind === "tracks" && !p.is_folder && editable(source),
+        over: () => (dropOver = dropKey),
+        leave: () => {
+          if (dropOver === dropKey) dropOver = "";
+        },
+        drop: (d) => {
+          if (d.kind === "playlist") dropPlaylist(d, source, path, p.is_folder);
+          else if (d.kind === "tracks") dropTracks(d.locations, source, path);
+        },
       }}
     >
       {#if p.is_folder}

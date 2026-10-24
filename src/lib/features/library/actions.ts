@@ -2,8 +2,6 @@
 // here (the player adds "Load to Deck A/B" and double-click), so the
 // library doesn't depend on them and works without them.
 
-/** Drag-and-drop type for tracks dragged from the track list. */
-export const TRACK_MIME = "application/x-krate-track";
 
 export interface TrackAction {
   /** Menu label (may depend on state, e.g. "(playing)"). */

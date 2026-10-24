@@ -142,11 +142,11 @@ that in Settings → General.
   and a song that's already in OpenCrate's library isn't added twice.
   Removing the library with **×** deletes only its list (tracks and
   playlists), not your music. Add music with the **+** menu (or a
-  playlist's **+**); dragging files in from Finder or Explorer isn't
-  possible yet. For now these
-  tracks can be browsed, searched and played; analysing them and sending
-  them to Rekordbox, Engine DJ or a USB stick comes next, and so does
-  adding tracks from your DJ libraries to it.
+  playlist's **+**), or drag files and folders in from Finder or Explorer
+  (folders become playlists; with an OpenCrate playlist open, files go
+  into it). For now these tracks can be browsed, searched and played;
+  analysing them and sending them to Rekordbox, Engine DJ or a USB stick
+  comes next.
 - **Devices:** a plugged-in USB stick with a Rekordbox export or an Engine
   DJ library shows under **Devices** in the sidebar, with its free space
   and an **⏏** button to eject it. Browse its Rekordbox and Engine DJ

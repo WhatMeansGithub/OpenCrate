@@ -280,10 +280,11 @@
     await runImport(() => importRekordboxXml(path));
   }
 
-  // Files dragged in from Finder / Explorer. Where the window gets native
-  // drops (macOS), they're added: folders become playlists, files go to the
-  // library, or into the OpenCrate playlist that's open. Everywhere, a
-  // dropped file must never make the window open it.
+  // Files dragged in from Finder / Explorer (the window's native file drop;
+  // dragging inside the window is pointer-based, see `$lib/drag.svelte`):
+  // folders become playlists, files go to the library, or into the
+  // OpenCrate playlist that's open. A dropped file must never make the
+  // window open it.
   let dropping = $state(false);
   $effect(() => {
     const block = (e: DragEvent) => {
@@ -598,6 +599,14 @@
     background: var(--accent);
     color: var(--accent-text);
     cursor: pointer;
+  }
+
+  /* While something is dragged inside the window (src/lib/drag.svelte.ts). */
+  :global(body.dragging),
+  :global(body.dragging *) {
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grabbing !important;
   }
 
   :global(body) {

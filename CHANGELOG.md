@@ -20,6 +20,11 @@
   aren't added twice. Saved like every playlist edit, with a backup first.
 
 ### Fixes
+- Dragging inside OpenCrate (tracks onto playlists and decks, reordering
+  playlists and columns) now works the same way on every system and
+  scrolls the list when you drag near its edge; press Esc to cancel a
+  drag. This also lets you drag music files and folders in from Finder or
+  Explorer.
 - Dragging tracks from the Rekordbox or Engine DJ library onto an
   OpenCrate playlist now adds them (they were counted, then vanished).
 - A track loaded into a deck is now always cued at its cue point (or where
