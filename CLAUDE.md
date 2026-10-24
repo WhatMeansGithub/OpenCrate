@@ -106,6 +106,8 @@ crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
   src/convert/          Writers + mapping rules: model → DJ app
   src/backup/           Backups of DJ app libraries
   src/audio/            Waveform generation, FFmpeg conversion
+  src/analysis/         Track analysis (M3); `bench` scores an analyser against
+                        a reference library (examples/analysis_bench.rs)
   src/error.rs          The crate's single Error enum + Result alias
 src-tauri/              Thin Tauri shell: window, IPC commands, bundling config
   src/state.rs          AppState, CommandError, shared helpers

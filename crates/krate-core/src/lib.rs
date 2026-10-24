@@ -9,6 +9,7 @@
 //!                       (OpenCrate's own SQLite)
 //! ```
 
+pub mod analysis;
 pub mod apps;
 pub mod audio;
 pub mod backup;

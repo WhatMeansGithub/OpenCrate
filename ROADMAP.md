@@ -240,7 +240,8 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 - [x] Set a real CSP in `tauri.conf.json` (violations are logged)
 
 ### M3 — Analysis module (last blocker for replacing Rekordbox)
-- [ ] Evaluate engines (Essentia, libKeyFinder, aubio, others) on accuracy, size and licence; report before choosing
+- [x] Benchmark (2026-10-24, `analysis::bench`, `examples/analysis_bench.rs`): the developer's Rekordbox library (copy in `test-libraries/rekordbox-db-current`: 793 grids, 584 keys) as the reference; any analyser's output as JSON lines (location, bpm, beats, downbeats, key in ms); scores tempo (exact ±0.05 / 4% / double-half), beats and downbeats (F-measure ±70 ms, share within 10 / 20 ms, signed median offset), key (MIREX weighted), per file type. Checked with Engine DJ's library as the candidate: MP3 median offset −52.0 ms = the known 2292 samples, WAV / AIFF 0. Outputs go to `test-libraries/bench/` (git-ignored). Engine's grids there mostly came from OpenCrate's sync, so they aren't an independent analyser
+- [ ] Evaluate engines (Essentia, libKeyFinder, aubio, others) on accuracy, size and licence with the benchmark; report before choosing. Each runs on the reference tracks' audio and writes the benchmark's JSON lines
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
 - [ ] Energy and loudness analysis
