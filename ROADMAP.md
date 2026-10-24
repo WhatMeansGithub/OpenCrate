@@ -152,18 +152,17 @@ developer's go: `roadmap-status` (+ `sync-bug-note`), `stick-stable-ids`,
 | `tidy-fix-year` | Smart fix **Repair broken dates** (`Fix::RepairDates`, `Field::Year`, `audio::id3_dates`): finds ID3 date frames lofty can't parse, patches them in the writer's temp copy to the year they contain (same byte length), then writes normally; year into Rekordbox (`ReleaseYear`) and Engine (`year`). `Field::TEXT` = the text fields (text fixes, reverse sync), `Field::ALL` adds `Year` |
 | `rename-opencrate` | Krate → OpenCrate in everything a user sees. Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files, and the "Krate test …" playlist names in `rekordbox_write_fixtures` (they come from the Rekordbox-made fixture) |
 
-**Next steps:**
-1. Push `main` if not yet pushed (`git push origin main`).
-2. **Release 0.1.14-alpha** once the developer says go: bump the version
+**Next steps** (`main` is pushed):
+1. **Release 0.1.14-alpha** once the developer says go: bump the version
    in `src-tauri/tauri.conf.json`, `Cargo.toml` (workspace) and
    `package.json`, commit, tag `v0.1.14-alpha`, push the tag, run
    `scripts/release.sh` (first release as OpenCrate: check the asset names
    and that the update banner of an installed 0.1.13 finds it via the
    renamed releases repo).
-3. Clean up merged branches when the developer agrees: the six above,
+2. Clean up merged branches when the developer agrees: the six above,
    `sync-bug-note`, `try-0.1.14` (local test branch, now equal to `main`),
    `m1-finish` (its note is already in this file).
-4. Then, without needing the developer: "Add to playlist ▸" in the track
+3. Then, without needing the developer: "Add to playlist ▸" in the track
    menu and acting on several selected tracks (M4).
 
 ### Known bugs and open issues
