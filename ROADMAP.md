@@ -250,13 +250,14 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
   | Beats within 10 / 20 ms | 34% / 55% | 52% / 81% (AIFF 61% / 90%) | 25% / 43% |
   | Tracks half a beat off | 290 | 17 | |
   | Downbeats F | none | **0.65** | 0.15 |
-  | Key exact (MIREX) | 52% (0.61), `edma` profile | none | 45% |
+  | Key exact (MIREX) | 52% (0.61), `edma` profile | none (libKeyFinder: 58.7%, 0.66) | 45% |
 
   - **Decision (proposed): Beat This! for beats / bars / tempo** (MIT; the smaller model, as ONNX in Rust, in the Analysis module), with `analysis::grid` on top (straight grid fit: exact tempo 5% → 88%; bar start from the downbeat votes). Essentia is AGPL (not shippable) and puts beats on the off-beat on 37% of tracks; stratum-dsp is far slower than claimed (34 min for 13 tracks here) and worse on everything
   - Timing: Beat This! puts beats a steady ~6 ms after Rekordbox (AIFF: a −6 ms correction → 72% within 10 ms, 89% within 20 ms); calibrate once on OpenCrate's decoder. The MP3 offset in the table (−18 ms) is Essentia's decoder dropping the encoder delay; OpenCrate's decoder matches Rekordbox's MP3 timeline (checked: Rekordbox beats vs detected kicks, median 0 ms for MP3)
   - Tried and dropped: moving grids onto the kick drum (low-passed energy rise, per beat or as a whole-grid search): worse, and it moves Rekordbox's own grids by −7…+27 ms. Kept in git history (commit "experimental kick-drum refinement")
   - Downbeats are the weakest part (F 0.65), partly Rekordbox's own errors: a hand-checked reference playlist (30-50 tracks with corrected grids) would measure them properly
-  - Still to do: key (libKeyFinder, GPL-3, as used by Mixxx; then a neural key model), Beat This!'s small model as ONNX (same scores? speed?), and a run on OpenCrate's own decoding
+  - **Key** (2026-10-24, `analysis_bench keys` + `scripts/analysis/keyfinder_pipe.cpp`, 584 tracks with a Rekordbox key, OpenCrate's decoder): libKeyFinder 2.2.8 (GPL-3, Mixxx's) agrees with Rekordbox on 58.7% (MIREX 0.66; a fifth apart 11%, far apart 26%), Essentia 52%. ~0.8 s per track incl. decoding. Rekordbox is no reliable key reference: on 13% of tracks libKeyFinder and Essentia agree with each other and not with Rekordbox; all three agree on 40%. **Proposed: libKeyFinder** (small, fast, GPL-compatible; ~2-3k lines of C++ on FFTW, so a Rust port on rustfft is realistic and avoids a C++ build on every platform). Measuring key accuracy properly needs another reference (store key tags in the files, or keys the developer checks by ear)
+  - Still to do: Beat This!'s small model as ONNX (same scores? speed?), and a run on OpenCrate's own decoding
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
 - [ ] Energy and loudness analysis

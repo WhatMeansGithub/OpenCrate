@@ -23,6 +23,13 @@
 //! cargo run --release -p krate-core --example analysis_bench -- \
 //!     grid test-libraries/bench/beat_this-beats.jsonl test-libraries/bench/beat_this-grid.jsonl
 //!
+//! # Keys from a key tool (a program that reads a u32 sample rate and then
+//! # 16-bit stereo on stdin and prints a key, e.g.
+//! # scripts/analysis/keyfinder_pipe.cpp), for every reference track that
+//! # has a key, decoded with OpenCrate's decoder (half the cores):
+//! cargo run --release -p krate-core --example analysis_bench -- \
+//!     keys test-libraries/bench/rekordbox.jsonl test-libraries/bench/keyfinder.jsonl scripts/analysis/keyfinder_pipe
+//!
 //! A library path is a Rekordbox `master.db`, a Rekordbox `.xml`, or an
 //! Engine DJ `Engine Library` folder.
 
@@ -40,6 +47,7 @@ fn main() {
             reference(&args[1], &args[2], args.get(4).map(String::as_str))
         }
         Some("grid") if args.len() == 3 => grids(&args[1], &args[2]),
+        Some("keys") if args.len() == 4 => keys(&args[1], &args[2], &args[3]),
         Some("score") if args.len() >= 3 => {
             let worst = args
                 .iter()
@@ -53,6 +61,7 @@ fn main() {
             eprintln!(
                 "usage: analysis_bench reference <library> <out.jsonl> [--original <path>]\n       \
                  analysis_bench grid <raw.jsonl> <out.jsonl>\n       \
+                 analysis_bench keys <reference.jsonl> <out.jsonl> <key tool>\n       \
                  analysis_bench score <reference.jsonl> <estimate.jsonl> [--worst N]"
             );
             std::process::exit(2);
@@ -164,5 +173,68 @@ fn grids(raw: &str, out: &str) -> krate_core::Result<()> {
         .collect();
     bench::write_jsonl(&mut BufWriter::new(File::create(out)?), &grids)?;
     println!("{} grids → {out}", grids.len());
+    Ok(())
+}
+
+fn keys(reference: &str, out: &str, tool: &str) -> krate_core::Result<()> {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    use std::sync::Mutex;
+
+    let reference = bench::read_jsonl(BufReader::new(File::open(reference)?))?;
+    let todo: Vec<&bench::TrackAnalysis> = reference.iter().filter(|a| a.key.is_some()).collect();
+    let found: Mutex<Vec<bench::TrackAnalysis>> = Mutex::new(Vec::new());
+    let next = Mutex::new(0usize);
+    let workers = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
+    let started = std::time::Instant::now();
+    let key_of = |location: &str| -> krate_core::Result<Option<String>> {
+        let audio = krate_core::audio::decode::decode(Path::new(location))?;
+        let mut child = Command::new(tool)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let mut bytes = audio.sample_rate.to_le_bytes().to_vec();
+            bytes.extend(audio.samples.iter().flat_map(|s| s.to_le_bytes()));
+            stdin.write_all(&bytes)?;
+        }
+        let mut key = String::new();
+        if let Some(mut stdout) = child.stdout.take() {
+            stdout.read_to_string(&mut key)?;
+        }
+        child.wait()?;
+        let key = key.trim();
+        Ok((!key.is_empty() && key != "-").then(|| key.to_string()))
+    };
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let i = {
+                        let mut n = next.lock().expect("lock");
+                        *n += 1;
+                        *n - 1
+                    };
+                    let Some(a) = todo.get(i) else { break };
+                    match key_of(&a.location) {
+                        Ok(Some(key)) => found.lock().expect("lock").push(bench::TrackAnalysis {
+                            location: a.location.clone(),
+                            key: Some(key),
+                            ..bench::TrackAnalysis::default()
+                        }),
+                        Ok(None) => {}
+                        Err(e) => eprintln!("  skipped, {e}: {}", a.location),
+                    }
+                }
+            });
+        }
+    });
+    let found = found.into_inner().expect("lock");
+    bench::write_jsonl(&mut BufWriter::new(File::create(out)?), &found)?;
+    println!(
+        "{} keys in {:.0} s ({workers} workers) → {out}",
+        found.len(),
+        started.elapsed().as_secs_f64()
+    );
     Ok(())
 }
