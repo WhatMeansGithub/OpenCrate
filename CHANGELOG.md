@@ -20,6 +20,12 @@
   The preview now counts only the tracks that are really new.
 - After exporting to a stick or ejecting it, the sidebar shows the
   stick's new contents straight away.
+- **Sync in the player:** a synced deck takes its tempo from the track's
+  typical beat, not the single beat under the playhead, so one odd beat
+  (for example after moving beat 1) no longer sends it to a wrong tempo
+  (a 132 BPM track jumped to 181 BPM) or makes the decks drift apart.
+- **Downbeats are easier to see:** beat 1 of each bar is a solid red line
+  with a marker at the top of the waveform.
 
 ## 0.1.13
 
