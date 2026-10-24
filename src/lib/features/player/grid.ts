@@ -27,12 +27,14 @@ export function expandGrid(grid: BeatMarker[], durationMs: number): Beat[] {
     beats.push({ t: first.position_ms - k * step0, n: mod(first.beat_number - 1 - k, bpb) + 1 });
   }
   markers.forEach((m, i) => {
-    const end = i + 1 < markers.length ? markers[i + 1].position_ms : durationMs;
     const step = 60000 / m.bpm;
+    // Within a quarter beat of the next marker: that marker's beat (a tempo
+    // that doesn't quite reach it), not a beat of its own.
+    const end = i + 1 < markers.length ? markers[i + 1].position_ms - step * 0.25 : durationMs - step * 0.01;
     const per = m.beats_per_bar || BEATS_PER_BAR;
     for (let k = 0; ; k++) {
       const t = m.position_ms + k * step;
-      if (t >= end - step * 0.01) break;
+      if (t >= end) break;
       beats.push({ t, n: mod(m.beat_number - 1 + k, per) + 1 });
     }
   });

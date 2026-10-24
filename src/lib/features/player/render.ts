@@ -283,7 +283,9 @@ function drawBeats(
     let n = Math.max(0, Math.ceil((fromMs - m.position_ms) / step));
     for (; ; n++) {
       const t = m.position_ms + n * step;
-      if (t >= end || t > toMs) break;
+      // A beat within a quarter beat of the next marker is that marker's
+      // (grids whose tempo doesn't quite reach it): not drawn twice.
+      if (t >= end - step * 0.25 || t > toMs) break;
       const bar = (m.beat_number - 1 + n) % m.beats_per_bar === 0;
       const x = Math.round(xOf(t)) + 0.5;
       if (bar) {

@@ -1,5 +1,14 @@
 # What's new in OpenCrate
 
+## 0.1.15
+
+### Fixes
+- **Beatgrids with tempo changes** (Rekordbox's dynamic analysis) now
+  follow Rekordbox's beats exactly: no more doubled downbeat lines or
+  bars counted wrong in the player, and the grid that goes to Engine DJ
+  matches. Tracks you've already imported show it right away; the beats
+  themselves line up after the next import of your Rekordbox library.
+
 ## 0.1.14
 
 ### New

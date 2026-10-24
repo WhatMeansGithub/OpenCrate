@@ -334,19 +334,61 @@ fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u
 
 /// ANLZ stores every single beat. The model only needs a marker where the
 /// grid starts and wherever the tempo changes, like the XML export.
+///
+/// A steady grid (one tempo throughout) becomes a single marker. In a
+/// variable-tempo grid (Rekordbox's dynamic analysis) the stored per-beat
+/// tempo is only approximate and the beats' spacing varies even where it
+/// stays the same, so markers follow the beats themselves: each one runs
+/// as long as the beats after it lie on a straight line (within
+/// [`ON_LINE_MS`], their times being whole milliseconds), with the tempo of
+/// that line, and the next marker starts on its last beat.
 fn beats_to_markers(beats: impl Iterator<Item = (f64, f64, u16)>) -> Vec<BeatMarker> {
-    let mut markers: Vec<BeatMarker> = Vec::new();
-    for (position_ms, bpm, beat_number) in beats {
-        if markers.last().is_none_or(|m| (m.bpm - bpm).abs() > 0.001) {
-            markers.push(BeatMarker {
-                position_ms,
-                bpm,
-                beats_per_bar: 4,
-                beat_number: u8::try_from(beat_number).unwrap_or(1),
-            });
-        }
+    let beats: Vec<(f64, f64, u16)> = beats.collect();
+    let marker = |(position_ms, bpm, beat_number): (f64, f64, u16)| BeatMarker {
+        position_ms,
+        bpm,
+        beats_per_bar: 4,
+        beat_number: u8::try_from(beat_number).unwrap_or(1),
+    };
+    let Some(&first) = beats.first() else {
+        return Vec::new();
+    };
+    if beats.iter().all(|b| (b.1 - first.1).abs() <= 0.001) {
+        return vec![marker(first)];
     }
+    let mut markers = Vec::new();
+    let mut s = 0;
+    while s + 1 < beats.len() {
+        // The furthest beat `j` with every beat from `s` to it on the line.
+        let mut j = s + 1;
+        while j + 1 < beats.len() && on_line(&beats[s..=j + 1]) {
+            j += 1;
+        }
+        let bpm = (j - s) as f64 * 60_000.0 / (beats[j].0 - beats[s].0);
+        markers.push(marker((beats[s].0, bpm, beats[s].2)));
+        s = j;
+    }
+    // The last beat: Rekordbox's own tempo runs on to the end.
+    markers.push(marker(beats[s]));
     markers
+}
+
+/// How far (ms) a beat may be off a straight line through its neighbours
+/// and still belong to the same marker.
+const ON_LINE_MS: f64 = 1.5;
+
+/// Do all of `beats` lie (within [`ON_LINE_MS`]) on the line from the
+/// first to the last, evenly spaced?
+fn on_line(beats: &[(f64, f64, u16)]) -> bool {
+    let (Some(a), Some(b)) = (beats.first(), beats.last()) else {
+        return true;
+    };
+    let step = (b.0 - a.0) / (beats.len() - 1) as f64;
+    step > 0.0
+        && beats
+            .iter()
+            .enumerate()
+            .all(|(k, x)| (a.0 + k as f64 * step - x.0).abs() <= ON_LINE_MS)
 }
 
 fn read_playlists(
@@ -439,7 +481,16 @@ mod tests {
     }
 
     #[test]
-    fn beats_collapse_to_tempo_changes() {
+    fn steady_beats_become_one_marker() {
+        let beats = [(54.0, 133.0, 3), (505.0, 133.0, 4), (956.0, 133.0, 1)];
+        let markers = beats_to_markers(beats.into_iter());
+        assert_eq!(markers.len(), 1);
+        let m = &markers[0];
+        assert_eq!((m.position_ms, m.bpm, m.beat_number), (54.0, 133.0, 3));
+    }
+
+    #[test]
+    fn variable_beats_follow_the_real_beats() {
         let beats = [
             (100.0, 128.0, 1),
             (568.75, 128.0, 2),
@@ -448,15 +499,15 @@ mod tests {
             (1961.5, 130.0, 1),
         ];
         let markers = beats_to_markers(beats.into_iter());
-        assert_eq!(markers.len(), 2);
-        assert_eq!((markers[0].position_ms, markers[0].bpm), (100.0, 128.0));
-        assert_eq!(
-            (
-                markers[1].position_ms,
-                markers[1].bpm,
-                markers[1].beat_number
-            ),
-            (1500.0, 130.0, 4)
-        );
+        let got: Vec<(f64, u8)> = markers
+            .iter()
+            .map(|m| (m.position_ms, m.beat_number))
+            .collect();
+        // 100 → 1037.5 evenly (128 BPM); 1037.5 → 1961.5 evenly (462 ms);
+        // the last beat keeps Rekordbox's tempo.
+        assert_eq!(got, [(100.0, 1), (1037.5, 3), (1961.5, 1)]);
+        assert_eq!(markers[0].bpm, 128.0);
+        assert!((markers[1].bpm - 60_000.0 / 462.0).abs() < 1e-9);
+        assert_eq!(markers[2].bpm, 130.0);
     }
 }

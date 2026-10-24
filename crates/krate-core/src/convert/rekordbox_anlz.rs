@@ -171,12 +171,16 @@ pub fn grid_beats(grid: &[BeatMarker], duration_ms: f64) -> Vec<AnlzBeat> {
         push(first.position_ms - k as f64 * step0, first.bpm, n);
     }
     for (i, m) in markers.iter().enumerate() {
-        let end = markers.get(i + 1).map_or(duration_ms, |n| n.position_ms);
         let step = 60_000.0 / m.bpm;
+        // Within a quarter beat of the next marker: that marker's beat (a
+        // tempo that doesn't quite reach it), not a beat of its own.
+        let end = markers
+            .get(i + 1)
+            .map_or(duration_ms - step * 0.01, |n| n.position_ms - step * 0.25);
         let mut k = 0i64;
         loop {
             let t = m.position_ms + k as f64 * step;
-            if t >= end - step * 0.01 || t > duration_ms {
+            if t >= end || t > duration_ms {
                 break;
             }
             push(t, m.bpm, i64::from(m.beat_number) - 1 + k);
