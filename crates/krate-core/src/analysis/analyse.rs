@@ -52,11 +52,13 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
             line.offset_ms += onsets::shift_ms(&mono, line.at(line.first), line.step_ms);
             // Which beat (counted from the first) starts a bar.
             let phase = bar_start(&line, &detected.downbeats, &mono) as i64;
-            // The grid starts on its first beat at or after 0 (no negative
-            // marker); the bar count moves with it.
-            let skip = (0..).take_while(|&k| line.at(line.first + k) < 0.0).count() as i64;
-            line.first += skip;
-            let phase = (phase - skip).rem_euclid(4) as usize;
+            // The grid runs from the start of the track: beats are carried
+            // back through the intro (where the model found none), to the
+            // first one at or after 0 (no negative marker). The bar count
+            // moves with it.
+            let start = ((-line.offset_ms) / line.step_ms).ceil() as i64;
+            let phase = (phase - (start - line.first)).rem_euclid(4) as usize;
+            line.first = start;
             (vec![line.marker(phase)], Some(line.bpm()))
         }
         None => (Vec::new(), None),
