@@ -335,7 +335,11 @@ fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u
 /// ANLZ stores every single beat. The model only needs a marker where the
 /// grid starts and wherever the tempo changes, like the XML export.
 ///
-/// A steady grid (one tempo throughout) becomes a single marker. In a
+/// A steady grid (one tempo throughout) becomes a single marker. Its
+/// stored tempo is rounded to 0.01 BPM, which over a long track can put the
+/// last beats 20+ ms off Rekordbox's; when any beat is more than
+/// [`STEADY_MS`] off, the tempo is taken from the first and last beat
+/// instead (otherwise kept, so grids that fit don't change). In a
 /// variable-tempo grid (Rekordbox's dynamic analysis) the stored per-beat
 /// tempo is only approximate and the beats' spacing varies even where it
 /// stays the same, so markers follow the beats themselves: each one runs
@@ -354,7 +358,20 @@ fn beats_to_markers(beats: impl Iterator<Item = (f64, f64, u16)>) -> Vec<BeatMar
         return Vec::new();
     };
     if beats.iter().all(|b| (b.1 - first.1).abs() <= 0.001) {
-        return vec![marker(first)];
+        let step = 60_000.0 / first.1;
+        let off = |step: f64| {
+            beats
+                .iter()
+                .enumerate()
+                .map(|(k, b)| (first.0 + k as f64 * step - b.0).abs())
+                .fold(0.0, f64::max)
+        };
+        let last = beats[beats.len() - 1];
+        let mut m = marker(first);
+        if beats.len() > 1 && last.0 > first.0 && off(step) > STEADY_MS {
+            m.bpm = (beats.len() - 1) as f64 * 60_000.0 / (last.0 - first.0);
+        }
+        return vec![m];
     }
     let mut markers = Vec::new();
     let mut s = 0;
@@ -372,6 +389,10 @@ fn beats_to_markers(beats: impl Iterator<Item = (f64, f64, u16)>) -> Vec<BeatMar
     markers.push(marker(beats[s]));
     markers
 }
+
+/// How far (ms) a steady grid's stored tempo may put a beat off Rekordbox's
+/// (its beat times are whole milliseconds) before the tempo is refitted.
+const STEADY_MS: f64 = 2.0;
 
 /// How far (ms) a beat may be off a straight line through its neighbours
 /// and still belong to the same marker.
@@ -487,6 +508,18 @@ mod tests {
         assert_eq!(markers.len(), 1);
         let m = &markers[0];
         assert_eq!((m.position_ms, m.bpm, m.beat_number), (54.0, 133.0, 3));
+    }
+
+    #[test]
+    fn steady_tempo_is_refitted_only_when_it_drifts() {
+        // Stored as 128.00, but the beats are really 128.02 BPM apart:
+        // after 400 beats the stored tempo would be 23 ms off.
+        let real = 60_000.0 / 128.02;
+        let beats: Vec<(f64, f64, u16)> = (0..400)
+            .map(|k| ((20.0 + k as f64 * real).round(), 128.0, (k % 4 + 1) as u16))
+            .collect();
+        let m = &beats_to_markers(beats.into_iter())[0];
+        assert!((m.bpm - 128.02).abs() < 0.001, "{}", m.bpm);
     }
 
     #[test]

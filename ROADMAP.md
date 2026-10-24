@@ -182,6 +182,7 @@ Keep this list current: add what the developer reports, move fixes to
 | Repair broken dates | `tidy-fix-year` | Tidy → Smart fixes on the Rekordbox library: one track (Blaze – Lovelee Dae (Original), year 25 → 2017); apply, check Rekordbox and the cover after the next Engine sync |
 | "Playlists show empty" on a stick | Not reproduced | Recheck |
 | Doubled red downbeats, wrong bars on variable-tempo grids ("2 Call For Noise") | Branch `variable-tempo-grids`: Rekordbox's per-beat tempo in dynamic grids doesn't match the beat spacing; markers now follow the beats (`rekordbox_db::beats_to_markers`, a new marker where beats leave a straight line by > 1.5 ms), XML tempos fitted to the next marker (`model::fit_marker_tempos`), and a beat within ¼ beat of the next marker isn't drawn / written. All 805 grids of the developer's library rebuilt with every beat number right; the 4 variable ones within 1.5 ms | Player on "2 Call For Noise" after re-importing Rekordbox; the next sync rewrites those 4 tracks' Engine grids |
+| Steady grids drifted up to 26 ms by the end of the track (Rekordbox's tempo is rounded to 0.01 BPM) | Same branch, developer's go 2026-10-24: a steady grid whose stored tempo puts any beat > 2 ms off gets its tempo from the first and last beat (`STEADY_MS`). Measured on the library: 180 of 801 refitted, worst 26.5 → 1.95 ms, the other 621 unchanged | Next sync rewrites ~180 Engine grids once (backed up); check a long track's last bars in Engine DJ / SC6000 |
 
 **Open:**
 
@@ -194,14 +195,12 @@ Keep this list current: add what the developer reports, move fixes to
 | Engine DJ re-analyses tracks OpenCrate syncs | No Engine waveforms / analysis written; decision 3 |
 | Engine DJ's own export copies the music a second time | Developer chose to keep that for now |
 | Downbeat two beats after the cue on "Starbeam (Interplanetary Criminal Remix)", one beat on "2 Clicks" | Not a reading error: Rekordbox's own ANLZ says the first beat is beat 3 (PQTZ checked 2026-10-24). Red downbeats since 0.1.14 just make it visible. Fix per track with GRID → set downbeat at the cue |
-| Steady grids drift up to 26 ms by the end of the track (55 of 801 over 10 ms) | Rekordbox stores the tempo rounded to 0.01 BPM; we extrapolate from it (into Engine DJ too). Fix: tempo from the first to the last beat. Decision 5 |
 
 **Decisions waiting for the developer:**
 1. **Primary library by default.** Playlist removals didn't reach Engine DJ and adds didn't sync: no primary library was set, and Merge never removes. Proposed: Rekordbox is primary by default when both are present (or ask once)
 2. **Importing a foreign stick with its tracks** (copy files, add them to Rekordbox / Engine DJ), plus "keep my player preferences or take the stick's"; where copies go (e.g. `Music/OpenCrate Imports/<stick>`)
 3. **Engine DJ analysis:** write Engine's waveform / analysis data so it doesn't re-analyse, with OpenCrate as the analyser (M3); the developer finds its analysis faster and more accurate than Engine's
 4. **Sizes in GiB like Engine DJ?** (Finder / OpenCrate 962 GB, Engine 896 "GB"; left as is)
-5. **Fit steady grids to Rekordbox's real beats** (see Open): more exact grids in OpenCrate and Engine DJ, but every track's grid then differs slightly from the sync baseline, so the next sync rewrites all Engine grids once (backed up)
 
 **Explained, not bugs:** 100+ GB missing on the stick = deleted `Engine
 Library` folders in its `.Trashes` (emptying the Trash freed them). The

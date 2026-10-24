@@ -8,6 +8,11 @@
   bars counted wrong in the player, and the grid that goes to Engine DJ
   matches. Tracks you've already imported show it right away; the beats
   themselves line up after the next import of your Rekordbox library.
+- **More exact beatgrids from Rekordbox:** on long tracks Rekordbox's
+  rounded tempo let the grid drift up to 26 ms by the end (in OpenCrate
+  and in what went to Engine DJ). Grids now stay within 2 ms of
+  Rekordbox's beats. The next sync updates those tracks' grids in Engine
+  DJ (about one in five tracks; backed up first, as always).
 
 ## 0.1.14
 
