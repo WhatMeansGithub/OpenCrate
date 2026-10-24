@@ -12,6 +12,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::beats::{self, BeatModel, Frame, N_MELS};
 use super::grid;
+use super::onsets;
 use crate::model::BeatMarker;
 use crate::{Error, Result};
 
@@ -44,6 +45,10 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
     let (beatgrid, bpm) = match grid::fit(&detected.beats) {
         Some(mut line) => {
             line.offset_ms += BEAT_OFFSET_MS + format_offset_ms(path);
+            // A grid clearly off the audio's own onsets (soft-attack kicks)
+            // slides onto them.
+            let mono = beats::mono_22050(&audio.samples, audio.sample_rate);
+            line.offset_ms += onsets::shift_ms(&mono, line.at(line.first), line.step_ms);
             // Which beat (counted from the first) starts a bar.
             let phase = grid::bar_phase(&line, &detected.downbeats).unwrap_or(0) as i64;
             // The grid starts on its first beat at or after 0 (no negative
