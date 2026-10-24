@@ -174,4 +174,45 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
             .all(|(_, t)| t.location.starts_with(contents.to_str().unwrap())),
         "Engine's tracks are the stick's copies"
     );
+
+    // Exporting again adds nothing: the preview says so, and so does the export.
+    let again = stick::plan(&lib, &analysis, &usb, std::slice::from_ref(&house), None).unwrap();
+    assert_eq!(
+        stick::engine_preview(&lib, &again, std::slice::from_ref(&house)).new_tracks,
+        0
+    );
+
+    // Engine DJ's own copy of a song under another path (as its own export
+    // makes, in Engine Library/Music) is reused, not added a second time.
+    let m = rusqlite::Connection::open(db2.join("m.db")).unwrap();
+    let (id, rel): (i64, String) = m
+        .query_row("SELECT id, path FROM Track ORDER BY id LIMIT 1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    let from = stick::engine_dir(&usb).join(&rel);
+    let copy = stick::engine_dir(&usb).join("Music/own copy.aiff");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::copy(&from, &copy).unwrap();
+    m.execute(
+        "UPDATE Track SET path = 'Music/own copy.aiff' WHERE id = ?1",
+        [id],
+    )
+    .unwrap();
+    drop(m);
+    let preview = stick::engine_preview(&lib, &again, std::slice::from_ref(&house));
+    assert_eq!(
+        preview.new_tracks, 0,
+        "the song is matched to Engine DJ's own copy"
+    );
+    let done = stick::export_engine(
+        &lib,
+        &again,
+        std::slice::from_ref(&house),
+        &backups,
+        false,
+        |_| {},
+    )
+    .unwrap();
+    assert!(done.tracks_added.is_empty(), "{:?}", done.tracks_added);
 }

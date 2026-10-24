@@ -433,7 +433,7 @@
           {/if}
         {/if}
         {#if preview.engine}
-          <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, added (nothing removed)</p>
+          <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
         {/if}
       {:else if contents}
         <h3>On this stick</h3>
