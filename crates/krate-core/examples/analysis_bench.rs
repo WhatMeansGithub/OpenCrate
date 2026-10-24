@@ -30,6 +30,14 @@
 //! cargo run --release -p krate-core --example analysis_bench -- \
 //!     keys test-libraries/bench/rekordbox.jsonl test-libraries/bench/keyfinder.jsonl scripts/analysis/keyfinder_pipe
 //!
+//! # OpenCrate's own analyser (analysis::analyse with the krate-beats
+//! # module program and its model), on every reference track (half the
+//! # cores): writes <out>-beats.jsonl (detections) and <out>-grid.jsonl.
+//! cargo build --release -p krate-beats
+//! cargo run --release -p krate-core --example analysis_bench -- \
+//!     analyse test-libraries/bench/rekordbox.jsonl test-libraries/bench/opencrate \
+//!     target/release/krate-beats test-libraries/bench/beat_this_small0.onnx
+//!
 //! A library path is a Rekordbox `master.db`, a Rekordbox `.xml`, or an
 //! Engine DJ `Engine Library` folder.
 
@@ -48,6 +56,7 @@ fn main() {
         }
         Some("grid") if args.len() == 3 => grids(&args[1], &args[2]),
         Some("keys") if args.len() == 4 => keys(&args[1], &args[2], &args[3]),
+        Some("analyse") if args.len() == 5 => analyse(&args[1], &args[2], &args[3], &args[4]),
         Some("score") if args.len() >= 3 => {
             let worst = args
                 .iter()
@@ -62,6 +71,7 @@ fn main() {
                 "usage: analysis_bench reference <library> <out.jsonl> [--original <path>]\n       \
                  analysis_bench grid <raw.jsonl> <out.jsonl>\n       \
                  analysis_bench keys <reference.jsonl> <out.jsonl> <key tool>\n       \
+                 analysis_bench analyse <reference.jsonl> <out> <krate-beats> <model.onnx>\n       \
                  analysis_bench score <reference.jsonl> <estimate.jsonl> [--worst N]"
             );
             std::process::exit(2);
@@ -234,6 +244,86 @@ fn keys(reference: &str, out: &str, tool: &str) -> krate_core::Result<()> {
     println!(
         "{} keys in {:.0} s ({workers} workers) → {out}",
         found.len(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+fn analyse(reference: &str, out: &str, program: &str, model: &str) -> krate_core::Result<()> {
+    use krate_core::analysis::analyse::{ModuleModel, analyse};
+    use std::sync::Mutex;
+
+    let reference = bench::read_jsonl(BufReader::new(File::open(reference)?))?;
+    let detections: Mutex<Vec<bench::TrackAnalysis>> = Mutex::new(Vec::new());
+    let grids: Mutex<Vec<bench::TrackAnalysis>> = Mutex::new(Vec::new());
+    let next = Mutex::new(0usize);
+    let workers = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
+    let started = std::time::Instant::now();
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                let mut model = match ModuleModel::start(Path::new(program), Some(Path::new(model)))
+                {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("  {e}");
+                        return;
+                    }
+                };
+                loop {
+                    let i = {
+                        let mut n = next.lock().expect("lock");
+                        *n += 1;
+                        *n - 1
+                    };
+                    let Some(r) = reference.get(i) else { break };
+                    let a = match analyse(Path::new(&r.location), &mut model) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            eprintln!("  skipped, {e}: {}", r.location);
+                            continue;
+                        }
+                    };
+                    detections.lock().expect("lock").push(bench::TrackAnalysis {
+                        location: r.location.clone(),
+                        beats: a.detected.beats.clone(),
+                        downbeats: a.detected.downbeats.clone(),
+                        ..bench::TrackAnalysis::default()
+                    });
+                    // The grid's beats up to the last detected one.
+                    if let (Some(m), Some(&end)) = (a.beatgrid.first(), a.detected.beats.last()) {
+                        let step = 60_000.0 / m.bpm;
+                        let beats: Vec<f64> = (0..)
+                            .map(|k| m.position_ms + f64::from(k) * step)
+                            .take_while(|t| *t <= end + step / 2.0)
+                            .collect();
+                        let downbeats = beats
+                            .iter()
+                            .enumerate()
+                            .filter(|(k, _)| (usize::from(m.beat_number) - 1 + k) % 4 == 0)
+                            .map(|(_, t)| *t)
+                            .collect();
+                        grids.lock().expect("lock").push(bench::TrackAnalysis {
+                            location: r.location.clone(),
+                            bpm: a.bpm,
+                            beats,
+                            downbeats,
+                            key: None,
+                        });
+                    }
+                }
+            });
+        }
+    });
+    for (name, list) in [("beats", detections), ("grid", grids)] {
+        let list = list.into_inner().expect("lock");
+        let path = format!("{out}-{name}.jsonl");
+        bench::write_jsonl(&mut BufWriter::new(File::create(&path)?), &list)?;
+        println!("{} → {path}", list.len());
+    }
+    println!(
+        "{} tracks in {:.0} s ({workers} workers)",
+        reference.len(),
         started.elapsed().as_secs_f64()
     );
     Ok(())

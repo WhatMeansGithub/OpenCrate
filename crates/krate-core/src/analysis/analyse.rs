@@ -1,0 +1,125 @@
+//! Analysing a track: audio file → beatgrid and tempo.
+//!
+//! [`analyse`] decodes the file with OpenCrate's own decoder (whose MP3
+//! timeline matches Rekordbox's), finds beats and downbeats with the Beat
+//! This! model ([`super::beats`]), fits them to one straight grid
+//! ([`super::grid`]) and applies [`BEAT_OFFSET_MS`]. The model runs in the
+//! beat analysis module, a separate program ([`ModuleModel`]).
+
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use super::beats::{self, BeatModel, Frame, N_MELS};
+use super::grid;
+use crate::model::BeatMarker;
+use crate::{Error, Result};
+
+/// Moved onto every grid: where the model puts beats relative to where
+/// Rekordbox does, measured on the developer's library (see ROADMAP M3).
+pub const BEAT_OFFSET_MS: f64 = 0.0;
+
+/// What analysing a track found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Analysis {
+    /// One marker (a straight grid), or none if no steady beat was found.
+    pub beatgrid: Vec<BeatMarker>,
+    pub bpm: Option<f64>,
+    /// The raw detections the grid was fitted to (ms), for checking.
+    pub detected: beats::Detected,
+}
+
+/// Analyse the audio file at `path` with `model`.
+pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
+    let audio = crate::audio::decode::decode(path)?;
+    let detected = beats::detect(model, &audio.samples, audio.sample_rate)?;
+    let (beatgrid, bpm) = match grid::fit(&detected.beats) {
+        Some(mut line) => {
+            line.offset_ms += BEAT_OFFSET_MS;
+            // Which beat (counted from the first) starts a bar.
+            let phase = grid::bar_phase(&line, &detected.downbeats).unwrap_or(0) as i64;
+            // The grid starts on its first beat at or after 0 (no negative
+            // marker); the bar count moves with it.
+            let skip = (0..).take_while(|&k| line.at(line.first + k) < 0.0).count() as i64;
+            line.first += skip;
+            let phase = (phase - skip).rem_euclid(4) as usize;
+            (vec![line.marker(phase)], Some(line.bpm()))
+        }
+        None => (Vec::new(), None),
+    };
+    Ok(Analysis {
+        beatgrid,
+        bpm,
+        detected,
+    })
+}
+
+/// The model in the beat analysis module's program (`krate-beats`),
+/// started once and fed chunk after chunk over its stdin / stdout.
+pub struct ModuleModel {
+    child: Child,
+    input: BufWriter<ChildStdin>,
+    output: BufReader<ChildStdout>,
+}
+
+impl ModuleModel {
+    /// Start `program` (with `model`, if given, as its ONNX file).
+    pub fn start(program: &Path, model: Option<&Path>) -> Result<Self> {
+        let mut command = Command::new(program);
+        if let Some(m) = model {
+            command.arg("--model").arg(m);
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| Error::Module(format!("couldn't start the beat analysis module: {e}")))?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(Error::Module("beat analysis module has no pipes".into()));
+        };
+        Ok(ModuleModel {
+            child,
+            input: BufWriter::new(stdin),
+            output: BufReader::new(stdout),
+        })
+    }
+}
+
+impl BeatModel for ModuleModel {
+    fn run(&mut self, chunk: &[Frame]) -> Result<(Vec<f32>, Vec<f32>)> {
+        let failed =
+            |e: std::io::Error| Error::Module(format!("beat analysis module stopped: {e}"));
+        let n = chunk.len();
+        self.input
+            .write_all(&(n as u32).to_le_bytes())
+            .map_err(failed)?;
+        let mut bytes = Vec::with_capacity(n * N_MELS * 4);
+        for frame in chunk {
+            for v in frame {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        self.input.write_all(&bytes).map_err(failed)?;
+        self.input.flush().map_err(failed)?;
+        let mut reply = vec![0u8; 2 * n * 4];
+        self.output.read_exact(&mut reply).map_err(failed)?;
+        let floats: Vec<f32> = reply
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let (beat, downbeat) = floats.split_at(n);
+        Ok((beat.to_vec(), downbeat.to_vec()))
+    }
+}
+
+impl Drop for ModuleModel {
+    fn drop(&mut self) {
+        // Closing stdin ends the program; don't leave it running.
+        let _ = self.input.flush();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

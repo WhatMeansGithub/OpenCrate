@@ -6,5 +6,7 @@
 //! downloadable module; the benchmark decides which engine it uses and
 //! tracks its accuracy as it improves.
 
+pub mod analyse;
+pub mod beats;
 pub mod bench;
 pub mod grid;
