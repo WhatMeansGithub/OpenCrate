@@ -7,3 +7,4 @@
 //! tracks its accuracy as it improves.
 
 pub mod bench;
+pub mod grid;
