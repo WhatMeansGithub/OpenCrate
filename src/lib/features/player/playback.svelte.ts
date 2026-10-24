@@ -5,6 +5,7 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
 import { markPlayed } from "$lib/ui.svelte";
+import { saveToLibrarySoon } from "./libraryEdits";
 import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
 import { onBattery } from "$lib/power.svelte";
 
@@ -751,12 +752,14 @@ function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Be
   d.editRev += 1;
   clearTimeout(saveTimers[deck]);
   const trackId = track.id;
-  pendingSave[deck] = () =>
-    trackEditsSave(trackId, {
+  pendingSave[deck] = async () => {
+    await trackEditsSave(trackId, {
       cues: track.edited.cues ? track.cues : null,
       loops: track.edited.loops ? track.loops : null,
       beatgrid: track.edited.beatgrid ? track.beatgrid : null,
     });
+    saveToLibrarySoon(trackId);
+  };
   saveTimers[deck] = setTimeout(() => void flushEdits(deck), 300);
 }
 

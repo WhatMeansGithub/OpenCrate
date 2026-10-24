@@ -124,6 +124,8 @@ pub fn run() {
             features::library::list_sources,
             features::library::remove_source,
             features::library::devices,
+            features::library::save_track_edits,
+            features::library::save_pending_edits,
             features::library::device_eject,
             features::library::list_playlists,
             features::library::query_tracks,
@@ -150,9 +152,6 @@ pub fn run() {
             features::sync::stick_contents,
             features::sync::stick_export_preview,
             features::sync::stick_export_apply,
-            features::sync::edits_list,
-            features::sync::edits_preview,
-            features::sync::edits_apply,
             // backups
             features::backups::list_backups,
             features::backups::restore_backup,

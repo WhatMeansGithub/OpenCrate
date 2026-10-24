@@ -3,6 +3,11 @@
 ## 0.1.14
 
 ### New
+- **Cue, loop and grid edits save themselves:** changes you make in the
+  player go into your DJ library a moment later (backed up first; if the
+  app is open, as soon as you close it), into the other libraries too if
+  it's the primary library. Sync → Cue & grid edits is gone; the deck's
+  EDITED tag now means "not in your DJ library yet".
 - **Delete key:** in a playlist, **Delete** (or Backspace) removes the
   selected tracks after asking; **⌘-Delete** (Ctrl-Delete on Windows)
   removes them at once, as in Rekordbox. The same keys delete the

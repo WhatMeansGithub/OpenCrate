@@ -1,23 +1,15 @@
 <script lang="ts">
-  // The Sync screen: library → library, or cue / grid edits made in Krate.
-  import { onMount } from "svelte";
+  // The Sync screen: library → library, or a USB stick. (Cue and grid
+  // edits made in the player are saved into the libraries on their own.)
   import type { TabProps } from "$lib/features/types";
-  import { editsList } from "./api";
-  import EditsSync from "./EditsSync.svelte";
   import SyncView from "./SyncView.svelte";
   import StickExport from "./StickExport.svelte";
   let { ctx, section }: TabProps = $props();
 
-  let mode: "libraries" | "edits" | "stick" = $state("libraries");
+  let mode: "libraries" | "stick" = $state("libraries");
   // Another screen asked for a section (e.g. the deck's EDITED menu).
   $effect(() => {
-    if (section === "edits" || section === "libraries" || section === "stick") mode = section;
-  });
-  let count = $state(0);
-  onMount(() => {
-    editsList()
-      .then((l) => (count = l.length))
-      .catch(() => {});
+    if (section === "libraries" || section === "stick") mode = section;
   });
 </script>
 
@@ -26,9 +18,6 @@
     <button role="tab" aria-selected={mode === "libraries"} class:on={mode === "libraries"} onclick={() => (mode = "libraries")}>
       Libraries
     </button>
-    <button role="tab" aria-selected={mode === "edits"} class:on={mode === "edits"} onclick={() => (mode = "edits")}>
-      Cue & grid edits{#if count}<span class="n">{count}</span>{/if}
-    </button>
     <button role="tab" aria-selected={mode === "stick"} class:on={mode === "stick"} onclick={() => (mode = "stick")}>
       USB stick
     </button>
@@ -36,8 +25,6 @@
   <div class="body">
     {#if mode === "stick"}
       <StickExport />
-    {:else if mode === "edits"}
-      <EditsSync onshowbackups={() => ctx.show("backups")} onsynced={ctx.refreshLibraries} bind:count />
     {:else}
       <SyncView onshowbackups={() => ctx.show("backups")} onsynced={ctx.refreshLibraries} />
     {/if}
@@ -58,14 +45,6 @@
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     font-size: 13px;
-  }
-  .n {
-    margin-left: 6px;
-    font-size: 11px;
-    padding: 0 6px;
-    border-radius: 8px;
-    background: var(--border);
-    color: var(--text);
   }
   .body {
     flex: 1;

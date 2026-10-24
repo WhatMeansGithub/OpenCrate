@@ -840,6 +840,15 @@ impl Library {
     }
 
     /// A track with its cues, loops and beatgrid, for playback.
+    /// The library a track was read from, and its file.
+    pub fn track_home(&self, id: i64) -> Result<(i64, String)> {
+        Ok(self.conn.query_row(
+            "SELECT source_id, location FROM tracks WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
     pub fn playback_track(&self, id: i64) -> Result<PlaybackTrack> {
         use crate::model::{BeatMarker, Cue, Loop, SourceKind};
         let (title, artist, location, bpm, musical_key, kind): (

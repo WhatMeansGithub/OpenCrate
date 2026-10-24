@@ -273,12 +273,10 @@ On a deck:
   Changing the tempo makes the grid steady, keeping the beat nearest the
   playhead in place. Sync and the phase meter follow the edited grid.
   **Done** goes back to the mixing tools.
-- **EDITED:** appears when a track's cues, loops or grid were changed in
-  Krate. Edits are saved in Krate (for that audio file, in every library).
-  Click EDITED to go back to the library's own cues, loops or grid, or
-  choose **Save
-  edits to Engine DJ / Rekordbox…** to open Sync → Cue & grid edits (see
-  [Saving cue and grid edits](#saving-cue-and-grid-edits)).
+- **EDITED:** appears while a track's changed cues, loops or grid aren't
+  in your DJ library yet (they're saved into it on their own; see
+  [Saving cue and grid edits](#saving-cue-and-grid-edits)). Click it to go
+  back to the library's own cues, loops or grid.
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -341,8 +339,8 @@ beatgrids into Engine DJ, so you can play the same library on Denon
 gear.
 
 Sync has two parts, switched at the top: **Libraries** (described here)
-and **Cue & grid edits** (saving what you changed in Krate's player; see
-below).
+and **USB stick** (see below). Cue and grid edits from Krate's player
+don't need a sync: they're saved into your libraries on their own.
 
 1. **From:** your Rekordbox library (or a Rekordbox XML export).
    **To:** your Engine DJ library. Krate finds both automatically; use
@@ -486,22 +484,18 @@ libraries get the playlists too. Importing is never done automatically.
 ### Saving cue and grid edits
 
 Hot cues, memory cues, saved loops and beatgrids you change in Krate's
-player stay in
-Krate until you save them into your DJ library. Open **Sync → Cue & grid
-edits** (the number shows how many tracks you've edited), or click
-**EDITED** on a deck and choose **Save edits to Engine DJ / Rekordbox…**.
+player are saved into your DJ library on their own, a moment after your
+last change, like ratings: into the library the track is from (and your
+other libraries too if it's the **primary library**, Settings → Sync),
+backed up first. If that app is open, the edits wait and are saved when
+you close it (or when Krate next starts); the status bar says so. While
+an edit isn't in your DJ library yet, the deck shows **EDITED**: click it
+to go back to the library's own cues, loops or grid instead. To undo a
+saved edit, restore the library from **Backups**.
 
-1. **To:** **Engine DJ** or **Rekordbox 6/7**, found automatically. Use
-   **Change…** to pick another library, such as the `Engine Library`
-   folder on a USB drive.
-2. The list shows every edited track: what you edited in Krate, and what
-   saving changes in that library, for example "Hot cues 3 → 5, grid
-   replaced". **Up to date** means the library already has exactly these.
-   **Not in this library** tracks need adding (or syncing) first; **Not
-   analysed in Engine yet** tracks need loading in Engine DJ once.
-3. Tick the tracks to save. Everything that would change starts ticked.
-4. Click **Save … tracks**. The DJ app must be closed. Krate backs up its
-   library first; restore it from Backups if you change your mind.
+Tracks a library doesn't have, and tracks Engine DJ hasn't analysed yet,
+can't take the edits there: they stay **EDITED** in Krate (load the track
+in Engine DJ once, or sync it, and they follow).
 
 **Engine DJ:** Krate's hot cues replace Engine's for those tracks, and the
 beatgrid replaces Engine's. Memory cues stay in Krate (Engine DJ has
@@ -517,9 +511,9 @@ on a pad that now holds a Krate hot cue. The beatgrid replaces
 Rekordbox's, in the track's analysis files, the same way Rekordbox saves
 a grid you move yourself; those files are backed up with the library and
 restored with it. A track Rekordbox hasn't analysed yet can't take a grid
-(the list says so). Rekordbox has a fixed set of cue colours: Krate's hot
+(it stays EDITED). Rekordbox has a fixed set of cue colours: Krate's hot
 cue colours are all among them, and any other colour gets the nearest
-Rekordbox colour (the list says how many). If
+Rekordbox colour. If
 your library uses Cloud Library Sync, Krate says so: Rekordbox then sends
 the saved cues to your other computers when it next syncs.
 

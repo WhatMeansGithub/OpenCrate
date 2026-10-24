@@ -6,6 +6,7 @@ import Player from "./Player.svelte";
 import PlayerSettings from "./PlayerSettings.svelte";
 import AudioSettings from "./AudioSettings.svelte";
 import { decks, initMixer, loadAuto, loadInto, view } from "./playback.svelte";
+import { saveWaiting } from "./libraryEdits";
 
 const deckAction = (deck: number) => {
   const name = String.fromCharCode(65 + deck);
@@ -27,6 +28,9 @@ const player: FeatureUI = {
     addTrackActions(deckAction(0), deckAction(1));
     setPrimaryTrackAction((id) => void loadAuto(id));
     void initMixer();
+    // Edits that waited for Rekordbox or Engine DJ to close.
+    void saveWaiting();
+    window.addEventListener("krate:app-closed", () => void saveWaiting());
   },
 };
 
