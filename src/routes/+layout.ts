@@ -4,6 +4,6 @@
 // See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
 export const ssr = false;
 
-// Page errors and blocked resources go into Krate's log file.
+// Page errors and blocked resources go into OpenCrate's log file.
 import { watchErrors } from "$lib/logging";
 watchErrors();

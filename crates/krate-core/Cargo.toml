@@ -1,6 +1,6 @@
 [package]
 name = "krate-core"
-description = "Krate's UI-independent core: library model, parsers, conversion, backup, audio"
+description = "OpenCrate's UI-independent core: library model, parsers, conversion, backup, audio"
 version.workspace = true
 edition.workspace = true
 

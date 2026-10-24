@@ -1,6 +1,6 @@
 //! Small album art thumbnails kept on disk, so the track list and the
 //! decks don't have to open every audio file and decode its full-size
-//! cover again each time Krate starts.
+//! cover again each time OpenCrate starts.
 //!
 //! The window makes the thumbnails (it already decodes images); this module
 //! only stores and finds them. File names:

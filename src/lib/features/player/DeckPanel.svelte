@@ -187,7 +187,7 @@
       </span>
       {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{formatKey(key)}</span>{/if}
       {#if edited}
-        <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited in Krate (saved in Krate, not in your DJ app yet). Click to save or undo.">EDITED</button>
+        <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited in OpenCrate (saved in OpenCrate, not in your DJ app yet). Click to save or undo.">EDITED</button>
       {/if}
     {/if}
     <span class="time" title="Elapsed / remaining">

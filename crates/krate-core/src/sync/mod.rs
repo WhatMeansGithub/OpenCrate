@@ -1,7 +1,7 @@
 //! The sync engine's memory (docs/design/two-way-sync.md): which tracks in
 //! different libraries are the same song (`identity`), and what each
-//! library held for them after the last sync (`state`). Krate is the hub:
-//! every library links to Krate's tracks, not to the other libraries.
+//! library held for them after the last sync (`state`). OpenCrate is the hub:
+//! every library links to OpenCrate's tracks, not to the other libraries.
 //!
 //! Step 1 of the design: today's one-way sync records links and baselines
 //! after every run, so later two-way syncs can tell what changed where.
@@ -71,9 +71,9 @@ impl LibraryRef {
 /// What linking a library found.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct LinkReport {
-    /// Tracks linked to a track Krate already knew (same file).
+    /// Tracks linked to a track OpenCrate already knew (same file).
     pub linked: usize,
-    /// Tracks Krate hadn't seen in any library (new songs).
+    /// Tracks OpenCrate hadn't seen in any library (new songs).
     pub new: usize,
     /// Tracks that look like a moved copy of a known song: not linked
     /// until the user confirms (step 2 shows them).

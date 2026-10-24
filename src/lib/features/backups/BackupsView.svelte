@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Backup manager: every backup Krate made, what the sync after it did, and
+  // Backup manager: every backup OpenCrate made, what the sync after it did, and
   // exactly what restoring it would revert - then restore.
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
@@ -79,7 +79,7 @@
     const d = b.details;
     if (!d) {
       if (b.manifest.reason === "before restore") return "Taken before a restore";
-      if (b.manifest.reason === "before saving Krate edits") return "Taken before saving cue / grid edits from Krate";
+      if (b.manifest.reason === "before saving OpenCrate edits") return "Taken before saving cue / grid edits from OpenCrate";
       return "";
     }
     const parts = [
@@ -183,7 +183,7 @@
 
       {#if !selected.is_current}
       <h3>Restoring would undo these changes</h3>
-      <p class="hint">Everything that changed in {appName(selected)} since this backup, by Krate or anything else.</p>
+      <p class="hint">Everything that changed in {appName(selected)} since this backup, by OpenCrate or anything else.</p>
       {/if}
       {#if selected.is_current}
         <!-- Nothing to compare. -->

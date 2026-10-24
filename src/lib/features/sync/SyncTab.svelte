@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Sync screen: library → library, or cue / grid edits made in Krate.
+  // The Sync screen: library → library, or cue / grid edits made in OpenCrate.
   import { onMount } from "svelte";
   import type { TabProps } from "$lib/features/types";
   import { editsList } from "./api";

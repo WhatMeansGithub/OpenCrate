@@ -32,7 +32,7 @@ pub enum Error {
     #[error("the backup is for a different library than the one being written")]
     BackupMismatch,
 
-    #[error("{0} is running; close it before Krate writes to its library")]
+    #[error("{0} is running; close it before OpenCrate writes to its library")]
     AppRunning(String),
 
     #[error("tag problem: {0}")]
@@ -47,7 +47,7 @@ pub enum Error {
     #[error("Rekordbox stick database (export.pdb): {0}")]
     Pdb(String),
 
-    #[error("Krate library database is newer (v{found}) than this app supports (v{supported})")]
+    #[error("OpenCrate library database is newer (v{found}) than this app supports (v{supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 }
 

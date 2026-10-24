@@ -1,5 +1,5 @@
 //! Sync feature: Rekordbox → Engine DJ, and cue / grid edits made in
-//! Krate → Engine DJ, each with a preview.
+//! OpenCrate → Engine DJ, each with a preview.
 
 use krate_core::apps::AppId;
 use krate_core::backup::{self, Target};
@@ -355,7 +355,7 @@ fn remember(
     let mut library = state
         .library
         .lock()
-        .map_err(|_| krate_core::Error::Unsupported("Krate's database is busy".into()))?;
+        .map_err(|_| krate_core::Error::Unsupported("OpenCrate's database is busy".into()))?;
     // Changes that weren't synced keep their old baseline, so they're seen
     // again next time.
     let mut source_side = Side::new(&from, parsed);
@@ -373,7 +373,7 @@ fn remember(
     Ok(())
 }
 
-/// Run `f` with Krate's database.
+/// Run `f` with OpenCrate's database.
 fn with_library<T>(
     app: &AppHandle,
     f: impl FnOnce(&mut krate_core::library::Library) -> krate_core::Result<T>,
@@ -404,7 +404,7 @@ pub(crate) fn engine_target(path: Option<String>) -> CmdResult<PathBuf> {
     }
 }
 
-/// Every track with cue / grid edits made in Krate.
+/// Every track with cue / grid edits made in OpenCrate.
 #[tauri::command]
 pub async fn edits_list(app: AppHandle) -> CmdResult<Vec<EditedFile>> {
     blocking(move || Ok(locked(&app.state::<AppState>())?.all_track_edits()?)).await
@@ -423,7 +423,7 @@ fn all_edits(app: &AppHandle) -> CmdResult<Vec<PerformanceEdit>> {
         .collect())
 }
 
-/// Saving Krate's edits into a DJ library: which one, and what would
+/// Saving OpenCrate's edits into a DJ library: which one, and what would
 /// change for every edited track.
 #[derive(Debug, Clone, Serialize)]
 pub struct EditsPreview {
@@ -431,7 +431,7 @@ pub struct EditsPreview {
     pub summary: EditsSummary,
 }
 
-/// Where Krate's edits go: Engine DJ (local or a USB drive) or Rekordbox's
+/// Where OpenCrate's edits go: Engine DJ (local or a USB drive) or Rekordbox's
 /// `master.db`. `path` None = the one on this computer.
 fn edits_target(app: AppId, path: Option<String>) -> CmdResult<(PathBuf, Target)> {
     match app {
@@ -449,12 +449,12 @@ fn edits_target(app: AppId, path: Option<String>) -> CmdResult<(PathBuf, Target)
             Ok((db.clone(), Target::RekordboxDb { db_path: db }))
         }
         AppId::RekordboxXml => Err(CommandError(
-            "Krate doesn't write into Rekordbox XML files".into(),
+            "OpenCrate doesn't write into Rekordbox XML files".into(),
         )),
     }
 }
 
-/// Preview saving all of Krate's cue / grid edits into a DJ library.
+/// Preview saving all of OpenCrate's cue / grid edits into a DJ library.
 /// Read-only.
 #[tauri::command]
 pub async fn edits_preview(
@@ -497,7 +497,7 @@ pub async fn edits_apply(
     blocking(move || {
         let edits = all_edits(&app)?;
         let (path, target) = edits_target(target_app, target)?;
-        let proof = backup::create(&target, &root, "before saving Krate edits")?;
+        let proof = backup::create(&target, &root, "before saving OpenCrate edits")?;
         let summary = match target_app {
             AppId::RekordboxDb => convert::rekordbox_db::apply_cue_edits(
                 &path, &edits, &selected, &expected, &proof, &root,
@@ -509,7 +509,7 @@ pub async fn edits_apply(
         // Housekeeping; a failure here mustn't fail the save.
         let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
         log::info!(
-            "saved Krate edits of {} tracks into {}",
+            "saved OpenCrate edits of {} tracks into {}",
             summary.tracks.len(),
             path.display()
         );
@@ -587,7 +587,7 @@ pub async fn stick_import_playlists(
 }
 
 /// What importing the stick playlists `playlists` into the library
-/// `target` (Krate's id of Rekordbox's or Engine DJ's library on this
+/// `target` (OpenCrate's id of Rekordbox's or Engine DJ's library on this
 /// computer) would do. Writes nothing; the edits are then saved with
 /// `edit_playlists`.
 #[tauri::command]
@@ -604,7 +604,7 @@ pub async fn stick_import_preview(
             .sources()?
             .into_iter()
             .find(|s| s.id == target)
-            .ok_or_else(|| CommandError("that library isn't in Krate".into()))?;
+            .ok_or_else(|| CommandError("that library isn't in OpenCrate".into()))?;
         if !matches!(source.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
             return Err(CommandError(
                 "Playlists can be imported into Rekordbox's or Engine DJ's library on this computer".into(),

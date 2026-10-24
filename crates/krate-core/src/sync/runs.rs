@@ -5,7 +5,7 @@
 //! puts the baselines back, so the next sync sees the libraries as they
 //! were before the run.
 //!
-//! Runs live in Krate's database, not in the backups: a backup can be
+//! Runs live in OpenCrate's database, not in the backups: a backup can be
 //! shared by several runs when nothing changed in between.
 
 use std::path::{Path, PathBuf};

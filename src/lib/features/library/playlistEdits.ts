@@ -1,4 +1,4 @@
-// Playlist edits made in Krate. The sidebar and track list show an edit at
+// Playlist edits made in OpenCrate. The sidebar and track list show an edit at
 // once; this saves it into the library (and the others if it's the primary
 // library) in the background, each with its backup as before. Edits are
 // saved one after another in the order they were made. When the last one

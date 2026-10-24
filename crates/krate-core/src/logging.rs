@@ -1,4 +1,4 @@
-//! Krate's log file, for bug reports: one line per event, with the time
+//! OpenCrate's log file, for bug reports: one line per event, with the time
 //! (UTC), level and where it came from. Settings → About copies the end
 //! of it.
 //!
@@ -54,7 +54,7 @@ fn open(path: &Path) -> Option<File> {
 
 impl log::Log for FileLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        // Krate's own messages from Info up; libraries only warnings and
+        // OpenCrate's own messages from Info up; libraries only warnings and
         // errors (some are chatty).
         let ours = metadata.target().starts_with("krate");
         metadata.level()

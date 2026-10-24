@@ -57,7 +57,7 @@
       and can be removed in Settings → Modules.
     </p>
     {#if !row.compatible}
-      <p class="warn">It needs Krate {row.min_app_version} or newer. Update Krate first.</p>
+      <p class="warn">It needs OpenCrate {row.min_app_version} or newer. Update OpenCrate first.</p>
     {:else if row.size === null}
       <p class="warn">It isn't available for this computer.</p>
     {:else}

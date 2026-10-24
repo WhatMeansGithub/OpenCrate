@@ -284,7 +284,7 @@ pub fn check_file(t: &Track) -> Vec<Issue> {
     match lofty::read_from_path(path) {
         Err(e) => issues.push(issue(
             IssueKind::Unreadable,
-            format!("Krate couldn't parse this file's tags ({e}). The audio is probably fine, but the tags may be malformed and some players' tag readers may struggle too"),
+            format!("OpenCrate couldn't parse this file's tags ({e}). The audio is probably fine, but the tags may be malformed and some players' tag readers may struggle too"),
         )),
         Ok(file) => {
             let props = file.properties();

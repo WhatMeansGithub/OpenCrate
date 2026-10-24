@@ -171,7 +171,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
 
   /** Write the pending changes into their files once more, e.g. after a
-   * fix to how Krate writes a format. */
+   * fix to how OpenCrate writes a format. */
   function rewritePending() {
     const all = new Set(pending.flatMap((p) => p.changes.map((c) => `${p.location}\u0000${c.field}`)));
     return apply(pending, all, "Write again for Reload Tag");
@@ -185,7 +185,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     if (!s) return;
     const dest = await save({
       title: "Save playlist for Rekordbox",
-      defaultPath: "Krate - Reload Tag.m3u8",
+      defaultPath: "OpenCrate - Reload Tag.m3u8",
       filters: [{ name: "Playlist", extensions: ["m3u8"] }],
     });
     if (!dest) return;
@@ -226,7 +226,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </div>
       {#if cloudSync}
         <p class="cloud">
-          This Rekordbox library uses Cloud Library Sync: changes Krate writes into it go to your other computers the next
+          This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
           time Rekordbox syncs.
         </p>
       {/if}
@@ -311,7 +311,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
         {#if app === "rekordbox_db"}
           {#if writeRekordbox}
-            Krate can write them into Rekordbox now (Rekordbox must be closed). Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
+            OpenCrate can write them into Rekordbox now (Rekordbox must be closed). Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
             <div class="actions">
               <button class="secondary" onclick={pushPending} disabled={pushing}>{pushing ? "Writing…" : "Write into Rekordbox now"}</button>
               <button class="link" onclick={savePendingPlaylist}>or save a playlist for Reload Tag…</button>

@@ -2,7 +2,7 @@
 //! CDJs and other players: `export.pdb` + analysis files (older players)
 //! and OneLibrary (`exportLibrary.db`, newer players), with the audio
 //! copied. Built on `baken-export` (MIT), which matched Rekordbox's own
-//! export field for field (ROADMAP M6): Krate writes its library as a
+//! export field for field (ROADMAP M6): OpenCrate writes its library as a
 //! Rekordbox XML (`convert::rekordbox_xml`) for it and points it at
 //! Rekordbox's analysis files.
 //!
@@ -331,7 +331,7 @@ fn file_name(p: &Path) -> String {
 
 // ---- Engine DJ on the stick ----
 //
-// The stick's `Engine Library` gets the same playlists through Krate's
+// The stick's `Engine Library` gets the same playlists through OpenCrate's
 // Engine sync (Merge: nothing on the stick is removed; MP3 cue offset;
 // grids locked), its tracks pointing at the music under `/Contents` on the
 // stick: the files the Rekordbox export copied, or copied here when only

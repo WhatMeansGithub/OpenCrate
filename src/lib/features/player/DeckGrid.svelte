@@ -1,7 +1,7 @@
 <script lang="ts">
   // Beatgrid tools (shown instead of the mixing row while GRID is on):
   // nudge the grid earlier/later, make the playhead a downbeat, set the
-  // tempo. Changes are saved in Krate only.
+  // tempo. Changes are saved in OpenCrate only.
   import { decks, gridBpmHere, gridDownbeatHere, gridSetBpm, gridShift } from "./playback.svelte";
 
   interface Props {

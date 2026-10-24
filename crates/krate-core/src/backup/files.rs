@@ -1,4 +1,4 @@
-//! Backups of individual audio files before Krate changes their tags.
+//! Backups of individual audio files before OpenCrate changes their tags.
 //!
 //! Two modes:
 //! - **Tags** (default): store every byte of the file *except* the audio

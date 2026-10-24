@@ -1,4 +1,4 @@
-//! Schema migrations for Krate's database.
+//! Schema migrations for OpenCrate's database.
 //!
 //! SQLite's built-in `user_version` pragma records how many migrations
 //! have run. To change the schema, append a new entry to `MIGRATIONS` -
@@ -105,9 +105,9 @@ const MIGRATIONS: &[&str] = &[
     // so existing tracks get theirs.
     "ALTER TABLE tracks ADD COLUMN waveform BLOB;
      UPDATE sources SET fingerprint = NULL;",
-    // 5: cues and beatgrids edited in Krate's player, per audio file (so
+    // 5: cues and beatgrids edited in OpenCrate's player, per audio file (so
     // they survive re-imports and apply to the file in every library).
-    // JSON on Krate's timeline (as decoded = Rekordbox's); NULL = the DJ
+    // JSON on OpenCrate's timeline (as decoded = Rekordbox's); NULL = the DJ
     // library's own data is used.
     "CREATE TABLE track_edits (
         location   TEXT PRIMARY KEY,
@@ -115,7 +115,7 @@ const MIGRATIONS: &[&str] = &[
         beatgrid   TEXT,
         updated_at TEXT NOT NULL
     );",
-    // 6: saved loops edited in Krate's player (JSON like `cues`).
+    // 6: saved loops edited in OpenCrate's player (JSON like `cues`).
     "ALTER TABLE track_edits ADD COLUMN loops TEXT;",
     // 7: two-way sync groundwork (docs/design/two-way-sync.md): libraries
     // that take part in syncs, which of their tracks are the same song,
@@ -199,7 +199,7 @@ pub fn run(conn: &mut Connection) -> Result<()> {
     let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let latest = MIGRATIONS.len() as i64;
     if current > latest {
-        // Opened by a newer Krate; touching it could lose data.
+        // Opened by a newer OpenCrate; touching it could lose data.
         return Err(Error::SchemaTooNew {
             found: current,
             supported: latest,

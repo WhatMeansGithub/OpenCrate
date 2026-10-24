@@ -1,4 +1,4 @@
-//! Writing Krate's model as a Rekordbox `collection.xml` (the format
+//! Writing OpenCrate's model as a Rekordbox `collection.xml` (the format
 //! `parsers::rekordbox_xml` reads): tracks with their beatgrid anchors
 //! (`TEMPO`), cues and loops (`POSITION_MARK`), and a playlist tree.
 //! Used to hand a library to tools that read Rekordbox XML (the USB stick
@@ -195,7 +195,7 @@ pub fn write(lib: &ParsedLibrary, only: Option<&[String]>) -> String {
     );
     let _ = writeln!(
         out,
-        r#"  <PRODUCT Name="Krate" Version="{}" Company="Krate"/>"#,
+        r#"  <PRODUCT Name="OpenCrate" Version="{}" Company="OpenCrate"/>"#,
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(out, r#"  <COLLECTION Entries="{}">"#, wanted.len());

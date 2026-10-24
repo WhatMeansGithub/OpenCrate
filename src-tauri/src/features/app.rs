@@ -6,13 +6,13 @@ use tauri::{AppHandle, Manager, State};
 use crate::state::*;
 
 /// Returns the core crate version (proves the shell ↔ core wiring works).
-/// True if this Krate is too old for the library database (see `AppState`).
+/// True if this OpenCrate is too old for the library database (see `AppState`).
 #[tauri::command]
 pub fn newer_library(state: State<'_, AppState>) -> bool {
     state.newer_library
 }
 
-pub(crate) const RELEASES: &str = "https://github.com/WhatMeansGithub/krate-releases/releases";
+pub(crate) const RELEASES: &str = "https://github.com/WhatMeansGithub/OpenCrate-releases/releases";
 
 pub(crate) fn open_in_browser(url: &str) {
     #[cfg(target_os = "macos")]
@@ -59,7 +59,7 @@ pub fn core_version() -> &'static str {
     krate_core::VERSION
 }
 
-/// Krate's log file (development builds keep their own).
+/// OpenCrate's log file (development builds keep their own).
 pub(crate) fn log_path(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
     let name = if cfg!(debug_assertions) {
         "krate-dev.log"
@@ -73,7 +73,7 @@ pub(crate) fn log_path(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
         .join(name))
 }
 
-/// The end of the log, for "Copy log" (bug reports): Krate's version and
+/// The end of the log, for "Copy log" (bug reports): OpenCrate's version and
 /// the system first, then the last 256 KB.
 #[tauri::command]
 pub async fn log_tail(app: AppHandle) -> CmdResult<String> {
@@ -82,7 +82,7 @@ pub async fn log_tail(app: AppHandle) -> CmdResult<String> {
     blocking(move || {
         let body = krate_core::logging::tail(&path, 256 * 1024)?;
         Ok(format!(
-            "Krate {version} ({} {})\n{body}",
+            "OpenCrate {version} ({} {})\n{body}",
             std::env::consts::OS,
             std::env::consts::ARCH
         ))
@@ -111,14 +111,14 @@ pub fn open_log_folder(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
-/// The DJ apps Krate supports, with their default libraries detected.
+/// The DJ apps OpenCrate supports, with their default libraries detected.
 #[tauri::command]
 pub async fn dj_apps() -> CmdResult<Vec<krate_core::apps::AppInfo>> {
     blocking(|| Ok(krate_core::apps::all())).await
 }
 
 /// Check a library location the user picked by hand; returns the path
-/// Krate will use (e.g. the Engine Library folder when m.db was picked).
+/// OpenCrate will use (e.g. the Engine Library folder when m.db was picked).
 #[tauri::command]
 pub fn locate_library(app: krate_core::apps::AppId, path: String) -> CmdResult<String> {
     Ok(krate_core::apps::resolve(app, std::path::Path::new(&path))?

@@ -458,9 +458,9 @@ fn metadata_update_on_engine_copy() {
         fields: vec![
             (
                 krate_core::cleanup::Field::Title,
-                "Krate Fixed Title".into(),
+                "OpenCrate Fixed Title".into(),
             ),
-            (krate_core::cleanup::Field::Remixer, "Krate Remixer".into()),
+            (krate_core::cleanup::Field::Remixer, "OpenCrate Remixer".into()),
         ],
         file_bytes: Some(12345),
     }];
@@ -489,8 +489,8 @@ fn metadata_update_on_engine_copy() {
         .iter()
         .find(|(_, t)| t.location == location)
         .unwrap();
-    assert_eq!(t.title, "Krate Fixed Title");
-    assert_eq!(t.remixer, "Krate Remixer");
+    assert_eq!(t.title, "OpenCrate Fixed Title");
+    assert_eq!(t.remixer, "OpenCrate Remixer");
     assert_eq!(t.file_size_bytes, Some(12345));
     // Nothing else changed.
     assert_eq!(after.tracks.len(), before.tracks.len());
@@ -671,7 +671,7 @@ fn tidy_apply_and_undo_end_to_end() {
     check_engine_invariants(&engine_dj::database_path(&lib));
 }
 
-/// Saving cues and a grid edited in Krate into a copy of a real Engine
+/// Saving cues and a grid edited in OpenCrate into a copy of a real Engine
 /// library: hot cues replaced exactly (memory cues left out), grid written,
 /// MP3 offset applied, a stale preview refused, nothing else touched.
 #[test]
@@ -1397,7 +1397,7 @@ fn two_way_playlists_from_engine() {
     assert!(summary.playlists_created.is_empty());
 }
 
-/// Playlist edits made in Krate, into a copy of an Engine library.
+/// Playlist edits made in OpenCrate, into a copy of an Engine library.
 #[test]
 fn playlist_edits_into_engine_copy() {
     use krate_core::convert::PathEdit as P;
@@ -1446,36 +1446,36 @@ fn playlist_edits_into_engine_copy() {
         };
     let after = edit(vec![
         P::Create {
-            path: "Krate".into(),
+            path: "OpenCrate".into(),
             folder: true,
             after: None,
         },
         P::Create {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             folder: false,
             after: None,
         },
         P::AddTracks {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             locations: vec![a.clone(), b.clone()],
         },
     ]);
     assert_eq!(
-        find(&after, "Krate", "Set").unwrap(),
+        find(&after, "OpenCrate", "Set").unwrap(),
         [a.clone(), b.clone()]
     );
     let after = edit(vec![
         P::RemoveTracks {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             locations: vec![a.clone()],
         },
         P::Rename {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             name: "Peak".into(),
         },
     ]);
     assert_eq!(
-        find(&after, "Krate", "Peak").unwrap(),
+        find(&after, "OpenCrate", "Peak").unwrap(),
         std::slice::from_ref(&b)
     );
     // Drag to reorganise: playlists and tracks.
@@ -1498,44 +1498,44 @@ fn playlist_edits_into_engine_copy() {
     };
     let after = edit(vec![
         P::Create {
-            path: "Krate / Two".into(),
+            path: "OpenCrate / Two".into(),
             folder: false,
             after: None,
         },
         P::Create {
-            path: "Krate / Three".into(),
+            path: "OpenCrate / Three".into(),
             folder: false,
             after: None,
         },
         P::AddTracks {
-            path: "Krate / Peak".into(),
+            path: "OpenCrate / Peak".into(),
             locations: vec![a.clone()],
         },
     ]);
-    assert_eq!(names_in(&after, "Krate"), ["Peak", "Two", "Three"]);
+    assert_eq!(names_in(&after, "OpenCrate"), ["Peak", "Two", "Three"]);
     let after = edit(vec![
         P::Move {
-            path: "Krate / Three".into(),
-            parent: "Krate".into(),
-            after: Some("Krate / Peak".into()),
+            path: "OpenCrate / Three".into(),
+            parent: "OpenCrate".into(),
+            after: Some("OpenCrate / Peak".into()),
         },
         P::MoveTracks {
-            path: "Krate / Peak".into(),
+            path: "OpenCrate / Peak".into(),
             locations: vec![a.clone()],
             before: Some(b.clone()),
         },
     ]);
-    assert_eq!(names_in(&after, "Krate"), ["Peak", "Three", "Two"]);
+    assert_eq!(names_in(&after, "OpenCrate"), ["Peak", "Three", "Two"]);
     assert_eq!(
-        find(&after, "Krate", "Peak").unwrap(),
+        find(&after, "OpenCrate", "Peak").unwrap(),
         [a.clone(), b.clone()]
     );
     let after = edit(vec![P::Move {
-        path: "Krate / Two".into(),
+        path: "OpenCrate / Two".into(),
         parent: "".into(),
         after: None,
     }]);
-    assert_eq!(names_in(&after, "Krate"), ["Peak", "Three"]);
+    assert_eq!(names_in(&after, "OpenCrate"), ["Peak", "Three"]);
     assert!(
         matches!(&after.playlists[0], PlaylistNode::Playlist { name, .. } if name == "Two"),
         "moved to the top"
@@ -1548,12 +1548,12 @@ fn playlist_edits_into_engine_copy() {
             .any(|n| matches!(n, PlaylistNode::Playlist { name, .. } if name == "Two"))
     );
     let after = edit(vec![P::Delete {
-        path: "Krate".into(),
+        path: "OpenCrate".into(),
     }]);
     assert!(
         after
             .playlists
             .iter()
-            .all(|n| !matches!(n, PlaylistNode::Folder { name, .. } if name == "Krate"))
+            .all(|n| !matches!(n, PlaylistNode::Folder { name, .. } if name == "OpenCrate"))
     );
 }

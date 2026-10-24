@@ -48,7 +48,7 @@ async function save(sourceId: number, batch: [string, number][]) {
   }
 }
 
-/** The list is reloading from Krate's database: show what it holds, except
+/** The list is reloading from OpenCrate's database: show what it holds, except
  * ratings still waiting to be saved. */
 export function forgetSaved() {
   const waiting = new Set([...pending].flatMap(([id, m]) => [...m.keys()].map((l) => key(id, l))));

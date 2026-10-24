@@ -1,10 +1,10 @@
-// Krate's self-updater (Tauri updater plugin). Releases publish a signed
+// OpenCrate's self-updater (Tauri updater plugin). Releases publish a signed
 // update plus `latest.json` to the public downloads repo; the app checks it,
-// and only installs packages signed with Krate's key.
+// and only installs packages signed with OpenCrate's key.
 //
-// Krate never restarts on its own: "auto" downloads in the background and
-// installs when the user quits Krate (or clicks Restart now); "notify" asks
-// first. Installing is refused while Krate is busy writing.
+// OpenCrate never restarts on its own: "auto" downloads in the background and
+// installs when the user quits OpenCrate (or clicks Restart now); "notify" asks
+// first. Installing is refused while OpenCrate is busy writing.
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -46,14 +46,14 @@ export async function checkForUpdates(manual = false): Promise<void> {
     const update = await check();
     if (!update || (!manual && update.version === settings.skipped_update)) {
       updates.state = "idle";
-      updates.message = update ? `Krate ${update.version} is available (skipped).` : "Krate is up to date.";
+      updates.message = update ? `OpenCrate ${update.version} is available (skipped).` : "OpenCrate is up to date.";
       if (update) remember(update);
       return;
     }
     remember(update);
     updates.state = "available";
     updates.dismissed = false;
-    updates.message = `Krate ${update.version} is available.`;
+    updates.message = `OpenCrate ${update.version} is available.`;
     if (settings.update_mode === "auto" && !isDev) await download();
   } catch (e) {
     // A new version can be out for some systems while this one's build is
@@ -75,7 +75,7 @@ function remember(update: Update) {
   updates.notes = update.body ?? "";
 }
 
-/** Download the offered update (verified against Krate's signing key). */
+/** Download the offered update (verified against OpenCrate's signing key). */
 export async function download(): Promise<void> {
   const update = pending;
   if (!update) return;
@@ -103,12 +103,12 @@ export function canInstall(): boolean {
   return updates.state === "ready" && !activity.text && !isDev;
 }
 
-/** Install the downloaded update and restart Krate. */
+/** Install the downloaded update and restart OpenCrate. */
 export async function installAndRestart(): Promise<void> {
   if (!pending || !canInstall()) return;
   updates.state = "installing";
   try {
-    // On Windows the installer takes over and closes Krate itself.
+    // On Windows the installer takes over and closes OpenCrate itself.
     await pending.install();
     await relaunch();
   } catch (e) {

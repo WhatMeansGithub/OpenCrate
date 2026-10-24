@@ -96,7 +96,7 @@
     }
   }
 
-  // Libraries on this computer that aren't in Krate yet (asked about once
+  // Libraries on this computer that aren't in OpenCrate yet (asked about once
   // per session, unless the user chose "Don't ask again").
   let found: FoundLibrary[] = $state([]);
   function checkFound() {
@@ -112,7 +112,7 @@
     }
   }
 
-  // Back in Krate's window: pick up changes made meanwhile in a DJ app
+  // Back in OpenCrate's window: pick up changes made meanwhile in a DJ app
   // (cheap: only libraries whose files changed are re-read).
   let lastFocusCheck = 0;
   function onWindowFocus() {
@@ -146,7 +146,7 @@
     .then((s) => applyTheme(s.theme))
     .catch(() => {});
 
-  // Library upgraded by a newer Krate: show only the update notice.
+  // Library upgraded by a newer OpenCrate: show only the update notice.
   let tooOld = $state(false);
 
   // Sidebar: drag its edge to resize; past the minimum it collapses.
@@ -197,7 +197,7 @@
     loadSources()
       .catch((e) => (error = String(e)))
       // After the first screen is up, bring database imports up to date,
-      // then look for libraries that aren't in Krate yet.
+      // then look for libraries that aren't in OpenCrate yet.
       .then(() => refreshChanged())
       .then(checkFound);
     lastFocusCheck = Date.now();
@@ -255,8 +255,8 @@
     // The dialog plugin's `ask`, not `window.confirm`: native webviews
     // don't all implement the browser dialogs.
     const ok = await ask(
-      "This only removes it from Krate's list. Your Rekordbox/Engine DJ library and audio files are not touched.",
-      { title: `Remove "${source.name}" from Krate?`, kind: "warning", okLabel: "Remove" },
+      "This only removes it from OpenCrate's list. Your Rekordbox/Engine DJ library and audio files are not touched.",
+      { title: `Remove "${source.name}" from OpenCrate?`, kind: "warning", okLabel: "Remove" },
     );
     if (!ok) return;
     try {
@@ -272,19 +272,19 @@
   <div class="too-old">
     <UpdateBanner />
     <div class="box">
-      <h1>Please update Krate</h1>
+      <h1>Please update OpenCrate</h1>
       <p>
-        Your Krate library was last opened by a newer version of Krate, which updated it. This version can't read it,
+        Your OpenCrate library was last opened by a newer version of OpenCrate, which updated it. This version can't read it,
         so it has left it untouched.
       </p>
-      <p>Install the latest Krate and everything will be back. Your DJ libraries and music files weren't touched.</p>
+      <p>Install the latest OpenCrate and everything will be back. Your DJ libraries and music files weren't touched.</p>
       <button onclick={() => openDownloads()}>Get the latest version</button>
     </div>
   </div>
 {:else}
 <div class="app">
   <header>
-    <h1>Krate</h1>
+    <h1>OpenCrate</h1>
     <nav class="tabs">
       <button class:on={view === "library"} onclick={() => show("library")}>Library</button>
       {#each tabs as f (f.id)}
@@ -367,8 +367,8 @@
     <section>
       {#if sources.length === 0}
         <div class="welcome">
-          <h2>Welcome to Krate</h2>
-          <p>Import a DJ library to get started. Krate only reads your libraries; it never changes them.</p>
+          <h2>Welcome to OpenCrate</h2>
+          <p>Import a DJ library to get started. OpenCrate only reads your libraries; it never changes them.</p>
           <div class="welcome-actions">
             {#if detected.rekordbox_db}
               <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>

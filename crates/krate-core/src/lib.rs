@@ -1,4 +1,4 @@
-//! Krate core: everything that isn't UI.
+//! OpenCrate core: everything that isn't UI.
 //!
 //! Data flows like this:
 //!
@@ -6,7 +6,7 @@
 //! DJ app library ──parsers──▶ model ──convert──▶ DJ app library
 //!                                │                  ▲
 //!                             library            backup (always runs first)
-//!                       (Krate's own SQLite)
+//!                       (OpenCrate's own SQLite)
 //! ```
 
 pub mod apps;

@@ -1,6 +1,6 @@
 [package]
 name = "krate"
-description = "Krate - DJ library manager"
+description = "OpenCrate - DJ library manager"
 version.workspace = true
 edition.workspace = true
 

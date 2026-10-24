@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Save cues and beatgrids edited in Krate into Engine DJ or Rekordbox:
+  // Save cues and beatgrids edited in OpenCrate into Engine DJ or Rekordbox:
   // every edited track with what that library has for it, tick the ones to
   // save, save. A verified backup of the library is always taken first.
   import { onMount } from "svelte";
@@ -164,7 +164,7 @@
     const d = new Date(utc.replace(" ", "T") + "Z");
     return isNaN(+d) ? "" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   }
-  // Engine DJ has no memory cues: they stay in Krate.
+  // Engine DJ has no memory cues: they stay in OpenCrate.
   const memorySkipped = $derived(
     rekordbox ? 0 : selected.reduce((n, f) => n + (f.edits.cues?.filter((c) => c.slot === null).length ?? 0), 0),
   );
@@ -192,7 +192,7 @@
   <div class="options">
     <h2>Cue & grid edits</h2>
     <p class="hint">
-      Hot cues, memory cues, loops and beatgrids you edited in Krate's player. They're kept in Krate until you save them
+      Hot cues, memory cues, loops and beatgrids you edited in OpenCrate's player. They're kept in OpenCrate until you save them
       into your DJ library here.
     </p>
     <LibraryPicker label="To" {apps} unavailable={toUnavailable} bind:app={toApp} bind:path={toPath} />
@@ -200,21 +200,21 @@
     <h3>What's saved</h3>
     <ul class="rules">
       {#if rekordbox}
-        <li>Krate's hot cues and memory cues <b>replace</b> Rekordbox's for that track.</li>
+        <li>OpenCrate's hot cues and memory cues <b>replace</b> Rekordbox's for that track.</li>
         <li>
-          Loops saved in Krate replace Rekordbox's: hot loops keep their pad, others become memory loops. Without loop
-          edits, Rekordbox's loops stay, except a hot loop on a pad that now holds a Krate hot cue.
+          Loops saved in OpenCrate replace Rekordbox's: hot loops keep their pad, others become memory loops. Without loop
+          edits, Rekordbox's loops stay, except a hot loop on a pad that now holds a OpenCrate hot cue.
         </li>
         <li>
           The beatgrid replaces Rekordbox's, in the track's analysis files (backed up with the library). Tracks
           Rekordbox hasn't analysed yet can't take a grid.
         </li>
-        <li>Colours Krate can match exactly are kept; others become Rekordbox's default green for now.</li>
+        <li>Colours OpenCrate can match exactly are kept; others become Rekordbox's default green for now.</li>
       {:else}
-        <li>Krate's hot cues <b>replace</b> Engine's for that track.</li>
-        <li>Memory cues stay in Krate: Engine DJ has none.</li>
+        <li>OpenCrate's hot cues <b>replace</b> Engine's for that track.</li>
+        <li>Memory cues stay in OpenCrate: Engine DJ has none.</li>
         <li>The beatgrid replaces Engine's.</li>
-        <li>Loops saved in Krate replace Engine's (its 8 loop pads, in time order). Without loop edits, Engine's loops stay.</li>
+        <li>Loops saved in OpenCrate replace Engine's (its 8 loop pads, in time order). Without loop edits, Engine's loops stay.</li>
         <li>MP3 timing is converted to Engine's (the same rule as Sync).</li>
       {/if}
     </ul>
@@ -225,7 +225,7 @@
       </button>
     </div>
     {#if memorySkipped}
-      <p class="hint">{memorySkipped} memory cue{memorySkipped === 1 ? "" : "s"} in the ticked tracks stay in Krate.</p>
+      <p class="hint">{memorySkipped} memory cue{memorySkipped === 1 ? "" : "s"} in the ticked tracks stay in OpenCrate.</p>
     {/if}
     <p class="hint">A verified backup of the {appName} library is always made before saving. {appName} must be closed.</p>
   </div>
@@ -285,7 +285,7 @@
               />
             </th>
             <th>Track</th>
-            <th>Edited in Krate</th>
+            <th>Edited in OpenCrate</th>
             <th>In {appName}</th>
             <th>Edited</th>
           </tr>

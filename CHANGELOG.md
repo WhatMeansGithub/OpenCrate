@@ -1,4 +1,11 @@
-# What's new in Krate
+# What's new in OpenCrate
+
+## 0.1.14
+
+### New
+- **Krate is now OpenCrate.** Same app, new name: your libraries,
+  settings and backups stay as they are, and updates keep coming in as
+  before. Downloads are at github.com/WhatMeansGithub/OpenCrate-releases.
 
 ## 0.1.13
 

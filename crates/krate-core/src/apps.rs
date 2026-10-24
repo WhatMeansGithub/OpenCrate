@@ -1,4 +1,4 @@
-//! The DJ apps Krate knows about: what it can do with each, where their
+//! The DJ apps OpenCrate knows about: what it can do with each, where their
 //! libraries live by default, and how to recognise one the user points at.
 //!
 //! The UI builds its app pickers from [`all`], so supporting another DJ app
@@ -32,7 +32,7 @@ pub struct AppInfo {
     pub id: AppId,
     pub name: String,
     pub can_read: bool,
-    /// Krate can sync into this app.
+    /// OpenCrate can sync into this app.
     pub can_write: bool,
     /// The library found in its default location, if any.
     pub detected: Option<String>,
@@ -93,7 +93,7 @@ pub struct FoundLibrary {
 }
 
 /// Libraries in the supported apps' default locations, except those in
-/// `skip` (already in Krate, or ignored by the user). Only checks whether
+/// `skip` (already in OpenCrate, or ignored by the user). Only checks whether
 /// the files exist; reads nothing from them.
 pub fn found_libraries(skip: &[String]) -> Vec<FoundLibrary> {
     all()
@@ -118,7 +118,7 @@ pub fn same_path(a: &str, b: &str) -> bool {
 }
 
 /// Check that `path` holds a library of app `id` and return the canonical
-/// location Krate uses for it. Accepts reasonable nearby picks, e.g. the
+/// location OpenCrate uses for it. Accepts reasonable nearby picks, e.g. the
 /// Engine `Database2` folder or `m.db` instead of `Engine Library`.
 pub fn resolve(id: AppId, path: &Path) -> Result<PathBuf> {
     let not_it =
@@ -223,7 +223,7 @@ mod tests {
     }
 }
 
-/// Which DJ apps are running right now. Krate never writes to an app's
+/// Which DJ apps are running right now. OpenCrate never writes to an app's
 /// library while that app is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct Running {

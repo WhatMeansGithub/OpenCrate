@@ -113,17 +113,17 @@ pub fn apply(
 }
 
 // ---------------------------------------------------------------------------
-// Saving cues and beatgrids edited in Krate
+// Saving cues and beatgrids edited in OpenCrate
 // ---------------------------------------------------------------------------
 
-/// Cues and/or a beatgrid edited in Krate for one audio file. Positions are
-/// on Krate's timeline (the decoded audio, as Rekordbox counts it); the MP3
+/// Cues and/or a beatgrid edited in OpenCrate for one audio file. Positions are
+/// on OpenCrate's timeline (the decoded audio, as Rekordbox counts it); the MP3
 /// offset to Engine's timeline is applied here. `None` = leave as is.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PerformanceEdit {
     pub location: String,
     pub cues: Option<Vec<crate::model::Cue>>,
-    /// Saved loops edited in Krate (None = not edited).
+    /// Saved loops edited in OpenCrate (None = not edited).
     pub loops: Option<Vec<crate::model::Loop>>,
     pub beatgrid: Option<Vec<BeatMarker>>,
 }
@@ -137,7 +137,7 @@ pub struct EditsSummary {
     /// In the library but not analysed by Engine yet (no sample rate, so
     /// cues can't be placed): analyse them in Engine first.
     pub not_analysed: Vec<String>,
-    /// Memory cues left out (Engine DJ has none; they stay in Krate).
+    /// Memory cues left out (Engine DJ has none; they stay in OpenCrate).
     pub memory_cues_skipped: usize,
     /// Tracks whose MP3 offset was estimated (see `audio::mp3`).
     pub mp3_offsets_estimated: usize,
@@ -173,7 +173,7 @@ pub struct EditedTrack {
     /// Hot loops replaced by a hot cue in the same slot (Rekordbox).
     #[serde(default)]
     pub loops_replaced: usize,
-    /// Saved loops in the DJ library before and after (when Krate's loops
+    /// Saved loops in the DJ library before and after (when OpenCrate's loops
     /// were edited; otherwise both 0).
     #[serde(default)]
     pub loops_before: usize,
@@ -181,7 +181,7 @@ pub struct EditedTrack {
     pub loops_after: usize,
 }
 
-/// The sync options that saving edits uses: Krate's hot cues replace
+/// The sync options that saving edits uses: OpenCrate's hot cues replace
 /// Engine's exactly; memory cues aren't written (Engine has none).
 fn edit_options() -> SyncOptions {
     SyncOptions {
@@ -239,7 +239,7 @@ fn compute_edits(
             }
         }
 
-        // Saved loops: Krate's replace Engine's (8 slots; a loop keeps its
+        // Saved loops: OpenCrate's replace Engine's (8 slots; a loop keeps its
         // slot when it has one, the rest fill free slots in time order).
         let (mut loops_before, mut loops_after) = (0, 0);
         if let Some(loops) = &edit.loops {
@@ -306,7 +306,7 @@ fn compute_edits(
     (summary, updates)
 }
 
-/// Preview saving Krate's cue and grid edits into an Engine library.
+/// Preview saving OpenCrate's cue and grid edits into an Engine library.
 /// Read-only.
 pub fn plan_edits(library_dir: &Path, edits: &[PerformanceEdit]) -> Result<EditsSummary> {
     let conn = Connection::open_with_flags(
@@ -393,7 +393,7 @@ pub struct MetadataUpdate {
     pub file_bytes: Option<u64>,
 }
 
-/// Apply playlist edits made in Krate (by path, see
+/// Apply playlist edits made in OpenCrate (by path, see
 /// [`crate::convert::PathEdit`]) to an Engine library. Engine has no
 /// separate folders: a folder is a playlist with playlists in it. Same
 /// safety as [`apply`]: backup proof, Engine closed, one transaction,
@@ -791,7 +791,7 @@ fn check_schema(conn: &Connection) -> Result<()> {
     )?;
     if (major, minor) != SUPPORTED_SCHEMA {
         return Err(Error::Unsupported(format!(
-            "Engine DJ database schema {major}.{minor} hasn't been tested with Krate; not writing to it"
+            "Engine DJ database schema {major}.{minor} hasn't been tested with OpenCrate; not writing to it"
         )));
     }
     Ok(())

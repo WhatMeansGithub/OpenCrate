@@ -1,4 +1,4 @@
-// The window's side of Krate's log file: errors in the page and resources
+// The window's side of OpenCrate's log file: errors in the page and resources
 // the content security policy blocked are written there too, so a copied
 // log (Settings → About) shows them.
 import { invoke } from "@tauri-apps/api/core";
@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const logFromUi = (level: "info" | "warn" | "error", message: string) =>
   invoke<void>("log_from_ui", { level, message }).catch(() => {});
 
-/** The end of the log, with Krate's version and system on top. */
+/** The end of the log, with OpenCrate's version and system on top. */
 export const logTail = () => invoke<string>("log_tail");
 
 export const openLogFolder = () => invoke<void>("open_log_folder");

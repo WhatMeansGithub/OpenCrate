@@ -9,7 +9,7 @@ export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekor
 /** A library on a USB stick (read-only, shown while plugged in). */
 export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
 
-/** A connected stick and Krate's ids for the libraries on it. */
+/** A connected stick and OpenCrate's ids for the libraries on it. */
 export interface Device {
   root: string;
   name: string;
@@ -20,7 +20,7 @@ export interface Device {
   error: string | null;
 }
 
-/** Connected sticks; their libraries are read into Krate when they changed. */
+/** Connected sticks; their libraries are read into OpenCrate when they changed. */
 export const devices = () => invoke<Device[]>("devices");
 /** Eject a stick so it can be unplugged. */
 export const deviceEject = (root: string) => invoke<void>("device_eject", { root });
@@ -123,7 +123,7 @@ export interface FoundLibrary {
   name: string;
   path: string;
 }
-/** Libraries on this computer not in Krate yet (and not ignored). */
+/** Libraries on this computer not in OpenCrate yet (and not ignored). */
 export const foundLibraries = () => invoke<FoundLibrary[]>("found_libraries");
 export const ignoredLibraries = () => invoke<FoundLibrary[]>("ignored_libraries");
 /** Don't offer these at startup any more. */
@@ -150,7 +150,7 @@ export const listPlaylists = (sourceId: number) =>
 export const queryTracks = (query: TrackQuery) =>
   invoke<TrackPage>("query_tracks", { query });
 
-/** A playlist edit made in Krate, by path ("Folder / Name"). */
+/** A playlist edit made in OpenCrate, by path ("Folder / Name"). */
 export type PathEdit =
   | { kind: "create"; path: string; folder: boolean; after?: string }
   | { kind: "rename"; path: string; name: string }
@@ -259,7 +259,7 @@ export interface AppInfo {
 
 export const djApps = () => invoke<AppInfo[]>("dj_apps");
 
-/** Validate a hand-picked library location; resolves to the path Krate uses. */
+/** Validate a hand-picked library location; resolves to the path OpenCrate uses. */
 export const locateLibrary = (app: AppId, path: string) => invoke<string>("locate_library", { app, path });
 
 export type Field = "title" | "artist" | "album" | "genre" | "label" | "remixer" | "comment";
@@ -348,7 +348,7 @@ export interface ChangeSet {
   label: string;
   entries: ChangeEntry[];
   engine: EngineOutcome | null;
-  /** Rekordbox's database, if Krate wrote the changes into it too. */
+  /** Rekordbox's database, if OpenCrate wrote the changes into it too. */
   rekordbox: EngineOutcome | null;
   undone_at: number | null;
   /** The user stopped the run before every file was done. */
@@ -411,7 +411,7 @@ export const artworkCacheClear = (playlists: number[] | null) =>
   invoke<number[] | null>("artwork_cache_clear", { playlists });
 
 
-/** True if Krate's database was upgraded by a newer Krate (this one runs
+/** True if OpenCrate's database was upgraded by a newer OpenCrate (this one runs
  * on an empty stand-in and must ask for an update). */
 export const newerLibrary = () => invoke<boolean>("newer_library");
 

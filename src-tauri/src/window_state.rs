@@ -1,4 +1,4 @@
-//! The main window's size and place: remembered when Krate closes and
+//! The main window's size and place: remembered when OpenCrate closes and
 //! restored at startup, as long as it still fits a connected screen.
 //! Otherwise (the first time, or a screen gone) the window opens at about
 //! 90% of the screen, centred. The window starts hidden

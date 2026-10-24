@@ -10,7 +10,7 @@
 //!   rule (Settings) or by the user in the preview;
 //! - removed cues and loops are passed on only with automatic sync on.
 //!
-//! Reads Krate's database only; nothing is written here.
+//! Reads OpenCrate's database only; nothing is written here.
 
 use std::collections::{HashMap, HashSet};
 

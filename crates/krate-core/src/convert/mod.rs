@@ -48,7 +48,7 @@ pub struct SyncOptions {
     /// Replace cues, loops and beatgrids on tracks that already exist in the
     /// target, instead of only filling gaps.
     pub overwrite_performance: bool,
-    /// Lock beatgrids of tracks Krate adds or changes, so the target app
+    /// Lock beatgrids of tracks OpenCrate adds or changes, so the target app
     /// doesn't re-analyse them.
     pub lock_beatgrids: bool,
     /// Playlist paths (folder names then playlist name) to sync. Empty means
@@ -65,7 +65,7 @@ pub struct SyncOptions {
     pub memory: crate::sync::merge::Memory,
 }
 
-/// A playlist edit made in Krate, by path ("Folder / Name"), so the same
+/// A playlist edit made in OpenCrate, by path ("Folder / Name"), so the same
 /// edit can go into any library (`engine_dj::apply_path_edits`,
 /// `rekordbox_playlists::apply_path_edits`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

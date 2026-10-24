@@ -1,5 +1,5 @@
 // Applying the colour theme (defined in themes.css). The choice is saved in
-// Krate's settings; a copy in localStorage lets the window start in the
+// OpenCrate's settings; a copy in localStorage lets the window start in the
 // right theme before the settings have loaded.
 import type { Theme } from "$lib/api";
 

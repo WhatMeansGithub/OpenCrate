@@ -61,9 +61,9 @@ export const syncApply = (
   expected: SyncSummary,
 ) => invoke<SyncResult>("sync_apply", { source, target, options, expected });
 
-// ---- Cue / grid edits made in Krate → Engine DJ ----
+// ---- Cue / grid edits made in OpenCrate → Engine DJ ----
 
-/** One file's edits made in Krate (only what the list needs). */
+/** One file's edits made in OpenCrate (only what the list needs). */
 export interface EditedFile {
   location: string;
   title: string;
@@ -139,7 +139,7 @@ export interface SyncRun {
 export const syncRunsList = () => invoke<SyncRun[]>("sync_runs_list");
 export const syncUndo = (run: number) => invoke<void>("sync_undo", { run });
 
-/** The primary library (source id): its edits made in Krate go straight
+/** The primary library (source id): its edits made in OpenCrate go straight
  * into the other libraries too. */
 export const syncPrimaryGet = () => invoke<number | null>("sync_primary_get");
 export const syncPrimarySet = (sourceId: number | null) => invoke<void>("sync_primary_set", { sourceId });

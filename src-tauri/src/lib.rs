@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use tauri::Manager;
 
-/// Where Krate's database lives. Development builds (`npm run tauri dev`)
+/// Where OpenCrate's database lives. Development builds (`npm run tauri dev`)
 /// use their own copy in a `dev` subfolder, so a newer development version
 /// can never upgrade the database out from under the installed app. The
 /// first time, the dev copy starts as a copy of the installed app's.
@@ -50,16 +50,16 @@ pub fn run() {
                 let _ = krate_core::logging::init(&dir.join(log_name));
             }
             log::info!(
-                "Krate {} starting ({} {})",
+                "OpenCrate {} starting ({} {})",
                 app.package_info().version,
                 std::env::consts::OS,
                 std::env::consts::ARCH
             );
-            // Krate's own database lives in the per-user app data folder,
+            // OpenCrate's own database lives in the per-user app data folder,
             // e.g. ~/Library/Application Support/app.krate.desktop on macOS.
             // Opening it is a few milliseconds, so it's fine at startup.
             let db_path = library_path(app.path().app_data_dir()?)?;
-            // Upgraded by a newer Krate: leave it untouched, run on an empty
+            // Upgraded by a newer OpenCrate: leave it untouched, run on an empty
             // stand-in (never saved) and let the window ask for an update.
             let (library, newer_library) = match krate_core::library::Library::open(&db_path) {
                 Ok(library) => (library, false),
@@ -199,7 +199,7 @@ pub fn run() {
             features::player::deck_set_loop,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Krate")
+        .expect("error while building OpenCrate")
         .run(|app, event| {
             // Quitting (e.g. Cmd+Q): remember the window's size and place.
             if matches!(

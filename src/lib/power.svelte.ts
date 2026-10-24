@@ -1,4 +1,4 @@
-// The computer's battery: checked every 2 s while Krate's window is
+// The computer's battery: checked every 2 s while OpenCrate's window is
 // visible (so plugging in or out shows right away; one check costs a few
 // milliseconds), every 30 s while it's hidden, and when it comes back.
 // Used by the battery display and the player's on-battery frame rate cap.

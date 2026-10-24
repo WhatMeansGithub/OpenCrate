@@ -1,7 +1,7 @@
 //! Writing Tidy changes into a COPY of a real Rekordbox `master.db`
 //! (`test-libraries/rekordbox-db/master.db`, or the file named by
 //! `KRATE_MASTER_DB`). Skipped when absent. Checks the result reads back
-//! through rbox (the same way Krate imports Rekordbox), that Rekordbox's
+//! through rbox (the same way OpenCrate imports Rekordbox), that Rekordbox's
 //! bookkeeping (change counter, TrackInfoUpdated, timestamps) is kept, and
 //! that the database passes an integrity check.
 
@@ -93,7 +93,7 @@ fn writes_tidy_changes_into_a_copy_of_master_db() {
         MetadataUpdate {
             location: a.location.clone(),
             fields: vec![
-                (Field::Title, format!("{} (Krate)", a.title)),
+                (Field::Title, format!("{} (OpenCrate)", a.title)),
                 (Field::Comment, String::new()),
             ],
             file_bytes: None,
@@ -111,10 +111,10 @@ fn writes_tidy_changes_into_a_copy_of_master_db() {
             location: c.location.clone(),
             // Names that don't exist yet: new rows.
             fields: vec![
-                (Field::Artist, "Krate Test Artist 7f3a".into()),
-                (Field::Album, "Krate Test Album 7f3a".into()),
-                (Field::Label, "Krate Test Label 7f3a".into()),
-                (Field::Remixer, "Krate Test Remixer 7f3a".into()),
+                (Field::Artist, "OpenCrate Test Artist 7f3a".into()),
+                (Field::Album, "OpenCrate Test Album 7f3a".into()),
+                (Field::Label, "OpenCrate Test Label 7f3a".into()),
+                (Field::Remixer, "OpenCrate Test Remixer 7f3a".into()),
             ],
             file_bytes: None,
         },
@@ -157,7 +157,7 @@ fn writes_tidy_changes_into_a_copy_of_master_db() {
     assert!(format.is_match(&updated), "{updated}");
     let new_artists: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM djmdArtist WHERE Name LIKE 'Krate Test % 7f3a' AND UUID IS NOT NULL AND rb_local_usn > ?1",
+            "SELECT COUNT(*) FROM djmdArtist WHERE Name LIKE 'OpenCrate Test % 7f3a' AND UUID IS NOT NULL AND rb_local_usn > ?1",
             [counter_before],
             |r| r.get(0),
         )
@@ -169,11 +169,11 @@ fn writes_tidy_changes_into_a_copy_of_master_db() {
     assert_eq!(check, "ok");
     drop(conn);
 
-    // Reads back through rbox, as Krate's importer (and Rekordbox) see it.
+    // Reads back through rbox, as OpenCrate's importer (and Rekordbox) see it.
     let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
     assert_eq!(after.tracks.len(), before.tracks.len());
     let ta = track(&after, &a.location);
-    assert_eq!(ta.title, format!("{} (Krate)", a.title));
+    assert_eq!(ta.title, format!("{} (OpenCrate)", a.title));
     assert_eq!(ta.comment, "");
     assert_eq!(ta.artist, a.artist);
     let tb = track(&after, &b.location);
@@ -181,10 +181,10 @@ fn writes_tidy_changes_into_a_copy_of_master_db() {
     assert_eq!(tb.genre, "");
     assert_eq!(tb.title, b.title);
     let tc = track(&after, &c.location);
-    assert_eq!(tc.artist, "Krate Test Artist 7f3a");
-    assert_eq!(tc.album, "Krate Test Album 7f3a");
-    assert_eq!(tc.label, "Krate Test Label 7f3a");
-    assert_eq!(tc.remixer, "Krate Test Remixer 7f3a");
+    assert_eq!(tc.artist, "OpenCrate Test Artist 7f3a");
+    assert_eq!(tc.album, "OpenCrate Test Album 7f3a");
+    assert_eq!(tc.label, "OpenCrate Test Label 7f3a");
+    assert_eq!(tc.remixer, "OpenCrate Test Remixer 7f3a");
     assert_eq!(tc.title, c.title);
     // Everything else untouched: cues and the other tracks.
     for ((_, x), (_, y)) in before.tracks.iter().zip(&after.tracks) {
@@ -260,7 +260,7 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
             FieldChange {
                 field: Field::Genre,
                 before: t.genre.clone(),
-                after: "Krate Genre 7f3a".into(),
+                after: "OpenCrate Genre 7f3a".into(),
                 by: vec![],
             },
         ],
@@ -292,7 +292,7 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
     let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
     let ta = track(&after, &copy_str);
     assert_eq!(ta.title, format!("{} (Tidied)", t.title));
-    assert_eq!(ta.genre, "Krate Genre 7f3a");
+    assert_eq!(ta.genre, "OpenCrate Genre 7f3a");
     // Rekordbox now matches the file, so nothing waits for Reload Tag.
     assert!(apply::pending(&root, &after).unwrap().is_empty());
 
@@ -593,7 +593,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
             .is_empty()
     );
 
-    // Read back the way Krate imports Rekordbox.
+    // Read back the way OpenCrate imports Rekordbox.
     let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
     let ta = track(&after, &a.location);
     let mut hot: Vec<(u8, i64, &str)> = ta
@@ -715,7 +715,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
         .unwrap();
     assert_eq!(check, "ok");
 
-    // B's grid: in its analysis file, read back the way Krate imports
+    // B's grid: in its analysis file, read back the way OpenCrate imports
     // Rekordbox; the extended grid emptied; checksums and counts updated.
     let grid = &track(&after, &b.location).beatgrid;
     assert!((grid[0].bpm - 124.0).abs() < 0.001, "{grid:?}");
@@ -810,9 +810,9 @@ fn saves_ratings_into_a_copy_of_master_db() {
 }
 
 /// The playlist writer, replaying the developer's edits in Rekordbox 7
-/// (`test-libraries/rekordbox-playlist-edit`: create "Krate test A", add
-/// tracks, reorder, remove one, folder with "Krate test B", rename to
-/// "Krate test A2", create + delete "Krate test C") on the "before" copy:
+/// (`test-libraries/rekordbox-playlist-edit`: create "OpenCrate test A", add
+/// tracks, reorder, remove one, folder with "OpenCrate test B", rename to
+/// "OpenCrate test A2", create + delete "OpenCrate test C") on the "before" copy:
 /// the result matches Rekordbox's own "after" copy.
 #[test]
 fn playlist_writer_matches_rekordbox() {
@@ -855,7 +855,7 @@ fn playlist_writer_matches_rekordbox() {
         E::Create {
             key: "a".into(),
             parent: None,
-            name: "Krate test A".into(),
+            name: "OpenCrate test A".into(),
             folder: false,
             position: None,
             after: None,
@@ -863,7 +863,7 @@ fn playlist_writer_matches_rekordbox() {
         E::Create {
             key: "f".into(),
             parent: None,
-            name: "Krate folder".into(),
+            name: "OpenCrate folder".into(),
             folder: true,
             position: Some(2),
             after: None,
@@ -871,7 +871,7 @@ fn playlist_writer_matches_rekordbox() {
         E::Create {
             key: "b".into(),
             parent: Some(R::New("f".into())),
-            name: "Krate test B".into(),
+            name: "OpenCrate test B".into(),
             folder: false,
             position: None,
             after: None,
@@ -886,12 +886,12 @@ fn playlist_writer_matches_rekordbox() {
         },
         E::Rename {
             playlist: R::New("a".into()),
-            name: "Krate test A2".into(),
+            name: "OpenCrate test A2".into(),
         },
         E::Create {
             key: "c".into(),
             parent: None,
-            name: "Krate test C".into(),
+            name: "OpenCrate test C".into(),
             folder: false,
             position: None,
             after: None,
@@ -941,7 +941,7 @@ fn playlist_writer_matches_rekordbox() {
             .map(|r| r.unwrap())
             .collect()
     };
-    for name in ["Krate test A2", "Krate test B"] {
+    for name in ["OpenCrate test A2", "OpenCrate test B"] {
         assert_eq!(
             entries(&db, name),
             entries(&rekordbox_after, name),
@@ -953,7 +953,7 @@ fn playlist_writer_matches_rekordbox() {
     let c = raw(&db);
     let (id, uuid): (String, String) = c
         .query_row(
-            "SELECT ID, UUID FROM djmdPlaylist WHERE Name = 'Krate test A2'",
+            "SELECT ID, UUID FROM djmdPlaylist WHERE Name = 'OpenCrate test A2'",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -973,9 +973,9 @@ fn playlist_writer_matches_rekordbox() {
         format!("{:X}", id.parse::<u64>().unwrap())
     };
     let (a, f, b) = (
-        hex("Krate test A2"),
-        hex("Krate folder"),
-        hex("Krate test B"),
+        hex("OpenCrate test A2"),
+        hex("OpenCrate folder"),
+        hex("OpenCrate test B"),
     );
     assert!(xml.contains(&format!("<NODE Id=\"{a}\" ParentId=\"0\" Attribute=\"0\" ")));
     assert!(xml.contains(&format!("<NODE Id=\"{f}\" ParentId=\"0\" Attribute=\"1\" ")));
@@ -989,7 +989,7 @@ fn playlist_writer_matches_rekordbox() {
     );
 }
 
-/// Playlist edits made in Krate (by path), into a copy of master.db.
+/// Playlist edits made in OpenCrate (by path), into a copy of master.db.
 #[test]
 fn playlist_path_edits_into_master_db_copy() {
     use krate_core::convert::PathEdit as P;
@@ -1046,50 +1046,50 @@ fn playlist_path_edits_into_master_db_copy() {
         };
     let after = edit(vec![
         P::Create {
-            path: "Krate".into(),
+            path: "OpenCrate".into(),
             folder: true,
             after: None,
         },
         P::Create {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             folder: false,
             after: None,
         },
         P::AddTracks {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             locations: locs.clone(),
         },
     ]);
-    assert_eq!(tracks_of(&after, "Krate", "Set"), locs);
+    assert_eq!(tracks_of(&after, "OpenCrate", "Set"), locs);
     let after = edit(vec![
         P::RemoveTracks {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             locations: vec![locs[0].clone()],
         },
         P::Rename {
-            path: "Krate / Set".into(),
+            path: "OpenCrate / Set".into(),
             name: "Peak".into(),
         },
     ]);
-    assert_eq!(tracks_of(&after, "Krate", "Peak"), [locs[1].clone()]);
+    assert_eq!(tracks_of(&after, "OpenCrate", "Peak"), [locs[1].clone()]);
     // Right below a sibling, not first.
     let after = edit(vec![
         P::Create {
-            path: "Krate / First".into(),
+            path: "OpenCrate / First".into(),
             folder: false,
             after: None,
         },
         P::Create {
-            path: "Krate / Below Peak".into(),
+            path: "OpenCrate / Below Peak".into(),
             folder: false,
-            after: Some("Krate / Peak".into()),
+            after: Some("OpenCrate / Peak".into()),
         },
     ]);
     let order: Vec<String> = after
         .playlists
         .iter()
         .find_map(|n| match n {
-            PlaylistNode::Folder { name, children } if name == "Krate" => Some(
+            PlaylistNode::Folder { name, children } if name == "OpenCrate" => Some(
                 children
                     .iter()
                     .map(|c| match c {
@@ -1106,26 +1106,26 @@ fn playlist_path_edits_into_master_db_copy() {
     // Drag to reorganise: move a playlist and reorder tracks.
     let after = edit(vec![
         P::Move {
-            path: "Krate / First".into(),
-            parent: "Krate".into(),
-            after: Some("Krate / Below Peak".into()),
+            path: "OpenCrate / First".into(),
+            parent: "OpenCrate".into(),
+            after: Some("OpenCrate / Below Peak".into()),
         },
         P::AddTracks {
-            path: "Krate / Peak".into(),
+            path: "OpenCrate / Peak".into(),
             locations: vec![locs[0].clone()],
         },
         P::MoveTracks {
-            path: "Krate / Peak".into(),
+            path: "OpenCrate / Peak".into(),
             locations: vec![locs[0].clone()],
             before: Some(locs[1].clone()),
         },
     ]);
-    assert_eq!(tracks_of(&after, "Krate", "Peak"), locs);
+    assert_eq!(tracks_of(&after, "OpenCrate", "Peak"), locs);
     let names: Vec<String> = after
         .playlists
         .iter()
         .find_map(|n| match n {
-            PlaylistNode::Folder { name, children } if name == "Krate" => Some(
+            PlaylistNode::Folder { name, children } if name == "OpenCrate" => Some(
                 children
                     .iter()
                     .map(|c| match c {
@@ -1140,12 +1140,12 @@ fn playlist_path_edits_into_master_db_copy() {
         .unwrap();
     assert_eq!(names, ["Peak", "Below Peak", "First"]);
     edit(vec![P::Delete {
-        path: "Krate".into(),
+        path: "OpenCrate".into(),
     }]);
     assert!(
         !ids_by_path(&db)
             .unwrap()
             .keys()
-            .any(|p| p.starts_with("Krate"))
+            .any(|p| p.starts_with("OpenCrate"))
     );
 }

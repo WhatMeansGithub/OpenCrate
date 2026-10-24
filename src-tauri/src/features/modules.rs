@@ -12,7 +12,7 @@ use crate::state::*;
 
 /// The catalogue and its signature, in the public downloads repo.
 const CATALOG_URL: &str =
-    "https://raw.githubusercontent.com/WhatMeansGithub/krate-releases/main/modules.json";
+    "https://raw.githubusercontent.com/WhatMeansGithub/OpenCrate-releases/main/modules.json";
 
 fn modules_root(app: &AppHandle) -> CmdResult<PathBuf> {
     app.path()
@@ -21,7 +21,7 @@ fn modules_root(app: &AppHandle) -> CmdResult<PathBuf> {
         .map_err(|e| CommandError(format!("no app data folder: {e}")))
 }
 
-/// Krate's update key (also signs modules), from `tauri.conf.json`.
+/// OpenCrate's update key (also signs modules), from `tauri.conf.json`.
 fn public_key(app: &AppHandle) -> CmdResult<String> {
     app.config()
         .plugins
@@ -30,7 +30,7 @@ fn public_key(app: &AppHandle) -> CmdResult<String> {
         .and_then(|u| u.get("pubkey"))
         .and_then(|k| k.as_str())
         .map(str::to_string)
-        .ok_or_else(|| CommandError("Krate's signing key is missing".into()))
+        .ok_or_else(|| CommandError("OpenCrate's signing key is missing".into()))
 }
 
 fn client() -> CmdResult<reqwest::Client> {
@@ -39,7 +39,7 @@ fn client() -> CmdResult<reqwest::Client> {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     reqwest::Client::builder()
-        .user_agent(concat!("Krate/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("OpenCrate/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| CommandError(format!("network: {e}")))
@@ -94,7 +94,7 @@ pub struct ModuleRow {
     /// Download size for this computer (None: not available for it).
     pub size: Option<u64>,
     pub installed: Option<Installed>,
-    /// This Krate is new enough for the catalogue's version.
+    /// This OpenCrate is new enough for the catalogue's version.
     pub compatible: bool,
     pub min_app_version: Option<String>,
 }
@@ -205,7 +205,7 @@ pub async fn module_install(app: AppHandle, id: String) -> CmdResult<Installed> 
         && !modules::version_at_least(&version, min)
     {
         return Err(CommandError(format!(
-            "{} needs Krate {min} or newer; please update Krate first",
+            "{} needs OpenCrate {min} or newer; please update OpenCrate first",
             info.name
         )));
     }

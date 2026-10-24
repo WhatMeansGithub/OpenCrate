@@ -1,8 +1,8 @@
-# Krate
+# OpenCrate
 
 Cross-platform (macOS + Windows) DJ library manager, similar to Lexicon DJ.
 Tauri v2 desktop app: Rust backend, SvelteKit (SPA mode) + TypeScript frontend,
-SQLite for Krate's own library database.
+SQLite for OpenCrate's own library database.
 
 **Priorities, in order:** never corrupt a user's library → low memory use → fast startup.
 
@@ -28,7 +28,7 @@ USB drives as sync targets, (later) Rekordbox USB export via `rbox`, and
 other gear (e.g. a Denon player's direct Rekordbox USB import dies silently at
 one track on an HFS+ stick) - bad characters, Unicode normalisation, path
 lengths, missing/corrupt files, oversized artwork, unsupported formats.
-Also agreed: editing track info in Krate (star ratings first), written to
+Also agreed: editing track info in OpenCrate (star ratings first), written to
 Rekordbox, Engine DJ and the file tags with the same safety as Tidy.
 
 ## Cleanup design (agreed)
@@ -101,7 +101,7 @@ services, cloud sync, mobile.
 Cargo.toml              Cargo workspace root (shared lockfile, target/, release profile)
 crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
   src/model/            Unified, app-neutral types (Track, Playlist, Cue, Loop, BeatGrid)
-  src/library/          Krate's own SQLite DB + migrations
+  src/library/          OpenCrate's own SQLite DB + migrations
   src/parsers/          Read-only readers: DJ app → model (rekordbox_xml, engine_dj)
   src/convert/          Writers + mapping rules: model → DJ app
   src/backup/           Backups of DJ app libraries
@@ -182,7 +182,7 @@ cargo fmt --all            # Rust formatting
   `vendor/rbox/KRATE-VENDORED.md`), patched to `libsqlite3-sys` 0.38 so
   it shares one SQLite native lib (SQLCipher, vendored OpenSSL) with
   rusqlite 0.40. Only one SQLite native lib may be linked: bump rbox's
-  `libsqlite3-sys` and rusqlite together. Krate's own DB is unencrypted,
+  `libsqlite3-sys` and rusqlite together. OpenCrate's own DB is unencrypted,
   i.e. plain SQLite.
 - Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
   and `src/lib/features/<name>/`. Today's features (library, player, sync,
@@ -207,12 +207,12 @@ cargo fmt --all            # Rust formatting
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
 **Development data**
-- `npm run tauri dev` (debug builds) keeps Krate's database in the app data
+- `npm run tauri dev` (debug builds) keeps OpenCrate's database in the app data
   folder's `dev/` subfolder, first seeded with a copy of the installed
   app's, so dev migrations never break the installed version. Backups
   (`backups/`, `tag-backups/`) stay shared. An app that finds a newer
   database schema opens an empty in-memory stand-in and shows "Please
-  update Krate" instead of crashing (`AppState::newer_library`).
+  update OpenCrate" instead of crashing (`AppState::newer_library`).
 
 **Startup / memory**
 - Do no work at startup that isn't needed for the first screen; load lazily.
@@ -230,10 +230,10 @@ cargo fmt --all            # Rust formatting
   pick the branch.
 
 **User manual**
-- `docs/MANUAL.md` is the user manual, written for DJs trying Krate (not
+- `docs/MANUAL.md` is the user manual, written for DJs trying OpenCrate (not
   developers). Every change that adds, removes or changes something a user
   sees must update it in the same branch. Describe only what's actually
-  implemented; planned features go under "Not in Krate yet".
+  implemented; planned features go under "Not in OpenCrate yet".
 
 **Changelog**
 - `CHANGELOG.md` is the user-facing "What's new", one `## x.y.z` section
@@ -249,7 +249,7 @@ cargo fmt --all            # Rust formatting
 - **Releases are built locally for now** (GitHub Actions minutes ran out,
   developer 2026-10-21): `scripts/release.sh` on the developer's Apple
   Silicon Mac builds, signs, size-checks and publishes to the public
-  `WhatMeansGithub/krate-releases` repo (draft → upload → public, then
+  `WhatMeansGithub/OpenCrate-releases` repo (draft → upload → public, then
   `latest.json` and the README from `docs/MANUAL.md`). **Apple Silicon
   only**: Intel Macs and Windows are skipped until Actions are back.
   `--dry-run` builds and prepares without uploading.
@@ -268,7 +268,7 @@ cargo fmt --all            # Rust formatting
   in the secret `TAURI_SIGNING_PRIVATE_KEY` (kept at
   `~/.tauri/krate-updater.key` on the developer's Mac, never in the repo);
   the public key is in `tauri.conf.json`. Losing the key means installed
-  copies can't update any more. Krate never restarts itself or installs
+  copies can't update any more. OpenCrate never restarts itself or installs
   while busy (`src/lib/updates.svelte.ts`).
 
 ## Open decisions

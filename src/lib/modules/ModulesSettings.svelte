@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Settings → Modules: optional parts Krate downloads only when wanted
-  // (signed by Krate, checked before installing), with Download / Update /
+  // Settings → Modules: optional parts OpenCrate downloads only when wanted
+  // (signed by OpenCrate, checked before installing), with Download / Update /
   // Remove.
   import { onDestroy, onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
@@ -66,8 +66,8 @@
 
 <section>
   <p class="desc first">
-    Some parts of Krate are optional downloads, so the app stays small: audio analysis, file conversion and the like.
-    Krate offers them when you first need one. Every module is signed by Krate and checked before it's installed.
+    Some parts of OpenCrate are optional downloads, so the app stays small: audio analysis, file conversion and the like.
+    OpenCrate offers them when you first need one. Every module is signed by OpenCrate and checked before it's installed.
   </p>
   {#if error}<p class="error">{error}</p>{/if}
   {#if !view}
@@ -86,7 +86,7 @@
           {#if m.installed}<span class="tag">Installed {m.installed.version}</span>{/if}
           {#if m.description}<p class="desc">{m.description}</p>{/if}
           {#if !m.compatible}
-            <p class="desc warn">This version needs Krate {m.min_app_version} or newer. Update Krate first.</p>
+            <p class="desc warn">This version needs OpenCrate {m.min_app_version} or newer. Update OpenCrate first.</p>
           {:else if m.version && m.size === null}
             <p class="desc">Not available for this computer.</p>
           {/if}

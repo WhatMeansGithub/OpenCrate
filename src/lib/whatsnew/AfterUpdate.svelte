@@ -1,5 +1,5 @@
 <script lang="ts">
-  // After Krate was updated: a small banner (never the notes themselves)
+  // After OpenCrate was updated: a small banner (never the notes themselves)
   // with "See what's new", which opens the changes from the bundled
   // changelog. Remembers the last version seen in this browser profile; a
   // fresh install shows nothing.
@@ -31,7 +31,7 @@
 
 {#if updated}
   <div class="updated" role="status">
-    <span><strong>Krate was updated to {updated.version}.</strong></span>
+    <span><strong>OpenCrate was updated to {updated.version}.</strong></span>
     {#if updated.notes}<button class="link" onclick={() => (showNotes = true)}>See what's new</button>{/if}
     <button class="close" onclick={() => (updated = null)} aria-label="Close" title="Close">×</button>
   </div>

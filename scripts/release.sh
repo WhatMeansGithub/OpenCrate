@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and publish a Krate release from this Mac (Apple Silicon only),
+# Build and publish a OpenCrate release from this Mac (Apple Silicon only),
 # instead of GitHub Actions. Does what .github/workflows/release.yml did:
 #
 #   1. checks: on main, clean, pushed; the tag matches the app version;
@@ -7,7 +7,7 @@
 #   2. builds the app and installer, signed for the updater with the key
 #      in ~/.tauri/krate-updater.key (never printed)
 #   3. checks the 15 MB installer budget
-#   4. creates a draft release in WhatMeansGithub/krate-releases, uploads
+#   4. creates a draft release in WhatMeansGithub/OpenCrate-releases, uploads
 #      the .dmg and the signed update, then publishes it
 #   5. writes latest.json (Apple Silicon only, so other platforms see no
 #      update) and copies docs/MANUAL.md to that repo's README
@@ -19,7 +19,7 @@
 
 set -euo pipefail
 
-REPO="WhatMeansGithub/krate-releases"
+REPO="WhatMeansGithub/OpenCrate-releases"
 TARGET="aarch64-apple-darwin"
 PLATFORM="darwin-aarch64"
 KEY="$HOME/.tauri/krate-updater.key"
@@ -34,7 +34,7 @@ die() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 # 1. Checks.
 version=$(jq -r .version src-tauri/tauri.conf.json)
 tag="v$version-alpha"
-say "Krate $version ($tag)"
+say "OpenCrate $version ($tag)"
 [ "$(uname -m)" = "arm64" ] || die "this script builds Apple Silicon releases on an Apple Silicon Mac"
 [ -f "$KEY" ] || die "the updater key isn't at $KEY"
 command -v gh >/dev/null || die "the GitHub CLI (gh) isn't installed"
@@ -65,8 +65,8 @@ npm run tauri build -- --target "$TARGET" --bundles app,dmg
 unset TAURI_SIGNING_PRIVATE_KEY
 
 bundle="target/$TARGET/release/bundle"
-dmg="$bundle/dmg/Krate_${version}_aarch64.dmg"
-update="$bundle/macos/Krate.app.tar.gz"
+dmg="$bundle/dmg/OpenCrate_${version}_aarch64.dmg"
+update="$bundle/macos/OpenCrate.app.tar.gz"
 [ -f "$dmg" ] || die "no installer at $dmg"
 [ -f "$update" ] && [ -f "$update.sig" ] || die "no signed update at $update(.sig)"
 
@@ -78,23 +78,23 @@ say "$(basename "$dmg"): $((size / 1024)) KB (limit $((LIMIT / 1024)) KB)"
 # Files under the names earlier releases used.
 out=$(mktemp -d)
 cp "$dmg" "$out/"
-cp "$update" "$out/Krate_aarch64.app.tar.gz"
-cp "$update.sig" "$out/Krate_aarch64.app.tar.gz.sig"
+cp "$update" "$out/OpenCrate_aarch64.app.tar.gz"
+cp "$update.sig" "$out/OpenCrate_aarch64.app.tar.gz.sig"
 
 {
     printf '%s\n\n---\n\n' "$changes"
     cat <<'NOTES'
-**Download:** `Krate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer). Intel Macs and Windows aren't built for this release.
+**Download:** `OpenCrate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer). Intel Macs and Windows aren't built for this release.
 
-These builds aren't signed yet, so the first launch needs one extra step: open the .dmg and drag Krate to Applications. If macOS says it can't be opened, go to System Settings → Privacy & Security and click **Open Anyway** (or right-click Krate → Open).
+These builds aren't signed yet, so the first launch needs one extra step: open the .dmg and drag OpenCrate to Applications. If macOS says it can't be opened, go to System Settings → Privacy & Security and click **Open Anyway** (or right-click OpenCrate → Open).
 
-What Krate does and how to use it: see the [user manual](https://github.com/WhatMeansGithub/krate-releases#readme).
+What OpenCrate does and how to use it: see the [user manual](https://github.com/WhatMeansGithub/OpenCrate-releases#readme).
 
-Krate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
+OpenCrate backs up your DJ libraries before it writes to them, but this is an early alpha: keep your own backups too.
 NOTES
 } > "$out/notes.md"
 
-url="https://github.com/$REPO/releases/download/$tag/Krate_aarch64.app.tar.gz"
+url="https://github.com/$REPO/releases/download/$tag/OpenCrate_aarch64.app.tar.gz"
 printf '%s\n' "$changes" > "$out/changes.md"
 jq -n --arg v "$version" --rawfile n "$out/changes.md" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --arg p "$PLATFORM" --arg u "$url" --rawfile s "$update.sig" \
@@ -109,9 +109,9 @@ fi
 # 4. Release: draft, upload, then public (so it's never public without
 # its downloads).
 say "Creating the release on $REPO"
-gh release create "$tag" --repo "$REPO" --title "Krate $tag" --notes-file "$out/notes.md" \
+gh release create "$tag" --repo "$REPO" --title "OpenCrate $tag" --notes-file "$out/notes.md" \
     --target main --prerelease --draft \
-    "$out/$(basename "$dmg")" "$out/Krate_aarch64.app.tar.gz" "$out/Krate_aarch64.app.tar.gz.sig"
+    "$out/$(basename "$dmg")" "$out/OpenCrate_aarch64.app.tar.gz" "$out/OpenCrate_aarch64.app.tar.gz.sig"
 gh release edit "$tag" --repo "$REPO" --draft=false
 
 # 5. The update feed and the manual, only after the release is public.
@@ -122,7 +122,7 @@ cp "$out/latest.json" "$repo_dir/latest.json"
 cp docs/MANUAL.md "$repo_dir/README.md"
 git -C "$repo_dir" add latest.json README.md
 if ! git -C "$repo_dir" diff --cached --quiet; then
-    git -C "$repo_dir" commit --quiet -m "Krate $tag: $PLATFORM update info and manual"
+    git -C "$repo_dir" commit --quiet -m "OpenCrate $tag: $PLATFORM update info and manual"
     git -C "$repo_dir" push --quiet
 fi
 rm -rf "$out"

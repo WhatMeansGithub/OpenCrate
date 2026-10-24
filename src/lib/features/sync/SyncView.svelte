@@ -410,13 +410,13 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
   {#if tw.probably_moved.length}
     <details>
       <summary>Probably the same track, moved ({tw.probably_moved.length})</summary>
-      <p class="hint">Same size, length, artist and title as a track Krate knows from elsewhere. They aren't linked; confirming links comes in a later version.</p>
+      <p class="hint">Same size, length, artist and title as a track OpenCrate knows from elsewhere. They aren't linked; confirming links comes in a later version.</p>
       <ul>{#each tw.probably_moved as m}<li>{m.location} <span class="muted">— like {m.known_location}</span></li>{/each}</ul>
     </details>
   {/if}
   {#if s.mp3_offsets_estimated}
     <p class="hint">
-      {count(s.mp3_offsets_estimated, "MP3")}: cue and grid timing converted with Krate's MP3 offset rule (matches Engine for
+      {count(s.mp3_offsets_estimated, "MP3")}: cue and grid timing converted with OpenCrate's MP3 offset rule (matches Engine for
       ~98% of files).
     </p>
   {/if}

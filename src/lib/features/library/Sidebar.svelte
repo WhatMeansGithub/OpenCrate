@@ -59,7 +59,7 @@
     if (stale) ondevices?.();
   }
 
-  // Right away, when a drive is plugged in or out (Krate's drive watcher),
+  // Right away, when a drive is plugged in or out (OpenCrate's drive watcher),
   // and when the window is back in front (a stick written meanwhile);
   // every 30 s as a fallback.
   let checking = false;
@@ -427,7 +427,7 @@
           >
         {/if}
         {#if !isDevice(source)}
-          <button class="remove" title="Remove from Krate (your DJ library is not touched)" onclick={() => onremove(source)}>
+          <button class="remove" title="Remove from OpenCrate (your DJ library is not touched)" onclick={() => onremove(source)}>
             ×
           </button>
         {/if}

@@ -41,7 +41,7 @@ export interface PlaybackTrack {
   cues: Cue[];
   loops: Loop[];
   beatgrid: BeatMarker[];
-  /** Which parts come from edits made in Krate. */
+  /** Which parts come from edits made in OpenCrate. */
   edited: { cues: boolean; loops: boolean; beatgrid: boolean };
 }
 
@@ -120,7 +120,7 @@ export interface OutputDevice {
 
 export const audioOutputs = () => invoke<OutputDevice[]>("audio_outputs");
 
-/** Cues / beatgrid edited in Krate for a track's file (null = the DJ
+/** Cues / beatgrid edited in OpenCrate for a track's file (null = the DJ
  * library's own). */
 export interface TrackEdits {
   cues: Cue[] | null;
