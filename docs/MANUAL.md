@@ -161,7 +161,10 @@ that in Settings → General.
   for **Remove from playlist**. **Drag to reorganise:** drag a playlist
   or folder onto a playlist to put it right below, onto a folder to put
   it inside, or onto the library name to put it at the top; inside a
-  playlist sorted by **#**, drag a track up or down to move it (drop it in the empty space below the list to move it to the end). Changes are saved into that library
+  playlist sorted by **#**, drag a track up or down to move it. **Delete**
+  (or Backspace) removes the selected tracks from the playlist, or deletes
+  the selected playlist in the sidebar, after asking; **⌘-Delete**
+  (Ctrl-Delete on Windows) does it at once, as in Rekordbox (drop it in the empty space below the list to move it to the end). Changes are saved into that library
   (backed up first; the app must be closed), and into your other
   libraries too if it's the primary library (Settings → Sync). Edits
   show at once and are saved in the background, in order; if one can't be
@@ -436,7 +439,12 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
 6. Click **⏏** next to the stick and unplug it once Krate says it's
    ejected.
 
-The stick always gets your library as it is on this computer. Each music
+The stick always gets your library as it is on this computer, marked
+as your Rekordbox library's: Rekordbox recognises the tracks as its own,
+and each track and playlist keeps its number from the last export, so the
+players' history stays right. For Engine DJ, songs it already has on the
+stick (from its own export, or its import of the Rekordbox export) are
+reused, not added twice; the preview counts only new ones. Each music
 file is copied once and used by both formats; a file already on the stick
 is only copied again if it changed on your computer since (for example
 after Tidy fixed its tags). If a track's artist or album changed, it gets

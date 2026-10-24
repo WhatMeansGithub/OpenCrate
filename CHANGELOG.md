@@ -1,5 +1,26 @@
 # What's new in Krate
 
+## 0.1.14
+
+### New
+- **Delete key:** in a playlist, **Delete** (or Backspace) removes the
+  selected tracks after asking; **⌘-Delete** (Ctrl-Delete on Windows)
+  removes them at once, as in Rekordbox. The same keys delete the
+  selected playlist in the sidebar.
+
+### Fixes
+- **USB sticks stay consistent with Rekordbox and Engine DJ.** Exports
+  now mark the stick as your Rekordbox library's and keep each track's
+  and playlist's number from the last export, so Rekordbox recognises its
+  own tracks (it used to copy them again, and could crash), and the
+  players' history keeps pointing at the right tracks.
+- **No more duplicates in Engine DJ on the stick:** songs Engine DJ
+  already has there (from its own export or its import of the Rekordbox
+  export) are reused instead of added again, and aren't copied again.
+  The preview now counts only the tracks that are really new.
+- After exporting to a stick or ejecting it, the sidebar shows the
+  stick's new contents straight away.
+
 ## 0.1.13
 
 ### New
