@@ -121,10 +121,7 @@ fn work(app: &AppHandle) -> Result<(), String> {
     let mut model = ModuleModel::start(&program, Some(&model_file)).map_err(|e| e.to_string())?;
     log::info!("analysis started with {}", program.display());
     let (mut done, mut last_refresh) = (0usize, std::time::Instant::now());
-    loop {
-        let Some(track) = pending(1)?.into_iter().next() else {
-            break;
-        };
+    while let Some(track) = pending(1)?.into_iter().next() {
         let total = done
             + state
                 .library
