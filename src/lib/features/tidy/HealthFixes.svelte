@@ -35,6 +35,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     { id: "extract_remixer", title: "Fill in the remixer", description: "From titles like 'Track (Someone Remix)'. The title itself stays the same." },
     { id: "fix_casing", title: "Fix ALL CAPS / all lowercase", description: "Title Case for titles, artists and albums written entirely in capitals or lowercase. Untick stylised names you want to keep." },
     { id: "tidy_spacing", title: "Tidy spacing", description: "Double spaces, spaces at the start or end, and stray separators." },
+    { id: "repair_dates", title: "Repair broken dates", description: "Dates in the file's tags that apps can't read, such as a year written '25-08-2017': Rekordbox shows 25, and the file's artwork and tags can't be read. The file and the library get the year (2017)." },
   ];
 
   // Common characters to turn into spaces, plus any others the user types.

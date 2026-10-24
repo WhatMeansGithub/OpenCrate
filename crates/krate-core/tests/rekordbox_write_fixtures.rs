@@ -246,6 +246,7 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
         )
         .unwrap();
     let file_before = std::fs::read(&copy).unwrap();
+    let new_year = if t.year == Some(1999) { 1998 } else { 1999 };
 
     let fixes = vec![TrackFix {
         location: copy_str.clone(),
@@ -256,12 +257,21 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
                 before: t.title.clone(),
                 after: format!("{} (Tidied)", t.title),
                 by: vec![],
+                file_before: None,
             },
             FieldChange {
                 field: Field::Genre,
                 before: t.genre.clone(),
                 after: "Krate Genre 7f3a".into(),
                 by: vec![],
+                file_before: None,
+            },
+            FieldChange {
+                field: Field::Year,
+                before: t.year.map(|y| y.to_string()).unwrap_or_default(),
+                after: new_year.to_string(),
+                by: vec![],
+                file_before: None,
             },
         ],
     }];
@@ -293,6 +303,7 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
     let ta = track(&after, &copy_str);
     assert_eq!(ta.title, format!("{} (Tidied)", t.title));
     assert_eq!(ta.genre, "Krate Genre 7f3a");
+    assert_eq!(ta.year, Some(new_year));
     // Rekordbox now matches the file, so nothing waits for Reload Tag.
     assert!(apply::pending(&root, &after).unwrap().is_empty());
 
@@ -300,6 +311,8 @@ fn tidy_apply_and_undo_with_rekordbox_target() {
     // pushing the pending change writes it and records it for undo.
     let undone = apply::undo(&apply::list(&root).unwrap()[0], targets()).unwrap();
     assert_eq!(undone.rekordbox.as_ref().unwrap().tracks_updated, 1);
+    let back = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    assert_eq!(track(&back, &copy_str).year, t.year);
     let set = apply::apply(
         &fixes,
         "files only",

@@ -233,8 +233,8 @@ fn lookup_or_create(
     Ok(id)
 }
 
-/// Where each field lives: a text column of `djmdContent`, or a reference
-/// column plus the table it refers to.
+/// Where each field lives: a column of `djmdContent` (text, or the year as
+/// a number), or a reference column plus the table it refers to.
 fn column_of(field: Field) -> (&'static str, Option<&'static str>) {
     match field {
         Field::Title => ("Title", None),
@@ -244,6 +244,7 @@ fn column_of(field: Field) -> (&'static str, Option<&'static str>) {
         Field::Album => ("AlbumID", Some("djmdAlbum")),
         Field::Genre => ("GenreID", Some("djmdGenre")),
         Field::Label => ("LabelID", Some("djmdLabel")),
+        Field::Year => ("ReleaseYear", None),
     }
 }
 
@@ -251,6 +252,12 @@ fn column_of(field: Field) -> (&'static str, Option<&'static str>) {
 fn read_field(conn: &Connection, content_id: &str, field: Field) -> Result<String> {
     let (column, table) = column_of(field);
     let sql = match table {
+        // Rekordbox stores "no year" as 0.
+        None if field == Field::Year => {
+            "SELECT CASE WHEN ReleaseYear > 0 THEN CAST(ReleaseYear AS TEXT) ELSE '' END \
+             FROM djmdContent WHERE ID = ?1"
+                .to_string()
+        }
         None => format!("SELECT COALESCE({column}, '') FROM djmdContent WHERE ID = ?1"),
         Some(t) => format!(
             "SELECT COALESCE((SELECT Name FROM {t} WHERE ID = c.{column}), '') \
@@ -310,12 +317,19 @@ pub fn update_metadata(
                 }
                 let (column, table) = column_of(*field);
                 let stored = match (table, value.is_empty()) {
+                    (None, _) if *field == Field::Year => {
+                        Some(value.trim().parse::<i64>().unwrap_or(0).to_string())
+                    }
                     (None, _) => Some(value.clone()),
                     (Some(_), true) => None,
                     (Some(t), false) => Some(lookup_or_create(&tx, t, value, &mut counter, &now)?),
                 };
                 values.push(stored);
-                sets.push(format!("{column} = ?{}", values.len()));
+                sets.push(if *field == Field::Year {
+                    format!("{column} = CAST(?{} AS INTEGER)", values.len())
+                } else {
+                    format!("{column} = ?{}", values.len())
+                });
                 written.push((id.clone(), *field, value.clone()));
             }
             if sets.is_empty() {

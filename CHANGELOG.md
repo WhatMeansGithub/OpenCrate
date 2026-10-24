@@ -13,6 +13,12 @@
   removes them at once, as in Rekordbox. The same keys delete the
   selected playlist in the sidebar.
 
+- **Tidy → Smart fixes → Repair broken dates:** finds files whose date tag
+  apps can't read (e.g. a year written "25-08-2017", which Rekordbox shows
+  as 25 and which hid the file's artwork) and puts the year (2017) into
+  the file and your libraries. As with every fix, you see it first, the
+  file is backed up and you can undo it.
+
 ### Fixes
 - **Album art in Engine DJ:** tracks Krate adds to Engine DJ (on your
   computer and on USB sticks) now get the cover from their audio file, so
