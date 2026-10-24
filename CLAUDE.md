@@ -184,6 +184,11 @@ cargo fmt --all            # Rust formatting
   rusqlite 0.40. Only one SQLite native lib may be linked: bump rbox's
   `libsqlite3-sys` and rusqlite together. Krate's own DB is unencrypted,
   i.e. plain SQLite.
+- `baken-export` (MIT, stick export writers) is vendored in
+  `vendor/baken-export` (`KRATE-VENDORED.md`, `[patch.crates-io]`):
+  changed to take `Options::stick_ids` (the user's Rekordbox library id
+  and the stick's existing track / playlist numbers). Its own tests:
+  `cargo test -p baken-export`.
 - Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
   and `src/lib/features/<name>/`. Today's features (library, player, sync,
   tidy, USB, backups) are all core: always built in and on (measured: they

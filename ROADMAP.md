@@ -7,7 +7,11 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects the code
-as of 0.1.7 plus branch `rekordbox-cue-colours` (0.1.8 in progress).
+as of release **0.1.13-alpha** plus the unmerged branches listed under
+"Status and handoff" below (2026-10-24). Krate is being renamed **OpenCrate**
+(branch `rename-opencrate`); the GitHub repos are already
+`WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
+names redirect).
 
 Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
@@ -129,15 +133,75 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Known bugs (to fix next)
+## Status and handoff (2026-10-24)
 
-- [ ] **Player sync jumps to a wrong tempo** (developer, 2026-10-21, 0.1.13 dev build): deck A "6 Kolfax" (O'Flynn x Frazer Ray) at 136.0 BPM as master, deck B "2 Call For Noise" (same artist, 131.9 BPM, AIFF, Rekordbox library, playlist "Krate test A2") synced to it shows **181.1 BPM, +37.33 %** on a ±8 % fader. 181.1 ≈ 136.0 × 4/3, so sync treated deck B as ~98.9 BPM (¾ of 131.9): the BPM sync used for B (probably `gridBpm(deck)` from its beatgrid, `playback.svelte.ts`, or the half/double-tempo choice) is wrong, not the fader. Check that track's beatgrid (markers, beat numbers, a tempo change), how `gridBpm` and sync pick the ratio; sync should also never go past the tempo range. "Behaves erratically" in general: reproduce with these two tracks first
+**Released:** 0.1.12-alpha (stick export screen, export progress, Devices in
+the sidebar, import from a stick, clearer sub-menus) and 0.1.13-alpha (drive
+watcher, instant playlist edits, multi-select, played-track colours), both
+Apple Silicon only, built locally with `scripts/release.sh`.
 
-- [ ] **Artwork missing on Engine DJ sticks** (developer, 2026-10-21, Denon SC6000): after a stick export with Engine DJ ticked, the tracks of "Krate test 2" play fine on the SC6000 but show no thumbnails. Krate's Engine stick export (`convert::stick::export_engine` → `engine_dj::apply`) probably writes no `AlbumArt` rows for added tracks (the fresh-library fix used `no_artwork_id`); write the artwork like Engine DJ does. Cues on the SC6000 not checked yet
+**Unmerged branches (all pushed), to merge into `main` and release as
+0.1.14-alpha (OpenCrate) once the developer has tested and says go:**
 
-- [ ] **Removing tracks from a playlist doesn't reach Engine DJ** (developer, 2026-10-21, 0.1.13): removed from "Krate test A2" in Rekordbox (now 6 tracks there), Engine DJ's "Krate test A2" still has 11, both automatically and after a manual sync. Check: (1) `features::library::edit_playlists` only copies an edit into the other libraries when the edited library is the primary one (Settings → Sync), so is a primary library set, and does `engine_dj::apply_path_edits` handle `RemoveTracks` (the save message says "saved in …" per library); (2) manual sync is Merge, which by design never removes (removals pass only with automatic sync on, as agreed); decide with the developer whether playlist removals made in Krate should always pass on
-- [ ] **Adding tracks to a playlist doesn't start the automatic sync** (same day): only a manual sync brings them to Engine DJ. Find why the add isn't copied (same primary-library path as above) or why `sync_auto` doesn't see it
-- [ ] **Confirm before removing tracks from a playlist** (as for deleting playlists, which asks already), with **⌘-Delete** (Ctrl-Delete on Windows) removing the selected tracks (or the selected playlist in the sidebar) at once without asking, as in Rekordbox. Plain Delete/Backspace asks first
+| Branch | What | Tests |
+|---|---|---|
+| `stick-stable-ids` | baken-export vendored (`vendor/baken-export`, MIT, `KRATE-VENDORED.md`); stick exports write the user's Rekordbox library id (`djmdProperty.DBID`) and real Rekordbox track ids, keep each file's / playlist's number between exports (`build::StickIds`, `rekordbox_pdb::stick_numbers`); Engine DJ stick export reuses rows Engine already has for the same song (exact size, or title + artist (file type for Engine's import rows) with size within 1 MB; `convert::stick::engine_locations`), preview counts and lists only new tracks; sidebar re-reads a stick after export/eject (`Device.changed`, `krate:devices-changed`); Delete / ⌘-Delete for tracks and playlists with confirmation; player sync uses the median beat length (`audio::engine::typical_beat_len`, `grid.ts bpmAt`); red downbeat markers | stick test (`--ignored`) checks library id, track ids, stable numbers, Engine reuse; engine test for odd beats |
+| `autosave-edits` | Player cue / loop / grid edits save into the libraries automatically (`features::library::save_track_edits`, `save_pending_edits`, setting `pending_edit_saves`; waits while the app is open, retried on `krate:app-closed` and at startup; settled edits are forgotten so EDITED means "not in the library yet"); Sync → Cue & grid edits removed (`EditsSync.svelte`, `edits_*` commands) | dev DB: the 10 old edits were already in the libraries and were cleared |
+| `engine-artwork` | Engine DJ covers: 256×256 PNG, `AlbumArt.hash` = SHA-1 of the PNG (as Engine writes on sticks), one row per distinct image (`audio::artwork::engine_cover`, `engine_dj::Covers`, `fill_missing_covers`); `SyncSummary.artwork_missing` counts tracks to fill (only files that have a cover) | `sync_into_a_fresh_engine_library`: 634 covered tracks → 502 covers, all valid; refill after removal |
+| `rename-opencrate` | Krate → OpenCrate in everything a user sees (app, window, texts, manual "formerly Krate", release script `OpenCrate_…` assets, update endpoint `OpenCrate-releases`, workflow). Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files | all tests pass on the branch |
+| `roadmap-status` | this file (includes `sync-bug-note`) | – |
+
+Local only: `try-0.1.14` = stick-stable-ids + autosave-edits + engine-artwork
+(what the dev app runs for testing). Merging: CHANGELOG.md conflicts each
+time (combine the `## 0.1.14` sections); the rename touches ~95 files, merge
+it last and re-run `cargo test --workspace` and `npm run check`. Then bump
+to 0.1.14 (tauri.conf.json, Cargo.toml, package.json), tag `v0.1.14-alpha`,
+run `scripts/release.sh` (needs the developer's go).
+
+**Waiting for the developer's tests:**
+- [ ] Stick (TEILE STICK) in Rekordbox after a fresh OC export: no crash, no new "-1" copies (the old crash damaged the stick's database; OC's export on 2026-10-24 rewrote it)
+- [ ] SC6000: no duplicate tracks, cues correct, album art after Sync → Libraries (Rekordbox → Engine) and an Engine export to the stick
+- [ ] Engine DJ on the computer shows covers written by OC (Engine 4 keeps its own covers elsewhere: its desktop `AlbumArt` rows have no image data, so this is unconfirmed)
+- [ ] Player: sync with "6 Kolfax" / "2 Call For Noise" and "These are the beats and watching you" (no 181 BPM jump, no drift after moving beat 1)
+- [ ] Automatic saving of player edits (with Rekordbox closed and open)
+
+**Decisions waiting for the developer:**
+1. Playlist edits and Engine DJ: the installed app had no primary library, so edits only went into the edited library and Merge never removes. Proposed: make Rekordbox the primary library by default when both are present (or ask once)
+2. Importing from a foreign stick with its tracks (copy files to the computer, add them to Rekordbox / Engine DJ), plus "keep my player preferences or take the stick's"; where copied files go (e.g. `Music/OpenCrate Imports/<stick>`)
+3. Writing Engine DJ's waveform / analysis data so Engine doesn't re-analyse, and OpenCrate as the analyser (M3); the developer finds Krate's analysis faster and more accurate than Engine's
+4. Show sizes in GiB like Engine DJ? (OC/Finder say 962 GB, Engine 896 "GB" for the same space; left as is)
+
+**Issues the developer reported (2026-10-21 → 24) and their status:**
+
+| Issue | Status |
+|---|---|
+| Rekordbox crashes editing/exporting to a stick OC wrote; Rekordbox re-copies tracks as "-1" files | **Fixed, to test** (`stick-stable-ids`): cause was baken's fixed library id (3933607398) and Krate-counted track ids; now the user's DBID and Rekordbox content ids |
+| Stick database damaged ("V··Kost", OneLibrary null field) | Done by the crashed Rekordbox export at 22:06 on 2026-10-22; rewritten by OC's export 2026-10-24 |
+| Duplicate tracks in Engine DJ on the stick; Engine analyses everything twice | **Fixed, to test**: Engine DJ's own export copies (`Engine Library/Music`) plus its import of the Rekordbox export doubled the songs; OC now reuses existing rows. Engine DJ's own export still copies the music a second time (developer chose to keep that for now) |
+| "65 new files" when 4 were new | **Fixed** (preview counts real new tracks, lists them) |
+| Library screen not updating after exporting to another stick | **Fixed** |
+| Engine export failed on another stick ("different Engine library") | **Open**: need the error text or the stick |
+| Import from a foreign stick: only 2 of 70, the 2 don't show | **Open, by design for now**: import only links tracks the computer has; copying new tracks is decision 2 |
+| Option to import a stick's player preferences or keep one's own | **Open** (decision 2) |
+| Engine doesn't take Rekordbox's analysis | **Open** (decision 3); Krate writes grid/cues but no Engine waveforms |
+| Album art missing on the SC6000 | **Fixed, to test** (`engine-artwork`): Krate never wrote covers (all tracks on Engine's empty "no artwork" row) |
+| "Playlists show empty in Krate" (stick) | Not reproduced; recheck after the fixes |
+| 100+ GB unaccounted on the stick | Explained: deleted `Engine Library` folders in the stick's `.Trashes` (Finder); emptying the Trash freed them |
+| Sync jumps to 181 BPM; grid drifts after moving beat 1 with sync on | **Fixed, to test** (median beat length) |
+| Downbeat markers hard to see | **Fixed** (red line + marker) |
+| Removing tracks from a playlist doesn't reach Engine DJ; adds don't auto-sync | **Explained, decision 1**: no primary library was set; Merge never removes |
+| Confirm before removing tracks/playlists, ⌘-Delete removes at once | **Fixed** |
+| Cue & grid edits tab confusing | **Done** (`autosave-edits`): edits save themselves |
+| Rename to OpenCrate | **Done** on `rename-opencrate`; GitHub repos renamed by the developer, local `origin` points at `OpenCrate.git` |
+| Old "-1" duplicate files on the stick (from Rekordbox's crashed export) | **Open**: stick cleanup isn't built (M6) |
+
+**Facts learned (keep):**
+- Engine DJ's `pdbImportKey` is the import run's counter (`Information.lastRekordBoxLibraryImportReadCounter`), not the Rekordbox track id. Engine DJ (desktop and SC6000) imports a stick's Rekordbox export into the stick's Engine library by itself
+- Engine DJ writes its tags into files it copies (a few hundred bytes bigger); a library holding a song twice gets "(2)" / "-1" copies
+- Engine stick covers: `AlbumArt(hash = sha1(png), albumArt = 256×256 PNG)`; Engine 4 desktop rows have no image data
+- The developer's TEILE STICK was first exported by another Rekordbox library (DBID 943190969); their library is 3294055595
+- Tidy's 2026-10-18 runs changed comment / artist / title / album / remixer / label tags in ~580 files: why the first OC stick export recopied most music (artist/album renames moved files on the stick, leaving ~90 orphans)
+- The rbox author says his repository is back online with fixes: compare with `vendor/rbox` (we bumped `libsqlite3-sys` to 0.38) before switching back
 
 ## Next, in priority order
 
@@ -225,7 +289,7 @@ Krate reads OneLibrary today (`parsers/rekordbox_usb.rs`), not `export.pdb`.
 - [x] Export progress: the track just written, its playlists, copied or already there, transfer speed, time left, percentage (`convert::stick::StickProgress`)
 - [ ] Clean up old copies on a stick (files no export references any more, e.g. after an artist rename); must keep files Engine DJ's library on the stick points at, so not baken's `prune`
 - [ ] Write playlists to a stick from the sidebar (drag playlists onto the device): Engine DJ sticks via the USB sync in M4, Rekordbox sticks via the export below
-- [~] Rekordbox USB export, readable by CDJs: write **both** formats with the same playlists, tracks, cues, loops, beatgrids and waveforms. OneLibrary via `rbox::one_library`; `export.pdb` + ANLZ with the library chosen in the test above. Check Krate's output against a Rekordbox 7.2.11+ export of the same playlist (fixture in `test-libraries/`), as the grid writer was checked. First version 2026-10-21 (`convert::stick`, Sync → USB stick): from Rekordbox's library, via Krate's Rekordbox XML writer (`convert::rekordbox_xml`) and baken-export (both formats, audio, analysis, artwork, player settings left alone); the stick's database is rebuilt with the chosen playlists plus the ones already on it that the computer's library has (others listed as leaving), backed up first; on-demand fixture test `stick_export`. Still to do: the developer's player tests, Engine DJ libraries as the source (analysis generated, MP3 offset), Devices sidebar
+- [~] Rekordbox USB export, readable by CDJs: write **both** formats with the same playlists, tracks, cues, loops, beatgrids and waveforms. OneLibrary via `rbox::one_library`; `export.pdb` + ANLZ with the library chosen in the test above. Check Krate's output against a Rekordbox 7.2.11+ export of the same playlist (fixture in `test-libraries/`), as the grid writer was checked. First version 2026-10-21 (`convert::stick`, Sync → USB stick): from Rekordbox's library, via Krate's Rekordbox XML writer (`convert::rekordbox_xml`) and baken-export (both formats, audio, analysis, artwork, player settings left alone); the stick's database is rebuilt with the chosen playlists plus the ones already on it that the computer's library has (others listed as leaving), backed up first; on-demand fixture test `stick_export`. 2026-10-24 (branch `stick-stable-ids`): baken vendored; the user's library id and Rekordbox track ids on the stick, numbers kept between exports, Engine rows reused (see "Status and handoff"). Still to do: the developer's player tests (Rekordbox on the stick, SC6000 done without Rekordbox import, CDJs), Engine DJ libraries as the source (analysis generated, MP3 offset)
 - [ ] OneLibrary export from any library, not only Rekordbox: Engine DJ playlists (later Serato, Traktor) onto a CDJ stick with their cues, loops and grids, through Krate's model and the existing offset rules. Neither Engine DJ nor Serato can do this, so it's something only Krate offers
 - [ ] Incremental USB sync (copy only changes), keeping both formats in step. Seen 2026-10-21: exporting all playlists rewrites every playlist and re-checks every track on the stick (slow), while one playlist is quick; only write the playlists and tracks that changed
 - [ ] Pre-gig check extended: every file readable, analysed, supported by the target player
