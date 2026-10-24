@@ -270,12 +270,10 @@ On a deck:
   Changing the tempo makes the grid steady, keeping the beat nearest the
   playhead in place. Sync and the phase meter follow the edited grid.
   **Done** goes back to the mixing tools.
-- **EDITED:** appears when a track's cues, loops or grid were changed in
-  Krate. Edits are saved in Krate (for that audio file, in every library).
-  Click EDITED to go back to the library's own cues, loops or grid, or
-  choose **Save
-  edits to Engine DJ / Rekordbox…** to open Sync → Cue & grid edits (see
-  [Saving cue and grid edits](#saving-cue-and-grid-edits)).
+- **EDITED:** appears while a track's changed cues, loops or grid aren't
+  in your DJ library yet (they're saved into it on their own; see
+  [Saving cue and grid edits](#saving-cue-and-grid-edits)). Click it to go
+  back to the library's own cues, loops or grid.
 - **Volume:** the deck's volume, in percent.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
@@ -338,8 +336,8 @@ beatgrids into Engine DJ, so you can play the same library on Denon
 gear.
 
 Sync has two parts, switched at the top: **Libraries** (described here)
-and **Cue & grid edits** (saving what you changed in Krate's player; see
-below).
+and **USB stick** (see below). Cue and grid edits from Krate's player
+don't need a sync: they're saved into your libraries on their own.
 
 1. **From:** your Rekordbox library (or a Rekordbox XML export).
    **To:** your Engine DJ library. Krate finds both automatically; use
