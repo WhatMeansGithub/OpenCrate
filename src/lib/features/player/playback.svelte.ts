@@ -33,6 +33,8 @@ export interface DeckView {
   /** Last position reported by the engine, and when (performance.now()). */
   positionMs: number;
   polledAt: number;
+  /** When the last load finished: engine state asked for before is stale. */
+  settledAt: number;
   /** Where Cue returns to (CDJ-style). */
   cueMs: number;
   volume: number;
@@ -87,6 +89,7 @@ function emptyDeck(): DeckView {
     playing: false,
     positionMs: 0,
     polledAt: 0,
+    settledAt: 0,
     cueMs: 0,
     volume: 1,
     previewing: false,
@@ -304,11 +307,15 @@ export async function checkAudio() {
 
 async function poll() {
   try {
+    const asked = performance.now();
     const states = await decksState();
     const now = performance.now();
     states.forEach((s, i) => {
       const d = decks[i];
-      if (!d || d.scratching) return;
+      // A reply to a question asked before the deck finished loading still
+      // has the old position (the jump to the cue hadn't reached the audio
+      // thread): it would put the playhead back at 0.
+      if (!d || d.scratching || d.loading || d.settledAt > asked) return;
       d.playing = s.playing;
       d.positionMs = s.position_ms;
       d.polledAt = now;
@@ -406,10 +413,16 @@ export async function load(deck: number, trackId: number) {
     d.polledAt = performance.now();
     await deckSeek(deck, d.cueMs);
     await deckSetVolume(deck, d.volume);
+    // Let the audio thread take the jump, then ask where it really is.
+    await new Promise((r) => setTimeout(r, 80));
+    d.loading = false;
+    d.settledAt = performance.now();
+    refresh();
   } catch (e) {
     d.error = String(e);
   } finally {
     d.loading = false;
+    d.settledAt = performance.now();
   }
 }
 

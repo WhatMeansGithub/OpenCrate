@@ -15,6 +15,11 @@
   missing at startup (an unplugged drive) OpenCrate tells you instead of
   opening an older copy.
 
+### Fixes
+- A track loaded into a deck is now always cued at its cue point (or where
+  the sound starts): the playhead could stay at 0:00, with seconds of
+  silence before the cue.
+
 ## 0.1.14
 
 ### New
