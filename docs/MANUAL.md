@@ -143,8 +143,9 @@ that in Settings → General.
   Removing the library with **×** deletes only its list (tracks and
   playlists), not your music. Add music with the **+** menu (or a
   playlist's **+**), or drag files and folders in from Finder or Explorer
-  (folders become playlists; with an OpenCrate playlist open, files go
-  into it). For now these tracks can be browsed, searched and played;
+  (folders become playlists). Drop them on an OpenCrate playlist or on
+  the OpenCrate library in the sidebar (the row lights up), or anywhere
+  else to add them to the playlist that's open. For now these tracks can be browsed, searched and played;
   analysing them and sending them to Rekordbox, Engine DJ or a USB stick
   comes next.
 - **Devices:** a plugged-in USB stick with a Rekordbox export or an Engine

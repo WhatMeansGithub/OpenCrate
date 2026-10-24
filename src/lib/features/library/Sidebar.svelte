@@ -440,6 +440,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="item"
+        data-oc-drop={source.kind === "opencrate" ? "" : undefined}
         class:selected={selectedSource === source.id && selectedPlaylist === null}
         class:drop={dropOver === `${source.id}:`}
         oncontextmenu={(e) => sourceMenu(e, source)}
@@ -497,6 +498,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="item"
+      data-oc-drop={source.kind === "opencrate" && !p.is_folder ? path : undefined}
       class:selected={selectedPlaylist === p.id}
       class:drop={dropOver === dropKey}
       style:padding-left="{depth * 14}px"

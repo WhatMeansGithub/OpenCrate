@@ -24,7 +24,7 @@
   playlists and columns) now works the same way on every system and
   scrolls the list when you drag near its edge; press Esc to cancel a
   drag. This also lets you drag music files and folders in from Finder or
-  Explorer.
+  Explorer, onto an OpenCrate playlist or the library in the sidebar.
 - Dragging tracks from the Rekordbox or Engine DJ library onto an
   OpenCrate playlist now adds them (they were counted, then vanished).
 - A track loaded into a deck is now always cued at its cue point (or where
