@@ -67,6 +67,13 @@
     return () => window.removeEventListener("krate:libraries-changed", onChanged);
   });
 
+  // A feature changed tracks (e.g. analysis found tempos): reload the list.
+  $effect(() => {
+    const onTracks = () => (revision += 1);
+    window.addEventListener("krate:tracks-changed", onTracks);
+    return () => window.removeEventListener("krate:tracks-changed", onTracks);
+  });
+
   // Asked again while refreshing: run once more after, so the last change
   // isn't missed.
   let refreshAgain = false;

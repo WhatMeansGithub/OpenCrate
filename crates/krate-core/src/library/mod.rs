@@ -15,7 +15,7 @@ use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
 mod own;
-pub use own::OwnAdded;
+pub use own::{OwnAdded, PendingTrack};
 
 /// An imported DJ app library.
 #[derive(Debug, Clone, PartialEq, Serialize)]

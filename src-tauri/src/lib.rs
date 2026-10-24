@@ -99,6 +99,8 @@ pub fn run() {
             }
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());
+            // Analyse the tracks added to OpenCrate's own library.
+            features::analysis::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -126,6 +128,8 @@ pub fn run() {
             // settings
             features::settings::get_settings,
             features::settings::set_settings,
+            // analysis
+            features::analysis::analysis_queue,
             // library
             features::library::import_rekordbox_xml,
             features::library::track_thumb,

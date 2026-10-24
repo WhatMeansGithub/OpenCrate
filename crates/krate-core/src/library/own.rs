@@ -166,6 +166,110 @@ impl Library {
     }
 }
 
+/// A track in OpenCrate's own library that hasn't been analysed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingTrack {
+    pub id: i64,
+    pub location: String,
+    pub title: String,
+}
+
+/// Analysis of the tracks in OpenCrate's own library (`analysis::analyse`
+/// does the listening; this keeps what it found).
+impl Library {
+    /// Tracks in the OpenCrate library not analysed yet (oldest first).
+    pub fn own_pending_analysis(&self, limit: usize) -> Result<Vec<PendingTrack>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.location, t.title FROM tracks t
+             JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
+             ORDER BY t.id LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![SourceKind::OpenCrate.as_str(), limit as i64], |r| {
+                Ok(PendingTrack {
+                    id: r.get(0)?,
+                    location: r.get(1)?,
+                    title: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// How many tracks wait for analysis.
+    pub fn own_pending_count(&self) -> Result<usize> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)",
+            [SourceKind::OpenCrate.as_str()],
+            |r| r.get::<_, i64>(0),
+        )? as usize)
+    }
+
+    /// Store what analysis found for a track: its tempo and grid (a failed
+    /// or beatless result keeps the track as it was) and that it's done.
+    /// `error` says why no grid was found.
+    pub fn own_save_analysis(
+        &mut self,
+        track_id: i64,
+        bpm: Option<f64>,
+        grid: &[crate::model::BeatMarker],
+        error: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        if !grid.is_empty() {
+            tx.execute("DELETE FROM beatgrid WHERE track_id = ?1", [track_id])?;
+            for m in grid {
+                tx.execute(
+                    "INSERT INTO beatgrid (track_id, position_ms, bpm, beats_per_bar, beat_number)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        track_id,
+                        m.position_ms,
+                        m.bpm,
+                        m.beats_per_bar,
+                        m.beat_number
+                    ],
+                )?;
+            }
+            tx.execute(
+                "UPDATE tracks SET bpm = ?1 WHERE id = ?2",
+                params![bpm, track_id],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO own_analysis (track_id, analysed_at, error) VALUES (?1, unixepoch(), ?2)
+             ON CONFLICT(track_id) DO UPDATE SET analysed_at = excluded.analysed_at, error = excluded.error",
+            params![track_id, error],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Analyse these tracks (again): the ones in the OpenCrate library go
+    /// back in the queue; their current grid stays until a new one is found.
+    /// Returns how many were queued.
+    pub fn own_queue_analysis(&mut self, track_ids: &[i64]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut queued = 0;
+        for id in track_ids {
+            let own: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tracks t JOIN sources s ON s.id = t.source_id
+                               WHERE t.id = ?1 AND s.kind = ?2)",
+                params![id, SourceKind::OpenCrate.as_str()],
+                |r| r.get(0),
+            )?;
+            if own {
+                tx.execute("DELETE FROM own_analysis WHERE track_id = ?1", [id])?;
+                queued += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(queued)
+    }
+}
+
 /// Playlist edits in OpenCrate's own library. Same edits (and paths, "Folder
 /// / Playlist") as the DJ apps' writers take (`convert::PathEdit`), applied
 /// to OpenCrate's database in one transaction: all or none.
@@ -652,6 +756,44 @@ mod tests {
             .find(|p| p.name == "Mix")
             .unwrap();
         assert_eq!(mix.track_count, 2);
+    }
+
+    #[test]
+    fn analysis_is_queued_once_and_kept() {
+        use crate::model::BeatMarker;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")], None)
+            .unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 2);
+        let first = lib.own_pending_analysis(1).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].title, "A");
+        let grid = [BeatMarker {
+            position_ms: 120.0,
+            bpm: 128.02,
+            beats_per_bar: 4,
+            beat_number: 3,
+        }];
+        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None)
+            .unwrap();
+        // A is done; B is next; a failure counts as done (not retried).
+        let next = lib.own_pending_analysis(5).unwrap();
+        assert_eq!(next.len(), 1);
+        lib.own_save_analysis(next[0].id, None, &[], Some("no steady beat found"))
+            .unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 0);
+        // The grid is in the track (what the player and the list read).
+        let t = lib.playback_track(first[0].id).unwrap();
+        assert_eq!(t.beatgrid, grid);
+        assert_eq!(t.bpm, Some(128.02));
+        // Analysing again keeps the grid until a new one comes; tracks of
+        // other libraries can't be queued.
+        assert_eq!(lib.own_queue_analysis(&[first[0].id, 999_999]).unwrap(), 1);
+        assert_eq!(lib.own_pending_count().unwrap(), 1);
+        assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
+        lib.own_save_analysis(first[0].id, None, &[], Some("no steady beat found"))
+            .unwrap();
+        assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
     }
 
     #[test]

@@ -8,7 +8,7 @@ use krate_core::library::{ImportSummary, PlaylistRow, Source, TrackPage, TrackQu
 use krate_core::model::SourceKind;
 use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::*;
 
@@ -76,6 +76,8 @@ pub async fn add_music(
             out.already_there += added.already_there;
             out.playlists.extend(group.playlist);
         }
+        // Whoever analyses new tracks listens for this.
+        let _ = app.emit("library-music-added", ());
         Ok(out)
     })
     .await
