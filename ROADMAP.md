@@ -6,10 +6,10 @@ lightweight one-stop shop for DJs that manages every DJ app's library from one
 place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
-**what's done and what's next**. Keep both up to date. Status reflects the code
-as of release **0.1.13-alpha** plus the unmerged branches listed under
-"Status and handoff" below (2026-10-24). Krate is being renamed **OpenCrate**
-(branch `rename-opencrate`); the GitHub repos are already
+**what's done and what's next**. Keep both up to date. Status reflects `main`
+on 2026-10-24: release **0.1.13-alpha** plus the 0.1.14 changes listed under
+"Status and handoff" below (not released yet). Krate is now called
+**OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
 
@@ -82,7 +82,7 @@ The module system (M2) must exist before M3 (analysis) and M5 (conversion).
 - [x] Fixture tests for every parser/writer (`crates/krate-core/tests/`, real libraries in git-ignored `test-libraries/`)
 
 **Tidy (library cleanup)**
-- [x] Smart fixes checklist (mojibake, entities, promo text, URLs, characters, track numbers, artist split, mix parentheses, remixer, casing, spacing) with preview, stop, stop-and-undo
+- [x] Smart fixes checklist (mojibake, entities, promo text, URLs, characters, track numbers, artist split, mix parentheses, remixer, casing, spacing, broken dates) with preview, stop, stop-and-undo
 - [x] Genres and Artists: rename / merge / remove
 - [x] Health (file checks): missing/empty/changed files, NFC/NFD, `._` files, risky names, formats, ID3v2.2, artwork, duplicates (metadata), long paths, high sample rates
 - [x] WAV RIFF INFO tags kept in step for Rekordbox; "Reload Tag" helper playlists (M3U8)
@@ -135,65 +135,75 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-10-24)
 
-**Released:** 0.1.12-alpha (stick export screen, export progress, Devices in
-the sidebar, import from a stick, clearer sub-menus) and 0.1.13-alpha (drive
-watcher, instant playlist edits, multi-select, played-track colours), both
-Apple Silicon only, built locally with `scripts/release.sh`.
+**Released:** 0.1.13-alpha (Apple Silicon only, built locally with
+`scripts/release.sh`).
 
-**Unmerged branches (all pushed), to merge into `main` and release as
-0.1.14-alpha (OpenCrate) once the developer has tested and says go:**
+**`main` (not released yet) = 0.1.14:** merged 2026-10-24 with the
+developer's go: `roadmap-status` (+ `sync-bug-note`), `stick-stable-ids`,
+`autosave-edits`, `engine-artwork`, `tidy-fix-year`, `rename-opencrate`
+(last). `cargo test --workspace`, clippy and `npm run check` pass on
+`main`. `CHANGELOG.md` has one combined `## 0.1.14` section.
 
-| Branch | What | Tests |
+| Merged branch | What |
+|---|---|
+| `stick-stable-ids` | baken-export vendored (`vendor/baken-export`, MIT, `KRATE-VENDORED.md`); stick exports write the user's Rekordbox library id (`djmdProperty.DBID`) and real Rekordbox track ids, keep each file's / playlist's number between exports (`build::StickIds`, `rekordbox_pdb::stick_numbers`); Engine DJ stick export reuses rows Engine already has for the same song (`convert::stick::engine_locations`), preview counts only new tracks; sidebar re-reads a stick after export/eject; Delete / ⌘-Delete with confirmation; player sync uses the median beat length; red downbeat markers |
+| `autosave-edits` | Player cue / loop / grid edits save into the libraries by themselves (`features::library::save_track_edits`, setting `pending_edit_saves`, waits while the app is open); Sync → Cue & grid edits removed |
+| `engine-artwork` | Engine DJ covers: 256×256 PNG, `AlbumArt.hash` = SHA-1 of the PNG, one row per image (`audio::artwork::engine_cover`, `engine_dj::Covers`, `fill_missing_covers`); covers are read with lofty's Relaxed mode as a fallback (files with a broken tag frame) |
+| `tidy-fix-year` | Smart fix **Repair broken dates** (`Fix::RepairDates`, `Field::Year`, `audio::id3_dates`): finds ID3 date frames lofty can't parse, patches them in the writer's temp copy to the year they contain (same byte length), then writes normally; year into Rekordbox (`ReleaseYear`) and Engine (`year`). `Field::TEXT` = the text fields (text fixes, reverse sync), `Field::ALL` adds `Year` |
+| `rename-opencrate` | Krate → OpenCrate in everything a user sees. Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files, and the "Krate test …" playlist names in `rekordbox_write_fixtures` (they come from the Rekordbox-made fixture) |
+
+**Next steps:**
+1. Push `main` if not yet pushed (`git push origin main`).
+2. **Release 0.1.14-alpha** once the developer says go: bump the version
+   in `src-tauri/tauri.conf.json`, `Cargo.toml` (workspace) and
+   `package.json`, commit, tag `v0.1.14-alpha`, push the tag, run
+   `scripts/release.sh` (first release as OpenCrate: check the asset names
+   and that the update banner of an installed 0.1.13 finds it via the
+   renamed releases repo).
+3. Clean up merged branches when the developer agrees: the six above,
+   `sync-bug-note`, `try-0.1.14` (local test branch, now equal to `main`),
+   `m1-finish` (its note is already in this file).
+4. Then, without needing the developer: "Add to playlist ▸" in the track
+   menu and acting on several selected tracks (M4).
+
+### Known bugs and open issues
+
+Keep this list current: add what the developer reports, move fixes to
+"To test", and drop them once confirmed (the release is in `CHANGELOG.md`).
+
+**To test (fixed in `main`):**
+
+| Issue | Fix | How to check |
 |---|---|---|
-| `stick-stable-ids` | baken-export vendored (`vendor/baken-export`, MIT, `KRATE-VENDORED.md`); stick exports write the user's Rekordbox library id (`djmdProperty.DBID`) and real Rekordbox track ids, keep each file's / playlist's number between exports (`build::StickIds`, `rekordbox_pdb::stick_numbers`); Engine DJ stick export reuses rows Engine already has for the same song (exact size, or title + artist (file type for Engine's import rows) with size within 1 MB; `convert::stick::engine_locations`), preview counts and lists only new tracks; sidebar re-reads a stick after export/eject (`Device.changed`, `krate:devices-changed`); Delete / ⌘-Delete for tracks and playlists with confirmation; player sync uses the median beat length (`audio::engine::typical_beat_len`, `grid.ts bpmAt`); red downbeat markers | stick test (`--ignored`) checks library id, track ids, stable numbers, Engine reuse; engine test for odd beats |
-| `autosave-edits` | Player cue / loop / grid edits save into the libraries automatically (`features::library::save_track_edits`, `save_pending_edits`, setting `pending_edit_saves`; waits while the app is open, retried on `krate:app-closed` and at startup; settled edits are forgotten so EDITED means "not in the library yet"); Sync → Cue & grid edits removed (`EditsSync.svelte`, `edits_*` commands) | dev DB: the 10 old edits were already in the libraries and were cleared |
-| `engine-artwork` | Engine DJ covers: 256×256 PNG, `AlbumArt.hash` = SHA-1 of the PNG (as Engine writes on sticks), one row per distinct image (`audio::artwork::engine_cover`, `engine_dj::Covers`, `fill_missing_covers`); `SyncSummary.artwork_missing` counts tracks to fill (only files that have a cover) | `sync_into_a_fresh_engine_library`: 634 covered tracks → 502 covers, all valid; refill after removal |
-| `rename-opencrate` | Krate → OpenCrate in everything a user sees (app, window, texts, manual "formerly Krate", release script `OpenCrate_…` assets, update endpoint `OpenCrate-releases`, workflow). Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files | all tests pass on the branch |
-| `roadmap-status` | this file (includes `sync-bug-note`) | – |
+| Rekordbox crashed editing / exporting to a stick OpenCrate wrote, and re-copied tracks as "-1" files | User's DBID (3294055595) and real Rekordbox track ids on the stick, numbers kept between exports. Cause: baken's fixed library id 3933607398 and counted ids | Fresh OpenCrate export to TEILE STICK, then edit / export to it in Rekordbox: no crash, no new "-1" copies |
+| Duplicate tracks in Engine DJ on the stick (Engine analysed everything twice) | Engine stick export reuses rows Engine already has | SC6000: no duplicates, cues correct after Sync → Libraries and an Engine export |
+| Player sync jumped to 181 BPM; grid drift after moving beat 1 | Median beat length | Sync "6 Kolfax" / "2 Call For Noise" and "These are the beats and watching you" |
+| Player edits saving themselves | `autosave-edits` | Edit cues / grid with Rekordbox closed, and open (saved when it closes) |
+| Covers in Engine DJ desktop | Written as on sticks; Engine 4 desktop rows have no image data, so it may keep its own covers elsewhere | A synced track in Engine DJ desktop. **SC6000 confirmed 2026-10-24** |
+| Repair broken dates | `tidy-fix-year` | Tidy → Smart fixes on the Rekordbox library: one track (Blaze – Lovelee Dae (Original), year 25 → 2017); apply, check Rekordbox and the cover after the next Engine sync |
+| "Playlists show empty" on a stick | Not reproduced | Recheck |
 
-Local only: `try-0.1.14` = stick-stable-ids + autosave-edits + engine-artwork
-(what the dev app runs for testing). Merging: CHANGELOG.md conflicts each
-time (combine the `## 0.1.14` sections); the rename touches ~95 files, merge
-it last and re-run `cargo test --workspace` and `npm run check`. Then bump
-to 0.1.14 (tauri.conf.json, Cargo.toml, package.json), tag `v0.1.14-alpha`,
-run `scripts/release.sh` (needs the developer's go).
+**Open:**
 
-**Waiting for the developer's tests:**
-- [ ] Stick (TEILE STICK) in Rekordbox after a fresh OC export: no crash, no new "-1" copies (the old crash damaged the stick's database; OC's export on 2026-10-24 rewrote it)
-- [ ] SC6000: no duplicate tracks, cues correct, album art after Sync → Libraries (Rekordbox → Engine) and an Engine export to the stick
-- [ ] Engine DJ on the computer shows covers written by OC (Engine 4 keeps its own covers elsewhere: its desktop `AlbumArt` rows have no image data, so this is unconfirmed)
-- [ ] Player: sync with "6 Kolfax" / "2 Call For Noise" and "These are the beats and watching you" (no 181 BPM jump, no drift after moving beat 1)
-- [ ] Automatic saving of player edits (with Rekordbox closed and open)
+| Issue | Notes |
+|---|---|
+| Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
+| Old "-1" duplicates on TEILE STICK | From Rekordbox's crashed export: 55 "-1" tracks in the stick's Engine library, 50 in playlists; 40 originals in no playlist. Wasted space only. Needs stick cleanup (M6), keeping files Engine's stick library points at |
+| Two tracks on TEILE STICK have an empty title | Seen 2026-10-24, not looked into |
+| Import from a foreign stick: only 2 of 70, and those don't show | By design for now (only links tracks the computer has); decision 2 |
+| Engine DJ re-analyses tracks OpenCrate syncs | No Engine waveforms / analysis written; decision 3 |
+| Engine DJ's own export copies the music a second time | Developer chose to keep that for now |
 
 **Decisions waiting for the developer:**
-1. Playlist edits and Engine DJ: the installed app had no primary library, so edits only went into the edited library and Merge never removes. Proposed: make Rekordbox the primary library by default when both are present (or ask once)
-2. Importing from a foreign stick with its tracks (copy files to the computer, add them to Rekordbox / Engine DJ), plus "keep my player preferences or take the stick's"; where copied files go (e.g. `Music/OpenCrate Imports/<stick>`)
-3. Writing Engine DJ's waveform / analysis data so Engine doesn't re-analyse, and OpenCrate as the analyser (M3); the developer finds Krate's analysis faster and more accurate than Engine's
-4. Show sizes in GiB like Engine DJ? (OC/Finder say 962 GB, Engine 896 "GB" for the same space; left as is)
+1. **Primary library by default.** Playlist removals didn't reach Engine DJ and adds didn't sync: no primary library was set, and Merge never removes. Proposed: Rekordbox is primary by default when both are present (or ask once)
+2. **Importing a foreign stick with its tracks** (copy files, add them to Rekordbox / Engine DJ), plus "keep my player preferences or take the stick's"; where copies go (e.g. `Music/OpenCrate Imports/<stick>`)
+3. **Engine DJ analysis:** write Engine's waveform / analysis data so it doesn't re-analyse, with OpenCrate as the analyser (M3); the developer finds its analysis faster and more accurate than Engine's
+4. **Sizes in GiB like Engine DJ?** (Finder / OpenCrate 962 GB, Engine 896 "GB"; left as is)
 
-**Issues the developer reported (2026-10-21 → 24) and their status:**
-
-| Issue | Status |
-|---|---|
-| Rekordbox crashes editing/exporting to a stick OC wrote; Rekordbox re-copies tracks as "-1" files | **Fixed, to test** (`stick-stable-ids`): cause was baken's fixed library id (3933607398) and Krate-counted track ids; now the user's DBID and Rekordbox content ids |
-| Stick database damaged ("V··Kost", OneLibrary null field) | Done by the crashed Rekordbox export at 22:06 on 2026-10-22; rewritten by OC's export 2026-10-24 |
-| Duplicate tracks in Engine DJ on the stick; Engine analyses everything twice | **Fixed, to test**: Engine DJ's own export copies (`Engine Library/Music`) plus its import of the Rekordbox export doubled the songs; OC now reuses existing rows. Engine DJ's own export still copies the music a second time (developer chose to keep that for now) |
-| "65 new files" when 4 were new | **Fixed** (preview counts real new tracks, lists them) |
-| Library screen not updating after exporting to another stick | **Fixed** |
-| Engine export failed on another stick ("different Engine library") | **Open**: need the error text or the stick |
-| Import from a foreign stick: only 2 of 70, the 2 don't show | **Open, by design for now**: import only links tracks the computer has; copying new tracks is decision 2 |
-| Option to import a stick's player preferences or keep one's own | **Open** (decision 2) |
-| Engine doesn't take Rekordbox's analysis | **Open** (decision 3); Krate writes grid/cues but no Engine waveforms |
-| Album art missing on the SC6000 | **Fixed, to test** (`engine-artwork`): Krate never wrote covers (all tracks on Engine's empty "no artwork" row) |
-| "Playlists show empty in Krate" (stick) | Not reproduced; recheck after the fixes |
-| 100+ GB unaccounted on the stick | Explained: deleted `Engine Library` folders in the stick's `.Trashes` (Finder); emptying the Trash freed them |
-| Sync jumps to 181 BPM; grid drifts after moving beat 1 with sync on | **Fixed, to test** (median beat length) |
-| Downbeat markers hard to see | **Fixed** (red line + marker) |
-| Removing tracks from a playlist doesn't reach Engine DJ; adds don't auto-sync | **Explained, decision 1**: no primary library was set; Merge never removes |
-| Confirm before removing tracks/playlists, ⌘-Delete removes at once | **Fixed** |
-| Cue & grid edits tab confusing | **Done** (`autosave-edits`): edits save themselves |
-| Rename to OpenCrate | **Done** on `rename-opencrate`; GitHub repos renamed by the developer, local `origin` points at `OpenCrate.git` |
-| Old "-1" duplicate files on the stick (from Rekordbox's crashed export) | **Open**: stick cleanup isn't built (M6) |
+**Explained, not bugs:** 100+ GB missing on the stick = deleted `Engine
+Library` folders in its `.Trashes` (emptying the Trash freed them). The
+stick's damaged database ("V··Kost") came from Rekordbox's crashed export
+on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 
 **Facts learned (keep):**
 - Engine DJ's `pdbImportKey` is the import run's counter (`Information.lastRekordBoxLibraryImportReadCounter`), not the Rekordbox track id. Engine DJ (desktop and SC6000) imports a stick's Rekordbox export into the stick's Engine library by itself
@@ -201,7 +211,10 @@ run `scripts/release.sh` (needs the developer's go).
 - Engine stick covers: `AlbumArt(hash = sha1(png), albumArt = 256×256 PNG)`; Engine 4 desktop rows have no image data
 - The developer's TEILE STICK was first exported by another Rekordbox library (DBID 943190969); their library is 3294055595
 - Tidy's 2026-10-18 runs changed comment / artist / title / album / remixer / label tags in ~580 files: why the first OC stick export recopied most music (artist/album renames moved files on the stick, leaving ~90 orphans)
-- The rbox author says his repository is back online with fixes: compare with `vendor/rbox` (we bumped `libsqlite3-sys` to 0.38) before switching back
+- rbox is back online (0.2.0, 2026-10-21, pins `libsqlite3-sys =0.38` like our patch). Compared 2026-10-24: switching needs only two import paths (`masterdb::enums` / `one_library::enums::PlaylistType`) and `From` impls for the sub-crate errors, and all tests pass, but `rbox-core` pulls `image` with every default codec (rav1e etc.): +1 MB binary (+0.4 MB compressed), and none of its fixes affect Krate's read-only use. **Decision: stay on vendored 0.1.8**; switch if upstream limits `image` to jpeg/png
+- lofty rejects a whole file when one date frame doesn't parse as a timestamp (e.g. TYER "25-08-2017"); `Relaxed` parsing skips the frame. lofty's `Id3v2Tag::set_date` stores TDRC as a text frame, which its ID3v2.3 writer drops: write a `TimestampFrame` instead (`audio::tags::set_id3_year`)
+- Rekordbox stores "no year" as `ReleaseYear = 0` (never NULL); Engine DJ as NULL
+- The developer's TEILE STICK (2026-10-24): Engine DB intact, 797 tracks, 49 playlists, every file present, 642 tracks with covers (the rest have none in their files)
 
 ## Next, in priority order
 
