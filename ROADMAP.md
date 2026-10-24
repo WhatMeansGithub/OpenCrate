@@ -153,17 +153,18 @@ developer's go: `roadmap-status` (+ `sync-bug-note`), `stick-stable-ids`,
 | `rename-opencrate` | Krate → OpenCrate in everything a user sees. Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files, and the "Krate test …" playlist names in `rekordbox_write_fixtures` (they come from the Rekordbox-made fixture) |
 
 **Next steps** (`main` is pushed):
-1. **Release 0.1.14-alpha** once the developer says go: bump the version
-   in `src-tauri/tauri.conf.json`, `Cargo.toml` (workspace) and
-   `package.json`, commit, tag `v0.1.14-alpha`, push the tag, run
+1. **Publish 0.1.14-alpha** once the developer says go: version bumped,
+   merged and tag `v0.1.14-alpha` pushed (2026-10-24); still to do: run
    `scripts/release.sh` (first release as OpenCrate: check the asset names
    and that the update banner of an installed 0.1.13 finds it via the
    renamed releases repo).
 2. Clean up merged branches when the developer agrees: the six above,
    `sync-bug-note`, `try-0.1.14` (local test branch, now equal to `main`),
    `m1-finish` (its note is already in this file).
-3. Then, without needing the developer: "Add to playlist ▸" in the track
-   menu and acting on several selected tracks (M4).
+3. Branch `add-to-playlist` (pushed, for 0.1.15): "Add to playlist ▸" in
+   the track menu. Waiting for the developer's test and go to merge.
+   Then (M4): "New playlist from selection", ratings for several selected
+   tracks from the stars, lossy round-trips in the sync baseline.
 
 ### Known bugs and open issues
 
@@ -248,7 +249,7 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 - [ ] Fake lossless detection (frequency cutoff)
 
 ### M4 — Playlist editing and two-way sync
-- [~] Create, rename, reorder and delete playlists and folders inside OpenCrate. Done 2026-10-21 (reordering included: drag playlists and folders in the sidebar, drag tracks inside a playlist; `PathEdit::Move` / `MoveTracks`; Engine's list chain relinked without breaking its unique (parent, next) rule): sidebar + on hover and menus (new playlist / folder, rename, delete), drag tracks onto a playlist, Remove from playlist; path-based edits (`convert::PathEdit`) into the viewed library (`rekordbox_playlists::apply_path_edits`, `engine_dj::apply_path_edits`) and, for the primary library, the others; the open playlist is found again by path after the re-import. Still to do: several tracks at once, Add to playlist ▸ in the track menu
+- [~] Create, rename, reorder and delete playlists and folders inside OpenCrate. Done 2026-10-21 (reordering included: drag playlists and folders in the sidebar, drag tracks inside a playlist; `PathEdit::Move` / `MoveTracks`; Engine's list chain relinked without breaking its unique (parent, next) rule): sidebar + on hover and menus (new playlist / folder, rename, delete), drag tracks onto a playlist, Remove from playlist; path-based edits (`convert::PathEdit`) into the viewed library (`rekordbox_playlists::apply_path_edits`, `engine_dj::apply_path_edits`) and, for the primary library, the others; the open playlist is found again by path after the re-import. Several tracks at once (⌘/Ctrl- and Shift-click: remove, drag, reorder, rate) done 2026-10-21. Add to playlist ▸ in the track menu done 2026-10-24 (`ContextMenu` submenus; the viewed library's playlists, folders nested; duplicates skipped by the writers). Still to do: "New playlist from selection" in that submenu
 - [~] Edit star ratings in OpenCrate (click the stars in the track list, or a shortcut on the selected tracks), saved like Tidy's changes: Rekordbox `master.db` (`djmdContent.Rating`, as Rekordbox writes it), Engine DJ (`Track.rating`) and the audio file's tags (the rating frame each app reads), all backed up first; same path later for other track info (comment, genre, colour). Done 2026-10-20 (`features::library::set_ratings`): stars in the track list and 1-5 / 0 on the selected track, batched (one backup per library per batch), into the library being viewed (`master.db` via `rekordbox_db::update_ratings`, Engine via `engine_dj::update_ratings`), and into the others too when it's the **primary library** (Settings → Sync, setting `primary_library`; the developer's idea, 2026-10-20: one library, later OpenCrate itself, whose edits propagate at once; otherwise sync by hand). Still to do: file tags (POPM etc.; neither app reads ratings from files, so lower priority), several selected tracks at once, confirm `update_ratings` against a rating edit made in Rekordbox itself
 - [ ] **Two-way sync groundwork.** Build this before Engine DJ → Rekordbox, so the second direction stands on it. Start with a short design (new tables, matching rules, conflict rules, where the code goes, e.g. `krate-core/src/sync/`) and wait for approval. Approved design: `docs/design/two-way-sync.md` (2026-10-20), which also covers writing OpenCrate's own edits automatically (opt-in, with M6b). Core feature, not a module; all writes still go through `backup` + `convert`.
   - [x] Change detection. Exists: `parsers::source_fingerprint` re-imports a library when its files change, and `diff.rs` compares two versions of a library (used by Backups). Missing: a **sync baseline** for each pair of libraries that sync: what each held for every linked track and playlist (tags, rating, cues, loops, beatgrid, playlist entries) right after the last sync, stored in OpenCrate's DB (new migration). A sync compares each side with the baseline (three-way): changed on one side → copy it; changed on both → conflict; in the baseline but gone now → deleted there; not in the baseline either → never was there Step 1 done 2026-10-20: baselines per library and field group (`sync::state`, table `baselines`), recorded after every Rekordbox → Engine sync from a read-back of the target. Step 2 done 2026-10-20: `sync::merge::compare` before every Rekordbox → Engine preview and sync: source-only changes are written (tags and ratings too), target-only changes kept and remembered (baseline not updated), removals passed on only with automatic sync; end-to-end fixture test `sync_memory_writes_keeps_and_asks`. OpenCrate's own edits keep their separate save path for now (into the agreed state with step 5).

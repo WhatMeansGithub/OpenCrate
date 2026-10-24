@@ -17,7 +17,7 @@
 <script lang="ts">
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
-  import { LOCATION_MIME, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
+  import { LOCATION_MIME, canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { ask } from "@tauri-apps/plugin-dialog";
@@ -193,7 +193,7 @@
     void save(source, [{ kind: "move", path: moving.path, parent, after }], `Moved ${name}`);
   }
 
-  const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj";
+  const editable = canEditPlaylists;
   const join = (parent: string, name: string) => (parent ? `${parent} / ${name}` : name);
 
   function askName(e: MouseEvent, title: string, value: string, done: (name: string) => void) {

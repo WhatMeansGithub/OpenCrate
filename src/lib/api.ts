@@ -8,6 +8,8 @@ export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekor
 
 /** A library on a USB stick (read-only, shown while plugged in). */
 export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
+/** Libraries whose playlists OpenCrate can edit (not XML snapshots or sticks). */
+export const canEditPlaylists = (s: { kind: SourceKind }) => s.kind === "rekordbox_db" || s.kind === "engine_dj";
 
 /** A connected stick and OpenCrate's ids for the libraries on it. */
 export interface Device {

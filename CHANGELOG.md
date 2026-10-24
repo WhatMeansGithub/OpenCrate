@@ -1,5 +1,13 @@
 # What's new in OpenCrate
 
+## 0.1.15
+
+### New
+- **Add to playlist:** right-click a track (or several selected tracks)
+  and choose **Add to playlist ▸** to pick a playlist from the library
+  you're viewing, with folders as submenus. Tracks already in the playlist
+  aren't added twice. Saved like every playlist edit, with a backup first.
+
 ## 0.1.14
 
 ### New
