@@ -133,37 +133,67 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-10-24)
+## Status and handoff (2026-10-25)
 
-**Released:** 0.1.13-alpha (Apple Silicon only, built locally with
+**Released:** 0.1.14-alpha (Apple Silicon only, built locally with
 `scripts/release.sh`).
 
-**`main` (not released yet) = 0.1.14:** merged 2026-10-24 with the
-developer's go: `roadmap-status` (+ `sync-bug-note`), `stick-stable-ids`,
-`autosave-edits`, `engine-artwork`, `tidy-fix-year`, `rename-opencrate`
-(last). `cargo test --workspace`, clippy and `npm run check` pass on
-`main`. `CHANGELOG.md` has one combined `## 0.1.14` section.
+**`main` = 0.1.15 in progress (not released):** `beat-analysis` was merged
+on 2026-10-25 with the developer's go (it carries `analysis-bench` and the
+OpenCrate library work). `CHANGELOG.md` has a `## 0.1.15` section (own
+library, data folder, a player fix). **Analysis is deliberately not in the
+manual / changelog yet:** the module isn't packaged, so an installed app
+couldn't download it.
 
-| Merged branch | What |
-|---|---|
-| `stick-stable-ids` | baken-export vendored (`vendor/baken-export`, MIT, `KRATE-VENDORED.md`); stick exports write the user's Rekordbox library id (`djmdProperty.DBID`) and real Rekordbox track ids, keep each file's / playlist's number between exports (`build::StickIds`, `rekordbox_pdb::stick_numbers`); Engine DJ stick export reuses rows Engine already has for the same song (`convert::stick::engine_locations`), preview counts only new tracks; sidebar re-reads a stick after export/eject; Delete / ⌘-Delete with confirmation; player sync uses the median beat length; red downbeat markers |
-| `autosave-edits` | Player cue / loop / grid edits save into the libraries by themselves (`features::library::save_track_edits`, setting `pending_edit_saves`, waits while the app is open); Sync → Cue & grid edits removed |
-| `engine-artwork` | Engine DJ covers: 256×256 PNG, `AlbumArt.hash` = SHA-1 of the PNG, one row per image (`audio::artwork::engine_cover`, `engine_dj::Covers`, `fill_missing_covers`); covers are read with lofty's Relaxed mode as a fallback (files with a broken tag frame) |
-| `tidy-fix-year` | Smart fix **Repair broken dates** (`Fix::RepairDates`, `Field::Year`, `audio::id3_dates`): finds ID3 date frames lofty can't parse, patches them in the writer's temp copy to the year they contain (same byte length), then writes normally; year into Rekordbox (`ReleaseYear`) and Engine (`year`). `Field::TEXT` = the text fields (text fixes, reverse sync), `Field::ALL` adds `Year` |
-| `rename-opencrate` | Krate → OpenCrate in everything a user sees. Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files, and the "Krate test …" playlist names in `rekordbox_write_fixtures` (they come from the Rekordbox-made fixture) |
+**Not merged (pushed, each one commit or two; their CHANGELOG `0.1.15`
+sections will conflict, merge one at a time):**
+`add-to-playlist` ("Add to playlist ▸" submenu in the track menu),
+`variable-tempo-grids` (Rekordbox variable-tempo grids read right, downbeat
+fix), `primary-library-default` (decision 1 below, done). The developer
+hasn't tested these yet. Old, merged or local-only: `analysis-bench`
+(inside `main` now), `m1-finish`, `try-0.1.14`.
 
-**Next steps** (`main` is pushed):
-1. **Release 0.1.14-alpha** once the developer says go: bump the version
-   in `src-tauri/tauri.conf.json`, `Cargo.toml` (workspace) and
-   `package.json`, commit, tag `v0.1.14-alpha`, push the tag, run
-   `scripts/release.sh` (first release as OpenCrate: check the asset names
-   and that the update banner of an installed 0.1.13 finds it via the
-   renamed releases repo).
-2. Clean up merged branches when the developer agrees: the six above,
-   `sync-bug-note`, `try-0.1.14` (local test branch, now equal to `main`),
-   `m1-finish` (its note is already in this file).
-3. Then, without needing the developer: "Add to playlist ▸" in the track
-   menu and acting on several selected tracks (M4).
+### What was built this session (all on `main`)
+
+- **OpenCrate library** (`SourceKind::OpenCrate`, serde name `opencrate`):
+  always in the sidebar, + / right-click menus like the others, add files /
+  folder / folder as playlist (pickers; also straight into a playlist),
+  playlists kept in OpenCrate's own database (`library::own`).
+- **Where the data lives** (Settings → General): data folder with a pointer
+  file (`krate_core::datadir`), copy + verify + switch at next start.
+- **Analysis** (`krate_core::analysis`, feature `analysis`): tracks in the
+  OpenCrate library are analysed in the background (tempo, one straight
+  grid, bar starts) with the Beat This! model (ONNX, `tract`) in a separate
+  program `krate-beats` (module id `beat-analysis`; in dev it's found at
+  `target/release/krate-beats` + `test-libraries/bench/beat_this_small0.onnx`:
+  `cargo build --release -p krate-beats`). Status bar progress, right-click
+  **Analyze**. Pipeline: decode → mel → model → `grid::fit` (robust straight
+  line, `snap_tempo` rounds to whole BPM if the beats stay within 25 ms) →
+  offsets (−5 ms general, +27 ms for LAME/Lavc MP3s) → `onsets::shift_ms`
+  (slides a grid 25+ ms off the audio's onsets) → bar start = model downbeat
+  votes + `structure::phase_scores` → the grid carried back to 0.
+  Benchmark: `cargo run --release -p krate-core --example analysis_bench`
+  (see M3). On 150 random tracks vs Rekordbox: downbeat F 0.645 → 0.704.
+- **Player:** loading a track now always lands on its cue (a stale engine
+  reading used to put the playhead back at 0).
+
+**Next steps:**
+1. **Drag and drop** (open bug, below).
+2. **Package the analysis module** (build, sign, `modules.json` entry in
+   OpenCrate-releases per platform, compress the 10.6 MB model; check
+   `modules::install`), then add analysis to the manual and changelog.
+3. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
+   a setting to switch automatic analysis off, battery pause.
+4. Tracks from other libraries into OpenCrate with the keep / ask /
+   re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
+   DJ → Rekordbox (last, riskiest).
+5. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
+   the developer verified (the benchmark only measures agreement with
+   Rekordbox, which is itself off the audio's onsets by tens of ms on some
+   tracks, e.g. Oko Tek – Futuro).
+6. Foreign-stick import with tracks (agreed, not started); merge the three
+   branches above; clean up old branches when the developer agrees; release
+   0.1.15-alpha when the developer says go.
 
 ### Known bugs and open issues
 
@@ -186,6 +216,8 @@ Keep this list current: add what the developer reports, move fixes to
 
 | Issue | Notes |
 |---|---|
+| Drag and drop inside the window (tracks onto playlists / decks, reordering) doesn't work on macOS | Reported 2026-10-24 and again 2026-10-25. Cause found: Tauri's native file drop (`dragDropEnabled`) blocks in-window HTML5 drags; it was switched on for Finder drops and is off again since `ec1cf0d` (`tauri.macos.conf.json` deleted). **Not yet confirmed fixed:** `tauri dev` doesn't reload window config, so test after a full restart. If it still fails, find out why (drop handler in `src/routes/+page.svelte`, `Sidebar.svelte` `dropTracks`, `TrackTable.svelte` drag start); dragging files in from Finder needs pointer-based drags first |
+| Deleting (the developer said "or delete it" about dragging to a playlist; unclear whether a track or a playlist) | Reported 2026-10-24, not looked into; ask for details |
 | Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
 | Old "-1" duplicates on TEILE STICK | From Rekordbox's crashed export: 55 "-1" tracks in the stick's Engine library, 50 in playlists; 40 originals in no playlist. Wasted space only. Needs stick cleanup (M6), keeping files Engine's stick library points at |
 | Two tracks on TEILE STICK have an empty title | Seen 2026-10-24, not looked into |
