@@ -11,3 +11,4 @@ pub mod beats;
 pub mod bench;
 pub mod grid;
 pub mod onsets;
+pub mod structure;

@@ -13,6 +13,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use super::beats::{self, BeatModel, Frame, N_MELS};
 use super::grid;
 use super::onsets;
+use super::structure;
 use crate::model::BeatMarker;
 use crate::{Error, Result};
 
@@ -50,7 +51,7 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
             let mono = beats::mono_22050(&audio.samples, audio.sample_rate);
             line.offset_ms += onsets::shift_ms(&mono, line.at(line.first), line.step_ms);
             // Which beat (counted from the first) starts a bar.
-            let phase = grid::bar_phase(&line, &detected.downbeats).unwrap_or(0) as i64;
+            let phase = bar_start(&line, &detected.downbeats, &mono) as i64;
             // The grid starts on its first beat at or after 0 (no negative
             // marker); the bar count moves with it.
             let skip = (0..).take_while(|&k| line.at(line.first + k) < 0.0).count() as i64;
@@ -65,6 +66,22 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
         bpm,
         detected,
     })
+}
+
+/// Which beat (counted from `line.first`) starts a bar: the model's
+/// downbeats and where the sound changes (`structure`) vote together.
+fn bar_start(line: &grid::Line, downbeats: &[f64], mono: &[f32]) -> usize {
+    let model = grid::phase_votes(line, downbeats);
+    let structure = structure::phase_scores(mono, line);
+    let mut total = [0f64; 4];
+    for scores in [model, structure].into_iter().flatten() {
+        for (t, s) in total.iter_mut().zip(scores) {
+            *t += s;
+        }
+    }
+    (0..4)
+        .max_by(|&a, &b| total[a].total_cmp(&total[b]))
+        .unwrap_or(0)
 }
 
 /// Extra offset for this file's format (only MP3s with a LAME / Lavc

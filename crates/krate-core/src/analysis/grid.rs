@@ -142,6 +142,13 @@ pub fn fit(beats_ms: &[f64]) -> Option<Line> {
             *k = residual(*x, offset, step).abs() < limit;
         }
     }
+    let points: Vec<(f64, f64)> = t
+        .iter()
+        .zip(&keep)
+        .filter(|&(_, &k)| k)
+        .map(|(&x, _)| (index(x, offset, step), x))
+        .collect();
+    (offset, step) = snap_tempo(&points, offset, step);
     let kept: Vec<i64> = t
         .iter()
         .zip(&keep)
@@ -156,10 +163,52 @@ pub fn fit(beats_ms: &[f64]) -> Option<Line> {
     })
 }
 
-/// Step 2: of the four ways to group the grid's beats into bars, the one
-/// that puts the most detected downbeats on a bar line, as the beat
-/// (counted from `line.first`) that starts a bar. `None` without any.
-pub fn bar_phase(line: &Line, downbeats_ms: &[f64]) -> Option<usize> {
+/// Biggest drift (ms) between the start and the end of the track that a
+/// rounded tempo may add (what Mixxx allows: 25 ms still sounds together).
+const SNAP_DRIFT_MS: f64 = 25.0;
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v.get(v.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// Round the tempo to a whole BPM (else a half, else a quarter) when the
+/// beats stay on that grid from start to end, as DJ apps do: tracks made
+/// in a DAW are at whole tempos (85% of the developer's Rekordbox tempos
+/// are), and a fit alone can be 0.02 off. Real fractional tempos (139.98)
+/// stay, because the drift test fails. Returns `(offset, step)`.
+fn snap_tempo(points: &[(f64, f64)], offset: f64, step: f64) -> (f64, f64) {
+    let spread = |o: f64, s: f64| {
+        let res: Vec<f64> = points.iter().map(|&(i, x)| x - (o + i * s)).collect();
+        let n = (res.len() / 10).max(4).min(res.len());
+        let drift = (median(res[..n].to_vec()) - median(res[res.len() - n..].to_vec())).abs();
+        (drift, median(res.iter().map(|r| r.abs()).collect()))
+    };
+    if points.len() < 16 {
+        return (offset, step);
+    }
+    let (_, base) = spread(offset, step);
+    let bpm = 60_000.0 / step;
+    for unit in [1.0, 2.0, 4.0] {
+        let rounded = (bpm * unit).round() / unit;
+        if rounded <= 0.0 {
+            continue;
+        }
+        let s = 60_000.0 / rounded;
+        let o = median(points.iter().map(|&(i, x)| x - i * s).collect());
+        let (drift, typical) = spread(o, s);
+        if drift <= SNAP_DRIFT_MS && typical <= base + 3.0 {
+            return (o, s);
+        }
+    }
+    (offset, step)
+}
+
+/// Step 2: how the detected downbeats vote for each of the four ways to
+/// group the grid's beats into bars (as the beat, counted from
+/// `line.first`, that starts a bar); fractions that add up to 1, or `None`
+/// without any downbeat on the grid.
+pub fn phase_votes(line: &Line, downbeats_ms: &[f64]) -> Option<[f64; 4]> {
     let mut votes = [0usize; 4];
     for &d in downbeats_ms {
         let i = ((d - line.offset_ms) / line.step_ms).round() as i64;
@@ -167,13 +216,33 @@ pub fn bar_phase(line: &Line, downbeats_ms: &[f64]) -> Option<usize> {
             votes[(i - line.first).rem_euclid(4) as usize] += 1;
         }
     }
-    let best = (0..4).max_by_key(|&p| votes[p])?;
-    (votes[best] > 0).then_some(best)
+    let total: usize = votes.iter().sum();
+    (total > 0).then(|| votes.map(|v| v as f64 / total as f64))
+}
+
+/// The grouping that puts the most detected downbeats on a bar line.
+pub fn bar_phase(line: &Line, downbeats_ms: &[f64]) -> Option<usize> {
+    let votes = phase_votes(line, downbeats_ms)?;
+    (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rounded_tempo_is_kept_only_when_the_beats_agree() {
+        // 130.02 BPM detected for a track that is really 130: rounded.
+        let beats = |bpm: f64| -> Vec<f64> {
+            (0..600)
+                .map(|k| 500.0 + k as f64 * 60_000.0 / bpm + ((k * 37) % 11) as f64 - 5.0)
+                .collect()
+        };
+        assert!((fit(&beats(130.0)).unwrap().bpm() - 130.0).abs() < 0.0001);
+        // 139.98 over 600 beats drifts 37 ms against 140.00: stays.
+        let bpm = fit(&beats(139.98)).unwrap().bpm();
+        assert!((bpm - 139.98).abs() < 0.01, "{bpm}");
+    }
 
     #[test]
     fn stray_beats_near_the_line_do_not_tilt_it() {
