@@ -290,8 +290,10 @@
   let fileTarget: HTMLElement | null = null;
   /** The sidebar row (marked `data-oc-drop`) under a native drop position. */
   function dropRowAt(x: number, y: number): HTMLElement | null {
-    // Native positions are in device pixels.
-    const el = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
+    // macOS reports the position in page pixels (measured 2026-10-25: it
+    // moves 1:1 with the pointer on a 2x display); Windows in device pixels.
+    const scale = navigator.userAgent.includes("Mac") ? 1 : window.devicePixelRatio;
+    const el = document.elementFromPoint(x / scale, y / scale);
     return el?.closest<HTMLElement>("[data-oc-drop]") ?? null;
   }
   function lightRow(row: HTMLElement | null) {
