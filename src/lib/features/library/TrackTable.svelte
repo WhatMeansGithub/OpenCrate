@@ -10,7 +10,7 @@
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
-  import { LOCATION_MIME, playlistPath, queryTracks, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+  import { LOCATION_MIME, listPlaylists, playlistPath, queryTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
   import { savePlaylistEdits } from "./playlistEdits";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
@@ -18,11 +18,13 @@
   interface Props {
     sourceId: number | null;
     playlistId: number | null;
+    /** OpenCrate can edit the library's playlists (not XML or a stick). */
+    editable: boolean;
     search: string;
     /** Bumped when the library was re-imported, to reload rows. */
     revision: number;
   }
-  let { sourceId, playlistId, search, revision }: Props = $props();
+  let { sourceId, playlistId, editable, search, revision }: Props = $props();
 
   // Row height comes from Settings → Appearance → Track list size.
   const ROW_HEIGHT = $derived(ui.rowHeight);
@@ -414,11 +416,21 @@
   // Right-click menu on a track.
   let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
   // Items come from other features (e.g. the player's "Load to Deck").
-  function openMenu(x: number, y: number, trackId: number) {
+  async function openMenu(x: number, y: number, trackId: number) {
     const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId) }));
-    // Inside a playlist: take the track out of it.
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
-    if (playlistId !== null && sourceId !== null && t) {
+    if (editable && sourceId !== null && t) {
+      const these = selectionWith(t);
+      const lists = await listPlaylists(sourceId).catch(() => [] as PlaylistRow[]);
+      if (lists.some((p) => !p.is_folder)) {
+        items.push({
+          label: these.length > 1 ? `Add ${these.length} tracks to playlist` : "Add to playlist",
+          submenu: playlistItems(sourceId, lists, these),
+        });
+      }
+    }
+    // Inside a playlist: take the track out of it.
+    if (editable && playlistId !== null && sourceId !== null && t) {
       const these = selectionWith(t);
       items.push({
         label: these.length > 1 ? `Remove ${these.length} tracks from playlist` : "Remove from playlist",
@@ -427,6 +439,39 @@
       });
     }
     if (items.length > 0) menu = { x, y, items };
+  }
+
+  /** The library's playlists as menu items, folders as submenus; choosing
+   * one adds `these` to it (tracks it has already are skipped). */
+  function playlistItems(source: number, rows: PlaylistRow[], these: TrackRow[]): MenuItem[] {
+    const ids = new Set(rows.map((p) => p.id));
+    const children = new Map<number | null, PlaylistRow[]>();
+    // Rows arrive ordered by position, so children stay in order (as in
+    // the sidebar, a playlist whose folder is missing shows at the top).
+    for (const p of rows) {
+      const parent = p.parent_id !== null && ids.has(p.parent_id) ? p.parent_id : null;
+      children.set(parent, [...(children.get(parent) ?? []), p]);
+    }
+    const level = (parent: number | null, prefix: string): MenuItem[] =>
+      (children.get(parent) ?? []).map((p) => {
+        const path = prefix ? `${prefix} / ${p.name}` : p.name;
+        if (p.is_folder) {
+          const inner = level(p.id, path);
+          return { label: p.name, submenu: inner.length ? inner : [{ label: "Empty folder", disabled: true }] };
+        }
+        return {
+          label: p.name,
+          disabled: p.id === playlistId,
+          hint: p.id === playlistId ? "Open now" : `${p.track_count} tracks`,
+          action: () =>
+            void savePlaylistEdits(
+              source,
+              [{ kind: "add_tracks", path, locations: these.map((r) => r.location) }],
+              `Added to ${p.name}`,
+            ),
+        };
+      });
+    return level(null, "");
   }
 </script>
 
@@ -577,7 +622,7 @@
             }
             selectedId = track.id;
             ui.selectedTrackId = track.id;
-            openMenu(e.clientX, e.clientY, track.id);
+            void openMenu(e.clientX, e.clientY, track.id);
           }}
           title={track?.location}
         >

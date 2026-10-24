@@ -14,6 +14,10 @@
   is checked first, the old folder is left alone, and if the folder is
   missing at startup (an unplugged drive) OpenCrate tells you instead of
   opening an older copy.
+- **Add to playlist:** right-click a track (or several selected tracks)
+  and choose **Add to playlist ▸** to pick a playlist from the library
+  you're viewing, with folders as submenus. Tracks already in the playlist
+  aren't added twice. Saved like every playlist edit, with a backup first.
 
 ### Fixes
 - A track loaded into a deck is now always cued at its cue point (or where

@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -525,7 +525,13 @@
           {#if busy}<p class="hint">{busy}</p>{/if}
         </div>
       {:else}
-        <TrackTable sourceId={selectedSource} playlistId={selectedPlaylist} {search} {revision} />
+        <TrackTable
+          sourceId={selectedSource}
+          playlistId={selectedPlaylist}
+          editable={sources.some((s) => s.id === selectedSource && canEditPlaylists(s))}
+          {search}
+          {revision}
+        />
       {/if}
     </section>
   </div>

@@ -180,8 +180,10 @@ that in Settings → General.
   next to a playlist it goes right below it, in Rekordbox; Engine DJ adds
   it at the end). Right-click a playlist or folder to **Rename…** or
   **Delete…** it (its tracks stay in the collection). Drag tracks from the
-  list onto a playlist to add them; inside a playlist, right-click a track
-  for **Remove from playlist**. **Drag to reorganise:** drag a playlist
+  list onto a playlist to add them, or right-click a track and choose
+  **Add to playlist ▸** (folders open as submenus; tracks a playlist
+  already has aren't added twice); inside a playlist, right-click a track
+  for **Remove from playlist**. Both work on all selected tracks. **Drag to reorganise:** drag a playlist
   or folder onto a playlist to put it right below, onto a folder to put
   it inside, or onto the library name to put it at the top; inside a
   playlist sorted by **#**, drag a track up or down to move it. **Delete**
