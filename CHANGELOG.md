@@ -1,5 +1,25 @@
 # What's new in OpenCrate
 
+## 0.1.15
+
+### New
+- **OpenCrate's own library:** it's always in the sidebar. Use its **+**
+  (or right-click) to make playlists and folders and to add music from
+  your computer (files, folders, or folders as playlists), without
+  Rekordbox or Engine DJ. Your files are only read, never changed. These
+  tracks can be browsed, searched and played; analysing them and sending
+  them to your DJ apps comes in the next versions.
+- **Choose where OpenCrate keeps its data** (Settings → General): move
+  its library, backups and modules to another folder or drive. The copy
+  is checked first, the old folder is left alone, and if the folder is
+  missing at startup (an unplugged drive) OpenCrate tells you instead of
+  opening an older copy.
+
+### Fixes
+- A track loaded into a deck is now always cued at its cue point (or where
+  the sound starts): the playhead could stay at 0:00, with seconds of
+  silence before the cue.
+
 ## 0.1.14
 
 ### New

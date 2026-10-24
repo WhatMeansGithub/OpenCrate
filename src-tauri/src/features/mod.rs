@@ -4,6 +4,7 @@
 //! or removed on its own. (Big optional parts will be downloadable
 //! modules - see ROADMAP M2.)
 
+pub mod analysis;
 pub mod app;
 pub mod backups;
 pub mod library;

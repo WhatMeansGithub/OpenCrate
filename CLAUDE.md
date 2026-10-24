@@ -106,6 +106,8 @@ crates/krate-core/      All non-UI logic. MUST NOT depend on tauri.
   src/convert/          Writers + mapping rules: model → DJ app
   src/backup/           Backups of DJ app libraries
   src/audio/            Waveform generation, FFmpeg conversion
+  src/analysis/         Track analysis (M3); `bench` scores an analyser against
+                        a reference library (examples/analysis_bench.rs)
   src/error.rs          The crate's single Error enum + Result alias
 src-tauri/              Thin Tauri shell: window, IPC commands, bundling config
   src/state.rs          AppState, CommandError, shared helpers
@@ -210,6 +212,15 @@ cargo fmt --all            # Rust formatting
   ones, `src/lib/features/<name>/api.ts` per feature); IPC types mirror Rust
   structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
+
+**Where data lives**
+- OpenCrate's own data (library DB, `backups/`, `tag-backups/`, `modules/`)
+  is in the data folder: the standard per-user app data folder, or the one
+  the user chose (pointer file `data-location.json` in the standard folder,
+  `krate_core::datadir`, applied at startup). Always get paths through
+  `state::data_dir` / `backups_root` / `tag_backups_root`, never
+  `app_data_dir()` directly. A chosen folder that's missing is an error
+  (never fall back to the standard one: it holds an older library).
 
 **Development data**
 - `npm run tauri dev` (debug builds) keeps OpenCrate's database in the app data

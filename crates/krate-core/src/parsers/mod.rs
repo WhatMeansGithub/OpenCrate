@@ -58,7 +58,8 @@ pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String
             .iter()
             .map(|f| path.join("PIONEER/rekordbox").join(f))
             .collect(),
-        SourceKind::RekordboxXml => return None,
+        // XML exports and OpenCrate's own library aren't read from files.
+        SourceKind::RekordboxXml | SourceKind::OpenCrate => return None,
     };
     let mut parts = Vec::new();
     for (db, suffix) in files
@@ -93,6 +94,9 @@ pub fn parse_source(kind: crate::model::SourceKind, path: &Path) -> Result<Parse
         SourceKind::RekordboxUsb => {
             rekordbox_usb::parse(path).or_else(|_| rekordbox_pdb::parse(path))
         }
+        SourceKind::OpenCrate => Err(Error::Unsupported(
+            "OpenCrate's own library isn't read from files".into(),
+        )),
     }
 }
 

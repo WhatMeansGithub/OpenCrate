@@ -27,6 +27,11 @@ pub enum SourceKind {
     /// An Engine DJ library on a USB stick, path = its `Engine Library`
     /// folder. Read-only in OpenCrate; shown while plugged in.
     EngineUsb,
+    /// OpenCrate's own library: tracks added from files and folders, with
+    /// playlists kept only in OpenCrate's database (never re-read from files).
+    /// (Named explicitly: the automatic rule would make it "open_crate".)
+    #[serde(rename = "opencrate")]
+    OpenCrate,
 }
 
 impl SourceKind {
@@ -37,6 +42,7 @@ impl SourceKind {
             SourceKind::EngineDj => "engine_dj",
             SourceKind::RekordboxUsb => "rekordbox_usb",
             SourceKind::EngineUsb => "engine_usb",
+            SourceKind::OpenCrate => "opencrate",
         }
     }
 
@@ -52,6 +58,7 @@ impl SourceKind {
             "engine_dj" => Some(SourceKind::EngineDj),
             "rekordbox_usb" => Some(SourceKind::RekordboxUsb),
             "engine_usb" => Some(SourceKind::EngineUsb),
+            "opencrate" => Some(SourceKind::OpenCrate),
             _ => None,
         }
     }
@@ -200,6 +207,24 @@ impl ParsedLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_source_kind_has_one_name_everywhere() {
+        // The database stores `as_str`, the interface gets serde's name, and
+        // `parse` reads the database's: all three must agree.
+        for kind in [
+            SourceKind::RekordboxXml,
+            SourceKind::RekordboxDb,
+            SourceKind::EngineDj,
+            SourceKind::RekordboxUsb,
+            SourceKind::EngineUsb,
+            SourceKind::OpenCrate,
+        ] {
+            let json = serde_json::to_string(&kind).unwrap();
+            assert_eq!(json, format!("\"{}\"", kind.as_str()), "{kind:?}");
+            assert_eq!(SourceKind::parse(kind.as_str()), Some(kind));
+        }
+    }
 
     #[test]
     fn playlist_paths_include_folders_and_skip_repeats() {

@@ -4,10 +4,22 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb";
+export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb" | "opencrate";
 
 /** A library on a USB stick (read-only, shown while plugged in). */
 export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
+
+/** What adding music to OpenCrate's own library did. */
+export interface MusicAdded {
+  added: number;
+  already_there: number;
+  /** Playlists made from picked folders. */
+  playlists: string[];
+}
+
+/** Add files and folders to OpenCrate's own library (the files are only read). */
+export const addMusic = (paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) =>
+  invoke<MusicAdded>("add_music", { paths, foldersAsPlaylists, intoPlaylist: intoPlaylist ?? null });
 
 /** A connected stick and OpenCrate's ids for the libraries on it. */
 export interface Device {
@@ -424,6 +436,24 @@ export const artworkCacheClear = (playlists: number[] | null) =>
 /** True if OpenCrate's database was upgraded by a newer OpenCrate (this one runs
  * on an empty stand-in and must ask for an update). */
 export const newerLibrary = () => invoke<boolean>("newer_library");
+
+/** Where OpenCrate keeps its own data (Settings → General). */
+export interface DataLocation {
+  /** The folder in use now. */
+  folder: string;
+  standard: string;
+  /** A folder the user chose (not the standard one). */
+  custom: boolean;
+  /** The chosen folder can't be used (e.g. its drive is unplugged). */
+  problem: string | null;
+}
+export const dataLocation = () => invoke<DataLocation>("data_location");
+/** Set when the chosen data folder isn't available at startup. */
+export const dataProblem = () => invoke<string | null>("data_problem");
+/** Copy OpenCrate's data into an empty folder and use it from the next start. */
+export const moveData = (folder: string) => invoke<string>("move_data", { folder });
+/** Use the standard data folder from the next start. */
+export const useStandardDataFolder = () => invoke<void>("use_standard_data_folder");
 
 /** Open the downloads page in the browser. */
 export const openDownloads = () => invoke<void>("open_downloads");

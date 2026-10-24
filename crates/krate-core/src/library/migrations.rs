@@ -190,6 +190,14 @@ const MIGRATIONS: &[&str] = &[
         old_snapshot TEXT,
         PRIMARY KEY (run_id, library_id)
     );",
+    // 10: OpenCrate's own analysis of tracks in its own library: which
+    // tracks have been looked at (error NULL = a grid was found, else why
+    // not), so a track is analysed once and not retried over and over.
+    "CREATE TABLE own_analysis (
+        track_id    INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        analysed_at INTEGER NOT NULL,
+        error       TEXT
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

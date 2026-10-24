@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use krate_core::modules::{self, Catalog, Installed, ModuleInfo};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 use crate::state::*;
 
@@ -15,10 +15,7 @@ const CATALOG_URL: &str =
     "https://raw.githubusercontent.com/WhatMeansGithub/OpenCrate-releases/main/modules.json";
 
 fn modules_root(app: &AppHandle) -> CmdResult<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .map(|d| d.join("modules"))
-        .map_err(|e| CommandError(format!("no app data folder: {e}")))
+    data_dir(app).map(|d| d.join("modules"))
 }
 
 /// OpenCrate's update key (also signs modules), from `tauri.conf.json`.

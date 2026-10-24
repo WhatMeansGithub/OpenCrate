@@ -1,10 +1,12 @@
 <script lang="ts">
   import { track } from "$lib/status.svelte";
+  import { relaunch } from "@tauri-apps/plugin-process";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import "$lib/themes.css";
   import { onMount } from "svelte";
   import { applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -63,6 +65,13 @@
     const onChanged = () => void refreshChanged();
     window.addEventListener("krate:libraries-changed", onChanged);
     return () => window.removeEventListener("krate:libraries-changed", onChanged);
+  });
+
+  // A feature changed tracks (e.g. analysis found tempos): reload the list.
+  $effect(() => {
+    const onTracks = () => (revision += 1);
+    window.addEventListener("krate:tracks-changed", onTracks);
+    return () => window.removeEventListener("krate:tracks-changed", onTracks);
   });
 
   // Asked again while refreshing: run once more after, so the last change
@@ -131,12 +140,18 @@
     return () => clearTimeout(timer);
   });
 
+  /** OpenCrate's own library is always there; "nothing imported" means no
+   * DJ library and no music in it. */
+  const nothingYet = $derived(sources.every((s) => s.kind === "opencrate" && s.track_count === 0));
+  const hasDjLibrary = $derived(sources.some((s) => s.kind !== "opencrate"));
+
   async function loadSources() {
     sources = await listSources();
     // Always show one library: an unfiltered view would list every track
-    // once per library it's in.
+    // once per library it's in. A DJ library first, else OpenCrate's own.
     if (selectedSource === null || !sources.some((s) => s.id === selectedSource)) {
-      selectedSource = (sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
+      const own = (s: Source) => s.kind === "opencrate";
+      selectedSource = (sources.find((s) => !isDevice(s) && !own(s)) ?? sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
       selectedPlaylist = null;
     }
   }
@@ -148,6 +163,17 @@
 
   // Library upgraded by a newer OpenCrate: show only the update notice.
   let tooOld = $state(false);
+  // The chosen data folder isn't available (e.g. its drive is unplugged).
+  let dataProblem: string | null = $state(null);
+  let dataMessage = $state("");
+  async function standardFolderInstead() {
+    try {
+      await useStandardDataFolder();
+      await relaunch();
+    } catch (e) {
+      dataMessage = String(e);
+    }
+  }
 
   // Sidebar: drag its edge to resize; past the minimum it collapses.
   let resizing = $state(false);
@@ -193,6 +219,9 @@
     loadLayout();
     newerLibrary()
       .then((v) => (tooOld = v))
+      .catch(() => {});
+    dataProblemApi()
+      .then((p) => (dataProblem = p))
       .catch(() => {});
     loadSources()
       .catch((e) => (error = String(e)))
@@ -251,11 +280,99 @@
     await runImport(() => importRekordboxXml(path));
   }
 
+  // Files dragged in from Finder / Explorer. Where the window gets native
+  // drops (macOS), they're added: folders become playlists, files go to the
+  // library, or into the OpenCrate playlist that's open. Everywhere, a
+  // dropped file must never make the window open it.
+  let dropping = $state(false);
+  $effect(() => {
+    const block = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    let off: (() => void) | undefined;
+    let gone = false;
+    getCurrentWebview()
+      .onDragDropEvent(async (event) => {
+        const p = event.payload;
+        if (p.type === "enter" || p.type === "over") dropping = true;
+        else if (p.type === "leave") dropping = false;
+        else if (p.type === "drop") {
+          dropping = false;
+          if (!p.paths.length) return;
+          const own = sources.find((s) => s.kind === "opencrate");
+          let into: string | undefined;
+          if (own && selectedSource === own.id && selectedPlaylist !== null) {
+            into = await playlistPath(selectedPlaylist).catch(() => undefined);
+          }
+          await addPaths(p.paths, true, into);
+        }
+      })
+      .then((f) => (gone ? f() : (off = f)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      off?.();
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  });
+
+  /** Pick music files or folders and add them to OpenCrate's own library. */
+  async function addMusic(mode: "files" | "folder" | "playlists", intoPlaylist?: string) {
+    try {
+      const picked = await open(
+        mode === "files"
+          ? {
+              title: "Add music to OpenCrate",
+              multiple: true,
+              filters: [{ name: "Music", extensions: ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac"] }],
+            }
+          : { title: mode === "folder" ? "Add folders to OpenCrate" : "Add folders as playlists", multiple: true, directory: true },
+      );
+      if (!picked) return;
+      await addPaths(Array.isArray(picked) ? picked : [picked], mode === "playlists", intoPlaylist);
+    } catch (e) {
+      error = `Couldn't add music: ${e}`;
+    }
+  }
+
+  /** Add these files / folders to OpenCrate's own library (see `add_music`). */
+  async function addPaths(paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) {
+    try {
+      const r = await track("Adding music…", addMusicToLibrary(paths, foldersAsPlaylists, intoPlaylist));
+      await loadSources();
+      const own = sources.find((s) => s.kind === "opencrate");
+      if (own && !intoPlaylist) {
+        selectedSource = own.id;
+        selectedPlaylist = null;
+      }
+      window.dispatchEvent(new Event("krate:playlists-reload"));
+      revision += 1;
+      const total = r.added + r.already_there;
+      const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? "track" : "tracks"}`;
+      const parts = intoPlaylist
+        ? [`Added ${plural(total)} to "${intoPlaylist.split(" / ").pop()}"`]
+        : [`Added ${plural(r.added)} to OpenCrate`];
+      if (r.already_there) {
+        parts.push(intoPlaylist ? `${r.added.toLocaleString()} new to OpenCrate` : `${r.already_there.toLocaleString()} were already there`);
+      }
+      if (r.playlists.length) parts.push(`playlists: ${r.playlists.join(", ")}`);
+      notice = parts.join("; ") + (total === 0 ? ". No music files found." : ".");
+    } catch (e) {
+      error = `Couldn't add music: ${e}`;
+    }
+  }
+
   async function remove(source: Source) {
     // The dialog plugin's `ask`, not `window.confirm`: native webviews
     // don't all implement the browser dialogs.
+    const own = source.kind === "opencrate";
     const ok = await ask(
-      "This only removes it from OpenCrate's list. Your Rekordbox/Engine DJ library and audio files are not touched.",
+      own
+        ? "This empties OpenCrate's own library: its tracks, playlists and (later) OpenCrate's analyses are deleted. Your music files and your Rekordbox/Engine DJ libraries are not touched."
+        : "This only removes it from OpenCrate's list. Your Rekordbox/Engine DJ library and audio files are not touched.",
       { title: `Remove "${source.name}" from OpenCrate?`, kind: "warning", okLabel: "Remove" },
     );
     if (!ok) return;
@@ -268,7 +385,23 @@
   }
 </script>
 
-{#if tooOld}
+{#if dataProblem}
+  <div class="too-old">
+    <div class="box">
+      <h1>OpenCrate's data folder isn't available</h1>
+      <p>{dataProblem}</p>
+      <p>
+        OpenCrate hasn't opened anything else in its place, so nothing was changed. Connect the drive and restart, or go
+        back to the standard folder (which holds your data as it was when you moved it away).
+      </p>
+      <p>
+        <button onclick={() => relaunch()}>Restart OpenCrate</button>
+        <button onclick={standardFolderInstead}>Use the standard folder</button>
+      </p>
+      {#if dataMessage}<p class="hint">{dataMessage}</p>{/if}
+    </div>
+  </div>
+{:else if tooOld}
   <div class="too-old">
     <UpdateBanner />
     <div class="box">
@@ -283,6 +416,9 @@
   </div>
 {:else}
 <div class="app">
+  {#if dropping}
+    <div class="drop-overlay">Drop music or folders to add them to OpenCrate</div>
+  {/if}
   <header>
     <h1>OpenCrate</h1>
     <nav class="tabs">
@@ -317,7 +453,7 @@
   </header>
   <UpdateBanner />
   <AfterUpdate />
-  {#if found.length && sources.length}
+  {#if found.length && hasDjLibrary}
     <FoundLibraries libraries={found} onadd={addFound} onclose={() => (found = [])} />
   {/if}
 
@@ -350,6 +486,7 @@
         {selectedPlaylist}
         onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
         onremove={remove}
+        onaddmusic={addMusic}
         oncollapse={() => setCollapsed(true)}
         ondevices={async () => {
           await loadSources();
@@ -365,10 +502,13 @@
       ></div>
     </div>
     <section>
-      {#if sources.length === 0}
+      {#if nothingYet}
         <div class="welcome">
           <h2>Welcome to OpenCrate</h2>
-          <p>Import a DJ library to get started. OpenCrate only reads your libraries; it never changes them.</p>
+          <p>
+            Import a DJ library to get started (OpenCrate only reads it; changes to your DJ apps are always previewed and
+            backed up first), or add music straight to OpenCrate's own library with the + next to it in the sidebar.
+          </p>
           <div class="welcome-actions">
             {#if detected.rekordbox_db}
               <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
@@ -408,6 +548,20 @@
 {/snippet}
 
 <style>
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--accent, #3b82f6) 22%, transparent);
+    border: 3px dashed var(--accent, #3b82f6);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 600;
+    pointer-events: none;
+  }
   .too-old {
     height: 100vh;
     display: flex;

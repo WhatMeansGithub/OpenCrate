@@ -1,0 +1,823 @@
+//! OpenCrate's own library: a source (kind `opencrate`) holding tracks
+//! added from files and folders and playlists made in OpenCrate. Unlike the
+//! other sources it isn't read from anywhere, so it's never re-imported
+//! (that would empty it): it only grows, and changes through these methods.
+
+use rusqlite::{OptionalExtension, Transaction, params};
+
+use super::{Library, Source, read_source};
+use crate::convert::{PathEdit, move_before, split_path};
+use crate::model::{SourceKind, Track};
+use crate::sync::identity::path_key;
+use crate::{Error, Result};
+
+/// The single OpenCrate library's `path` (sources are unique by kind + path).
+const PATH: &str = "opencrate";
+
+/// What adding tracks did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct OwnAdded {
+    pub added: usize,
+    /// Files that were already in the OpenCrate library (left as they are).
+    pub already_there: usize,
+    /// The playlist the tracks went into, if one was asked for.
+    pub playlist_id: Option<i64>,
+}
+
+impl Library {
+    /// The OpenCrate library, made on first use.
+    pub fn own_source(&mut self) -> Result<Source> {
+        let existing: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM sources WHERE kind = ?1 AND path = ?2",
+                params![SourceKind::OpenCrate.as_str(), PATH],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                self.conn.execute(
+                    "INSERT INTO sources (kind, path, name, imported_at)
+                     VALUES (?1, ?2, 'OpenCrate', unixepoch())",
+                    params![SourceKind::OpenCrate.as_str(), PATH],
+                )?;
+                self.conn.last_insert_rowid()
+            }
+        };
+        read_source(&self.conn, id)
+    }
+
+    /// Add `tracks` (by file: one already in the library isn't added
+    /// again). With `playlist`, all of them, new or not, go into the
+    /// top-level playlist of that name (made if needed; ones it already has
+    /// aren't added twice). Only OpenCrate's database changes.
+    pub fn own_add(&mut self, tracks: &[Track], playlist: Option<&str>) -> Result<OwnAdded> {
+        let source = self.own_source()?;
+        let tx = self.conn.transaction()?;
+        let mut out = OwnAdded::default();
+        let mut ids = Vec::with_capacity(tracks.len());
+        for t in tracks {
+            let key = path_key(&t.location);
+            let existing: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM tracks WHERE source_id = ?1 AND source_track_id = ?2",
+                    params![source.id, key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(id) = existing {
+                out.already_there += 1;
+                ids.push(id);
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO tracks (source_id, source_track_id, title, artist, album, genre,
+                    label, remixer, comment, location, file_kind, duration_ms, bpm, musical_key,
+                    year, rating, play_count, bitrate_kbps, sample_rate_hz, file_size_bytes,
+                    date_added)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                    ?17, ?18, ?19, ?20, ?21)",
+                params![
+                    source.id,
+                    key,
+                    t.title,
+                    t.artist,
+                    t.album,
+                    t.genre,
+                    t.label,
+                    t.remixer,
+                    t.comment,
+                    t.location,
+                    t.file_kind,
+                    t.duration_ms,
+                    t.bpm,
+                    t.musical_key,
+                    t.year,
+                    t.rating,
+                    t.play_count,
+                    t.bitrate_kbps,
+                    t.sample_rate_hz,
+                    t.file_size_bytes.map(|s| s as i64),
+                    t.date_added,
+                ],
+            )?;
+            ids.push(tx.last_insert_rowid());
+            out.added += 1;
+        }
+        if let Some(name) = playlist {
+            let found: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM playlists
+                     WHERE source_id = ?1 AND parent_id IS NULL AND is_folder = 0 AND name = ?2",
+                    params![source.id, name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let list = match found {
+                Some(id) => id,
+                None => {
+                    let position: i64 = tx.query_row(
+                        "SELECT COALESCE(MAX(position) + 1, 0) FROM playlists
+                         WHERE source_id = ?1 AND parent_id IS NULL",
+                        [source.id],
+                        |r| r.get(0),
+                    )?;
+                    tx.execute(
+                        "INSERT INTO playlists (source_id, parent_id, name, is_folder, position)
+                         VALUES (?1, NULL, ?2, 0, ?3)",
+                        params![source.id, name, position],
+                    )?;
+                    tx.last_insert_rowid()
+                }
+            };
+            let mut next: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_tracks WHERE playlist_id = ?1",
+                [list],
+                |r| r.get(0),
+            )?;
+            for id in ids {
+                let there: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2)",
+                    params![list, id],
+                    |r| r.get(0),
+                )?;
+                if !there {
+                    tx.execute(
+                        "INSERT INTO playlist_tracks (playlist_id, position, track_id) VALUES (?1, ?2, ?3)",
+                        params![list, next, id],
+                    )?;
+                    next += 1;
+                }
+            }
+            out.playlist_id = Some(list);
+        }
+        tx.commit()?;
+        log::info!(
+            "OpenCrate library: {} tracks added, {} already there{}",
+            out.added,
+            out.already_there,
+            playlist
+                .map(|p| format!(", playlist {p:?}"))
+                .unwrap_or_default()
+        );
+        Ok(out)
+    }
+}
+
+/// A track in OpenCrate's own library that hasn't been analysed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingTrack {
+    pub id: i64,
+    pub location: String,
+    pub title: String,
+}
+
+/// Analysis of the tracks in OpenCrate's own library (`analysis::analyse`
+/// does the listening; this keeps what it found).
+impl Library {
+    /// Tracks in the OpenCrate library not analysed yet (oldest first).
+    pub fn own_pending_analysis(&self, limit: usize) -> Result<Vec<PendingTrack>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.location, t.title FROM tracks t
+             JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
+             ORDER BY t.id LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![SourceKind::OpenCrate.as_str(), limit as i64], |r| {
+                Ok(PendingTrack {
+                    id: r.get(0)?,
+                    location: r.get(1)?,
+                    title: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// How many tracks wait for analysis.
+    pub fn own_pending_count(&self) -> Result<usize> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)",
+            [SourceKind::OpenCrate.as_str()],
+            |r| r.get::<_, i64>(0),
+        )? as usize)
+    }
+
+    /// Store what analysis found for a track: its tempo and grid (a failed
+    /// or beatless result keeps the track as it was) and that it's done.
+    /// `error` says why no grid was found.
+    pub fn own_save_analysis(
+        &mut self,
+        track_id: i64,
+        bpm: Option<f64>,
+        grid: &[crate::model::BeatMarker],
+        error: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        if !grid.is_empty() {
+            tx.execute("DELETE FROM beatgrid WHERE track_id = ?1", [track_id])?;
+            for m in grid {
+                tx.execute(
+                    "INSERT INTO beatgrid (track_id, position_ms, bpm, beats_per_bar, beat_number)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        track_id,
+                        m.position_ms,
+                        m.bpm,
+                        m.beats_per_bar,
+                        m.beat_number
+                    ],
+                )?;
+            }
+            tx.execute(
+                "UPDATE tracks SET bpm = ?1 WHERE id = ?2",
+                params![bpm, track_id],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO own_analysis (track_id, analysed_at, error) VALUES (?1, unixepoch(), ?2)
+             ON CONFLICT(track_id) DO UPDATE SET analysed_at = excluded.analysed_at, error = excluded.error",
+            params![track_id, error],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Analyse these tracks (again): the ones in the OpenCrate library go
+    /// back in the queue; their current grid stays until a new one is found.
+    /// Returns how many were queued.
+    pub fn own_queue_analysis(&mut self, track_ids: &[i64]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut queued = 0;
+        for id in track_ids {
+            let own: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tracks t JOIN sources s ON s.id = t.source_id
+                               WHERE t.id = ?1 AND s.kind = ?2)",
+                params![id, SourceKind::OpenCrate.as_str()],
+                |r| r.get(0),
+            )?;
+            if own {
+                tx.execute("DELETE FROM own_analysis WHERE track_id = ?1", [id])?;
+                queued += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(queued)
+    }
+}
+
+/// Playlist edits in OpenCrate's own library. Same edits (and paths, "Folder
+/// / Playlist") as the DJ apps' writers take (`convert::PathEdit`), applied
+/// to OpenCrate's database in one transaction: all or none.
+impl Library {
+    pub fn own_apply_path_edits(&mut self, edits: &[PathEdit]) -> Result<()> {
+        let source = self.own_source()?;
+        let tx = self.conn.transaction()?;
+        for edit in edits {
+            apply_edit(&tx, source.id, edit)?;
+        }
+        tx.commit()?;
+        log::info!("OpenCrate library: {} playlist edits saved", edits.len());
+        Ok(())
+    }
+}
+
+const SEP: &str = " / ";
+
+fn invalid(msg: String) -> Error {
+    Error::Unsupported(msg)
+}
+
+/// The playlist or folder at `path` (names joined by " / ", folders in
+/// between): `None` for "" (the top level), else its id and kind.
+fn resolve(tx: &Transaction, source: i64, path: &str) -> Result<Option<(i64, bool)>> {
+    let mut parent: Option<i64> = None;
+    let mut found: Option<(i64, bool)> = None;
+    for name in path.split(SEP).filter(|n| !n.is_empty()) {
+        if let Some((_, is_folder)) = found
+            && !is_folder
+        {
+            return Err(invalid(format!(
+                "{path:?} is inside a playlist, not a folder"
+            )));
+        }
+        let row: Option<(i64, bool)> = tx
+            .query_row(
+                "SELECT id, is_folder FROM playlists
+                 WHERE source_id = ?1 AND parent_id IS ?2 AND name = ?3 ORDER BY position LIMIT 1",
+                params![source, parent, name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some(row) = row else {
+            return Err(invalid(format!("there's no playlist or folder {path:?}")));
+        };
+        parent = Some(row.0);
+        found = Some(row);
+    }
+    Ok(found)
+}
+
+/// The folder at `path` ("" = top level) as a parent id.
+fn folder(tx: &Transaction, source: i64, path: &str) -> Result<Option<i64>> {
+    match resolve(tx, source, path)? {
+        None => Ok(None),
+        Some((id, true)) => Ok(Some(id)),
+        Some(_) => Err(invalid(format!("{path:?} is a playlist, not a folder"))),
+    }
+}
+
+fn siblings(tx: &Transaction, source: i64, parent: Option<i64>) -> Result<Vec<i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT id FROM playlists WHERE source_id = ?1 AND parent_id IS ?2 ORDER BY position, id",
+    )?;
+    let ids = stmt
+        .query_map(params![source, parent], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    Ok(ids)
+}
+
+fn set_order(tx: &Transaction, ids: &[i64]) -> Result<()> {
+    for (i, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE playlists SET position = ?1 WHERE id = ?2",
+            params![i as i64, id],
+        )?;
+    }
+    Ok(())
+}
+
+fn name_taken(tx: &Transaction, source: i64, parent: Option<i64>, name: &str) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM playlists WHERE source_id = ?1 AND parent_id IS ?2 AND name = ?3)",
+        params![source, parent, name],
+        |r| r.get(0),
+    )?)
+}
+
+/// `ids` with `id` placed right below the sibling named `after` (else at
+/// the `default`: first or last).
+fn place(
+    tx: &Transaction,
+    ids: &mut Vec<i64>,
+    id: i64,
+    after: Option<&str>,
+    first: bool,
+) -> Result<()> {
+    ids.retain(|x| *x != id);
+    let at = match after {
+        Some(name) => {
+            let mut at = None;
+            for (i, sibling) in ids.iter().enumerate() {
+                let n: String =
+                    tx.query_row("SELECT name FROM playlists WHERE id = ?1", [sibling], |r| {
+                        r.get(0)
+                    })?;
+                if n == name {
+                    at = Some(i + 1);
+                    break;
+                }
+            }
+            at.unwrap_or(if first { 0 } else { ids.len() })
+        }
+        None if first => 0,
+        None => ids.len(),
+    };
+    ids.insert(at, id);
+    Ok(())
+}
+
+fn playlist(tx: &Transaction, source: i64, path: &str) -> Result<i64> {
+    match resolve(tx, source, path)? {
+        Some((id, false)) => Ok(id),
+        Some(_) => Err(invalid(format!("{path:?} is a folder, not a playlist"))),
+        None => Err(invalid("no playlist given".into())),
+    }
+}
+
+/// The OpenCrate library's track ids for these files (those it has).
+fn tracks_for(tx: &Transaction, source: i64, locations: &[String]) -> Result<Vec<i64>> {
+    let mut out = Vec::new();
+    for l in locations {
+        let id: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM tracks WHERE source_id = ?1 AND source_track_id = ?2",
+                params![source, path_key(l)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        out.extend(id);
+    }
+    Ok(out)
+}
+
+fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
+    let mut stmt = tx
+        .prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position")?;
+    let ids = stmt
+        .query_map([list], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    Ok(ids)
+}
+
+fn set_entries(tx: &Transaction, list: i64, tracks: &[i64]) -> Result<()> {
+    tx.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?1", [list])?;
+    for (i, t) in tracks.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO playlist_tracks (playlist_id, position, track_id) VALUES (?1, ?2, ?3)",
+            params![list, i as i64, t],
+        )?;
+    }
+    Ok(())
+}
+
+fn apply_edit(tx: &Transaction, source: i64, edit: &PathEdit) -> Result<()> {
+    match edit {
+        PathEdit::Create {
+            path,
+            folder: is_folder,
+            after,
+        } => {
+            let (parent_path, name) = split_path(path);
+            if name.is_empty() {
+                return Err(invalid("a playlist needs a name".into()));
+            }
+            let parent = folder(tx, source, parent_path)?;
+            if name_taken(tx, source, parent, name)? {
+                return Err(invalid(format!("{name:?} already exists here")));
+            }
+            let mut ids = siblings(tx, source, parent)?;
+            tx.execute(
+                "INSERT INTO playlists (source_id, parent_id, name, is_folder, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![source, parent, name, is_folder, ids.len() as i64],
+            )?;
+            let id = tx.last_insert_rowid();
+            // New ones go last unless placed below a sibling.
+            let after = after.as_deref().map(|a| split_path(a).1);
+            place(tx, &mut ids, id, after, false)?;
+            set_order(tx, &ids)
+        }
+        PathEdit::Rename { path, name } => {
+            let Some((id, _)) = resolve(tx, source, path)? else {
+                return Err(invalid("nothing to rename".into()));
+            };
+            if name.is_empty() {
+                return Err(invalid("a playlist needs a name".into()));
+            }
+            let parent: Option<i64> =
+                tx.query_row("SELECT parent_id FROM playlists WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+            if split_path(path).1 != name && name_taken(tx, source, parent, name)? {
+                return Err(invalid(format!("{name:?} already exists here")));
+            }
+            tx.execute(
+                "UPDATE playlists SET name = ?1 WHERE id = ?2",
+                params![name, id],
+            )?;
+            Ok(())
+        }
+        PathEdit::Delete { path } => {
+            let Some((id, _)) = resolve(tx, source, path)? else {
+                return Err(invalid("nothing to delete".into()));
+            };
+            let parent: Option<i64> =
+                tx.query_row("SELECT parent_id FROM playlists WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+            // Folders take what's inside with them (cascade).
+            tx.execute("DELETE FROM playlists WHERE id = ?1", [id])?;
+            let ids = siblings(tx, source, parent)?;
+            set_order(tx, &ids)
+        }
+        PathEdit::AddTracks { path, locations } => {
+            let list = playlist(tx, source, path)?;
+            let mut have = entries(tx, list)?;
+            for t in tracks_for(tx, source, locations)? {
+                if !have.contains(&t) {
+                    have.push(t);
+                }
+            }
+            set_entries(tx, list, &have)
+        }
+        PathEdit::RemoveTracks { path, locations } => {
+            let list = playlist(tx, source, path)?;
+            let gone = tracks_for(tx, source, locations)?;
+            let mut have = entries(tx, list)?;
+            have.retain(|t| !gone.contains(t));
+            set_entries(tx, list, &have)
+        }
+        PathEdit::MoveTracks {
+            path,
+            locations,
+            before,
+        } => {
+            let list = playlist(tx, source, path)?;
+            let moving = tracks_for(tx, source, locations)?;
+            let before = match before {
+                Some(b) => tracks_for(tx, source, std::slice::from_ref(b))?
+                    .first()
+                    .copied(),
+                None => None,
+            };
+            let mut have = entries(tx, list)?;
+            move_before(&mut have, &moving, before.as_ref(), |t| *t);
+            set_entries(tx, list, &have)
+        }
+        PathEdit::Move {
+            path,
+            parent,
+            after,
+        } => {
+            let Some((id, _)) = resolve(tx, source, path)? else {
+                return Err(invalid("nothing to move".into()));
+            };
+            let into = folder(tx, source, parent)?;
+            // Not into itself or something inside it.
+            let mut up = into;
+            while let Some(p) = up {
+                if p == id {
+                    return Err(invalid("a folder can't go into itself".into()));
+                }
+                up = tx.query_row("SELECT parent_id FROM playlists WHERE id = ?1", [p], |r| {
+                    r.get(0)
+                })?;
+            }
+            let (from, name): (Option<i64>, String) = tx.query_row(
+                "SELECT parent_id, name FROM playlists WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if from != into && name_taken(tx, source, into, &name)? {
+                return Err(invalid(format!("{name:?} already exists there")));
+            }
+            tx.execute(
+                "UPDATE playlists SET parent_id = ?1 WHERE id = ?2",
+                params![into, id],
+            )?;
+            if from != into {
+                let old = siblings(tx, source, from)?;
+                set_order(tx, &old)?;
+            }
+            let mut ids = siblings(tx, source, into)?;
+            let after = after.as_deref().map(|a| split_path(a).1);
+            place(tx, &mut ids, id, after, true)?;
+            set_order(tx, &ids)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(path: &str, title: &str) -> Track {
+        Track {
+            location: path.into(),
+            title: title.into(),
+            ..Track::default()
+        }
+    }
+
+    #[test]
+    fn the_library_is_never_refreshed_from_files() {
+        // The app re-imports a source whose fingerprint changed, which
+        // would empty this one: it has none, and can't be parsed.
+        let path = std::path::Path::new(PATH);
+        assert_eq!(
+            crate::parsers::fingerprint(SourceKind::OpenCrate, path),
+            None
+        );
+        assert!(crate::parsers::parse_source(SourceKind::OpenCrate, path).is_err());
+    }
+
+    #[test]
+    fn tracks_are_added_once_and_playlists_fill_up() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let a = [track("/m/a.mp3", "A"), track("/m/b.mp3", "B")];
+        let r = lib.own_add(&a, Some("Set one")).unwrap();
+        assert_eq!((r.added, r.already_there), (2, 0));
+        let list = r.playlist_id.unwrap();
+        // The same folder again plus one new file: only the new one is added
+        // and the playlist gains just that one.
+        let more = [track("/m/B.MP3", "B"), track("/m/c.mp3", "C")];
+        let r2 = lib.own_add(&more, Some("Set one")).unwrap();
+        assert_eq!((r2.added, r2.already_there), (1, 1));
+        assert_eq!(r2.playlist_id, Some(list));
+        let source = lib.own_source().unwrap();
+        assert_eq!(source.track_count, 3);
+        let rows = lib.playlists(source.id).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].name.as_str(), rows[0].track_count), ("Set one", 3));
+        // No playlist asked for: library only.
+        let r3 = lib.own_add(&[track("/x/d.wav", "D")], None).unwrap();
+        assert_eq!((r3.added, r3.playlist_id), (1, None));
+        assert_eq!(lib.playlists(source.id).unwrap().len(), 1);
+        // The library is one source, however often it's asked for.
+        assert_eq!(lib.sources().unwrap().len(), 1);
+    }
+
+    fn names(lib: &Library, parent: Option<i64>) -> Vec<String> {
+        let source = lib.sources().unwrap()[0].id;
+        lib.playlists(source)
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.parent_id == parent)
+            .map(|p| p.name)
+            .collect()
+    }
+
+    fn create(path: &str, folder: bool) -> PathEdit {
+        PathEdit::Create {
+            path: path.into(),
+            folder,
+            after: None,
+        }
+    }
+
+    #[test]
+    fn playlists_can_be_made_filled_moved_renamed_and_deleted() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(
+            &[
+                track("/m/a.mp3", "A"),
+                track("/m/b.mp3", "B"),
+                track("/m/c.mp3", "C"),
+            ],
+            None,
+        )
+        .unwrap();
+        let locs = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        lib.own_apply_path_edits(&[
+            create("Gigs", true),
+            create("Gigs / Friday", false),
+            create("Warmup", false),
+            PathEdit::AddTracks {
+                path: "Gigs / Friday".into(),
+                locations: locs(&["/m/a.mp3", "/m/b.mp3", "/m/c.mp3", "/m/a.mp3"]),
+            },
+        ])
+        .unwrap();
+        assert_eq!(names(&lib, None), ["Gigs", "Warmup"]);
+        let source = lib.sources().unwrap()[0].id;
+        let rows = lib.playlists(source).unwrap();
+        let friday = rows.iter().find(|p| p.name == "Friday").unwrap();
+        assert_eq!(friday.track_count, 3);
+        // Reorder: c before a.
+        lib.own_apply_path_edits(&[PathEdit::MoveTracks {
+            path: "Gigs / Friday".into(),
+            locations: locs(&["/m/c.mp3"]),
+            before: Some("/m/a.mp3".into()),
+        }])
+        .unwrap();
+        let titles = |lib: &Library, list: i64| -> Vec<String> {
+            let q = crate::library::TrackQuery {
+                source_id: Some(source),
+                playlist_id: Some(list),
+                search: String::new(),
+                sort: crate::library::SortColumn::Position,
+                descending: false,
+                offset: 0,
+                limit: 100,
+            };
+            lib.query_tracks(&q)
+                .unwrap()
+                .rows
+                .into_iter()
+                .map(|t| t.title)
+                .collect()
+        };
+        assert_eq!(titles(&lib, friday.id), ["C", "A", "B"]);
+        lib.own_apply_path_edits(&[PathEdit::RemoveTracks {
+            path: "Gigs / Friday".into(),
+            locations: locs(&["/m/a.mp3"]),
+        }])
+        .unwrap();
+        // Move the playlist to the top level, below Gigs; rename it.
+        lib.own_apply_path_edits(&[
+            PathEdit::Move {
+                path: "Gigs / Friday".into(),
+                parent: "".into(),
+                after: Some("Gigs".into()),
+            },
+            PathEdit::Rename {
+                path: "Friday".into(),
+                name: "Friday night".into(),
+            },
+        ])
+        .unwrap();
+        assert_eq!(names(&lib, None), ["Gigs", "Friday night", "Warmup"]);
+        let night = lib
+            .playlists(source)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == "Friday night")
+            .unwrap();
+        assert_eq!(titles(&lib, night.id), ["C", "B"]);
+        // Deleting a folder takes what's inside; the library keeps its tracks.
+        lib.own_apply_path_edits(&[
+            create("Gigs / Old", false),
+            PathEdit::Delete {
+                path: "Gigs".into(),
+            },
+        ])
+        .unwrap();
+        assert_eq!(names(&lib, None), ["Friday night", "Warmup"]);
+        assert_eq!(lib.own_source().unwrap().track_count, 3);
+    }
+
+    #[test]
+    fn a_song_already_in_the_library_can_still_be_added_to_a_playlist() {
+        // What "Add files here…" does: add (nothing new), then put the files
+        // into the chosen playlist.
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A")], None).unwrap();
+        lib.own_apply_path_edits(&[create("Folder", true), create("Folder / Mix", false)])
+            .unwrap();
+        let again = [track("/m/a.mp3", "A"), track("/m/b.mp3", "B")];
+        let r = lib.own_add(&again, None).unwrap();
+        assert_eq!((r.added, r.already_there), (1, 1));
+        let locations = again.iter().map(|t| t.location.clone()).collect();
+        lib.own_apply_path_edits(&[PathEdit::AddTracks {
+            path: "Folder / Mix".into(),
+            locations,
+        }])
+        .unwrap();
+        let source = lib.sources().unwrap()[0].id;
+        let mix = lib
+            .playlists(source)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == "Mix")
+            .unwrap();
+        assert_eq!(mix.track_count, 2);
+    }
+
+    #[test]
+    fn analysis_is_queued_once_and_kept() {
+        use crate::model::BeatMarker;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")], None)
+            .unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 2);
+        let first = lib.own_pending_analysis(1).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].title, "A");
+        let grid = [BeatMarker {
+            position_ms: 120.0,
+            bpm: 128.02,
+            beats_per_bar: 4,
+            beat_number: 3,
+        }];
+        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None)
+            .unwrap();
+        // A is done; B is next; a failure counts as done (not retried).
+        let next = lib.own_pending_analysis(5).unwrap();
+        assert_eq!(next.len(), 1);
+        lib.own_save_analysis(next[0].id, None, &[], Some("no steady beat found"))
+            .unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 0);
+        // The grid is in the track (what the player and the list read).
+        let t = lib.playback_track(first[0].id).unwrap();
+        assert_eq!(t.beatgrid, grid);
+        assert_eq!(t.bpm, Some(128.02));
+        // Analysing again keeps the grid until a new one comes; tracks of
+        // other libraries can't be queued.
+        assert_eq!(lib.own_queue_analysis(&[first[0].id, 999_999]).unwrap(), 1);
+        assert_eq!(lib.own_pending_count().unwrap(), 1);
+        assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
+        lib.own_save_analysis(first[0].id, None, &[], Some("no steady beat found"))
+            .unwrap();
+        assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
+    }
+
+    #[test]
+    fn a_bad_edit_changes_nothing() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_apply_path_edits(&[create("One", false)]).unwrap();
+        // The second edit fails (duplicate name): the first isn't kept either.
+        let err = lib.own_apply_path_edits(&[create("Two", false), create("One", false)]);
+        assert!(err.is_err());
+        assert_eq!(names(&lib, None), ["One"]);
+        assert!(
+            lib.own_apply_path_edits(&[create("Nope / Inside", false)])
+                .is_err()
+        );
+        assert!(
+            lib.own_apply_path_edits(&[
+                create("Folder", true),
+                PathEdit::Move {
+                    path: "Folder".into(),
+                    parent: "Folder".into(),
+                    after: None
+                }
+            ])
+            .is_err()
+        );
+    }
+}

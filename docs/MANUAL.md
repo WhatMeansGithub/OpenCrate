@@ -122,6 +122,29 @@ that in Settings → General.
   folders. The small number in front of a playlist is how many tracks it
   has. Click a playlist to show its tracks; click the library name for all
   tracks.
+- **OpenCrate's own library** is always at the top of the sidebar, even
+  before you import anything. It's where music comes in without Rekordbox
+  or Engine DJ. Click the **+** on its row (or right-click it) for **New
+  playlist…**, **New folder…**, **Add files…** (songs), **Add folder…**
+  (everything inside, any depth) and **Add folder as playlist…** (also
+  makes a playlist named after each folder). Right-click one of its
+  playlists (or click its **+**) for **Add files here…** and **Add folder
+  here…**, which put the music into that playlist (and into the library,
+  if it isn't there yet), **Rename…** and **Delete playlist…**.
+  Inside OpenCrate's library you can drag tracks onto its playlists,
+  remove them from a playlist (**Remove from playlist**, ⌫) and drag them
+  to reorder, as in your DJ libraries. MP3, M4A, WAV, AIFF and FLAC files
+  are added; title, artist, album, genre, year, length and bitrate are
+  read from the file's tags (a file with unreadable tags still appears,
+  named after the file). The files themselves are never changed or moved,
+  and a song that's already in OpenCrate's library isn't added twice.
+  Removing the library with **×** deletes only its list (tracks and
+  playlists), not your music. Add music with the **+** menu (or a
+  playlist's **+**); dragging files in from Finder or Explorer isn't
+  possible yet. For now these
+  tracks can be browsed, searched and played; analysing them and sending
+  them to Rekordbox, Engine DJ or a USB stick comes next, and so does
+  adding tracks from your DJ libraries to it.
 - **Devices:** a plugged-in USB stick with a Rekordbox export or an Engine
   DJ library shows under **Devices** in the sidebar, with its free space
   and an **⏏** button to eject it. Browse its Rekordbox and Engine DJ
@@ -668,6 +691,19 @@ Settings are grouped in a sidebar:
   - **Don't check for updates.**
   - **Check now** looks right away. If you skipped a version, **Offer it
     again** brings it back.
+- **General → OpenCrate's data:** the folder where OpenCrate keeps its own
+  data: its library (OpenCrate's own playlists, the list of your DJ
+  libraries), the backups it makes before changing your DJ libraries, and
+  downloaded modules. Your music and your DJ apps' libraries aren't part
+  of it. **Change folder…** copies everything into an empty folder you
+  choose (for example on a bigger or external drive), checks the copy,
+  and uses it after you restart OpenCrate; the old folder is left as it
+  is, so you can delete it yourself once you're happy. **Use the standard
+  folder** goes back (after a restart) to the standard folder, which holds
+  your data as it was when you moved it away; anything done since then
+  stays in your folder. If your folder can't be found when OpenCrate
+  starts (an unplugged drive), OpenCrate says so and doesn't open
+  anything else in its place: connect the drive and restart.
 - **General → DJ libraries:** the libraries you chose not to be asked
   about at startup. **Ask again** offers one again the next time OpenCrate
   starts.

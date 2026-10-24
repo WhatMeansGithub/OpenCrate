@@ -30,12 +30,14 @@
     selectedPlaylist: number | null;
     onselect: (sourceId: number, playlistId: number | null) => void;
     onremove: (source: Source) => void;
+    /** Add music to OpenCrate's own library (file / folder pickers). */
+    onaddmusic: (mode: "files" | "folder" | "playlists", intoPlaylist?: string) => void;
     /** Hide the sidebar. */
     oncollapse?: () => void;
     /** A stick's libraries were read, changed or went away. */
     ondevices?: () => void;
   }
-  let { sources, selectedSource, selectedPlaylist, onselect, onremove, oncollapse, ondevices }: Props = $props();
+  let { sources, selectedSource, selectedPlaylist, onselect, onremove, onaddmusic, oncollapse, ondevices }: Props = $props();
 
   // ---- Devices (USB sticks), checked every few seconds while visible ----
 
@@ -193,7 +195,7 @@
     void save(source, [{ kind: "move", path: moving.path, parent, after }], `Moved ${name}`);
   }
 
-  const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj";
+  const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj" || s.kind === "opencrate";
   const join = (parent: string, name: string) => (parent ? `${parent} / ${name}` : name);
 
   function askName(e: MouseEvent, title: string, value: string, done: (name: string) => void) {
@@ -212,9 +214,26 @@
         expanded = next;
         await save(source, [{ kind: "create", path: join(parent, name), folder, after }], folder ? "New folder" : "New playlist");
       });
-    return [
+    const items: MenuItem[] = [
       { label: "New playlist…", action: () => create(false) },
       { label: "New folder…", action: () => create(true) },
+    ];
+    // OpenCrate's own library is also where music comes in.
+    if (source.kind === "opencrate" && !parent) {
+      items.push(
+        { label: "Add files…", action: () => onaddmusic("files"), hint: "Songs from anywhere on this computer" },
+        { label: "Add folder…", action: () => onaddmusic("folder"), hint: "Everything inside, without making a playlist" },
+        { label: "Add folder as playlist…", action: () => onaddmusic("playlists"), hint: "A playlist named after each folder" },
+      );
+    }
+    return items;
+  }
+
+  /** Add music straight into one of OpenCrate's own playlists. */
+  function addHereItems(path: string): MenuItem[] {
+    return [
+      { label: "Add files here…", action: () => onaddmusic("files", path), hint: "Into this playlist (and OpenCrate's library)" },
+      { label: "Add folder here…", action: () => onaddmusic("folder", path), hint: "Everything inside, into this playlist" },
     ];
   }
 
@@ -222,6 +241,7 @@
     if (!editable(source)) return;
     e.preventDefault();
     const items: MenuItem[] = p.is_folder ? createItems(e, source, path) : [];
+    if (source.kind === "opencrate" && !p.is_folder) items.push(...addHereItems(path));
     items.push(
       {
         label: "Rename…",
@@ -327,9 +347,9 @@
           children: [],
         };
         const i = below(list, edit.after);
-        // Rekordbox puts a new one first, Engine DJ last (as when saved).
+        // Rekordbox puts a new one first, Engine DJ and OpenCrate last (as when saved).
         if (i >= 0) list.splice(i + 1, 0, node);
-        else if (source.kind === "engine_dj") list.push(node);
+        else if (source.kind === "engine_dj" || source.kind === "opencrate") list.push(node);
         else list.unshift(node);
         break;
       }
@@ -387,6 +407,7 @@
     engine_dj: "Engine DJ",
     rekordbox_usb: "Rekordbox",
     engine_usb: "Engine DJ",
+    opencrate: "OpenCrate",
   } as const;
 </script>
 
@@ -458,7 +479,7 @@
         {#if editable(source)}
           <button
             class="add"
-            title="New playlist or folder"
+            title={source.kind === "opencrate" ? "New playlist or folder, add music" : "New playlist or folder"}
             aria-label="New playlist or folder"
             onclick={(e) => {
               menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, "") };
@@ -538,11 +559,18 @@
       {#if editable(source)}
         <button
           class="add"
-          title={p.is_folder ? "New playlist or folder in this folder" : "New playlist or folder below this one"}
+          title={p.is_folder
+            ? "New playlist or folder in this folder"
+            : source.kind === "opencrate"
+              ? "Add music to this playlist, or make a new playlist or folder"
+              : "New playlist or folder below this one"}
           aria-label="New playlist or folder"
           onclick={(e) => {
             const [parent] = p.is_folder ? [path] : [prefix];
-            menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, parent, p.is_folder ? undefined : path) };
+            const items = createItems(e, source, parent, p.is_folder ? undefined : path);
+            // On one of OpenCrate's own playlists: adding music into it comes first.
+            if (source.kind === "opencrate" && !p.is_folder) items.unshift(...addHereItems(path));
+            menu = { x: e.clientX, y: e.clientY, items };
           }}>+</button
         >
       {/if}
@@ -640,6 +668,7 @@
     color: var(--text);
     background: var(--hover);
   }
+
   h2 {
     font-size: 11px;
     text-transform: uppercase;

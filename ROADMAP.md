@@ -133,37 +133,67 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-10-24)
+## Status and handoff (2026-10-25)
 
-**Released:** 0.1.13-alpha (Apple Silicon only, built locally with
+**Released:** 0.1.14-alpha (Apple Silicon only, built locally with
 `scripts/release.sh`).
 
-**`main` (not released yet) = 0.1.14:** merged 2026-10-24 with the
-developer's go: `roadmap-status` (+ `sync-bug-note`), `stick-stable-ids`,
-`autosave-edits`, `engine-artwork`, `tidy-fix-year`, `rename-opencrate`
-(last). `cargo test --workspace`, clippy and `npm run check` pass on
-`main`. `CHANGELOG.md` has one combined `## 0.1.14` section.
+**`main` = 0.1.15 in progress (not released):** `beat-analysis` was merged
+on 2026-10-25 with the developer's go (it carries `analysis-bench` and the
+OpenCrate library work). `CHANGELOG.md` has a `## 0.1.15` section (own
+library, data folder, a player fix). **Analysis is deliberately not in the
+manual / changelog yet:** the module isn't packaged, so an installed app
+couldn't download it.
 
-| Merged branch | What |
-|---|---|
-| `stick-stable-ids` | baken-export vendored (`vendor/baken-export`, MIT, `KRATE-VENDORED.md`); stick exports write the user's Rekordbox library id (`djmdProperty.DBID`) and real Rekordbox track ids, keep each file's / playlist's number between exports (`build::StickIds`, `rekordbox_pdb::stick_numbers`); Engine DJ stick export reuses rows Engine already has for the same song (`convert::stick::engine_locations`), preview counts only new tracks; sidebar re-reads a stick after export/eject; Delete / ⌘-Delete with confirmation; player sync uses the median beat length; red downbeat markers |
-| `autosave-edits` | Player cue / loop / grid edits save into the libraries by themselves (`features::library::save_track_edits`, setting `pending_edit_saves`, waits while the app is open); Sync → Cue & grid edits removed |
-| `engine-artwork` | Engine DJ covers: 256×256 PNG, `AlbumArt.hash` = SHA-1 of the PNG, one row per image (`audio::artwork::engine_cover`, `engine_dj::Covers`, `fill_missing_covers`); covers are read with lofty's Relaxed mode as a fallback (files with a broken tag frame) |
-| `tidy-fix-year` | Smart fix **Repair broken dates** (`Fix::RepairDates`, `Field::Year`, `audio::id3_dates`): finds ID3 date frames lofty can't parse, patches them in the writer's temp copy to the year they contain (same byte length), then writes normally; year into Rekordbox (`ReleaseYear`) and Engine (`year`). `Field::TEXT` = the text fields (text fixes, reverse sync), `Field::ALL` adds `Year` |
-| `rename-opencrate` | Krate → OpenCrate in everything a user sees. Kept: app id `app.krate.desktop`, data folder, crate/package names, `krate:` events, log files, and the "Krate test …" playlist names in `rekordbox_write_fixtures` (they come from the Rekordbox-made fixture) |
+**Not merged (pushed, each one commit or two; their CHANGELOG `0.1.15`
+sections will conflict, merge one at a time):**
+`add-to-playlist` ("Add to playlist ▸" submenu in the track menu),
+`variable-tempo-grids` (Rekordbox variable-tempo grids read right, downbeat
+fix), `primary-library-default` (decision 1 below, done). The developer
+hasn't tested these yet. Old, merged or local-only: `analysis-bench`
+(inside `main` now), `m1-finish`, `try-0.1.14`.
 
-**Next steps** (`main` is pushed):
-1. **Release 0.1.14-alpha** once the developer says go: bump the version
-   in `src-tauri/tauri.conf.json`, `Cargo.toml` (workspace) and
-   `package.json`, commit, tag `v0.1.14-alpha`, push the tag, run
-   `scripts/release.sh` (first release as OpenCrate: check the asset names
-   and that the update banner of an installed 0.1.13 finds it via the
-   renamed releases repo).
-2. Clean up merged branches when the developer agrees: the six above,
-   `sync-bug-note`, `try-0.1.14` (local test branch, now equal to `main`),
-   `m1-finish` (its note is already in this file).
-3. Then, without needing the developer: "Add to playlist ▸" in the track
-   menu and acting on several selected tracks (M4).
+### What was built this session (all on `main`)
+
+- **OpenCrate library** (`SourceKind::OpenCrate`, serde name `opencrate`):
+  always in the sidebar, + / right-click menus like the others, add files /
+  folder / folder as playlist (pickers; also straight into a playlist),
+  playlists kept in OpenCrate's own database (`library::own`).
+- **Where the data lives** (Settings → General): data folder with a pointer
+  file (`krate_core::datadir`), copy + verify + switch at next start.
+- **Analysis** (`krate_core::analysis`, feature `analysis`): tracks in the
+  OpenCrate library are analysed in the background (tempo, one straight
+  grid, bar starts) with the Beat This! model (ONNX, `tract`) in a separate
+  program `krate-beats` (module id `beat-analysis`; in dev it's found at
+  `target/release/krate-beats` + `test-libraries/bench/beat_this_small0.onnx`:
+  `cargo build --release -p krate-beats`). Status bar progress, right-click
+  **Analyze**. Pipeline: decode → mel → model → `grid::fit` (robust straight
+  line, `snap_tempo` rounds to whole BPM if the beats stay within 25 ms) →
+  offsets (−5 ms general, +27 ms for LAME/Lavc MP3s) → `onsets::shift_ms`
+  (slides a grid 25+ ms off the audio's onsets) → bar start = model downbeat
+  votes + `structure::phase_scores` → the grid carried back to 0.
+  Benchmark: `cargo run --release -p krate-core --example analysis_bench`
+  (see M3). On 150 random tracks vs Rekordbox: downbeat F 0.645 → 0.704.
+- **Player:** loading a track now always lands on its cue (a stale engine
+  reading used to put the playhead back at 0).
+
+**Next steps:**
+1. **Drag and drop** (open bug, below).
+2. **Package the analysis module** (build, sign, `modules.json` entry in
+   OpenCrate-releases per platform, compress the 10.6 MB model; check
+   `modules::install`), then add analysis to the manual and changelog.
+3. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
+   a setting to switch automatic analysis off, battery pause.
+4. Tracks from other libraries into OpenCrate with the keep / ask /
+   re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
+   DJ → Rekordbox (last, riskiest).
+5. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
+   the developer verified (the benchmark only measures agreement with
+   Rekordbox, which is itself off the audio's onsets by tens of ms on some
+   tracks, e.g. Oko Tek – Futuro).
+6. Foreign-stick import with tracks (agreed, not started); merge the three
+   branches above; clean up old branches when the developer agrees; release
+   0.1.15-alpha when the developer says go.
 
 ### Known bugs and open issues
 
@@ -186,6 +216,8 @@ Keep this list current: add what the developer reports, move fixes to
 
 | Issue | Notes |
 |---|---|
+| Drag and drop inside the window (tracks onto playlists / decks, reordering) doesn't work on macOS | Reported 2026-10-24 and again 2026-10-25. Cause found: Tauri's native file drop (`dragDropEnabled`) blocks in-window HTML5 drags; it was switched on for Finder drops and is off again since `ec1cf0d` (`tauri.macos.conf.json` deleted). **Not yet confirmed fixed:** `tauri dev` doesn't reload window config, so test after a full restart. If it still fails, find out why (drop handler in `src/routes/+page.svelte`, `Sidebar.svelte` `dropTracks`, `TrackTable.svelte` drag start); dragging files in from Finder needs pointer-based drags first |
+| Deleting (the developer said "or delete it" about dragging to a playlist; unclear whether a track or a playlist) | Reported 2026-10-24, not looked into; ask for details |
 | Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
 | Old "-1" duplicates on TEILE STICK | From Rekordbox's crashed export: 55 "-1" tracks in the stick's Engine library, 50 in playlists; 40 originals in no playlist. Wasted space only. Needs stick cleanup (M6), keeping files Engine's stick library points at |
 | Two tracks on TEILE STICK have an empty title | Seen 2026-10-24, not looked into |
@@ -240,7 +272,28 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 - [x] Set a real CSP in `tauri.conf.json` (violations are logged)
 
 ### M3 — Analysis module (last blocker for replacing Rekordbox)
-- [ ] Evaluate engines (Essentia, libKeyFinder, aubio, others) on accuracy, size and licence; report before choosing
+- [x] Benchmark (2026-10-24, `analysis::bench`, `examples/analysis_bench.rs`): the developer's Rekordbox library (copy in `test-libraries/rekordbox-db-current`: 793 grids, 584 keys) as the reference; any analyser's output as JSON lines (location, bpm, beats, downbeats, key in ms); scores tempo (exact ±0.05 / 4% / double-half), beats and downbeats (F-measure ±70 ms, share within 10 / 20 ms, signed median offset), key (MIREX weighted), per file type. Checked with Engine DJ's library as the candidate: MP3 median offset −52.0 ms = the known 2292 samples, WAV / AIFF 0. Outputs go to `test-libraries/bench/` (git-ignored). Engine's grids there mostly came from OpenCrate's sync, so they aren't an independent analyser
+- [~] Evaluate engines with the benchmark (2026-10-24, runners in `scripts/analysis/`, all 793 reference tracks):
+
+  | | Essentia 2.1b6 | Beat This! (final0) + grid fit | stratum-dsp 1.0 |
+  |---|---|---|---|
+  | Tempo exact / within 4% | 64% / 88% | **88% / 97%** | (13 tracks: 0-15% / 92%) |
+  | Beats F (±70 ms) | 0.55 | **0.87** | 0.31 |
+  | Beats within 10 / 20 ms | 34% / 55% | 52% / 81% (AIFF 61% / 90%) | 25% / 43% |
+  | Tracks half a beat off | 290 | 17 | |
+  | Downbeats F | none | **0.65** | 0.15 |
+  | Key exact (MIREX) | 52% (0.61), `edma` profile | none (libKeyFinder: 58.7%, 0.66) | 45% |
+
+  - **Decision (proposed): Beat This! for beats / bars / tempo** (MIT; the smaller model, as ONNX in Rust, in the Analysis module), with `analysis::grid` on top (straight grid fit: exact tempo 5% → 88%; bar start from the downbeat votes). Essentia is AGPL (not shippable) and puts beats on the off-beat on 37% of tracks; stratum-dsp is far slower than claimed (34 min for 13 tracks here) and worse on everything
+  - Timing: Beat This! puts beats a steady ~6 ms after Rekordbox (AIFF: a −6 ms correction → 72% within 10 ms, 89% within 20 ms); calibrate once on OpenCrate's decoder. The MP3 offset in the table (−18 ms) is Essentia's decoder dropping the encoder delay; OpenCrate's decoder matches Rekordbox's MP3 timeline (checked: Rekordbox beats vs detected kicks, median 0 ms for MP3)
+  - Tried and dropped: moving grids onto the kick drum (low-passed energy rise, per beat or as a whole-grid search): worse, and it moves Rekordbox's own grids by −7…+27 ms. Kept in git history (commit "experimental kick-drum refinement")
+  - Then added back, narrowly (`analysis::onsets`): one whole-grid slide, ±60 ms, applied only when it is 25 ms or more (a soft-attack kick sat 40 ms late on the screen: D'espia). On 60 random reference tracks it is neutral against Rekordbox (F 0.909 → 0.893, within 20 ms 77.0% → 76.6%, median offset +1.3 → −1.1 ms): Rekordbox's grids aren't on the onsets either, so the benchmark can't confirm it; judged by eye on the waveform instead. Revisit with a hand-checked reference.
+  - Research (2026-10-25): Rekordbox's algorithm isn't published (Normal = steady grid, Dynamic = follows tempo; 85% of the developer's Rekordbox tempos are whole numbers). Mixxx documents the open practice: fit the longest stretch within 25 ms of a straight line, round to whole BPM (then half, thirds, twelfths) only if the beats still agree, adjust phase from detections within 25 ms; and its notes warn that real fractional tempos (139.98) get worse when forced to 140. Done from it: the robust fit (stray beats no longer tilt the tempo: 130.00 BPM came out 130.05, 100 ms adrift by the end) and the rounding with a 25 ms drift test (`grid::snap_tempo`; on 793 real tracks exact tempos 77.2% → 81.7% at ±0.005 BPM). Bar start (`analysis::structure`): the model's downbeat votes and where the sound changes (a new element enters on beat one) vote together; structure alone matched Rekordbox's bar starts 79% against the model's 75% (150 tracks), downbeat F on 150 random tracks 0.645 → 0.704. Still to do: a hand-checked reference (Rekordbox playlist of grids the developer verified), a BPM range setting, a Dynamic mode for live-played music.
+  - Downbeats are the weakest part (F 0.65), partly Rekordbox's own errors: a hand-checked reference playlist (30-50 tracks with corrected grids) would measure them properly
+  - **Key** (2026-10-24, `analysis_bench keys` + `scripts/analysis/keyfinder_pipe.cpp`, 584 tracks with a Rekordbox key, OpenCrate's decoder): libKeyFinder 2.2.8 (GPL-3, Mixxx's) agrees with Rekordbox on 58.7% (MIREX 0.66; a fifth apart 11%, far apart 26%), Essentia 52%. ~0.8 s per track incl. decoding. Rekordbox is no reliable key reference: on 13% of tracks libKeyFinder and Essentia agree with each other and not with Rekordbox; all three agree on 40%. **Proposed: libKeyFinder** (small, fast, GPL-compatible; ~2-3k lines of C++ on FFTW, so a Rust port on rustfft is realistic and avoids a C++ build on every platform). Measuring key accuracy properly needs another reference (store key tags in the files, or keys the developer checks by ear)
+  - **Small model as ONNX in Rust** (2026-10-24; `krate-beats` module program = `tract`, spectrogram in `analysis::beats`, grid in `analysis::grid`, `analysis::analyse`; `analysis_bench analyse`): ONNX output = PyTorch within 5e-5, spectrogram = torchaudio within 2e-4. All 793 reference tracks through OpenCrate's own code (decoder → module → grid): tempo exact 86.6% / within 4% 97.2%, beats F 0.859, within 10 / 20 ms 48% / 77%, downbeats F 0.632 (the full model scored 87.5% / 96.8%, 0.872, 52% / 81%, 0.648: the small one is ~2 points behind and its beat timing a bit less exact). Model 10.6 MB, `krate-beats` 13.5 MB. Speed: ~10 core-seconds per 6 min track (tract, 1 thread per track): fine in the background, worth optimising later (f16 / quantised model, ort)
+  - **MP3 timing:** with OpenCrate's decoder, MP3s whose first frame is a LAME / Lavc Xing/Info header sit ~27 ms earlier than other formats (102 of 139; the 1105-sample decoder delay), so the analyser adds `MP3_HEADER_OFFSET_MS` = +27 for them and `BEAT_OFFSET_MS` = −5 for all (the model is ~5 ms later than Rekordbox); MP3 beats within 20 ms 55% → 73%. The earlier claim that OpenCrate's decoder already matched Rekordbox for MP3s was wrong (it rested on a kick-drum comparison)
+  - Still to do: key (libKeyFinder port), downbeats against a hand-checked reference, speed
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
 - [ ] Energy and loudness analysis
@@ -333,6 +386,15 @@ its own. Start with a short plan and wait for approval.
 - [ ] Rename and organize files by template, with preview
 - [ ] Play history across apps; "not played in X months"; tracklist export
 - [ ] Scheduled backups
+
+### M3b — OpenCrate's own library (the goal: OpenCrate as the main library)
+Agreed with the developer 2026-10-24. The end goal: drag files, folders or whole playlists into OpenCrate that no DJ app has analysed, have OpenCrate analyse them, and send them to Rekordbox, Engine DJ or a USB stick (either format), or keep them only in OpenCrate. Later OpenCrate is the main library and the DJ apps follow it.
+- [~] **OpenCrate library as a source** (new source kind `opencrate`, one per app: `Library::own_source` / `own_add`, `audio::import`; command `add_music`): done 2026-10-24: **+** in the sidebar header → Add files / Add folder / Add folder as playlist (pickers); tags, length, bitrate read from the files (never changed; unreadable files still become a track named after the file; 793 real files in 0.4 s), a file already there isn't added twice (by NFC / case-insensitive path), the library is never re-imported (no fingerprint, `parse_source` refuses it, test), removing it empties it (asked first). Reworked the same day after the developer's feedback: the library always exists (created by `list_sources`), is in the sidebar from the start with the same **+** / right-click menus as the DJ libraries (New playlist / folder, Rename, Delete, Add files here…) and its playlists are edited in OpenCrate's own database (`Library::own_apply_path_edits`: the same `PathEdit`s as the DJ writers, one transaction, tested); the welcome screen shows while nothing is imported and the library is empty. Still to do: **adding tracks from another library (drag onto an OpenCrate playlist, or 'add this playlist to OpenCrate' with the keep-analysis choice)**, **a music folder setting for files OpenCrate creates or copies (conversion output, copies from imported sticks; the developer chose the database location first)**, **drag files in from Finder / Explorer (tried 2026-10-24 on macOS with Tauri's native drop on: files were added, but it broke every in-window drag (tracks onto playlists, onto decks, reordering, columns), so it's off again everywhere; the window still never opens a dropped file. Needs the in-window drags rewritten with pointer events, then the native drop can be on)**, ratings and tag edits saved into OpenCrate's own tracks, folder trees as nested playlists, watching folders
+- [ ] **Which analysis a track uses** (grid, tempo, key; later cues): when a playlist from Rekordbox / Engine DJ / another app is added to the OpenCrate library, the developer chooses per library, playlist or track whether OpenCrate **keeps that app's analysis** or **uses OpenCrate's own**. Same for every app, today's and future ones. Default behaviour (agreed 2026-10-24): keep the app's own where it has one, OpenCrate's only where there is none (as Sync's "fill gaps" rule). A setting for tracks that arrive with an analysis: **Ask me each time** (the starting setting for new users: a popup "Keep Rekordbox's analysis / Re-analyse with OpenCrate", with a "don't ask again" box that stores the choice), **Keep the app's analysis**, or **Always re-analyse with OpenCrate**; changeable in Settings. Replacing an app's grid with OpenCrate's is an explicit opt-in, backed up and previewed like every write. Needs both analyses stored per track (the app's, linked by path via `sync::identity`, and OpenCrate's), with the chosen one marked, and the conflict rules of the sync design applied (`always from library X / OpenCrate's own / ask`)
+- [~] **Analyse** the tracks without an analysis (developer's go 2026-10-24: automatically, in the background). Done: feature `analysis` (`src-tauri/src/features/analysis.rs`, `src/lib/features/analysis/`): a worker thread analyses the OpenCrate library's tracks one at a time (at startup + whenever `add_music` emits `library-music-added`; decoupled by event), through `analysis::analyse` and the `krate-beats` program, saving tempo + grid into the track (`Library::own_save_analysis`, table `own_analysis` = done / why not, so nothing is retried forever); status bar "Analysing 3 of 12: title", lists reload every ~2 s (`krate:tracks-changed`), right-click **Analyze** queues a track again. Checked end to end on 8 real tracks (`e2e` in the scratch project): 7 exact tempo, first beat within 14 ms of Rekordbox's, one wrong (142.4 vs 135.0 BPM); ~7 s per track. The module is found installed (`modules/beat-analysis/`: `krate-beats` + `beat_this.onnx`) or, in development builds only, in this checkout (`target/{release,debug}/krate-beats`, `test-libraries/bench/beat_this_small0.onnx`: run `cargo build --release -p krate-beats` once). **Before a release can offer it:** package the module (`scripts/` build + sign + `modules.json` entry in OpenCrate-releases, per platform; the 10.6 MB model could be gzip-compressed, ~3 MB), check `modules::install` unpacks it as the worker expects, then add it to the manual / changelog. Still to do: key (libKeyFinder port), waveform for OpenCrate's tracks (the list shows none), a setting to switch automatic analysis off, analysing tracks from other libraries (the keep / re-analyse choice), thread priority, a pause when on battery (`power.rs` exists)
+- [ ] **Outputs from the OpenCrate library**, easiest and safest first (the stick exporter and Engine's writer already take any `ParsedLibrary`): USB stick in either format (Rekordbox sticks need analysis files: `baken-export` can generate them from audio, to confirm for unanalysed tracks), then Engine DJ, then Rekordbox last (new tracks plus their analysis files into `master.db` is the riskiest write)
+
+- [x] **Where OpenCrate's data lives** (developer's request 2026-10-24: "in settings you should be able to set/change the location of your library", meaning the database): Settings → General → OpenCrate's data (`krate_core::datadir`, commands `data_location` / `move_data` / `use_standard_data_folder` / `data_problem`). A pointer file `data-location.json` in the standard folder (the database can't hold it); applies at the next start; moving = copy backups / tag backups / modules (`copy_missing`, temp name + rename, repeatable), each `krate.db` by SQLite's `VACUUM INTO` (consistent while open, integrity-checked), a second pass for what changed meanwhile, `first_difference` check, then the pointer; destination must be an empty folder outside the data folder; the old folder is never deleted; a chosen folder that's missing at startup → empty in-memory stand-in and a screen that says so (never silently the standard folder). Development builds keep their `dev/krate.db` inside the chosen folder. Still to do: test with a real move (developer), removing the old copy from the app, free-space check before copying
 
 ### M8 — Import pipeline
 - [ ] Watched inbox folder: convert to default format, organize, tag, add to playlists, sync

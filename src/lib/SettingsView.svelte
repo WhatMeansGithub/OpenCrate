@@ -3,7 +3,10 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { getSettings, ignoredLibraries, setSettings, unignoreLibrary, type FoundLibrary, type Settings, type Theme, type UpdateMode } from "$lib/api";
+  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type Settings, type Theme, type UpdateMode } from "$lib/api";
+  import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { listen } from "@tauri-apps/api/event";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import { applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
@@ -16,6 +19,55 @@
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
   import { activeFeatures } from "$lib/features/state.svelte";
   import type { SettingsPageProps } from "$lib/features/types";
+
+  // Where OpenCrate keeps its own data.
+  let where: DataLocation | null = $state(null);
+  let moving = $state("");
+  let movedNote = $state("");
+  let needsRestart = $state(false);
+  onMount(() => {
+    dataLocation()
+      .then((l) => (where = l))
+      .catch(() => {});
+    const stop = listen<{ stage: string; done: number; total: number }>("data-move-progress", (e) => {
+      const { stage, done, total } = e.payload;
+      moving = `${stage}… ${total ? Math.round((100 * done) / total) : 100}%`;
+    });
+    return () => void stop.then((f) => f());
+  });
+  async function changeDataFolder() {
+    const picked = await pickFolder({ title: "Choose an empty folder for OpenCrate's data", directory: true });
+    if (typeof picked !== "string") return;
+    const ok = await ask(
+      `OpenCrate will copy its library, backups and modules to:\n\n${picked}\n\nThe copy is checked, and then used after you restart OpenCrate. The current folder isn't changed or deleted; you can delete it yourself once you're happy. Your music and your DJ libraries aren't touched.`,
+      { title: "Move OpenCrate's data?", kind: "warning", okLabel: "Copy and switch" },
+    );
+    if (!ok) return;
+    moving = "Copying…";
+    movedNote = "";
+    try {
+      movedNote = await moveData(picked);
+      needsRestart = true;
+    } catch (e) {
+      movedNote = `Nothing was changed: ${e}`;
+    } finally {
+      moving = "";
+    }
+  }
+  async function useStandardFolder() {
+    const ok = await ask(
+      `OpenCrate will use its standard folder again after you restart:\n\n${where?.standard}\n\nThat folder holds your data as it was when you moved it away. Changes made since then stay in ${where?.folder}.`,
+      { title: "Use the standard folder?", kind: "warning", okLabel: "Use it" },
+    );
+    if (!ok) return;
+    try {
+      await useStandardDataFolder();
+      needsRestart = true;
+      movedNote = "The standard folder is used from the next start.";
+    } catch (e) {
+      movedNote = `Not changed: ${e}`;
+    }
+  }
 
   let version = $state("");
   let showChanges = $state(false);
@@ -42,7 +94,7 @@
     component?: Component<SettingsPageProps>;
   }
   const core: Page[] = [
-    { id: "general", name: "General", hint: "Updates, DJ libraries", order: 10 },
+    { id: "general", name: "General", hint: "Updates, data folder, DJ libraries", order: 10 },
     { id: "appearance", name: "Appearance", hint: "Theme, list size, album art cache", order: 20 },
     { id: "modules", name: "Modules", hint: "Optional downloads", order: 80 },
     { id: "about", name: "About", hint: "Version, licence, log", order: 90 },
@@ -182,6 +234,27 @@
             <span class="muted">Skipped version {settings.skipped_update}.</span>
             <button class="link" onclick={unskip}>Offer it again</button>
           {/if}
+        </div>
+      </section>
+      <h3>OpenCrate's data</h3>
+      <section>
+        <p class="desc first">
+          Where OpenCrate keeps its own data: its library (OpenCrate's playlists and analyses, the lists of your DJ libraries),
+          the backups it makes before changing your DJ libraries, and downloaded modules. Your music files and your DJ apps'
+          libraries stay where they are. A bigger or external drive is a good place for the backups.
+        </p>
+        {#if where}
+          <p class="desc"><b>{where.custom ? "Your folder" : "Standard folder"}:</b> <span class="muted small">{where.folder}</span></p>
+          {#if where.problem}<p class="banner error">{where.problem}</p>{/if}
+        {/if}
+        <div class="update-row">
+          <button class="secondary" onclick={changeDataFolder} disabled={moving !== "" || !!where?.problem}>Change folder…</button>
+          {#if where?.custom && !where.problem}
+            <button class="secondary" onclick={useStandardFolder} disabled={moving !== ""}>Use the standard folder</button>
+          {/if}
+          {#if moving}<span>{moving}</span>{/if}
+          {#if movedNote}<span>{movedNote}</span>{/if}
+          {#if needsRestart}<button class="secondary" onclick={() => relaunch()}>Restart OpenCrate now</button>{/if}
         </div>
       </section>
       <h3>DJ libraries</h3>

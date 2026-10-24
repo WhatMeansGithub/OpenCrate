@@ -58,18 +58,35 @@ pub fn run() {
             // OpenCrate's own database lives in the per-user app data folder,
             // e.g. ~/Library/Application Support/app.krate.desktop on macOS.
             // Opening it is a few milliseconds, so it's fine at startup.
-            let db_path = library_path(app.path().app_data_dir()?)?;
+            // The data folder is the user's choice (Settings → General), else
+            // this standard one; a chosen folder that isn't there (an
+            // unplugged drive) is reported, never swapped for the standard one.
+            let location = krate_core::datadir::resolve(&app.path().app_data_dir()?);
+            let data_problem = location.problem.clone();
+            if let Some(problem) = &data_problem {
+                log::error!("{problem}");
+            } else if location.custom {
+                log::info!("data folder: {}", location.folder.display());
+            }
+            let data_folder = location.folder.clone();
+            state::set_data_location(location);
             // Upgraded by a newer OpenCrate: leave it untouched, run on an empty
             // stand-in (never saved) and let the window ask for an update.
-            let (library, newer_library) = match krate_core::library::Library::open(&db_path) {
-                Ok(library) => (library, false),
-                Err(krate_core::Error::SchemaTooNew { .. }) => {
-                    (krate_core::library::Library::open_in_memory()?, true)
+            let (library, newer_library) = if data_problem.is_some() {
+                (krate_core::library::Library::open_in_memory()?, false)
+            } else {
+                let db_path = library_path(data_folder)?;
+                match krate_core::library::Library::open(&db_path) {
+                    Ok(library) => (library, false),
+                    Err(krate_core::Error::SchemaTooNew { .. }) => {
+                        (krate_core::library::Library::open_in_memory()?, true)
+                    }
+                    Err(e) => return Err(e.into()),
                 }
-                Err(e) => return Err(e.into()),
             };
             app.manage(state::AppState {
                 newer_library,
+                data_problem,
                 library: Mutex::new(library),
                 parsed: Mutex::new(None),
                 apply_stop: Default::default(),
@@ -82,6 +99,8 @@ pub fn run() {
             }
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());
+            // Analyse the tracks added to OpenCrate's own library.
+            features::analysis::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -96,6 +115,10 @@ pub fn run() {
             features::app::log_from_ui,
             features::app::open_log_folder,
             features::app::newer_library,
+            features::app::data_location,
+            features::app::data_problem,
+            features::app::move_data,
+            features::app::use_standard_data_folder,
             features::app::open_downloads,
             features::app::open_release,
             features::app::engine_running,
@@ -105,6 +128,8 @@ pub fn run() {
             // settings
             features::settings::get_settings,
             features::settings::set_settings,
+            // analysis
+            features::analysis::analysis_queue,
             // library
             features::library::import_rekordbox_xml,
             features::library::track_thumb,
@@ -125,6 +150,7 @@ pub fn run() {
             features::library::remove_source,
             features::library::devices,
             features::library::save_track_edits,
+            features::library::add_music,
             features::library::save_pending_edits,
             features::library::device_eject,
             features::library::list_playlists,
