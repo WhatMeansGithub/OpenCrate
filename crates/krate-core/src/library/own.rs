@@ -628,6 +628,33 @@ mod tests {
     }
 
     #[test]
+    fn a_song_already_in_the_library_can_still_be_added_to_a_playlist() {
+        // What "Add files here…" does: add (nothing new), then put the files
+        // into the chosen playlist.
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A")], None).unwrap();
+        lib.own_apply_path_edits(&[create("Folder", true), create("Folder / Mix", false)])
+            .unwrap();
+        let again = [track("/m/a.mp3", "A"), track("/m/b.mp3", "B")];
+        let r = lib.own_add(&again, None).unwrap();
+        assert_eq!((r.added, r.already_there), (1, 1));
+        let locations = again.iter().map(|t| t.location.clone()).collect();
+        lib.own_apply_path_edits(&[PathEdit::AddTracks {
+            path: "Folder / Mix".into(),
+            locations,
+        }])
+        .unwrap();
+        let source = lib.sources().unwrap()[0].id;
+        let mix = lib
+            .playlists(source)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == "Mix")
+            .unwrap();
+        assert_eq!(mix.track_count, 2);
+    }
+
+    #[test]
     fn a_bad_edit_changes_nothing() {
         let mut lib = Library::open_in_memory().unwrap();
         lib.own_apply_path_edits(&[create("One", false)]).unwrap();

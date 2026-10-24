@@ -343,10 +343,16 @@
       }
       window.dispatchEvent(new Event("krate:playlists-reload"));
       revision += 1;
-      const parts = [`Added ${r.added.toLocaleString()} ${r.added === 1 ? "track" : "tracks"} to OpenCrate`];
-      if (r.already_there) parts.push(`${r.already_there.toLocaleString()} were already there`);
+      const total = r.added + r.already_there;
+      const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? "track" : "tracks"}`;
+      const parts = intoPlaylist
+        ? [`Added ${plural(total)} to "${intoPlaylist.split(" / ").pop()}"`]
+        : [`Added ${plural(r.added)} to OpenCrate`];
+      if (r.already_there) {
+        parts.push(intoPlaylist ? `${r.added.toLocaleString()} new to OpenCrate` : `${r.already_there.toLocaleString()} were already there`);
+      }
       if (r.playlists.length) parts.push(`playlists: ${r.playlists.join(", ")}`);
-      notice = parts.join("; ") + (r.added + r.already_there === 0 ? ". No music files found." : ".");
+      notice = parts.join("; ") + (total === 0 ? ". No music files found." : ".");
     } catch (e) {
       error = `Couldn't add music: ${e}`;
     }

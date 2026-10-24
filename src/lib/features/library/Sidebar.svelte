@@ -229,13 +229,19 @@
     return items;
   }
 
+  /** Add music straight into one of OpenCrate's own playlists. */
+  function addHereItems(path: string): MenuItem[] {
+    return [
+      { label: "Add files here…", action: () => onaddmusic("files", path), hint: "Into this playlist (and OpenCrate's library)" },
+      { label: "Add folder here…", action: () => onaddmusic("folder", path), hint: "Everything inside, into this playlist" },
+    ];
+  }
+
   function nodeMenu(e: MouseEvent, source: Source, path: string, p: PlaylistRow) {
     if (!editable(source)) return;
     e.preventDefault();
     const items: MenuItem[] = p.is_folder ? createItems(e, source, path) : [];
-    if (source.kind === "opencrate" && !p.is_folder) {
-      items.push({ label: "Add files here…", action: () => onaddmusic("files", path) });
-    }
+    if (source.kind === "opencrate" && !p.is_folder) items.push(...addHereItems(path));
     items.push(
       {
         label: "Rename…",
@@ -553,11 +559,18 @@
       {#if editable(source)}
         <button
           class="add"
-          title={p.is_folder ? "New playlist or folder in this folder" : "New playlist or folder below this one"}
+          title={p.is_folder
+            ? "New playlist or folder in this folder"
+            : source.kind === "opencrate"
+              ? "Add music to this playlist, or make a new playlist or folder"
+              : "New playlist or folder below this one"}
           aria-label="New playlist or folder"
           onclick={(e) => {
             const [parent] = p.is_folder ? [path] : [prefix];
-            menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, parent, p.is_folder ? undefined : path) };
+            const items = createItems(e, source, parent, p.is_folder ? undefined : path);
+            // On one of OpenCrate's own playlists: adding music into it comes first.
+            if (source.kind === "opencrate" && !p.is_folder) items.unshift(...addHereItems(path));
+            menu = { x: e.clientX, y: e.clientY, items };
           }}>+</button
         >
       {/if}

@@ -128,7 +128,9 @@ that in Settings → General.
   playlist…**, **New folder…**, **Add files…** (songs), **Add folder…**
   (everything inside, any depth) and **Add folder as playlist…** (also
   makes a playlist named after each folder). Right-click one of its
-  playlists for **Rename…**, **Delete playlist…** and **Add files here…**.
+  playlists (or click its **+**) for **Add files here…** and **Add folder
+  here…**, which put the music into that playlist (and into the library,
+  if it isn't there yet), **Rename…** and **Delete playlist…**.
   Inside OpenCrate's library you can drag tracks onto its playlists,
   remove them from a playlist (**Remove from playlist**, ⌫) and drag them
   to reorder, as in your DJ libraries. MP3, M4A, WAV, AIFF and FLAC files
