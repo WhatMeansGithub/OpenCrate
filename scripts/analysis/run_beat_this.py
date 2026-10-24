@@ -2,7 +2,7 @@
 (developer tool).
 
     pip install torch torchaudio essentia "beat_this @ https://github.com/CPJKU/beat_this/archive/main.zip"
-    python run_beat_this.py test-libraries/bench/rekordbox.jsonl test-libraries/bench/beat_this [cpu|mps]
+    python run_beat_this.py test-libraries/bench/rekordbox.jsonl test-libraries/bench/beat_this [cpu|mps] [final0|small0]
 
 Writes `<out>-beats.jsonl` (raw results) for `analysis_bench score`; turn
 it into a DJ grid with fit_grid.py.
@@ -23,12 +23,13 @@ import numpy as np
 def main():
     reference, out = sys.argv[1], sys.argv[2]
     device = sys.argv[3] if len(sys.argv) > 3 else "cpu"
+    checkpoint = sys.argv[4] if len(sys.argv) > 4 else "final0"
     import essentia
     import essentia.standard as es
     from beat_this.inference import Audio2Beats
 
     essentia.log.warningActive = False
-    tracker = Audio2Beats(checkpoint_path="final0", device=device, dbn=False)
+    tracker = Audio2Beats(checkpoint_path=checkpoint, device=device, dbn=False)
     locations = [json.loads(line)["location"] for line in open(reference) if line.strip()]
     paths = {"beats": f"{out}-beats.jsonl"}
     done = set()
