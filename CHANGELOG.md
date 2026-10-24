@@ -1,8 +1,11 @@
-# What's new in Krate
+# What's new in OpenCrate
 
 ## 0.1.14
 
 ### New
+- **Krate is now OpenCrate.** Same app, new name: your libraries,
+  settings and backups stay as they are, and updates keep coming in as
+  before. Downloads are at github.com/WhatMeansGithub/OpenCrate-releases.
 - **Cue, loop and grid edits save themselves:** changes you make in the
   player go into your DJ library a moment later (backed up first; if the
   app is open, as soon as you close it), into the other libraries too if
@@ -12,7 +15,6 @@
   selected tracks after asking; **⌘-Delete** (Ctrl-Delete on Windows)
   removes them at once, as in Rekordbox. The same keys delete the
   selected playlist in the sidebar.
-
 - **Tidy → Smart fixes → Repair broken dates:** finds files whose date tag
   apps can't read (e.g. a year written "25-08-2017", which Rekordbox shows
   as 25 and which hid the file's artwork) and puts the year (2017) into
@@ -20,9 +22,9 @@
   file is backed up and you can undo it.
 
 ### Fixes
-- **Album art in Engine DJ:** tracks Krate adds to Engine DJ (on your
+- **Album art in Engine DJ:** tracks OpenCrate adds to Engine DJ (on your
   computer and on USB sticks) now get the cover from their audio file, so
-  it shows in Engine DJ and on Denon players. Tracks Krate added before
+  it shows in Engine DJ and on Denon players. Tracks OpenCrate added before
   without one get it with the next sync (the preview says how many).
 - **USB sticks stay consistent with Rekordbox and Engine DJ.** Exports
   now mark the stick as your Rekordbox library's and keep each track's

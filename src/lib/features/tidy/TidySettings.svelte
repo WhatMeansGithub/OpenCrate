@@ -13,7 +13,7 @@
     <span>
       <b>Write Tidy's changes into Rekordbox's library</b>
       <span class="desc">
-        Changes appear in Rekordbox straight away, without “Reload Tag”. Krate backs up Rekordbox's database first
+        Changes appear in Rekordbox straight away, without “Reload Tag”. OpenCrate backs up Rekordbox's database first
         (restore it from Backups at any time), and Rekordbox must be closed while applying. Turn this off to only change
         the audio files and use Rekordbox's “Reload Tag” yourself.
       </span>
@@ -23,7 +23,7 @@
     <input type="checkbox" checked={settings.write_engine_db} onchange={(e) => save({ ...settings, write_engine_db: e.currentTarget.checked })} />
     <span>
       <b>Keep Engine DJ's library in step</b>
-      <span class="desc">Engine DJ doesn't re-read tags by itself, so Krate updates its library too (backed up first). Engine DJ must be closed while applying.</span>
+      <span class="desc">Engine DJ doesn't re-read tags by itself, so OpenCrate updates its library too (backed up first). Engine DJ must be closed while applying.</span>
     </span>
   </label>
 </section>

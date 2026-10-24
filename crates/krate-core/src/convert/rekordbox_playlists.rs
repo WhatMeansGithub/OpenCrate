@@ -118,7 +118,7 @@ fn playlist_schema(conn: &Connection) -> Result<()> {
             .collect::<std::result::Result<_, _>>()?;
         if let Some(c) = cols.iter().find(|c| !have.iter().any(|h| h == *c)) {
             return Err(Error::Unsupported(format!(
-                "this Rekordbox version's {table} has no {c} column; Krate doesn't write its playlists yet"
+                "this Rekordbox version's {table} has no {c} column; OpenCrate doesn't write its playlists yet"
             )));
         }
     }
@@ -287,7 +287,7 @@ pub fn ids_by_path(db_path: &Path) -> Result<HashMap<String, String>> {
     Ok(out)
 }
 
-/// Apply playlist edits made in Krate (by path) to `master.db`: turned
+/// Apply playlist edits made in OpenCrate (by path) to `master.db`: turned
 /// into [`PlaylistEdit`]s and applied with [`apply_playlist_edits`].
 pub fn apply_path_edits(
     db_path: &Path,

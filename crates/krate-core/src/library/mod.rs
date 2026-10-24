@@ -1,7 +1,7 @@
-//! Krate's own library database (SQLite, via `rusqlite`).
+//! OpenCrate's own library database (SQLite, via `rusqlite`).
 //!
-//! Stores the unified model plus Krate-only data (import sources, history).
-//! Owns schema migrations. This is the ONLY database Krate writes freely;
+//! Stores the unified model plus OpenCrate-only data (import sources, history).
+//! Owns schema migrations. This is the ONLY database OpenCrate writes freely;
 //! DJ app databases are written exclusively through `convert` + `backup`.
 
 mod migrations;
@@ -145,7 +145,7 @@ pub struct ImportSummary {
     pub playlists: usize,
 }
 
-/// Handle to Krate's database. Owns the SQLite connection.
+/// Handle to OpenCrate's database. Owns the SQLite connection.
 pub struct Library {
     conn: Connection,
 }
@@ -286,7 +286,7 @@ impl Library {
             }
         };
 
-        // Krate ids of the inserted tracks, by index in `parsed.tracks`.
+        // OpenCrate ids of the inserted tracks, by index in `parsed.tracks`.
         let mut track_ids = Vec::with_capacity(parsed.tracks.len());
         let mut playlists = 0;
         // A block scope: the prepared statements borrow `tx`, so they must
@@ -630,7 +630,7 @@ pub struct PlaybackTrack {
     pub cues: Vec<crate::model::Cue>,
     pub loops: Vec<crate::model::Loop>,
     pub beatgrid: Vec<crate::model::BeatMarker>,
-    /// Which of `cues` / `loops` / `beatgrid` come from edits made in Krate.
+    /// Which of `cues` / `loops` / `beatgrid` come from edits made in OpenCrate.
     pub edited: EditedParts,
 }
 
@@ -641,7 +641,7 @@ pub struct EditedParts {
     pub beatgrid: bool,
 }
 
-/// Cues, saved loops and beatgrid edited in Krate for one audio file
+/// Cues, saved loops and beatgrid edited in OpenCrate for one audio file
 /// (None = not edited: the DJ library's own data applies).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackEdits {
@@ -658,7 +658,7 @@ impl TrackEdits {
 }
 
 /// Memory cues on the same spot (within 1 ms) only once; hot cues as they
-/// are. Older Krate versions could store the same memory cue many times.
+/// are. Older OpenCrate versions could store the same memory cue many times.
 fn unique_cues(cues: Vec<crate::model::Cue>) -> Vec<crate::model::Cue> {
     let mut seen: Vec<f64> = Vec::new();
     cues.into_iter()
@@ -675,7 +675,7 @@ fn unique_cues(cues: Vec<crate::model::Cue>) -> Vec<crate::model::Cue> {
         .collect()
 }
 
-/// One file's Krate edits, for listing them.
+/// One file's OpenCrate edits, for listing them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EditedFile {
     pub location: String,
@@ -687,7 +687,7 @@ pub struct EditedFile {
 }
 
 impl Library {
-    /// Krate's own edits for the file at `location`.
+    /// OpenCrate's own edits for the file at `location`.
     pub fn track_edits(&self, location: &str) -> Result<TrackEdits> {
         type Row = (Option<String>, Option<String>, Option<String>);
         let row: Option<Row> = self
@@ -711,7 +711,7 @@ impl Library {
         })
     }
 
-    /// Every file with edits made in Krate, newest edit first, with a title
+    /// Every file with edits made in OpenCrate, newest edit first, with a title
     /// and artist from any library that has the file.
     pub fn all_track_edits(&self) -> Result<Vec<EditedFile>> {
         let mut stmt = self.conn.prepare(

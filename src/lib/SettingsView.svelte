@@ -109,9 +109,9 @@
   }
   const unskip = () => settings && save({ ...settings, skipped_update: "" });
   const updateModes: [UpdateMode, string, string][] = [
-    ["auto", "Install updates automatically", "Downloads new versions in the background and installs them when you quit Krate."],
+    ["auto", "Install updates automatically", "Downloads new versions in the background and installs them when you quit OpenCrate."],
     ["notify", "Tell me about updates", "Shows a banner when a new version is out; you decide when to install it."],
-    ["off", "Don't check for updates", "Krate never looks for new versions. Use Check now to look yourself."],
+    ["off", "Don't check for updates", "OpenCrate never looks for new versions. Use Check now to look yourself."],
   ];
 
   // Track list size: the list follows the slider live; saved on release.
@@ -173,7 +173,7 @@
           </label>
         {/each}
         <div class="update-row">
-          <span class="muted">This is Krate {version || "…"}.</span>
+          <span class="muted">This is OpenCrate {version || "…"}.</span>
           <button class="secondary" onclick={() => checkForUpdates(true)} disabled={updates.state === "checking" || updates.state === "downloading"}>
             {updates.state === "checking" ? "Checking…" : "Check now"}
           </button>
@@ -187,8 +187,8 @@
       <h3>DJ libraries</h3>
       <section>
         <p class="desc first">
-          When Krate starts, it looks for DJ libraries on this computer that aren't in Krate yet and offers to add them.
-          Libraries already in Krate are kept up to date automatically.
+          When OpenCrate starts, it looks for DJ libraries on this computer that aren't in OpenCrate yet and offers to add them.
+          Libraries already in OpenCrate are kept up to date automatically.
         </p>
         {#if ignored.length}
           <p class="desc">You chose not to be asked about these:</p>
@@ -200,7 +200,7 @@
               </li>
             {/each}
           </ul>
-          <p class="desc">Krate offers a library again the next time it starts.</p>
+          <p class="desc">OpenCrate offers a library again the next time it starts.</p>
         {/if}
       </section>
     {:else if current?.id === "appearance"}
@@ -259,7 +259,7 @@
           <input type="checkbox" checked={settings.show_artwork} onchange={(e) => setShowArtwork(e.currentTarget.checked)} />
           <span>
             <b>Show album art</b>
-            <span class="desc">A cover column in the track list and the cover next to each deck's title. Turn it off for a plainer list; Krate then doesn't read covers for the list at all.</span>
+            <span class="desc">A cover column in the track list and the cover next to each deck's title. Turn it off for a plainer list; OpenCrate then doesn't read covers for the list at all.</span>
           </span>
         </label>
         <ArtworkCache />
@@ -268,19 +268,19 @@
       <h3>Modules</h3>
       <ModulesSettings />
     {:else if current?.id === "about"}
-      <h3>About Krate</h3>
+      <h3>About OpenCrate</h3>
       <section>
-        <p class="first"><b>Krate {version}</b> – DJ library manager for Rekordbox and Engine DJ.</p>
+        <p class="first"><b>OpenCrate {version}</b> – DJ library manager for Rekordbox and Engine DJ.</p>
         <p class="desc">
           Free software under the GNU General Public License v3.0. The user manual is on the downloads page:
-          github.com/WhatMeansGithub/krate-releases
+          github.com/WhatMeansGithub/OpenCrate-releases
         </p>
         <button class="reset" onclick={() => (showChanges = true)}>What's new in this version</button>
       </section>
       <h3>Reporting a problem</h3>
       <section>
         <p class="desc first">
-          Krate keeps a log of what it did (imports, syncs, saves, backups) and of any errors. It holds file paths but no
+          OpenCrate keeps a log of what it did (imports, syncs, saves, backups) and of any errors. It holds file paths but no
           passwords. Copy it into a bug report so problems can be traced.
         </p>
         <div class="row">

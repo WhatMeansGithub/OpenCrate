@@ -7,7 +7,7 @@
   interface Props {
     version: string;
     notes: string;
-    /** Heading, e.g. "What's new in Krate 0.1.4". */
+    /** Heading, e.g. "What's new in OpenCrate 0.1.4". */
     title?: string;
     onclose: () => void;
   }
@@ -20,7 +20,7 @@
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
     e.preventDefault();
-    if (a.href.startsWith("https://github.com/WhatMeansGithub/krate-releases")) openDownloads();
+    if (a.href.startsWith("https://github.com/WhatMeansGithub/OpenCrate-releases")) openDownloads();
   }
 </script>
 
@@ -28,9 +28,9 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onclose}>
-  <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label={title ?? `What's new in Krate ${version}`} onclick={(e) => e.stopPropagation()}>
+  <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-label={title ?? `What's new in OpenCrate ${version}`} onclick={(e) => e.stopPropagation()}>
     <header>
-      <h3>{title ?? `What's new in Krate ${version}`}</h3>
+      <h3>{title ?? `What's new in OpenCrate ${version}`}</h3>
       <button class="close" onclick={onclose} aria-label="Close">×</button>
     </header>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

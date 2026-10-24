@@ -1,10 +1,10 @@
 //! Downloadable modules: optional parts too big for every installer
 //! (analysis engines, ML models, FFmpeg, ...). A module is a separate
-//! program or data, installed into Krate's app data folder on first use and
+//! program or data, installed into OpenCrate's app data folder on first use and
 //! removable in Settings → Modules.
 //!
 //! Trust: the catalogue (`modules.json` in the public downloads repo) and
-//! every module archive are signed with Krate's update key (the same
+//! every module archive are signed with OpenCrate's update key (the same
 //! minisign key that signs app updates; its public half is in
 //! `tauri.conf.json`). Nothing is installed unless the catalogue's
 //! signature, the archive's size and SHA-256 from the catalogue, and the
@@ -38,7 +38,7 @@ pub struct ModuleInfo {
     pub name: String,
     pub description: String,
     pub version: String,
-    /// The oldest Krate that can use this version.
+    /// The oldest OpenCrate that can use this version.
     #[serde(default)]
     pub min_app_version: Option<String>,
     /// Download per platform (see [`platform`]).
@@ -83,7 +83,7 @@ fn module_error(msg: impl Into<String>) -> Error {
     Error::Module(msg.into())
 }
 
-/// Check a base64 minisign `signature` of `data` against Krate's base64
+/// Check a base64 minisign `signature` of `data` against OpenCrate's base64
 /// public key (both as Tauri's signer writes them: base64 of the minisign
 /// text files).
 pub fn verify_signature(data: &[u8], signature: &str, public_key: &str) -> Result<()> {
@@ -308,7 +308,7 @@ mod tests {
     use super::*;
 
     /// A throwaway key pair made for these tests with `tauri signer
-    /// generate` (not Krate's real key), and a test archive signed with it
+    /// generate` (not OpenCrate's real key), and a test archive signed with it
     /// (`tests/fixtures/module-test.tar.gz`: `hello.txt` and `bin/tool`).
     const TEST_PUBLIC_KEY: &str = include_str!("../tests/fixtures/module-test.pub");
     const TEST_SIGNATURE: &str = include_str!("../tests/fixtures/module-test.tar.gz.sig");
@@ -421,7 +421,7 @@ mod tests {
         assert!(!tmp.path().join("escape").exists());
     }
 
-    /// Krate's real update key (what the app checks modules with) loads.
+    /// OpenCrate's real update key (what the app checks modules with) loads.
     #[test]
     fn krate_public_key_loads() {
         use base64::Engine;

@@ -1,4 +1,4 @@
-//! Krate's features, one file each (the UI side lives in
+//! OpenCrate's features, one file each (the UI side lives in
 //! `src/lib/features/<name>/`). A feature registers its commands in
 //! `lib.rs`. Features don't use each other's code, so one can be changed
 //! or removed on its own. (Big optional parts will be downloadable

@@ -1,5 +1,5 @@
 //! Sync feature: Rekordbox → Engine DJ, and cue / grid edits made in
-//! Krate → Engine DJ, each with a preview.
+//! OpenCrate → Engine DJ, each with a preview.
 
 use krate_core::backup::{self, Target};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
@@ -352,7 +352,7 @@ fn remember(
     let mut library = state
         .library
         .lock()
-        .map_err(|_| krate_core::Error::Unsupported("Krate's database is busy".into()))?;
+        .map_err(|_| krate_core::Error::Unsupported("OpenCrate's database is busy".into()))?;
     // Changes that weren't synced keep their old baseline, so they're seen
     // again next time.
     let mut source_side = Side::new(&from, parsed);
@@ -370,7 +370,7 @@ fn remember(
     Ok(())
 }
 
-/// Run `f` with Krate's database.
+/// Run `f` with OpenCrate's database.
 fn with_library<T>(
     app: &AppHandle,
     f: impl FnOnce(&mut krate_core::library::Library) -> krate_core::Result<T>,
@@ -467,7 +467,7 @@ pub async fn stick_import_playlists(
 }
 
 /// What importing the stick playlists `playlists` into the library
-/// `target` (Krate's id of Rekordbox's or Engine DJ's library on this
+/// `target` (OpenCrate's id of Rekordbox's or Engine DJ's library on this
 /// computer) would do. Writes nothing; the edits are then saved with
 /// `edit_playlists`.
 #[tauri::command]
@@ -484,7 +484,7 @@ pub async fn stick_import_preview(
             .sources()?
             .into_iter()
             .find(|s| s.id == target)
-            .ok_or_else(|| CommandError("that library isn't in Krate".into()))?;
+            .ok_or_else(|| CommandError("that library isn't in OpenCrate".into()))?;
         if !matches!(source.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
             return Err(CommandError(
                 "Playlists can be imported into Rekordbox's or Engine DJ's library on this computer".into(),

@@ -59,7 +59,7 @@
     if (stale || next.some((d) => d.changed)) ondevices?.();
   }
 
-  // Right away, when a drive is plugged in or out (Krate's drive watcher),
+  // Right away, when a drive is plugged in or out (OpenCrate's drive watcher),
   // and when the window is back in front (a stick written meanwhile);
   // every 30 s as a fallback.
   let checking = false;
@@ -237,7 +237,7 @@
     menu = { x: e.clientX, y: e.clientY, items };
   }
 
-  /** The selected playlist's library and path, if Krate can edit it. */
+  /** The selected playlist's library and path, if OpenCrate can edit it. */
   function selectedItem(): { source: Source; path: string; p: PlaylistRow } | null {
     if (selectedPlaylist === null) return null;
     const source = sources.find((s) => s.id === selectedSource);
@@ -466,7 +466,7 @@
           >
         {/if}
         {#if !isDevice(source)}
-          <button class="remove" title="Remove from Krate (your DJ library is not touched)" onclick={() => onremove(source)}>
+          <button class="remove" title="Remove from OpenCrate (your DJ library is not touched)" onclick={() => onremove(source)}>
             ×
           </button>
         {/if}

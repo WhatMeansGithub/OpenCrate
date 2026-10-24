@@ -33,7 +33,7 @@
 
 <h3>Output device</h3>
 <section>
-  <p class="desc first">Where Krate plays its decks: built-in speakers, headphones, or an audio interface or DJ controller.</p>
+  <p class="desc first">Where OpenCrate plays its decks: built-in speakers, headphones, or an audio interface or DJ controller.</p>
   {#if error}<p class="banner error">{error}</p>{/if}
   {#if outputs === null}
     <p class="muted">Looking for audio devices…</p>
@@ -42,7 +42,7 @@
       <input type="radio" name="output" checked={settings.audio_output === ""} disabled={switching} onchange={() => setOutput("")} />
       <span>
         <b>System default</b>
-        <span class="desc">Follows your computer's sound setting{defaultName ? ` (now: ${defaultName})` : ""}, as it is when Krate starts playing.</span>
+        <span class="desc">Follows your computer's sound setting{defaultName ? ` (now: ${defaultName})` : ""}, as it is when OpenCrate starts playing.</span>
       </span>
     </label>
     {#each outputs as o (o.id)}
@@ -52,7 +52,7 @@
       </label>
     {/each}
     {#if missing}
-      <p class="banner error">The chosen device isn't connected, so Krate plays on the system default until it's back.</p>
+      <p class="banner error">The chosen device isn't connected, so OpenCrate plays on the system default until it's back.</p>
     {/if}
     <div class="row-buttons">
       <button class="reset" onclick={listOutputs} disabled={switching}>Refresh list</button>

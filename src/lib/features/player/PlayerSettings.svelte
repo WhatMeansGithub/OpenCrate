@@ -7,7 +7,7 @@
   let { settings, save }: SettingsPageProps = $props();
 
   const playerStarts: [PlayerStart, string, string][] = [
-    ["maximized", "Start maximized", "The player is open when Krate starts."],
+    ["maximized", "Start maximized", "The player is open when OpenCrate starts."],
     ["minimized", "Start minimized", "The player starts collapsed to one line; click Player to open it."],
     ["remember", "Remember the last state", "Starts the way you left it: open or minimized."],
   ];
@@ -52,7 +52,7 @@
   }
 </script>
 
-<h3>When Krate starts</h3>
+<h3>When OpenCrate starts</h3>
 <section>
   {#each playerStarts as [start, title, desc] (start)}
     <label class="option">

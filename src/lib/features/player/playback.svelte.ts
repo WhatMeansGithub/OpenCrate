@@ -386,7 +386,7 @@ export async function load(deck: number, trackId: number) {
     beatsOf[deck] = expandGrid(loaded.track.beatgrid, loaded.duration_ms);
     if (loaded.track.edited.beatgrid) loaded.track.bpm = gridBpm(deck, 0) ?? loaded.track.bpm;
     d.loaded = { track: loaded.track, duration_ms: loaded.duration_ms };
-    // Repair edits saved with stacked duplicate memory cues (older Krate).
+    // Repair edits saved with stacked duplicate memory cues (older OpenCrate).
     if (loaded.track.edited.cues && uniqueCues(loaded.track.cues).length < loaded.track.cues.length) {
       commit(deck, { cues: loaded.track.cues });
     }
@@ -686,7 +686,7 @@ export async function setMixerModel(id: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Editing cues and beatgrids (saved in Krate only)
+// Editing cues and beatgrids (saved in OpenCrate only)
 // ---------------------------------------------------------------------------
 
 /** Every beat of each deck's grid (kept out of reactive state). */
@@ -725,7 +725,7 @@ function snap(deck: number, ms: number): number {
 const saveTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined];
 
 /** Apply edited cues, loops and/or grid to a deck, redraw, and save them
- * to Krate's database shortly after. */
+ * to OpenCrate's database shortly after. */
 function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Beat[] }) {
   const d = decks[deck];
   const data = waveData[deck];
@@ -893,7 +893,7 @@ export function gridBpmHere(deck: number): number | null {
   return gridBpm(deck, livePosition(decks[deck]));
 }
 
-/** Go back to the DJ library's own cues, loops or grid (forgets Krate's
+/** Go back to the DJ library's own cues, loops or grid (forgets OpenCrate's
  * edits of that part). */
 export async function revertEdits(deck: number, part: "cues" | "loops" | "beatgrid") {
   const d = decks[deck];

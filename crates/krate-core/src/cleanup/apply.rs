@@ -65,7 +65,7 @@ pub struct ChangeSet {
     pub label: String,
     pub entries: Vec<Entry>,
     pub engine: Option<EngineOutcome>,
-    /// Rekordbox's database, if Krate wrote the changes into it too.
+    /// Rekordbox's database, if OpenCrate wrote the changes into it too.
     #[serde(default)]
     pub rekordbox: Option<EngineOutcome>,
     pub undone_at: Option<i64>,
@@ -420,7 +420,7 @@ pub fn undo(set: &ChangeSet, targets: Targets<'_>) -> Result<Undone> {
     Ok(result)
 }
 
-/// A track whose file holds tag changes Krate wrote that the library
+/// A track whose file holds tag changes OpenCrate wrote that the library
 /// doesn't show yet - typically Rekordbox, until "Reload Tag".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingTrack {
@@ -435,7 +435,7 @@ pub struct PendingTrack {
 
 /// Tag changes from `root`'s change sets that `library` hasn't caught up
 /// with. A change counts while it isn't undone, the file still has the
-/// size Krate left it at (i.e. nothing rewrote it since), and the library
+/// size OpenCrate left it at (i.e. nothing rewrote it since), and the library
 /// still shows the value from before the change. If the library shows
 /// something else entirely, it was edited there since and wins.
 pub fn pending(root: &Path, library: &ParsedLibrary) -> Result<Vec<PendingTrack>> {

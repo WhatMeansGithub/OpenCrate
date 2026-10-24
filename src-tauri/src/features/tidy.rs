@@ -36,7 +36,7 @@ pub(crate) fn load_cached(app: &AppHandle, source: &SourceSpec) -> CmdResult<Arc
     Ok(lib)
 }
 
-/// `source` as Tidy should see it: with tag changes Krate already wrote
+/// `source` as Tidy should see it: with tag changes OpenCrate already wrote
 /// into the files but the library doesn't show yet (Rekordbox before
 /// "Reload Tag") applied on top, so fixed tracks don't come up again.
 pub(crate) fn load_for_tidy(
@@ -69,7 +69,11 @@ pub async fn export_pending_playlist(
     blocking(move || {
         let (_, pending) = load_for_tidy(&app, &source)?;
         let locations: Vec<String> = pending.into_iter().map(|p| p.location).collect();
-        krate_core::cleanup::apply::write_m3u8(Path::new(&dest), "Krate - Reload Tag", &locations)?;
+        krate_core::cleanup::apply::write_m3u8(
+            Path::new(&dest),
+            "OpenCrate - Reload Tag",
+            &locations,
+        )?;
         Ok(locations.len())
     })
     .await
@@ -100,7 +104,7 @@ pub async fn push_pending_to_rekordbox(
             .ok_or_else(|| CommandError("no Rekordbox library found on this computer".into()))?;
         if rbox_running() {
             return Err(CommandError(
-                "Rekordbox is open. Close it so Krate can write the changes into it.".into(),
+                "Rekordbox is open. Close it so OpenCrate can write the changes into it.".into(),
             ));
         }
         let (_, pending) = load_for_tidy(&app, &source)?;
@@ -239,7 +243,7 @@ pub async fn cleanup_apply(
                 && convert::engine_dj::is_engine_running()
             {
                 return Err(CommandError(
-                    "Engine DJ is open. Close it so Krate can update it too, then apply again."
+                    "Engine DJ is open. Close it so OpenCrate can update it too, then apply again."
                         .into(),
                 ));
             }
@@ -255,7 +259,7 @@ pub async fn cleanup_apply(
                 && rbox_running()
             {
                 return Err(CommandError(
-                    "Rekordbox is open. Close it so Krate can update it too, then apply again. \
+                    "Rekordbox is open. Close it so OpenCrate can update it too, then apply again. \
                      (Or turn off writing to Rekordbox in Settings and use Reload Tag.)"
                         .into(),
                 ));

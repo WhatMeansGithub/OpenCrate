@@ -21,7 +21,7 @@ export interface ModuleRow {
   /** Download size for this computer (null: not available for it). */
   size: number | null;
   installed: InstalledModule | null;
-  /** This Krate is new enough for the listed version. */
+  /** This OpenCrate is new enough for the listed version. */
   compatible: boolean;
   min_app_version: string | null;
 }

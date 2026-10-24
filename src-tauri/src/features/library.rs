@@ -50,8 +50,7 @@ pub fn detect_libraries() -> DetectedLibraries {
 }
 
 /// Sticks are shown as they are; they change only by exporting to them.
-const STICK_READ_ONLY: &str =
-    "Sticks are read-only in Krate: change the library on this computer, then export to the stick";
+const STICK_READ_ONLY: &str = "Sticks are read-only in OpenCrate: change the library on this computer, then export to the stick";
 
 /// Where the libraries the user chose not to add are remembered (JSON).
 const IGNORED_LIBRARIES: &str = "ignored_libraries";
@@ -69,7 +68,7 @@ fn save_ignored(state: &AppState, list: &[FoundLibrary]) -> CmdResult<()> {
     Ok(locked(state)?.set_setting(IGNORED_LIBRARIES, &json)?)
 }
 
-/// DJ libraries on this computer that aren't in Krate yet and that the
+/// DJ libraries on this computer that aren't in OpenCrate yet and that the
 /// user hasn't chosen to ignore. Only checks that the files exist.
 #[tauri::command]
 pub async fn found_libraries(app: AppHandle) -> CmdResult<Vec<FoundLibrary>> {
@@ -175,7 +174,7 @@ pub async fn import_rekordbox_db(app: AppHandle, path: Option<String>) -> CmdRes
 }
 
 /// Re-import every database library (Rekordbox, Engine DJ) whose files
-/// changed since Krate last imported it. XML imports are left alone.
+/// changed since OpenCrate last imported it. XML imports are left alone.
 /// Returns the libraries that were refreshed.
 #[tauri::command]
 pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
@@ -475,7 +474,7 @@ pub async fn save_pending_edits(app: AppHandle) -> CmdResult<EditsSaved> {
 
 // ---- Devices (USB sticks) ----
 
-/// A connected stick and its libraries in Krate (read-only, kept while it's
+/// A connected stick and its libraries in OpenCrate (read-only, kept while it's
 /// plugged in).
 #[derive(Debug, Serialize)]
 pub struct Device {
@@ -483,7 +482,7 @@ pub struct Device {
     pub name: String,
     pub total_bytes: Option<u64>,
     pub free_bytes: Option<u64>,
-    /// Krate's library ids for the stick's Rekordbox export and Engine DJ
+    /// OpenCrate's library ids for the stick's Rekordbox export and Engine DJ
     /// library.
     pub rekordbox: Option<i64>,
     pub engine: Option<i64>,
@@ -494,8 +493,8 @@ pub struct Device {
 }
 
 /// The connected sticks, with their Rekordbox and Engine DJ libraries read
-/// into Krate when they changed. Libraries of sticks that are gone are
-/// dropped from Krate (the stick itself is never touched).
+/// into OpenCrate when they changed. Libraries of sticks that are gone are
+/// dropped from OpenCrate (the stick itself is never touched).
 #[tauri::command]
 pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
     blocking(move || {
@@ -612,7 +611,7 @@ pub async fn device_eject(app: AppHandle, root: String) -> CmdResult<()> {
     .await
 }
 
-/// Drop the libraries of sticks (all, or those under `root`) from Krate.
+/// Drop the libraries of sticks (all, or those under `root`) from OpenCrate.
 fn forget_devices_under(state: &AppState, root: &str) -> CmdResult<()> {
     let mut lib = locked(state)?;
     for s in lib.sources()? {
@@ -623,7 +622,7 @@ fn forget_devices_under(state: &AppState, root: &str) -> CmdResult<()> {
     Ok(())
 }
 
-/// At quit: sticks are read again when Krate next starts, and older Krate
+/// At quit: sticks are read again when OpenCrate next starts, and older OpenCrate
 /// versions don't know these libraries.
 pub fn forget_devices(state: &AppState) {
     if let Ok(mut lib) = locked(state) {
@@ -640,7 +639,7 @@ pub fn list_sources(state: State<'_, AppState>) -> CmdResult<Vec<Source>> {
     Ok(locked(&state)?.sources()?)
 }
 
-/// Removes an import from Krate. The DJ app's own files are not touched.
+/// Removes an import from OpenCrate. The DJ app's own files are not touched.
 #[tauri::command]
 pub fn remove_source(state: State<'_, AppState>, source_id: i64) -> CmdResult<()> {
     Ok(locked(&state)?.remove_source(source_id)?)
@@ -898,7 +897,7 @@ pub struct PlaylistsSaved {
     pub skipped: Vec<String>,
 }
 
-/// Apply playlist edits made in Krate to the library `source_id` (backed
+/// Apply playlist edits made in OpenCrate to the library `source_id` (backed
 /// up first; its app must be closed) and, if it's the primary library
 /// (Settings → Sync), to the other Rekordbox and Engine DJ libraries too.
 #[tauri::command]
@@ -922,7 +921,7 @@ pub async fn edit_playlists(
         let own = sources
             .iter()
             .find(|s| s.id == source_id)
-            .ok_or_else(|| CommandError("that library isn't in Krate".into()))?;
+            .ok_or_else(|| CommandError("that library isn't in OpenCrate".into()))?;
         let mut targets = vec![own];
         if primary == Some(source_id) {
             targets.extend(sources.iter().filter(|s| {

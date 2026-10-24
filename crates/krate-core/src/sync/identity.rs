@@ -22,13 +22,13 @@ pub fn path_key(path: &str) -> String {
         .to_lowercase()
 }
 
-/// A track that looks like a moved copy of a song Krate knows.
+/// A track that looks like a moved copy of a song OpenCrate knows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
     pub library_track_id: String,
     pub location: String,
     pub linked_id: i64,
-    /// Where Krate knows the song from.
+    /// Where OpenCrate knows the song from.
     pub known_location: String,
 }
 
@@ -68,7 +68,7 @@ fn same_song(t: &Track, k: &Known) -> bool {
     size && duration && name_key(t) == k.name && !k.name.trim_matches('|').is_empty()
 }
 
-/// Link every track of `parsed` (library `lib`) to Krate's tracks. Returns
+/// Link every track of `parsed` (library `lib`) to OpenCrate's tracks. Returns
 /// the library's row id, its track id → linked id map, and a report.
 pub fn link(
     tx: &Transaction,
@@ -78,7 +78,7 @@ pub fn link(
     let library_id = library_id(tx, lib)?;
     let mut report = LinkReport::default();
 
-    // Files Krate knows from any library, by path key.
+    // Files OpenCrate knows from any library, by path key.
     let mut by_path: HashMap<String, i64> = HashMap::new();
     {
         let mut stmt = tx.prepare("SELECT linked_id, location FROM track_links")?;
@@ -138,7 +138,7 @@ pub fn link(
                 continue;
             }
             // Size, duration and names come from the baselines of the
-            // library Krate knows the song from.
+            // library OpenCrate knows the song from.
             let tags: Option<String> = tx
                 .query_row(
                     "SELECT value FROM baselines WHERE linked_id = ?1 AND field_group = 'file' LIMIT 1",

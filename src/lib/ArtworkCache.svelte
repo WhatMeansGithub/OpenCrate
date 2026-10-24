@@ -91,7 +91,7 @@
 
 <div class="cache">
   <p class="desc first">
-    Krate keeps small copies of the covers so the track list shows them right away instead of reading every audio file
+    OpenCrate keeps small copies of the covers so the track list shows them right away instead of reading every audio file
     again. {#if stats}Cached now: <b>{stats.files.toLocaleString()}</b> cover{stats.files === 1 ? "" : "s"}, {size(stats.bytes)}.{/if}
   </p>
   <div class="row">

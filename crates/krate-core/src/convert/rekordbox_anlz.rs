@@ -5,7 +5,7 @@
 //! - `.DAT`: the PQTZ section (every beat: bar position, tempo, time) is
 //!   rewritten; its flags word is kept.
 //! - `.EXT`: the PQT2 section (an extended grid with per-beat analysis
-//!   data Krate can't recreate) is emptied to its 56-byte header, keeping
+//!   data OpenCrate can't recreate) is emptied to its 56-byte header, keeping
 //!   only its version. Rekordbox does the same after a manual grid edit.
 //! - Every other section is copied byte for byte.
 //!

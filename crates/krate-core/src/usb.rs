@@ -2,7 +2,7 @@
 //! export and/or an Engine DJ library), plus removal of a few kinds of
 //! junk that are always safe to delete.
 //!
-//! Sticks hold exported copies, so Krate never changes their libraries or
+//! Sticks hold exported copies, so OpenCrate never changes their libraries or
 //! audio files - fix the computer's library and re-export instead. The only
 //! write is deleting junk, and each file is re-checked right before it is
 //! deleted.
@@ -95,7 +95,7 @@ pub fn detect() -> Vec<Stick> {
 pub fn eject(root: &Path) -> Result<()> {
     if !drives().iter().any(|d| d.root == root) {
         return Err(Error::Unsupported(format!(
-            "{} isn't a removable drive Krate knows",
+            "{} isn't a removable drive OpenCrate knows",
             root.display()
         )));
     }

@@ -81,7 +81,7 @@ pub(crate) fn check_schema(conn: &Connection) -> Result<()> {
             .collect::<std::result::Result<_, _>>()?;
         if let Some(missing) = columns.iter().find(|c| !have.iter().any(|h| h == *c)) {
             return Err(Error::Unsupported(format!(
-                "this Rekordbox database has an unexpected layout ({table}.{missing} is missing); Krate won't write to it"
+                "this Rekordbox database has an unexpected layout ({table}.{missing} is missing); OpenCrate won't write to it"
             )));
         }
     }
@@ -92,7 +92,7 @@ pub(crate) fn check_schema(conn: &Connection) -> Result<()> {
     )?;
     if counters != 1 {
         return Err(Error::Unsupported(
-            "Rekordbox's change counter is missing or duplicated; Krate won't write to this database"
+            "Rekordbox's change counter is missing or duplicated; OpenCrate won't write to this database"
                 .into(),
         ));
     }
@@ -475,18 +475,18 @@ pub fn update_ratings(
 }
 
 // ---------------------------------------------------------------------------
-// Saving cues edited in Krate
+// Saving cues edited in OpenCrate
 // ---------------------------------------------------------------------------
 //
 // Cues are rows of `djmdCue` (one per hot cue, memory cue or loop), written
 // like the ones in a real library: `Kind` 0 = memory cue, hot cues A-C =
 // 1-3 and D-H = 5-9; `InMsec` plus `InFrame` (1/150 s); `OutMsec` -1 for
 // a plain cue; `Color` 255 with the colour in `ColorTableIndex`. Positions
-// need no conversion: Krate's timeline is Rekordbox's. Existing rows are
+// need no conversion: OpenCrate's timeline is Rekordbox's. Existing rows are
 // updated in place where possible; cues that go away are marked deleted
 // (`rb_local_deleted`), as Rekordbox does for its cloud sync. The track's
 // `CueUpdated` counter goes up. Loops are left alone, except a hot loop in
-// a slot that now holds a Krate hot cue. Beatgrids live in Rekordbox's
+// a slot that now holds a OpenCrate hot cue. Beatgrids live in Rekordbox's
 // analysis files, not here: saving them is a later step.
 
 use crate::convert::GridChange;
@@ -532,7 +532,7 @@ fn color_index(color: &crate::model::Rgb) -> (i64, bool) {
     (nearest, false)
 }
 
-/// One `djmdCue` row as far as Krate compares and writes it.
+/// One `djmdCue` row as far as OpenCrate compares and writes it.
 #[derive(Debug, Clone, PartialEq)]
 struct CueRow {
     kind: i64,
@@ -710,7 +710,7 @@ fn cue_schema(conn: &Connection) -> Result<()> {
     for c in need {
         if !have.iter().any(|h| h == c) {
             return Err(Error::Unsupported(format!(
-                "this Rekordbox database has an unexpected layout (djmdCue.{c} is missing); Krate won't write to it"
+                "this Rekordbox database has an unexpected layout (djmdCue.{c} is missing); OpenCrate won't write to it"
             )));
         }
     }
@@ -721,7 +721,7 @@ fn cue_schema(conn: &Connection) -> Result<()> {
     for c in ["UUID", "CueUpdated"] {
         if !have.iter().any(|h| h == c) {
             return Err(Error::Unsupported(format!(
-                "this Rekordbox database has an unexpected layout (djmdContent.{c} is missing); Krate won't write to it"
+                "this Rekordbox database has an unexpected layout (djmdContent.{c} is missing); OpenCrate won't write to it"
             )));
         }
     }
@@ -781,11 +781,11 @@ struct Wanted {
     loops_replaced: usize,
 }
 
-/// The rows Krate's edits should become. Edited parts (`cues`, `loops`)
+/// The rows OpenCrate's edits should become. Edited parts (`cues`, `loops`)
 /// replace Rekordbox's; parts not edited keep Rekordbox's rows as they
-/// are, except hot loops in a slot that now holds one of Krate's hot cues.
+/// are, except hot loops in a slot that now holds one of OpenCrate's hot cues.
 /// A cue or loop without a colour keeps the colour of the existing row it
-/// matches, so colours Krate can't show aren't lost.
+/// matches, so colours OpenCrate can't show aren't lost.
 fn wanted_rows(
     cues: Option<&[crate::model::Cue]>,
     loops: Option<&[crate::model::Loop]>,
@@ -1026,7 +1026,7 @@ fn compute_cue_edits(
     Ok((summary, all_ops))
 }
 
-/// Preview saving Krate's cue, loop and beatgrid edits into Rekordbox
+/// Preview saving OpenCrate's cue, loop and beatgrid edits into Rekordbox
 /// (`master.db` and the tracks' analysis files). Read-only.
 pub fn plan_cue_edits(db_path: &Path, edits: &[PerformanceEdit]) -> Result<EditsSummary> {
     let conn = open(db_path, false)?;
@@ -1062,7 +1062,7 @@ fn grid_schema(conn: &Connection) -> Result<()> {
             .collect::<std::result::Result<_, _>>()?;
         if let Some(c) = cols.iter().find(|c| !have.iter().any(|h| h == *c)) {
             return Err(Error::Unsupported(format!(
-                "this Rekordbox database has an unexpected layout ({table}.{c} is missing); Krate won't write to it"
+                "this Rekordbox database has an unexpected layout ({table}.{c} is missing); OpenCrate won't write to it"
             )));
         }
     }

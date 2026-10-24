@@ -2,7 +2,7 @@
   // The track's cues and saved loops in time order (CUES button): click
   // one to go there, type to name it, click the colour to change it, × to
   // delete it. "Save loop" keeps the deck's current loop with the track.
-  // Changes are saved in Krate, then into the DJ library on their own
+  // Changes are saved in OpenCrate, then into the DJ library on their own
   // (libraryEdits.ts).
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import type { Cue, Loop, Rgb } from "$lib/features/player/api";

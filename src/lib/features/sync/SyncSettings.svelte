@@ -57,7 +57,7 @@
 <h3>Primary library</h3>
 <section>
   <p class="desc first">
-    Edits you make in Krate (such as ratings) go into the library you're viewing. In the primary library they also go
+    Edits you make in OpenCrate (such as ratings) go into the library you're viewing. In the primary library they also go
     straight into your other libraries. With none, the others catch up when you sync.
   </p>
   <label class="row">
@@ -97,9 +97,9 @@
       <b>Sync automatically when Rekordbox closes</b>
       <span class="desc">
         {#if primaryIsRekordbox}
-          When you quit Rekordbox and its library changed, Krate syncs it into Engine DJ (Merge, one way: changes made in
+          When you quit Rekordbox and its library changed, OpenCrate syncs it into Engine DJ (Merge, one way: changes made in
           Engine DJ wait for a manual sync), with the usual backup; Recent syncs can undo it. If Engine DJ is open, a track
-          changed in both, more than 200 tracks would change, or the two were never synced by hand, Krate tells you to
+          changed in both, more than 200 tracks would change, or the two were never synced by hand, OpenCrate tells you to
           open Sync instead.
         {:else}
           Choose Rekordbox as the primary library to use this.
@@ -112,9 +112,9 @@
 <h3>When something changed in both libraries</h3>
 <section>
   <p class="desc first">
-    Krate remembers what each library held after the last sync. If a track's info, cues or grid changed in both since
+    OpenCrate remembers what each library held after the last sync. If a track's info, cues or grid changed in both since
     then, this decides which version is kept. “Newest” (the default) uses the time each app last edited the track; when that's
-    unknown, Krate asks.
+    unknown, OpenCrate asks.
   </p>
   {#if error}<p class="desc">{error}</p>{/if}
   {#if rules}

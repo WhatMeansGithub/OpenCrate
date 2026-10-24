@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Bottom status bar: what Krate is doing, and whether it may write to
+  // Bottom status bar: what OpenCrate is doing, and whether it may write to
   // each DJ app's library right now (never while that app is open).
   import { onDestroy, onMount } from "svelte";
   import { getSettings, runningApps, type RunningApps } from "$lib/api";
@@ -41,12 +41,12 @@
     window.removeEventListener("focus", poll);
   });
 
-  // The most useful sentence when Krate is idle.
+  // The most useful sentence when OpenCrate is idle.
   const hint = $derived.by(() => {
     if (!apps) return "";
     const open = [apps.rekordbox && "Rekordbox", apps.engine && "Engine DJ"].filter(Boolean) as string[];
     if (open.length === 0) return "Ready.";
-    return `${open.join(" and ")} ${open.length === 1 ? "is" : "are"} open, so Krate only reads ${open.length === 1 ? "its library" : "their libraries"}. Quit ${open.length === 1 ? "it" : "them"} before applying fixes, syncing or restoring.`;
+    return `${open.join(" and ")} ${open.length === 1 ? "is" : "are"} open, so OpenCrate only reads ${open.length === 1 ? "its library" : "their libraries"}. Quit ${open.length === 1 ? "it" : "them"} before applying fixes, syncing or restoring.`;
   });
 </script>
 
@@ -62,11 +62,11 @@
   {#if apps}
     <div class="chips">
       {#if apps.rekordbox}
-        <span class="chip warn" title="Krate won't change Rekordbox's library while Rekordbox is open. Quit Rekordbox before applying Tidy fixes, syncing to it or restoring a backup.">
+        <span class="chip warn" title="OpenCrate won't change Rekordbox's library while Rekordbox is open. Quit Rekordbox before applying Tidy fixes, syncing to it or restoring a backup.">
           <span class="dot"></span>Rekordbox open · read-only
         </span>
       {:else if writeRekordbox}
-        <span class="chip ok" title="Rekordbox is closed. Tidy writes changes into its library (after a backup). Keep it closed until Krate is done.">
+        <span class="chip ok" title="Rekordbox is closed. Tidy writes changes into its library (after a backup). Keep it closed until OpenCrate is done.">
           <span class="dot"></span>Rekordbox closed · writable
         </span>
       {:else}
@@ -75,11 +75,11 @@
         </span>
       {/if}
       {#if apps.engine}
-        <span class="chip warn" title="Krate won't change Engine DJ's library while Engine DJ is open. Quit it before applying fixes, syncing or restoring.">
+        <span class="chip warn" title="OpenCrate won't change Engine DJ's library while Engine DJ is open. Quit it before applying fixes, syncing or restoring.">
           <span class="dot"></span>Engine DJ open · read-only
         </span>
       {:else}
-        <span class="chip ok" title="Engine DJ is closed. Krate can sync to it and keep it in step with Tidy (after a backup).">
+        <span class="chip ok" title="Engine DJ is closed. OpenCrate can sync to it and keep it in step with Tidy (after a backup).">
           <span class="dot"></span>Engine DJ closed · writable
         </span>
       {/if}

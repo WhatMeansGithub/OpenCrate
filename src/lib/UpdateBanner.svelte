@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Banner offering a Krate update (see updates.svelte.ts).
+  // Banner offering a OpenCrate update (see updates.svelte.ts).
   import { activity } from "$lib/status.svelte";
   import { download, installAndRestart, skipThisVersion, updates } from "$lib/updates.svelte";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
@@ -11,15 +11,15 @@
   <div class="update">
     <div class="text">
       {#if updates.state === "available"}
-        <strong>Krate {updates.version} is available.</strong>
+        <strong>OpenCrate {updates.version} is available.</strong>
       {:else if updates.state === "downloading"}
-        <strong>Downloading Krate {updates.version}…</strong> {Math.round(updates.progress * 100)}%
+        <strong>Downloading OpenCrate {updates.version}…</strong> {Math.round(updates.progress * 100)}%
       {:else if updates.state === "ready"}
-        <strong>Krate {updates.version} is ready to install.</strong>
-        {#if updates.mode === "auto"}It will be installed when you quit Krate.{/if}
-        {#if activity.text}You can restart once Krate has finished what it's doing.{/if}
+        <strong>OpenCrate {updates.version} is ready to install.</strong>
+        {#if updates.mode === "auto"}It will be installed when you quit OpenCrate.{/if}
+        {#if activity.text}You can restart once OpenCrate has finished what it's doing.{/if}
       {:else}
-        <strong>Installing Krate {updates.version}…</strong>
+        <strong>Installing OpenCrate {updates.version}…</strong>
       {/if}
       {#if updates.notes}
         <button class="link notes" onclick={() => (showNotes = true)}>See what's new</button>

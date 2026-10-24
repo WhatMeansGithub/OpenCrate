@@ -143,7 +143,7 @@
     await loadDrives();
     outline = await syncSourcePlaylists(source).catch((e) => ((error = String(e)), []));
   });
-  // A drive plugged in or out (Krate's drive watcher): list them again.
+  // A drive plugged in or out (OpenCrate's drive watcher): list them again.
   let unlistenDrives: UnlistenFn | undefined;
   onMount(async () => {
     unlistenDrives = await listen("drives-changed", () => void loadDrives());
@@ -356,7 +356,7 @@
             <input type="radio" name="target" value={t.id} bind:group={target} /> {t.name} <span class="muted">this computer</span>
           </label>
         {:else}
-          <span class="muted">Add Rekordbox or Engine DJ to Krate first.</span>
+          <span class="muted">Add Rekordbox or Engine DJ to OpenCrate first.</span>
         {/each}
       </div>
     {:else if drive}

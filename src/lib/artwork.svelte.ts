@@ -1,4 +1,4 @@
-// Album art for the track list and the player. Thumbnails come from Krate's
+// Album art for the track list and the player. Thumbnails come from OpenCrate's
 // cache on disk; a track not cached yet has its cover read from the audio
 // file, shrunk here to a small JPEG and saved to the cache, so the next
 // start doesn't open the file again. Kept in memory for the session too.

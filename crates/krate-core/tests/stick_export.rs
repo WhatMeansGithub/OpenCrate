@@ -68,8 +68,8 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     );
     // The stick names this library and each track's Rekordbox id, so
     // Rekordbox knows them as its own.
-    let one = rbox::one_library::OneLibrary::new(&usb.join("PIONEER/rekordbox/exportLibrary.db"))
-        .unwrap();
+    let one =
+        rbox::one_library::OneLibrary::new(usb.join("PIONEER/rekordbox/exportLibrary.db")).unwrap();
     let ours: std::collections::HashSet<String> =
         lib.tracks.iter().map(|(id, _)| id.clone()).collect();
     for c in one.get_contents().unwrap() {

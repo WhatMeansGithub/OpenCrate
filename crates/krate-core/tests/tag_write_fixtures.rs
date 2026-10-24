@@ -109,9 +109,9 @@ fn write_tags_on_copies_of_real_files_and_restore_exactly() {
         )
         .unwrap();
         let changes = vec![
-            (Field::Title, "Krate Test Title ✓ é".to_string()),
-            (Field::Label, "Krate Label".to_string()),
-            (Field::Remixer, "Krate Remixer".to_string()),
+            (Field::Title, "OpenCrate Test Title ✓ é".to_string()),
+            (Field::Label, "OpenCrate Label".to_string()),
+            (Field::Remixer, "OpenCrate Remixer".to_string()),
         ];
         match tags::write_fields(&copy, &changes) {
             Ok(()) => {}
@@ -153,7 +153,7 @@ fn write_tags_on_copies_of_real_files_and_restore_exactly() {
         let tag = tagged.primary_tag().unwrap();
         assert_eq!(
             tag.title().as_deref(),
-            Some("Krate Test Title ✓ é"),
+            Some("OpenCrate Test Title ✓ é"),
             "{name}"
         );
 

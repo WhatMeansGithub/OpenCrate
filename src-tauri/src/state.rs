@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 /// a SQLite connection must only be used by one at a time; `lock()` waits
 /// for exclusive access and releases it when the guard goes out of scope.
 pub struct AppState {
-    /// Krate's database was upgraded by a newer version: it's left alone,
+    /// OpenCrate's database was upgraded by a newer version: it's left alone,
     /// `library` is an empty stand-in, and the window asks for an update.
     pub newer_library: bool,
     pub library: Mutex<Library>,

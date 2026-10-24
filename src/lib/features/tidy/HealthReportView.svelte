@@ -27,7 +27,7 @@
     progressive_artwork: ["Progressive JPEG artwork", "A few older players don't show progressive JPEGs."],
     duplicate_entry: ["Listed more than once", "The same file appears several times in the library."],
     duplicate_track: ["Duplicate tracks", "The same track (artist, title, length) exists as separate files."],
-    unreadable: ["Unreadable tags", "Krate couldn't parse the file's tags; they may be malformed."],
+    unreadable: ["Unreadable tags", "OpenCrate couldn't parse the file's tags; they may be malformed."],
   };
   const severityOrder: Severity[] = ["error", "warning", "info"];
   const severityLabel: Record<Severity, string> = { error: "Problems", warning: "Warnings", info: "Good to know" };

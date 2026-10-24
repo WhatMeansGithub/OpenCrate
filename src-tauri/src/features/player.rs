@@ -70,7 +70,7 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
                 b.position_ms += shift;
             }
         }
-        // Cues and grids edited in Krate (already on this timeline) win.
+        // Cues and grids edited in OpenCrate (already on this timeline) win.
         let edits = locked(&state)?.track_edits(&track.location)?;
         if let Some(cues) = edits.cues {
             track.cues = cues;
@@ -99,8 +99,8 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
     .await
 }
 
-/// Save the cues and beatgrid edited in Krate for a track's audio file
-/// (None = use the DJ library's own again). Only Krate's database changes.
+/// Save the cues and beatgrid edited in OpenCrate for a track's audio file
+/// (None = use the DJ library's own again). Only OpenCrate's database changes.
 #[tauri::command]
 pub fn track_edits_save(
     state: State<'_, AppState>,
@@ -306,7 +306,7 @@ pub(crate) fn saved_mixer_model(
         .unwrap_or(&eq::MODELS[0]))
 }
 
-/// The mixer model id if Krate knows it (Settings → Player & mixer).
+/// The mixer model id if OpenCrate knows it (Settings → Player & mixer).
 pub(crate) fn check_mixer_model(id: &str) -> CmdResult<String> {
     krate_core::audio::eq::model(id)
         .map(|m| m.id.to_string())

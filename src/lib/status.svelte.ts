@@ -1,4 +1,4 @@
-// What Krate is doing right now, shown in the status bar. Long-running
+// What OpenCrate is doing right now, shown in the status bar. Long-running
 // actions wrap themselves in `track("Doing x…", promise)`.
 
 export const activity = $state({ text: "" });

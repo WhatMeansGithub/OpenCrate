@@ -1,4 +1,4 @@
-//! Settings: every option, read and saved in Krate's database.
+//! Settings: every option, read and saved in OpenCrate's database.
 
 use serde::Serialize;
 use tauri::State;
@@ -8,7 +8,7 @@ use crate::state::*;
 /// App settings, as shown on the Settings screen.
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Settings {
-    /// How audio files are backed up before Krate changes their tags.
+    /// How audio files are backed up before OpenCrate changes their tags.
     pub file_backup_mode: krate_core::backup::files::Mode,
     /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
     pub theme: String,
@@ -58,7 +58,7 @@ pub(crate) const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
 
 pub(crate) const WRITE_ENGINE_DB: &str = "write_engine_db";
 
-/// The imported library (source id) whose edits made in Krate also go
+/// The imported library (source id) whose edits made in OpenCrate also go
 /// straight into the other libraries; unset = edits stay in the library
 /// they were made in until a sync (Settings → Sync).
 pub(crate) const PRIMARY_LIBRARY: &str = "primary_library";

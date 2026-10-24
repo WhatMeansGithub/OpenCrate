@@ -3,7 +3,7 @@
 //! WebKit holds web content animations (`requestAnimationFrame`) to about
 //! 60 fps by default, even on 120 Hz ProMotion screens. Safari's developer
 //! feature flag "Prefer page rendering updates near 60fps" switches that
-//! off; this does the same for Krate's window, through WebKit's feature
+//! off; this does the same for OpenCrate's window, through WebKit's feature
 //! list. If a WebKit version doesn't offer the flag, nothing changes and
 //! the waveforms simply run at 60 fps. The frame rate cap in Settings
 //! still applies on top.

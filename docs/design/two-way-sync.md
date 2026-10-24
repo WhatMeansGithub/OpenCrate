@@ -6,11 +6,11 @@ end (ROADMAP M4 "Two-way sync groundwork", M6b "Automatic sync").
 ## What we want
 
 1. A change made in **any** library (Rekordbox, Engine DJ, an Engine
-   stick, later others) or **in Krate** reaches the others.
+   stick, later others) or **in OpenCrate** reaches the others.
 2. A change is never mistaken for a deletion, and a conflict is never
    settled silently.
 3. Every sync run can be undone as one.
-4. Later, opt-in: Krate writes changes **automatically**, with no Sync
+4. Later, opt-in: OpenCrate writes changes **automatically**, with no Sync
    button, still with all of the above.
 
 Not in scope: deleting tracks from a library because they were deleted
@@ -18,27 +18,27 @@ in another (stays an explicit Rewrite choice, as today); cloud sync (M10).
 
 ## Today, and what's missing
 
-- Krate imports each library separately: `tracks` rows belong to one
+- OpenCrate imports each library separately: `tracks` rows belong to one
   `source`. Nothing says "Rekordbox track 812 and Engine track 77 are the
   same song", except that sync matches them by path at write time.
 - Sync is one-shot: parse source → plan → write target. It has no memory,
   so it can't tell "Engine deleted this cue" from "Rekordbox added it", or
   which side changed since last time.
-- Krate's own edits (`track_edits`: cues, loops, grids, by file path) are
+- OpenCrate's own edits (`track_edits`: cues, loops, grids, by file path) are
   saved by hand to one library at a time.
 
 Two-way sync needs three things the code doesn't have: **identity** (which
 tracks and playlists are the same), **memory** (what each library held
 after the last sync) and **rules** (what to do when two sides changed).
 
-## The model: Krate is the hub
+## The model: OpenCrate is the hub
 
 Libraries don't sync with each other pairwise. Each library syncs with
-Krate, and Krate holds the agreed version of every linked track and
+OpenCrate, and OpenCrate holds the agreed version of every linked track and
 playlist. With three libraries that's three links instead of six pairs, and
 a fourth app adds one more link, not three.
 
-For every linked track Krate keeps:
+For every linked track OpenCrate keeps:
 
 - the **agreed state**: the full version, per field group (below). It can
   hold more than any one app (memory cues, any colour), so nothing is lost
@@ -55,9 +55,9 @@ A sync run then works the same for every library:
    the memory cues) matches its baseline and isn't seen as a change.
 3. **Merge** changes into the agreed state, field group by field group:
    - nobody changed it → nothing to do;
-   - one side changed it (a library or Krate) → that becomes the agreed
+   - one side changed it (a library or OpenCrate) → that becomes the agreed
      value; a library change is laid over the agreed state, so the parts
-     that library can't hold are kept (Engine's new hot cues + Krate's
+     that library can't hold are kept (Engine's new hot cues + OpenCrate's
      memory cues);
    - several sides changed it to the **same** value → fine;
    - several sides changed it **differently** → a **conflict**, settled by
@@ -91,7 +91,7 @@ app; M7 shows them combined).
 ### Pending changes are worked out, not queued
 
 There's no separate queue of changes to write. A library is out of date
-wherever its baseline differs from the agreed state. Editing in Krate
+wherever its baseline differs from the agreed state. Editing in OpenCrate
 updates the agreed state; the next sync (or the automatic writer) writes
 whatever differs. A crash, a closed laptop or an app left open loses
 nothing: the difference is still there next time. The UI can always show
@@ -99,7 +99,7 @@ nothing: the difference is still there next time. The UI can always show
 
 ## Identity: which tracks and playlists are the same
 
-New table `linked_tracks` (one row per song as Krate knows it), and
+New table `linked_tracks` (one row per song as OpenCrate knows it), and
 `track_links` joining it to each library's own track ID. Matching, in
 order:
 
@@ -126,7 +126,7 @@ rule):
   nothing in conflict is written until the user picks.
 - **From library X** always wins.
 - **Newest change** wins, by the app's own edit time where it has one
-  (Rekordbox `updated_at`, Engine `lastEditTime`), else when Krate saw it.
+  (Rekordbox `updated_at`, Engine `lastEditTime`), else when OpenCrate saw it.
 - **Combine** (cues, loops, playlists only): keep both sides' additions;
   a removal on one side and an edit on the other is still asked.
 
@@ -160,15 +160,15 @@ sync, triggered by events instead of the Sync button.
 - **Profiles** (M6b): which libraries take part, scope per library
   (everything / chosen playlists), rules.
 - **Triggers:**
-  - an edit in Krate (cue, grid, rating, Tidy, playlist): wait until
+  - an edit in OpenCrate (cue, grid, rating, Tidy, playlist): wait until
     edits stop for a few seconds, then write in one batch;
   - a DJ app closing (`apps::running()` open → closed): read it, then
     write its changes to the others;
-  - Krate starting: compare library fingerprints (cheap); if any changed,
+  - OpenCrate starting: compare library fingerprints (cheap); if any changed,
     sync in the background after the first screen.
 - **Libraries whose app is open wait** until it closes; a stick only when
   plugged in. The status bar shows what's waiting.
-- **Backups:** one per library per Krate session, made only when changes
+- **Backups:** one per library per OpenCrate session, made only when changes
   were detected, right before the first automatic write to that library
   in the session; later writes in the same session rely on it when
   nothing else wrote to the library since (otherwise a new backup). So a day of edits makes one
@@ -187,7 +187,7 @@ sync, triggered by events instead of the Sync button.
 crates/krate-core/src/sync/      new: the sync engine (no tauri)
   mod.rs        run(): read → detect → merge → plan; SyncRun
   identity.rs   linking tracks and playlists
-  state.rs      agreed state + baselines (Krate's DB)
+  state.rs      agreed state + baselines (OpenCrate's DB)
   merge.rs      per-group change detection and merging, conflict rules
 convert/        unchanged role: writers per app, given a plan
 src-tauri/src/features/sync.rs   existing; gains the two-way commands
@@ -197,7 +197,7 @@ src-tauri/src/features/autosync.rs, src/lib/features/autosync/   M6b
 New tables (one migration): `linked_tracks`, `track_links`,
 `linked_playlists`, `playlist_links`, `agreed_state` (linked item, group,
 JSON value, changed_at, changed_by), `baselines` (library, linked item,
-group, JSON value), `sync_runs`. `track_edits` becomes the "Krate" part of
+group, JSON value), `sync_runs`. `track_edits` becomes the "OpenCrate" part of
 `agreed_state` and is migrated into it.
 
 ## Building it in steps
@@ -208,13 +208,13 @@ on its own:
 1. **Identity + memory.** Tables, linking, and today's one-way sync
    records baselines. No visible change except "probably the same track"
    in the preview. Tests: matching by path, moved files, NFC/NFD.
-2. **Change detection and merging** for Rekordbox → Engine and Krate's
+2. **Change detection and merging** for Rekordbox → Engine and OpenCrate's
    own edits, with conflicts in the preview. Tests: change on one side,
    both sides, removal, lossy target, never-synced track.
 3. **Undo a whole sync.**
 4. **Engine DJ → Rekordbox**: Rekordbox playlist writing is new (tags,
    cues, loops and grids are already written by Tidy and the edit saver).
-5. **Star ratings and playlist editing in Krate**, as edits to the agreed
+5. **Star ratings and playlist editing in OpenCrate**, as edits to the agreed
    state (so they sync like any other change).
 6. **Automatic sync** (M6b), after beta starts.
 

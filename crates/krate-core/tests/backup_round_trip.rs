@@ -1,6 +1,6 @@
 //! Backup → change → restore → identical, on copies of the real libraries
 //! in `test-libraries/` (skipped without them). Changes are made with
-//! Krate's own writers, the way the app makes them.
+//! OpenCrate's own writers, the way the app makes them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

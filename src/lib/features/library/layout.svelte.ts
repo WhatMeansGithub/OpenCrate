@@ -1,5 +1,5 @@
 // The library screen's layout: sidebar width (or collapsed) and the track
-// list's column order and widths. Saved in Krate's settings.
+// list's column order and widths. Saved in OpenCrate's settings.
 import { getSettings } from "$lib/api";
 import { saveSettings } from "$lib/settings";
 

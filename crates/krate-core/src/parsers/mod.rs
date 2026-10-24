@@ -47,7 +47,7 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
 }
 
 /// A cheap summary of a database library's files (name, size, modification
-/// time), to tell whether it changed since Krate imported it. `None` for
+/// time), to tell whether it changed since OpenCrate imported it. `None` for
 /// XML exports, which are snapshots and aren't refreshed automatically.
 pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String> {
     use crate::model::SourceKind;
@@ -81,7 +81,7 @@ pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String
     (!parts.is_empty()).then(|| parts.join("|"))
 }
 
-/// Read a library Krate keeps as a source of `kind` at `path` (as stored
+/// Read a library OpenCrate keeps as a source of `kind` at `path` (as stored
 /// in its `sources` row). XML is read from its file.
 pub fn parse_source(kind: crate::model::SourceKind, path: &Path) -> Result<ParsedLibrary> {
     use crate::model::SourceKind;

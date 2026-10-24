@@ -112,7 +112,7 @@ pub async fn undo_change_set(
         let engine_dir = set.engine.as_ref().map(|e| e.library_dir.clone());
         if engine_dir.is_some() && convert::engine_dj::is_engine_running() {
             return Err(CommandError(
-                "Engine DJ is open. Close it so Krate can undo its changes too.".into(),
+                "Engine DJ is open. Close it so OpenCrate can undo its changes too.".into(),
             ));
         }
         let rekordbox_db = set
@@ -122,7 +122,7 @@ pub async fn undo_change_set(
             .map(|r| r.library_dir.clone());
         if rekordbox_db.is_some() && rbox_running() {
             return Err(CommandError(
-                "Rekordbox is open. Close it so Krate can undo its changes there too.".into(),
+                "Rekordbox is open. Close it so OpenCrate can undo its changes there too.".into(),
             ));
         }
         let targets = krate_core::cleanup::apply::Targets {

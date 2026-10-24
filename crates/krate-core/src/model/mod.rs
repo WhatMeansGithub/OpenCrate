@@ -1,4 +1,4 @@
-//! The unified library model: Krate's app-neutral view of a DJ library.
+//! The unified library model: OpenCrate's app-neutral view of a DJ library.
 //!
 //! Every parser produces these types and every writer consumes them, so
 //! converting Rekordbox → Engine DJ is "parse into model, write from model".
@@ -22,10 +22,10 @@ pub enum SourceKind {
     RekordboxDb,
     EngineDj,
     /// A Rekordbox export on a USB stick (OneLibrary or `export.pdb`),
-    /// path = the stick's root. Read-only in Krate; shown while plugged in.
+    /// path = the stick's root. Read-only in OpenCrate; shown while plugged in.
     RekordboxUsb,
     /// An Engine DJ library on a USB stick, path = its `Engine Library`
-    /// folder. Read-only in Krate; shown while plugged in.
+    /// folder. Read-only in OpenCrate; shown while plugged in.
     EngineUsb,
 }
 
@@ -99,7 +99,7 @@ pub struct BeatMarker {
     pub beat_number: u8,
 }
 
-/// A track as Krate understands it.
+/// A track as OpenCrate understands it.
 ///
 /// `Option<T>` is Rust's "may be absent" type - like `T | None` in Python,
 /// except the compiler forces you to handle the `None` case.

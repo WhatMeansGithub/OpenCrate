@@ -249,7 +249,7 @@ pub(crate) const CUE_COLORS: &[(i32, (u8, u8, u8))] = &[
 /// stick's `PCO2` cue entries): Rekordbox's 16 hot cue colours, plus
 /// orange. Confirmed 2026-10-20 with a Rekordbox 7 export of hot cues in
 /// every colour. Used where the XML colour isn't known, and as the
-/// colours Krate's own colours are matched to when saving.
+/// colours OpenCrate's own colours are matched to when saving.
 pub(crate) const PLAYER_CUE_COLORS: &[(i32, (u8, u8, u8))] = &[
     (1, (0, 0, 255)),
     (5, (0, 112, 255)),

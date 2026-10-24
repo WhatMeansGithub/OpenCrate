@@ -1,4 +1,4 @@
-//! Channel EQs modelled on real DJ mixers, so a set prepared in Krate
+//! Channel EQs modelled on real DJ mixers, so a set prepared in OpenCrate
 //! sounds like it will on the mixer in the booth.
 //!
 //! A model combines two kinds of band:
@@ -210,7 +210,7 @@ pub const MODELS: &[MixerModel] = &[
     },
 ];
 
-/// The model Krate starts with.
+/// The model OpenCrate starts with.
 pub const DEFAULT_MODEL: &str = "djm-900nxs2";
 
 pub fn model(id: &str) -> Option<&'static MixerModel> {

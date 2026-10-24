@@ -1,5 +1,5 @@
 <script lang="ts">
-  // "Found DJ libraries not in Krate yet": shown after startup. Add them,
+  // "Found DJ libraries not in OpenCrate yet": shown after startup. Add them,
   // or not now (asked again next start), optionally never again for these.
   import { untrack } from "svelte";
   import { ignoreLibraries, type FoundLibrary } from "$lib/api";
@@ -55,10 +55,10 @@
 <div class="found" role="status">
   <div class="text">
     {#if one}
-      Found your <b>{libraries[0].name}</b> library on this computer. It isn't in Krate yet.
+      Found your <b>{libraries[0].name}</b> library on this computer. It isn't in OpenCrate yet.
       <span class="muted path" title={libraries[0].path}>{libraries[0].path}</span>
     {:else}
-      Found {libraries.length} DJ libraries on this computer that aren't in Krate yet:
+      Found {libraries.length} DJ libraries on this computer that aren't in OpenCrate yet:
       <span class="list">
         {#each libraries as l (l.path)}
           <label title={l.path}>
@@ -71,7 +71,7 @@
     {#if error}<span class="error">{error}</span>{/if}
   </div>
   <div class="actions">
-    <label class="never" title="Krate won't offer {one ? 'this library' : 'the libraries you don’t add'} again. You can change this in Settings → General.">
+    <label class="never" title="OpenCrate won't offer {one ? 'this library' : 'the libraries you don’t add'} again. You can change this in Settings → General.">
       <input type="checkbox" bind:checked={never} />
       Don't ask again
     </label>

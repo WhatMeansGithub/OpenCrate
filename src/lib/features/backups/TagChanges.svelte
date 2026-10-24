@@ -1,5 +1,5 @@
 <script lang="ts">
-  // History of tag changes Krate wrote into audio files (one entry per
+  // History of tag changes OpenCrate wrote into audio files (one entry per
   // Apply), with undo. Each file was backed up before it was changed.
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
