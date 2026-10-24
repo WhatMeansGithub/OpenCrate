@@ -15,9 +15,17 @@ use super::grid;
 use crate::model::BeatMarker;
 use crate::{Error, Result};
 
-/// Moved onto every grid: where the model puts beats relative to where
-/// Rekordbox does, measured on the developer's library (see ROADMAP M3).
-pub const BEAT_OFFSET_MS: f64 = 0.0;
+/// Moved onto every grid: Beat This! puts beats a little later than
+/// Rekordbox does (median +5 ms on AIFF / WAV / other MP3s; measured on
+/// the developer's 793 tracks, ROADMAP M3).
+pub const BEAT_OFFSET_MS: f64 = -5.0;
+
+/// Added for MP3s whose first frame is a Xing/Info header written by LAME or
+/// Lavc: Rekordbox's timeline for them starts ~27 ms later than the
+/// decoded audio's (the 1105-sample decoder delay), so beats found in the
+/// audio sit that much early (median -22.8 ms against -3.8 ms for the
+/// other MP3s).
+pub const MP3_HEADER_OFFSET_MS: f64 = 27.0;
 
 /// What analysing a track found.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +43,7 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
     let detected = beats::detect(model, &audio.samples, audio.sample_rate)?;
     let (beatgrid, bpm) = match grid::fit(&detected.beats) {
         Some(mut line) => {
-            line.offset_ms += BEAT_OFFSET_MS;
+            line.offset_ms += BEAT_OFFSET_MS + format_offset_ms(path);
             // Which beat (counted from the first) starts a bar.
             let phase = grid::bar_phase(&line, &detected.downbeats).unwrap_or(0) as i64;
             // The grid starts on its first beat at or after 0 (no negative
@@ -52,6 +60,24 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
         bpm,
         detected,
     })
+}
+
+/// Extra offset for this file's format (only MP3s with a LAME / Lavc
+/// header frame need one, see [`MP3_HEADER_OFFSET_MS`]).
+fn format_offset_ms(path: &Path) -> f64 {
+    let is_mp3 = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
+    match crate::audio::mp3::inspect(path) {
+        Ok(Some(start))
+            if is_mp3
+                && start.has_header_frame
+                && matches!(start.encoder.as_str(), "LAME" | "Lavc") =>
+        {
+            MP3_HEADER_OFFSET_MS
+        }
+        _ => 0.0,
+    }
 }
 
 /// The model in the beat analysis module's program (`krate-beats`),
