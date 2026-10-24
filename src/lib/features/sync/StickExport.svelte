@@ -242,6 +242,7 @@
     try {
       result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen.paths, preview));
       preview = null;
+      window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
     } catch (e) {
       error = String(e);
@@ -257,6 +258,7 @@
     try {
       await track(`Ejecting ${d.name}…`, stickEject(d.root));
       flash(`${d.name} was ejected: you can unplug it now.`, 8000);
+      window.dispatchEvent(new Event("krate:devices-changed"));
       result = null;
       preview = null;
       await loadDrives();

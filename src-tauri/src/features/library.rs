@@ -222,6 +222,8 @@ pub struct Device {
     pub engine: Option<i64>,
     /// A library on it that couldn't be read.
     pub error: Option<String>,
+    /// Its libraries were read again just now (they changed on the stick).
+    pub changed: bool,
 }
 
 /// The connected sticks, with their Rekordbox and Engine DJ libraries read
@@ -261,6 +263,7 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
                 rekordbox: None,
                 engine: None,
                 error: None,
+                changed: false,
             };
             for (kind, has) in [
                 (SourceKind::RekordboxUsb, st.rekordbox),
@@ -279,12 +282,15 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
                     Some(s) if s.fingerprint == now => Some(s.id),
                     _ => match parsers::parse_source(kind, &path) {
                         // Read without holding the lock.
-                        Ok(parsed) => Some(
-                            locked(&state)?
-                                .import(kind, &path_str, &st.name, &parsed, now.as_deref())?
-                                .source
-                                .id,
-                        ),
+                        Ok(parsed) => {
+                            device.changed = true;
+                            Some(
+                                locked(&state)?
+                                    .import(kind, &path_str, &st.name, &parsed, now.as_deref())?
+                                    .source
+                                    .id,
+                            )
+                        }
                         Err(e) => {
                             device.error = Some(format!("{}: {e}", st.name));
                             known.map(|s| s.id)

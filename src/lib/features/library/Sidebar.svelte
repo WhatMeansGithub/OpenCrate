@@ -56,7 +56,7 @@
       ids.length !== known.length ||
       ids.some((id) => !known.some((s) => s.id === id)) ||
       next.some((d) => d.rekordbox !== null && !byId(d.rekordbox));
-    if (stale) ondevices?.();
+    if (stale || next.some((d) => d.changed)) ondevices?.();
   }
 
   // Right away, when a drive is plugged in or out (Krate's drive watcher),
@@ -81,11 +81,14 @@
     void listen("drives-changed", onShow).then((u) => (gone ? u() : (unlisten = u)));
     window.addEventListener("focus", onShow);
     document.addEventListener("visibilitychange", onShow);
+    // Another screen wrote to or ejected a stick.
+    window.addEventListener("krate:devices-changed", onShow);
     return () => {
       clearInterval(timer);
       gone = true;
       unlisten?.();
       window.removeEventListener("focus", onShow);
+      window.removeEventListener("krate:devices-changed", onShow);
       document.removeEventListener("visibilitychange", onShow);
     };
   });
