@@ -20,6 +20,8 @@
   aren't added twice. Saved like every playlist edit, with a backup first.
 
 ### Fixes
+- Dragging tracks from the Rekordbox or Engine DJ library onto an
+  OpenCrate playlist now adds them (they were counted, then vanished).
 - A track loaded into a deck is now always cued at its cue point (or where
   the sound starts): the playhead could stay at 0:00, with seconds of
   silence before the cue.

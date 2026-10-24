@@ -145,13 +145,12 @@ library, data folder, a player fix). **Analysis is deliberately not in the
 manual / changelog yet:** the module isn't packaged, so an installed app
 couldn't download it.
 
-**Not merged (pushed, each one commit or two; their CHANGELOG `0.1.15`
-sections will conflict, merge one at a time):**
-`add-to-playlist` ("Add to playlist ▸" submenu in the track menu),
-`variable-tempo-grids` (Rekordbox variable-tempo grids read right, downbeat
-fix), `primary-library-default` (decision 1 below, done). The developer
-hasn't tested these yet. Old, merged or local-only: `analysis-bench`
-(inside `main` now), `m1-finish`, `try-0.1.14`.
+**Also merged into `main` (2026-10-25, developer's go):** `add-to-playlist`
+("Add to playlist ▸" submenu in the track menu), `variable-tempo-grids`
+(Rekordbox variable-tempo grids read right, downbeat fix) and
+`primary-library-default` (decision 1 below). The developer hasn't tested
+them yet. Old, merged or local-only branches: `analysis-bench`,
+`m1-finish`, `try-0.1.14`.
 
 ### What was built this session (all on `main`)
 
@@ -191,8 +190,7 @@ hasn't tested these yet. Old, merged or local-only: `analysis-bench`
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
-6. Foreign-stick import with tracks (agreed, not started); merge the three
-   branches above; clean up old branches when the developer agrees; release
+6. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees; release
    0.1.15-alpha when the developer says go.
 7. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
 

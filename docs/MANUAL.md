@@ -131,7 +131,9 @@ that in Settings → General.
   playlists (or click its **+**) for **Add files here…** and **Add folder
   here…**, which put the music into that playlist (and into the library,
   if it isn't there yet), **Rename…** and **Delete playlist…**.
-  Inside OpenCrate's library you can drag tracks onto its playlists,
+  You can also drag tracks from your Rekordbox or Engine DJ library onto
+  one of its playlists (the track is copied into OpenCrate's library,
+  without its cues and grid). Inside OpenCrate's library you can drag tracks onto its playlists,
   remove them from a playlist (**Remove from playlist**, ⌫) and drag them
   to reorder, as in your DJ libraries. MP3, M4A, WAV, AIFF and FLAC files
   are added; title, artist, album, genre, year, length and bitrate are

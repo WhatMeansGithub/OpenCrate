@@ -73,19 +73,45 @@ fn weighted_line(points: &[(f64, f64, f64)]) -> Option<(f64, f64)> {
 }
 
 /// Step 1: a straight grid through detected beats (ms, any order).
+///
+/// The fit grows outwards from a starting stretch of 16 beats. A slow or
+/// noisy intro (the model's first beats can be off by a third of a beat)
+/// sends one that starts at the beginning of the track to the wrong tempo
+/// (Laguna Deepcast Tool: 142.3 instead of 137), so it's also tried from
+/// a quarter, half and three quarters in; the line that most beats sit on
+/// wins, the first one unless another clearly beats it.
 pub fn fit(beats_ms: &[f64]) -> Option<Line> {
     let mut t: Vec<f64> = beats_ms.to_vec();
     t.sort_by(f64::total_cmp);
     if t.len() < 8 {
         return None;
     }
+    let mut best = fit_from(&t, 0)?;
+    for quarter in 1..4 {
+        let seed = t.len() * quarter / 4;
+        if t.len() - seed < 16 {
+            break;
+        }
+        if let Some(other) = fit_from(&t, seed)
+            && other.1 as f64 > best.1 as f64 * 1.1
+        {
+            best = other;
+        }
+    }
+    Some(best.0)
+}
+
+/// [`fit`] growing from the 16 beats from `seed` on (beat numbers count
+/// from that beat, so earlier ones are negative). Also returns how many
+/// beats sit on the line.
+fn fit_from(t: &[f64], seed: usize) -> Option<(Line, usize)> {
     let mut gaps: Vec<f64> = t.windows(2).map(|w| w[1] - w[0]).collect();
     gaps.sort_by(f64::total_cmp);
     let mut step = gaps[gaps.len() / 2];
     if step <= 0.0 {
         return None;
     }
-    let mut offset = t[0];
+    let mut offset = t[seed];
     let index = |x: f64, offset: f64, step: f64| ((x - offset) / step).round();
     let mut keep = vec![true; t.len()];
     let mut span = 16.0;
@@ -93,7 +119,7 @@ pub fn fit(beats_ms: &[f64]) -> Option<Line> {
         let points: Vec<(f64, f64, f64)> = t
             .iter()
             .zip(&keep)
-            .filter(|&(&x, &k)| k && index(x, offset, step) < span)
+            .filter(|&(&x, &k)| k && index(x, offset, step).abs() < span)
             .map(|(&x, _)| (index(x, offset, step), x, 1.0))
             .collect();
         if points.len() >= 4
@@ -106,8 +132,8 @@ pub fn fit(beats_ms: &[f64]) -> Option<Line> {
             let i = index(*x, offset, step);
             *k = (x - (offset + i * step)).abs() < step / 4.0;
         }
-        let last = index(t[t.len() - 1], offset, step);
-        if span >= last {
+        let reach = index(t[t.len() - 1], offset, step).max(-index(t[0], offset, step));
+        if span >= reach {
             break;
         }
         span *= 2.0;
@@ -155,12 +181,13 @@ pub fn fit(beats_ms: &[f64]) -> Option<Line> {
         .filter(|&(_, &k)| k)
         .map(|(&x, _)| index(x, offset, step) as i64)
         .collect();
-    Some(Line {
+    let line = Line {
         step_ms: step,
         offset_ms: offset,
         first: *kept.iter().min()?,
         last: *kept.iter().max()?,
-    })
+    };
+    Some((line, kept.len()))
 }
 
 /// Biggest drift (ms) between the start and the end of the track that a
@@ -242,6 +269,26 @@ mod tests {
         // 139.98 over 600 beats drifts 37 ms against 140.00: stays.
         let bpm = fit(&beats(139.98)).unwrap().bpm();
         assert!((bpm - 139.98).abs() < 0.01, "{bpm}");
+    }
+
+    #[test]
+    fn a_messy_intro_does_not_decide_the_tempo() {
+        // 137 BPM for 600 beats, but the first 24 detections wander by up
+        // to a third of a beat (a slow, soft intro).
+        let step = 60_000.0 / 137.0;
+        let beats: Vec<f64> = (0..600)
+            .map(|k| {
+                let noise = ((k * 37) % 11) as f64 - 5.0;
+                let wander = if k < 24 {
+                    ((k * 7) % 5) as f64 * step / 12.0
+                } else {
+                    0.0
+                };
+                500.0 + k as f64 * step + noise + wander
+            })
+            .collect();
+        let bpm = fit(&beats).unwrap().bpm();
+        assert!((bpm - 137.0).abs() < 0.01, "{bpm}");
     }
 
     #[test]

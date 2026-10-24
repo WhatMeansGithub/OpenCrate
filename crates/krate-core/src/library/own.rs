@@ -415,6 +415,38 @@ fn tracks_for(tx: &Transaction, source: i64, locations: &[String]) -> Result<Vec
     Ok(out)
 }
 
+/// Copy the tracks in `locations` that OpenCrate's library doesn't have yet
+/// from the other libraries (the first one that has the file wins), so a
+/// track dragged in from Rekordbox or Engine DJ can join a playlist. Only
+/// the track's details come across; its analysis stays in that app.
+fn adopt(tx: &Transaction, source: i64, locations: &[String]) -> Result<()> {
+    for l in locations {
+        let have: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tracks WHERE source_id = ?1 AND source_track_id = ?2)",
+            params![source, path_key(l)],
+            |r| r.get(0),
+        )?;
+        if have {
+            continue;
+        }
+        let copied = tx.execute(
+            "INSERT INTO tracks (source_id, source_track_id, title, artist, album, genre,
+                label, remixer, comment, location, file_kind, duration_ms, bpm, musical_key,
+                year, rating, play_count, bitrate_kbps, sample_rate_hz, file_size_bytes,
+                date_added)
+             SELECT ?1, ?2, title, artist, album, genre, label, remixer, comment, location,
+                file_kind, duration_ms, bpm, musical_key, year, rating, play_count,
+                bitrate_kbps, sample_rate_hz, file_size_bytes, date_added
+             FROM tracks WHERE source_id <> ?1 AND location = ?3 LIMIT 1",
+            params![source, path_key(l), l],
+        )?;
+        if copied > 0 {
+            log::info!("OpenCrate library: took {l:?} over from another library");
+        }
+    }
+    Ok(())
+}
+
 fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
     let mut stmt = tx
         .prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position")?;
@@ -497,6 +529,7 @@ fn apply_edit(tx: &Transaction, source: i64, edit: &PathEdit) -> Result<()> {
         }
         PathEdit::AddTracks { path, locations } => {
             let list = playlist(tx, source, path)?;
+            adopt(tx, source, locations)?;
             let mut have = entries(tx, list)?;
             for t in tracks_for(tx, source, locations)? {
                 if !have.contains(&t) {
@@ -756,6 +789,34 @@ mod tests {
             .find(|p| p.name == "Mix")
             .unwrap();
         assert_eq!(mix.track_count, 2);
+    }
+
+    #[test]
+    fn a_track_from_another_library_can_join_a_playlist() {
+        use crate::model::ParsedLibrary;
+        let mut lib = Library::open_in_memory().unwrap();
+        let parsed = ParsedLibrary {
+            tracks: vec![("1".into(), track("/m/rb.mp3", "From Rekordbox"))],
+            playlists: Vec::new(),
+        };
+        lib.import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed, None)
+            .unwrap();
+        lib.own_apply_path_edits(&[create("Mix", false)]).unwrap();
+        lib.own_apply_path_edits(&[PathEdit::AddTracks {
+            path: "Mix".into(),
+            locations: vec!["/m/rb.mp3".into(), "/m/unknown.mp3".into()],
+        }])
+        .unwrap();
+        let source = lib.own_source().unwrap().id;
+        let mix = &lib.playlists(source).unwrap()[0];
+        assert_eq!(mix.track_count, 1);
+        // Asking again doesn't make a second copy.
+        lib.own_apply_path_edits(&[PathEdit::AddTracks {
+            path: "Mix".into(),
+            locations: vec!["/m/rb.mp3".into()],
+        }])
+        .unwrap();
+        assert_eq!(lib.playlists(source).unwrap()[0].track_count, 1);
     }
 
     #[test]
