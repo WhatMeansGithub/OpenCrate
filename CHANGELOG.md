@@ -1,5 +1,14 @@
 # What's new in Krate
 
+## 0.1.14
+
+### New
+- **Cue, loop and grid edits save themselves:** changes you make in the
+  player go into your DJ library a moment later (backed up first; if the
+  app is open, as soon as you close it), into the other libraries too if
+  it's the primary library. Sync → Cue & grid edits is gone; the deck's
+  EDITED tag now means "not in your DJ library yet".
+
 ## 0.1.13
 
 ### New

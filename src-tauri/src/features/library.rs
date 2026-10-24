@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use krate_core::apps::FoundLibrary;
+use krate_core::convert;
 use krate_core::library::{ImportSummary, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
 use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml};
@@ -202,6 +203,272 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
             )?);
         }
         Ok(refreshed)
+    })
+    .await
+}
+
+// ---- Cue, loop and grid edits from the player, saved automatically ----
+//
+// Like ratings: an edit made in the player goes into the library the track
+// was read from (and the others too if that's the primary library), with a
+// backup first. A library whose app is open waits; what waits is kept in
+// the setting below, and saved when the app closes or OpenCrate starts.
+
+/// Libraries (source id) and files still waiting for their app to close.
+const PENDING_EDITS: &str = "pending_edit_saves";
+
+#[derive(Debug, Default, Serialize)]
+pub struct EditsSaved {
+    /// Libraries the edits went into.
+    pub saved_in: Vec<String>,
+    /// Apps that are open; their library gets the edits when they close.
+    pub waiting_for: Vec<String>,
+    /// Files whose edits are in their libraries now: OpenCrate forgot its
+    /// own copy (the deck's EDITED tag goes).
+    pub settled: Vec<String>,
+}
+
+type Pending = std::collections::BTreeMap<i64, std::collections::BTreeSet<String>>;
+
+fn pending_edits(state: &AppState) -> CmdResult<Pending> {
+    Ok(locked(state)?
+        .setting(PENDING_EDITS)?
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+fn set_pending_edits(state: &AppState, pending: &Pending) -> CmdResult<()> {
+    let json = serde_json::to_string(pending).map_err(|e| CommandError(e.to_string()))?;
+    Ok(locked(state)?.set_setting(PENDING_EDITS, &json)?)
+}
+
+/// The library's name, and whether its app is open.
+fn app_open(kind: SourceKind) -> Option<(&'static str, bool)> {
+    match kind {
+        SourceKind::RekordboxDb => Some(("Rekordbox", rbox_running())),
+        SourceKind::EngineDj => Some(("Engine DJ", convert::engine_dj::is_engine_running())),
+        _ => None,
+    }
+}
+
+/// Write OpenCrate's edits of `locations` into library `s`, backed up
+/// first; nothing (and no backup) if the library has them already. Returns
+/// the files that are settled there: written, or the same already (not
+/// ones the library doesn't have or Engine DJ hasn't analysed yet).
+fn write_edits(app: &AppHandle, s: &Source, locations: &[String]) -> CmdResult<Vec<String>> {
+    use krate_core::backup::{self, Target};
+    use krate_core::convert::engine_dj::PerformanceEdit;
+    let root = backups_root(app)?;
+    let wanted: std::collections::BTreeSet<&str> = locations.iter().map(String::as_str).collect();
+    let edits: Vec<PerformanceEdit> = locked(&app.state::<AppState>())?
+        .all_track_edits()?
+        .into_iter()
+        .filter(|e| wanted.contains(e.location.as_str()))
+        .map(|e| PerformanceEdit {
+            location: e.location,
+            cues: e.edits.cues,
+            loops: e.edits.loops,
+            beatgrid: e.edits.beatgrid,
+        })
+        .collect();
+    if edits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let path = PathBuf::from(&s.path);
+    let (target, plan) = match s.kind {
+        SourceKind::RekordboxDb => (
+            Target::RekordboxDb {
+                db_path: path.clone(),
+            },
+            convert::rekordbox_db::plan_cue_edits(&path, &edits)?,
+        ),
+        SourceKind::EngineDj => (
+            Target::EngineDj {
+                library_dir: path.clone(),
+            },
+            convert::engine_dj::plan_edits(&path, &edits)?,
+        ),
+        _ => return Ok(Vec::new()),
+    };
+    let unsettled: std::collections::BTreeSet<&String> = plan
+        .not_in_library
+        .iter()
+        .chain(&plan.not_analysed)
+        .collect();
+    let settled: Vec<String> = edits
+        .iter()
+        .map(|e| e.location.clone())
+        .filter(|l| !unsettled.contains(l))
+        .collect();
+    if plan.tracks.is_empty() {
+        return Ok(settled);
+    }
+    let selected: Vec<String> = plan.tracks.iter().map(|t| t.location.clone()).collect();
+    let proof = backup::create(&target, &root, "before saving player edits")?;
+    let done = match s.kind {
+        SourceKind::RekordboxDb => {
+            convert::rekordbox_db::apply_cue_edits(&path, &edits, &selected, &plan, &proof, &root)?
+        }
+        _ => convert::engine_dj::apply_edits(&path, &edits, &selected, &plan, &proof, &root)?,
+    };
+    let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+    log::info!(
+        "saved player edits of {} tracks into {}",
+        done.tracks.len(),
+        path.display()
+    );
+    Ok(settled)
+}
+
+/// Forget OpenCrate's own copy of edits that are in their libraries now
+/// (settled in the home library, waiting for no app).
+fn forget_settled(
+    state: &AppState,
+    settled: &[String],
+    pending: &Pending,
+    out: &mut EditsSaved,
+) -> CmdResult<()> {
+    let waiting: std::collections::BTreeSet<&String> = pending.values().flatten().collect();
+    let mut lib = locked(state)?;
+    for l in settled {
+        if !waiting.contains(l) && !out.settled.contains(l) {
+            lib.save_track_edits(l, &Default::default())?;
+            out.settled.push(l.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Save the player edits of these tracks into their library (and the
+/// others if it's the primary library). Called a moment after an edit.
+#[tauri::command]
+pub async fn save_track_edits(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<EditsSaved> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let (primary, homes) = {
+            let lib = locked(&state)?;
+            let primary: Option<i64> = lib
+                .setting(crate::features::settings::PRIMARY_LIBRARY)?
+                .and_then(|v| v.parse().ok());
+            let mut homes: Pending = Pending::new();
+            for id in track_ids {
+                let (source, location) = lib.track_home(id)?;
+                homes.entry(source).or_default().insert(location);
+            }
+            (primary, homes)
+        };
+        let mut out = EditsSaved::default();
+        let mut pending = pending_edits(&state)?;
+        let mut settled = Vec::new();
+        for (home, files) in homes {
+            let locations: Vec<String> = files.into_iter().collect();
+            let mut targets = locked(&state)?.sources_with(&locations)?;
+            if primary != Some(home) {
+                targets.retain(|s| s.id == home);
+            }
+            for s in targets {
+                let Some((name, open)) = app_open(s.kind) else {
+                    continue;
+                };
+                if open {
+                    pending
+                        .entry(s.id)
+                        .or_default()
+                        .extend(locations.iter().cloned());
+                    out.waiting_for.push(name.to_string());
+                } else {
+                    let done = write_edits(&app, &s, &locations)?;
+                    if s.id == home {
+                        settled.extend(done);
+                    }
+                    if let Some(p) = pending.get_mut(&s.id) {
+                        for l in &locations {
+                            p.remove(l);
+                        }
+                    }
+                    out.saved_in.push(name.to_string());
+                }
+            }
+        }
+        pending.retain(|_, p| !p.is_empty());
+        set_pending_edits(&state, &pending)?;
+        forget_settled(&state, &settled, &pending, &mut out)?;
+        out.saved_in.dedup();
+        out.waiting_for.dedup();
+        Ok(out)
+    })
+    .await
+}
+
+/// Save player edits that waited for an app to close (at startup and when
+/// Rekordbox or Engine DJ closes). Libraries whose app is still open keep
+/// waiting.
+#[tauri::command]
+pub async fn save_pending_edits(app: AppHandle) -> CmdResult<EditsSaved> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut pending = pending_edits(&state)?;
+        let sources = locked(&state)?.sources()?;
+        let mut out = EditsSaved::default();
+        let mut settled = Vec::new();
+        // Edits from before saving was automatic (Sync → Cue & grid edits):
+        // into the primary library (and so the others), else Rekordbox's,
+        // else Engine DJ's.
+        {
+            let lib = locked(&state)?;
+            let queued: std::collections::BTreeSet<String> =
+                pending.values().flatten().cloned().collect();
+            let older: Vec<String> = lib
+                .all_track_edits()?
+                .into_iter()
+                .map(|e| e.location)
+                .filter(|l| !queued.contains(l))
+                .collect();
+            let primary: Option<i64> = lib
+                .setting(crate::features::settings::PRIMARY_LIBRARY)?
+                .and_then(|v| v.parse().ok());
+            let local = |k: SourceKind| sources.iter().find(|s| s.kind == k).map(|s| s.id);
+            let home = primary
+                .filter(|p| sources.iter().any(|s| s.id == *p))
+                .or_else(|| local(SourceKind::RekordboxDb))
+                .or_else(|| local(SourceKind::EngineDj));
+            if let (Some(home), false) = (home, older.is_empty()) {
+                for s in lib.sources_with(&older)? {
+                    if s.id == home || primary == Some(home) {
+                        pending
+                            .entry(s.id)
+                            .or_default()
+                            .extend(older.iter().cloned());
+                    }
+                }
+            }
+        }
+        for s in sources {
+            let Some(files) = pending.get(&s.id) else {
+                continue;
+            };
+            let Some((name, open)) = app_open(s.kind) else {
+                continue;
+            };
+            if open {
+                out.waiting_for.push(name.to_string());
+                continue;
+            }
+            let locations: Vec<String> = files.iter().cloned().collect();
+            let done = write_edits(&app, &s, &locations)?;
+            if !done.is_empty() {
+                out.saved_in.push(name.to_string());
+            }
+            settled.extend(done);
+            pending.remove(&s.id);
+        }
+        // Libraries removed from OpenCrate meanwhile.
+        let ids: std::collections::BTreeSet<i64> =
+            locked(&state)?.sources()?.iter().map(|s| s.id).collect();
+        pending.retain(|id, _| ids.contains(id));
+        set_pending_edits(&state, &pending)?;
+        forget_settled(&state, &settled, &pending, &mut out)?;
+        Ok(out)
     })
     .await
 }

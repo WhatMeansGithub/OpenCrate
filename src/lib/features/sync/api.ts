@@ -61,67 +61,6 @@ export const syncApply = (
   expected: SyncSummary,
 ) => invoke<SyncResult>("sync_apply", { source, target, options, expected });
 
-// ---- Cue / grid edits made in Krate → Engine DJ ----
-
-/** One file's edits made in Krate (only what the list needs). */
-export interface EditedFile {
-  location: string;
-  title: string;
-  artist: string;
-  /** UTC, "YYYY-MM-DD HH:MM:SS". */
-  updated_at: string;
-  edits: { cues: { slot: number | null }[] | null; loops?: unknown[] | null; beatgrid: unknown[] | null };
-}
-
-/** What saving a track's edits into Engine DJ changes. */
-export interface EditedTrack {
-  title: string;
-  location: string;
-  hot_cues_before: number;
-  hot_cues_after: number;
-  beatgrid: "unchanged" | "added" | "replaced";
-  /** Rekordbox only (Engine has no memory cues). */
-  memory_cues_before: number;
-  memory_cues_after: number;
-  /** Hot loops replaced by a hot cue in the same slot (Rekordbox). */
-  loops_replaced: number;
-  /** Saved loops before / after (0 / 0 when the loops weren't edited). */
-  loops_before: number;
-  loops_after: number;
-}
-export interface EditsSummary {
-  /** Tracks Engine has differently (the rest are up to date). */
-  tracks: EditedTrack[];
-  not_in_library: string[];
-  not_analysed: string[];
-  memory_cues_skipped: number;
-  mp3_offsets_estimated: number;
-  /** Rekordbox: files whose grid edit isn't saved yet (a later step). */
-  grids_not_saved: string[];
-  /** Rekordbox: cues saved in the nearest Rekordbox colour (no exact match). */
-  colors_approximated: number;
-  /** Rekordbox: the library uses Cloud Library Sync. */
-  cloud_sync: boolean;
-  /** Engine: loops left out because all 8 loop slots were taken. */
-  loops_not_saved: number;
-}
-export interface EditsPreview {
-  library: string;
-  summary: EditsSummary;
-}
-export interface EditsResult {
-  summary: EditsSummary;
-  backup_dir: string;
-}
-
-export const editsList = () => invoke<EditedFile[]>("edits_list");
-/** Compare every edited track with a DJ library (path null = this computer's). Read-only. */
-export const editsPreview = (targetApp: AppId, target: string | null) =>
-  invoke<EditsPreview>("edits_preview", { targetApp, target });
-/** Save the selected tracks' edits (backed up first; the DJ app must be closed). */
-export const editsApply = (targetApp: AppId, target: string | null, selected: string[], expected: EditsSummary) =>
-  invoke<EditsResult>("edits_apply", { targetApp, target, selected, expected });
-
 // ---- Sync runs (undo a whole sync) ----
 
 export interface SyncRun {

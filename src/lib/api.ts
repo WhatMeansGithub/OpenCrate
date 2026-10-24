@@ -423,3 +423,16 @@ export const openRelease = (version: string) => invoke<void>("open_release", { v
 
 /** Changes in a change set that were actually written. */
 export const appliedEntries = (set: ChangeSet) => set.entries.filter((e) => e.snapshot && !e.error);
+
+/** Cue, loop and grid edits from the player, saved into the DJ libraries. */
+export interface EditsSaved {
+  saved_in: string[];
+  waiting_for: string[];
+  /** Files whose edits are in their libraries now (no longer "edited"). */
+  settled: string[];
+}
+
+/** Save the player edits of these tracks into their library (and the others if it's the primary library). */
+export const saveTrackEdits = (trackIds: number[]) => invoke<EditsSaved>("save_track_edits", { trackIds });
+/** Save player edits that waited for Rekordbox or Engine DJ to close. */
+export const savePendingEdits = () => invoke<EditsSaved>("save_pending_edits");

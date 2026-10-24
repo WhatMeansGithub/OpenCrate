@@ -86,7 +86,6 @@
       x: r.left,
       y: r.bottom + 4,
       items: [
-        { label: "Save edits to Engine DJ / Rekordbox…", action: async () => { await flushEdits(deck); app?.show("sync", "edits"); }, hint: "Opens Sync → Cue & grid edits" },
         { label: "Use the library's cues again", action: () => revertEdits(deck, "cues"), disabled: !track.edited.cues },
         { label: "Use the library's loops again", action: () => revertEdits(deck, "loops"), disabled: !track.edited.loops },
         { label: "Use the library's beatgrid again", action: () => revertEdits(deck, "beatgrid"), disabled: !track.edited.beatgrid },
@@ -187,7 +186,7 @@
       </span>
       {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{formatKey(key)}</span>{/if}
       {#if edited}
-        <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited in Krate (saved in Krate, not in your DJ app yet). Click to save or undo.">EDITED</button>
+        <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo.">EDITED</button>
       {/if}
     {/if}
     <span class="time" title="Elapsed / remaining">
