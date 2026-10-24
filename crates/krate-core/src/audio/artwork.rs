@@ -11,14 +11,25 @@ use serde::Serialize;
 /// The file's embedded cover (the front cover if it has several), or None.
 /// Read-only.
 pub fn embedded(path: &Path) -> Option<Vec<u8>> {
+    use lofty::config::ParsingMode;
     // Tags only: skip measuring the audio, which can mean scanning the file.
-    let file = lofty::probe::Probe::open(path)
-        .ok()?
-        .options(lofty::config::ParseOptions::new().read_properties(false))
-        .guess_file_type()
-        .ok()?
-        .read()
-        .ok()?;
+    let read = |mode| {
+        lofty::probe::Probe::open(path)
+            .ok()?
+            .options(
+                lofty::config::ParseOptions::new()
+                    .read_properties(false)
+                    .parsing_mode(mode),
+            )
+            .guess_file_type()
+            .ok()?
+            .read()
+            .ok()
+    };
+    // One malformed frame (e.g. a year written "25-08-2017") makes lofty
+    // reject the whole file; Relaxed skips it and still finds the cover.
+    // Only for reading: the image is checked again when it's decoded.
+    let file = read(ParsingMode::BestAttempt).or_else(|| read(ParsingMode::Relaxed))?;
     let pictures: Vec<_> = file.tags().iter().flat_map(|t| t.pictures()).collect();
     pictures
         .iter()
@@ -132,5 +143,58 @@ mod tests {
             (j.format, j.width, j.height, j.progressive, j.cmyk),
             (ImageFormat::Jpeg, 1000, 800, true, false)
         );
+    }
+
+    /// An ID3v2.3 text frame (ISO-8859-1).
+    fn id3_frame(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut f = id.to_vec();
+        f.extend((body.len() as u32).to_be_bytes());
+        f.extend([0, 0]);
+        f.extend(body);
+        f
+    }
+
+    #[test]
+    fn finds_the_cover_despite_a_malformed_year() {
+        // A real AIFF (on the developer's stick) had TYER "25-08-2017",
+        // which made lofty reject the file, so its cover was never written.
+        let mut png = Vec::new();
+        image::RgbImage::new(4, 4)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let mut frames = id3_frame(b"TYER", b"\x0025-08-2017\x00");
+        let mut apic = b"\x00image/png\x00\x03\x00".to_vec();
+        apic.extend(&png);
+        frames.extend(id3_frame(b"APIC", &apic));
+        let mut id3 = b"ID3\x03\x00\x00".to_vec();
+        let n = frames.len() as u32;
+        id3.extend([
+            (n >> 21) as u8 & 0x7f,
+            (n >> 14) as u8 & 0x7f,
+            (n >> 7) as u8 & 0x7f,
+            n as u8 & 0x7f,
+        ]);
+        id3.extend(frames);
+        if id3.len() % 2 == 1 {
+            id3.push(0);
+        }
+
+        // COMM: 1 channel, 0 frames, 16-bit, 44100 Hz (80-bit float).
+        let mut chunks = b"COMM\0\0\0\x12\0\x01\0\0\0\0\0\x10".to_vec();
+        chunks.extend([0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0]);
+        chunks.extend(b"SSND\0\0\0\x08\0\0\0\0\0\0\0\0");
+        chunks.extend(b"ID3 ");
+        chunks.extend((id3.len() as u32).to_be_bytes());
+        chunks.extend(id3);
+        let mut aiff = b"FORM".to_vec();
+        aiff.extend((chunks.len() as u32 + 4).to_be_bytes());
+        aiff.extend(b"AIFF");
+        aiff.extend(chunks);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad year.aiff");
+        std::fs::write(&path, aiff).unwrap();
+        assert_eq!(embedded(&path), Some(png));
+        assert!(engine_cover(&path).is_some());
     }
 }
