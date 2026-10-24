@@ -7,8 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-24: release **0.1.13-alpha** plus the 0.1.14 changes listed under
-"Status and handoff" below (not released yet). Krate is now called
+on 2026-10-25: release **0.1.15-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -135,24 +134,36 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-10-25)
 
-**Released:** 0.1.14-alpha (Apple Silicon only, built locally with
-`scripts/release.sh`).
+**Released:** 0.1.15-alpha (Apple Silicon only, built locally with
+`scripts/release.sh`). `main` = 0.1.15, nothing in progress. All feature
+branches are merged (`beat-analysis`, `add-to-playlist`,
+`variable-tempo-grids`, `primary-library-default`,
+`drag-from-other-libraries`, `pointer-drag`); the old merged branches can
+be deleted when the developer agrees. **Analysis is deliberately not in
+the manual / changelog yet:** the module isn't packaged, so an installed
+app couldn't download it.
 
-**`main` = 0.1.15 in progress (not released):** `beat-analysis` was merged
-on 2026-10-25 with the developer's go (it carries `analysis-bench` and the
-OpenCrate library work). `CHANGELOG.md` has a `## 0.1.15` section (own
-library, data folder, a player fix). **Analysis is deliberately not in the
-manual / changelog yet:** the module isn't packaged, so an installed app
-couldn't download it.
+### What was built in the last sessions (all on `main`)
 
-**Also merged into `main` (2026-10-25, developer's go):** `add-to-playlist`
-("Add to playlist ▸" submenu in the track menu), `variable-tempo-grids`
-(Rekordbox variable-tempo grids read right, downbeat fix) and
-`primary-library-default` (decision 1 below). The developer hasn't tested
-them yet. Old, merged or local-only branches: `analysis-bench`,
-`m1-finish`, `try-0.1.14`.
-
-### What was built this session (all on `main`)
+- **Drag and drop, pointer based** (`src/lib/drag.svelte.ts`:
+  `dragSource` / `dropZone` / `dragScroll` actions): every drag inside the
+  window (tracks onto playlists and decks, playlist moves, playlist row
+  reorder, column headers) uses pointer events with a ghost label, edge
+  auto-scroll and Esc to cancel. HTML5 drag and drop is gone, so Tauri's
+  native file drop (`dragDropEnabled: true`) can stay on: files / folders
+  from Finder land on the OpenCrate playlist or library row under the
+  pointer (`data-oc-drop` on sidebar rows, `+page.svelte`), else the open
+  OpenCrate playlist, else the library. **The native drop position is in
+  page pixels on macOS (measured), device pixels assumed on Windows
+  (untested).**
+- **Tracks from Rekordbox / Engine DJ into an OpenCrate playlist:**
+  `own::adopt` copies the track's details (not cues / grids) into the
+  OpenCrate library first; before, they were dropped silently.
+- **Beat grid fit** (`analysis::grid::fit`): also seeds from a quarter,
+  half and three quarters into the track and keeps the line most beats
+  sit on (a messy intro had given 142.3 instead of 137 BPM). 793-track
+  benchmark vs Rekordbox, grid step only: exact tempo 86.8 → 96.2 %,
+  beats F 0.854 → 0.920, downbeats F 0.629 → 0.692.
 
 - **OpenCrate library** (`SourceKind::OpenCrate`, serde name `opencrate`):
   always in the sidebar, + / right-click menus like the others, add files /
@@ -177,7 +188,10 @@ them yet. Old, merged or local-only branches: `analysis-bench`,
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. **Drag and drop** (open bug, below).
+1. **Deleting tracks in the OpenCrate library** (developer's report
+   2026-10-25: can't delete them from the main library). Agreed: remove
+   from OpenCrate's list only, never the audio files, ask first like
+   "Remove from playlist"; a track leaves its playlists with it.
 2. **Package the analysis module** (build, sign, `modules.json` entry in
    OpenCrate-releases per platform, compress the 10.6 MB model; check
    `modules::install`), then add analysis to the manual and changelog.
@@ -190,8 +204,7 @@ them yet. Old, merged or local-only branches: `analysis-bench`,
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
-6. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees; release
-   0.1.15-alpha when the developer says go.
+6. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
 7. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
 
 ### Known bugs and open issues
@@ -213,13 +226,15 @@ Keep this list current: add what the developer reports, move fixes to
 | Doubled red downbeats, wrong bars on variable-tempo grids ("2 Call For Noise") | Branch `variable-tempo-grids`: Rekordbox's per-beat tempo in dynamic grids doesn't match the beat spacing; markers now follow the beats (`rekordbox_db::beats_to_markers`, a new marker where beats leave a straight line by > 1.5 ms), XML tempos fitted to the next marker (`model::fit_marker_tempos`), and a beat within ¼ beat of the next marker isn't drawn / written. All 805 grids of the developer's library rebuilt with every beat number right; the 4 variable ones within 1.5 ms | Player on "2 Call For Noise" after re-importing Rekordbox; the next sync rewrites those 4 tracks' Engine grids |
 | Steady grids drifted up to 26 ms by the end of the track (Rekordbox's tempo is rounded to 0.01 BPM) | Same branch, developer's go 2026-10-24: a steady grid whose stored tempo puts any beat > 2 ms off gets its tempo from the first and last beat (`STEADY_MS`). Measured on the library: 180 of 801 refitted, worst 26.5 → 1.95 ms, the other 621 unchanged | Next sync rewrites ~180 Engine grids once (backed up); check a long track's last bars in Engine DJ / SC6000 |
 | Playlist removals didn't reach Engine DJ, adds didn't sync | Branch `primary-library-default` (developer's go 2026-10-24): never chosen → Rekordbox's library is primary when Engine DJ's is there too (`Library::primary_library`, used by every edit path); "None" stays none | Remove / add tracks in a Rekordbox playlist in OpenCrate with Engine DJ closed: both change. Removals made in Rekordbox itself still need Rewrite (Merge never removes) |
+| Drag and drop inside the window broken on macOS; Finder drops ignored | `pointer-drag`: pointer-based drags (`drag.svelte.ts`), native file drop on, drop position in page pixels on macOS. Developer confirmed on macOS 2026-10-25 | Windows: Finder-style drops of files onto a playlist row (the position scale there is an assumption); tracks onto playlists / decks, playlist and column moves |
+| Tracks dragged from Rekordbox / Engine DJ onto an OpenCrate playlist vanished | `drag-from-other-libraries` (`own::adopt`) | Drag a Rekordbox track onto an OpenCrate playlist: it appears, also after a restart |
+| Wrong tempo from analysis on tracks with a messy intro (Laguna Deepcast Tool 142.3 vs 137) | `analysis::grid::fit` seeds from several places | Right-click → Analyze on that track: 137.0 |
 
 **Open:**
 
 | Issue | Notes |
 |---|---|
-| Drag and drop inside the window (tracks onto playlists / decks, reordering) doesn't work on macOS | Reported 2026-10-24 and again 2026-10-25. Cause found: Tauri's native file drop (`dragDropEnabled`) blocks in-window HTML5 drags; it was switched on for Finder drops and is off again since `ec1cf0d` (`tauri.macos.conf.json` deleted). **Not yet confirmed fixed:** `tauri dev` doesn't reload window config, so test after a full restart. If it still fails, find out why (drop handler in `src/routes/+page.svelte`, `Sidebar.svelte` `dropTracks`, `TrackTable.svelte` drag start); dragging files in from Finder needs pointer-based drags first |
-| Deleting (the developer said "or delete it" about dragging to a playlist; unclear whether a track or a playlist) | Reported 2026-10-24, not looked into; ask for details |
+| Tracks can't be deleted from the OpenCrate library | Reported 2026-10-25; agreed behaviour in Next steps 1 (the older "or delete it" remark of 2026-10-24 was probably this) |
 | Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
 | Old "-1" duplicates on TEILE STICK | From Rekordbox's crashed export: 55 "-1" tracks in the stick's Engine library, 50 in playlists; 40 originals in no playlist. Wasted space only. Needs stick cleanup (M6), keeping files Engine's stick library points at |
 | Two tracks on TEILE STICK have an empty title | Seen 2026-10-24, not looked into |
