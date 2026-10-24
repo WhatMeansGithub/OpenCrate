@@ -28,6 +28,26 @@ pub fn embedded(path: &Path) -> Option<Vec<u8>> {
         .filter(|d| !d.is_empty())
 }
 
+/// A file's cover the way Engine DJ stores it: a 256×256 PNG (cropped to
+/// fill the square) and the SHA-1 of those bytes (hex), as in the
+/// `AlbumArt` rows Engine DJ writes. None without a readable cover.
+pub fn engine_cover(path: &Path) -> Option<(String, Vec<u8>)> {
+    use sha1::{Digest, Sha1};
+    let data = embedded(path)?;
+    let img = image::load_from_memory(&data).ok()?;
+    let small = img.resize_to_fill(256, 256, image::imageops::FilterType::Triangle);
+    let mut png = Vec::new();
+    small
+        .to_rgb8()
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    let hash = Sha1::digest(&png)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Some((hash, png))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageFormat {

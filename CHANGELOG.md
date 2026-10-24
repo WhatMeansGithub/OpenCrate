@@ -1,5 +1,13 @@
 # What's new in Krate
 
+## 0.1.14
+
+### Fixes
+- **Album art in Engine DJ:** tracks Krate adds to Engine DJ (on your
+  computer and on USB sticks) now get the cover from their audio file, so
+  it shows in Engine DJ and on Denon players. Tracks Krate added before
+  without one get it with the next sync (the preview says how many).
+
 ## 0.1.13
 
 ### New

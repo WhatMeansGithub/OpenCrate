@@ -320,7 +320,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       {#if running}
         <p class="banner error">Engine DJ is open. Close it before syncing.</p>
       {/if}
-      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length + preview.two_way.playlists_copied_back.length === 0}
+      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length + preview.two_way.playlists_copied_back.length + preview.artwork_missing === 0}
         <p class="muted">Everything is already in sync. Nothing to do.</p>
       {:else}
         {@render summaryView(preview)}
@@ -352,6 +352,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
   <ul class="stats">
     <li><b>{s.tracks_added.length}</b> tracks added</li>
     <li><b>{s.tracks_updated.length}</b> tracks updated</li>
+    {#if s.artwork_missing}<li><b>{s.artwork_missing}</b> tracks get their album art (they had none in Engine DJ)</li>{/if}
     <li><b>{s.playlists_created.length}</b> playlists created</li>
     <li><b>{s.playlists_changed.length}</b> playlists changed</li>
     {#if s.playlists_removed.length}<li class="warn"><b>{s.playlists_removed.length}</b> playlists removed</li>{/if}

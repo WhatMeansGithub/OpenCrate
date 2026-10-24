@@ -240,6 +240,8 @@ export interface SyncSummary {
   skipped: { title: string; reason: string }[];
   mp3_offsets_estimated: number;
   two_way: TwoWayReport;
+  /** Tracks already in the target without artwork; the sync adds their file's cover. */
+  artwork_missing: number;
 }
 
 /** Re-import database libraries whose files changed; returns those refreshed. */
