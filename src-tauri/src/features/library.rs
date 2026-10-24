@@ -395,9 +395,7 @@ pub async fn save_track_edits(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<
         let state = app.state::<AppState>();
         let (primary, homes) = {
             let lib = locked(&state)?;
-            let primary: Option<i64> = lib
-                .setting(crate::features::settings::PRIMARY_LIBRARY)?
-                .and_then(|v| v.parse().ok());
+            let primary: Option<i64> = lib.primary_library()?;
             let mut homes: Pending = Pending::new();
             for id in track_ids {
                 let (source, location) = lib.track_home(id)?;
@@ -472,9 +470,7 @@ pub async fn save_pending_edits(app: AppHandle) -> CmdResult<EditsSaved> {
                 .map(|e| e.location)
                 .filter(|l| !queued.contains(l))
                 .collect();
-            let primary: Option<i64> = lib
-                .setting(crate::features::settings::PRIMARY_LIBRARY)?
-                .and_then(|v| v.parse().ok());
+            let primary: Option<i64> = lib.primary_library()?;
             let local = |k: SourceKind| sources.iter().find(|s| s.kind == k).map(|s| s.id);
             let home = primary
                 .filter(|p| sources.iter().any(|s| s.id == *p))
@@ -856,9 +852,7 @@ pub async fn set_ratings(
         let state = app.state::<AppState>();
         let (primary, mut sources) = {
             let lib = locked(&state)?;
-            let primary: Option<i64> = lib
-                .setting(crate::features::settings::PRIMARY_LIBRARY)?
-                .and_then(|v| v.parse().ok());
+            let primary: Option<i64> = lib.primary_library()?;
             (primary, lib.sources_with(&locations)?)
         };
         // The library the edit was made in comes first and must take it.
@@ -968,9 +962,7 @@ pub async fn edit_playlists(
         let state = app.state::<AppState>();
         let (primary, sources) = {
             let lib = locked(&state)?;
-            let primary: Option<i64> = lib
-                .setting(crate::features::settings::PRIMARY_LIBRARY)?
-                .and_then(|v| v.parse().ok());
+            let primary: Option<i64> = lib.primary_library()?;
             (primary, lib.sources()?)
         };
         let own = sources

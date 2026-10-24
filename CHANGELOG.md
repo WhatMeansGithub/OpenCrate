@@ -34,6 +34,14 @@
   Rekordbox's beats. The next sync updates those tracks' grids in Engine
   DJ (about one in five tracks; backed up first, as always).
 
+### Changes
+- **Rekordbox is your primary library by default** when you have both
+  Rekordbox and Engine DJ: playlists you make, fill or empty, ratings and
+  cue / grid edits in OpenCrate's Rekordbox library now go into Engine DJ
+  too, without a sync. Before, they waited for a sync, and removals never
+  arrived (sync adds, it doesn't remove). Choose another library or
+  **None** in Settings → Sync.
+
 ## 0.1.14
 
 ### New

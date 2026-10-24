@@ -754,11 +754,13 @@ Settings are grouped in a sidebar:
   loaded tracks stay where they were, with their tempo, EQ and sync. If the
   chosen device is unplugged, OpenCrate uses the system default until it's
   back. **Refresh list** looks for newly connected devices.
-- **Sync → Primary library:** **None** (default): edits you make in OpenCrate,
-  such as ratings, go only into the library you're viewing, and the others
-  catch up when you sync. Pick a library to make its edits also go
-  straight into your other libraries (one whose app is open gets them with
-  the next sync).
+- **Sync → Primary library:** edits you make in OpenCrate (ratings,
+  playlists, cues and grids) in the primary library also go straight into
+  your other libraries (one whose app is open gets them when it closes or
+  with the next sync). If you have both Rekordbox and Engine DJ, Rekordbox
+  is the primary library until you choose another. **None**: edits go
+  only into the library you're viewing, and the others catch up when you
+  sync.
   - **Sync automatically when Rekordbox closes** (off by default; with
     Rekordbox as the primary library): when you quit Rekordbox and its
     library changed, OpenCrate syncs it into Engine DJ in the background, like

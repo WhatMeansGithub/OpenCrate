@@ -58,7 +58,8 @@
 <section>
   <p class="desc first">
     Edits you make in OpenCrate (such as ratings) go into the library you're viewing. In the primary library they also go
-    straight into your other libraries. With none, the others catch up when you sync.
+    straight into your other libraries. With none, the others catch up when you sync. Until you choose, Rekordbox is the
+    primary library when you have both Rekordbox and Engine DJ.
   </p>
   <label class="row">
     <span>Primary library</span>

@@ -99,9 +99,7 @@ pub async fn sync_auto(app: AppHandle) -> CmdResult<Option<AutoSync>> {
             let state = app.state::<AppState>();
             let lib = locked(&state)?;
             let on = lib.setting(AUTO_SYNC)?.as_deref() == Some("1");
-            let primary: Option<i64> = lib
-                .setting(crate::features::settings::PRIMARY_LIBRARY)?
-                .and_then(|v| v.parse().ok());
+            let primary: Option<i64> = lib.primary_library()?;
             (on, primary, lib.sources()?)
         };
         if !on {
@@ -173,9 +171,7 @@ pub async fn sync_auto(app: AppHandle) -> CmdResult<Option<AutoSync>> {
 /// The primary library's source id, if one is set (Settings → Sync).
 #[tauri::command]
 pub fn sync_primary_get(app: AppHandle) -> CmdResult<Option<i64>> {
-    let v =
-        locked(&app.state::<AppState>())?.setting(crate::features::settings::PRIMARY_LIBRARY)?;
-    Ok(v.and_then(|v| v.parse().ok()))
+    Ok(locked(&app.state::<AppState>())?.primary_library()?)
 }
 
 #[tauri::command]

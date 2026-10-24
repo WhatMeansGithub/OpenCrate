@@ -59,9 +59,10 @@ pub(crate) const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
 pub(crate) const WRITE_ENGINE_DB: &str = "write_engine_db";
 
 /// The imported library (source id) whose edits made in OpenCrate also go
-/// straight into the other libraries; unset = edits stay in the library
-/// they were made in until a sync (Settings → Sync).
-pub(crate) const PRIMARY_LIBRARY: &str = "primary_library";
+/// straight into the other libraries; "" = none, edits stay in the library
+/// they were made in until a sync (Settings → Sync). Read it with
+/// `Library::primary_library`, which knows the default.
+pub(crate) const PRIMARY_LIBRARY: &str = krate_core::library::PRIMARY_LIBRARY;
 
 pub(crate) const UPDATE_MODE: &str = "update_mode";
 

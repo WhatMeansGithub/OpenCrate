@@ -17,6 +17,10 @@ use crate::{Error, Result};
 mod own;
 pub use own::{OwnAdded, PendingTrack};
 
+/// Setting: the primary library's source id, "" for none (see
+/// [`Library::primary_library`]).
+pub const PRIMARY_LIBRARY: &str = "primary_library";
+
 /// An imported DJ app library.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Source {
@@ -409,6 +413,34 @@ impl Library {
                 r.get(0)
             })
             .optional()?)
+    }
+
+    /// The primary library (source id): edits made in OpenCrate in it also
+    /// go straight into the other libraries (setting [`PRIMARY_LIBRARY`]).
+    /// Never chosen: Rekordbox's own library when Engine DJ's is there too,
+    /// so changes reach both without a sync. Chosen "none" (stored as "")
+    /// stays none; a chosen library that was removed falls back to that.
+    pub fn primary_library(&self) -> Result<Option<i64>> {
+        let sources = self.sources()?;
+        let chosen = self.setting(PRIMARY_LIBRARY)?;
+        if let Some(v) = &chosen {
+            if v.is_empty() {
+                return Ok(None);
+            }
+            if let Some(id) = v
+                .parse::<i64>()
+                .ok()
+                .filter(|id| sources.iter().any(|s| s.id == *id))
+            {
+                return Ok(Some(id));
+            }
+        }
+        let has_engine = sources.iter().any(|s| s.kind == SourceKind::EngineDj);
+        Ok(sources
+            .iter()
+            .find(|s| s.kind == SourceKind::RekordboxDb)
+            .filter(|_| has_engine)
+            .map(|s| s.id))
     }
 
     pub fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
@@ -960,6 +992,33 @@ fn escape_like(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn rekordbox_is_primary_unless_chosen_otherwise() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let empty = ParsedLibrary::default();
+        let rb = lib
+            .import(SourceKind::RekordboxDb, "/rb", "Rekordbox", &empty, None)
+            .unwrap()
+            .source
+            .id;
+        // Rekordbox alone: nothing to pass edits on to.
+        assert_eq!(lib.primary_library().unwrap(), None);
+        let engine = lib
+            .import(SourceKind::EngineDj, "/engine", "Engine DJ", &empty, None)
+            .unwrap()
+            .source
+            .id;
+        assert_eq!(lib.primary_library().unwrap(), Some(rb));
+        lib.set_setting(PRIMARY_LIBRARY, &engine.to_string())
+            .unwrap();
+        assert_eq!(lib.primary_library().unwrap(), Some(engine));
+        lib.set_setting(PRIMARY_LIBRARY, "").unwrap();
+        assert_eq!(lib.primary_library().unwrap(), None);
+        // A chosen library that's gone: back to the default.
+        lib.set_setting(PRIMARY_LIBRARY, "999").unwrap();
+        assert_eq!(lib.primary_library().unwrap(), Some(rb));
+    }
 
     #[test]
     fn track_edits_round_trip_and_clear() {
