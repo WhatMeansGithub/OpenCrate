@@ -141,7 +141,8 @@ fn parse<R: std::io::BufRead>(mut reader: Reader<R>) -> Result<ParsedLibrary> {
                 "COLLECTION" => in_collection = false,
                 "PLAYLISTS" => in_playlists = false,
                 "TRACK" => {
-                    if let Some(t) = open_track.take() {
+                    if let Some(mut t) = open_track.take() {
+                        crate::model::fit_marker_tempos(&mut t.1.beatgrid);
                         tracks.push(t);
                     }
                 }

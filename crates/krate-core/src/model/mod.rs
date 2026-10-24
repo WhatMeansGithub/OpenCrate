@@ -106,6 +106,28 @@ pub struct BeatMarker {
     pub beat_number: u8,
 }
 
+/// Make each marker's tempo land its beats exactly on the next marker.
+///
+/// Rekordbox's variable-tempo grids store a rounded tempo per beat that
+/// doesn't match the beats' real spacing (e.g. "99.03 BPM" for beats 630,
+/// 610 and 580 ms apart). Taken as is, a stretch drifts away from the real
+/// beats and its last beat falls just short of the next marker: a doubled
+/// downbeat. The whole number of beats between two markers is kept and the
+/// tempo recalculated from their distance; the last marker keeps its own.
+pub fn fit_marker_tempos(markers: &mut [BeatMarker]) {
+    for i in 1..markers.len() {
+        let (a, b) = (&markers[i - 1], &markers[i]);
+        let distance = b.position_ms - a.position_ms;
+        if a.bpm <= 0.0 || distance <= 0.0 {
+            continue;
+        }
+        let beats = (distance / (60_000.0 / a.bpm)).round();
+        if beats >= 1.0 {
+            markers[i - 1].bpm = beats * 60_000.0 / distance;
+        }
+    }
+}
+
 /// A track as OpenCrate understands it.
 ///
 /// `Option<T>` is Rust's "may be absent" type - like `T | None` in Python,
@@ -224,6 +246,25 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", kind.as_str()), "{kind:?}");
             assert_eq!(SourceKind::parse(kind.as_str()), Some(kind));
         }
+    }
+
+    #[test]
+    fn marker_tempos_fit_the_next_marker() {
+        let m = |ms: f64, bpm: f64| BeatMarker {
+            position_ms: ms,
+            bpm,
+            beats_per_bar: 4,
+            beat_number: 1,
+        };
+        // "2 Call For Noise": 4 beats from 240 to 2700 ms, stored as 99.03.
+        let mut grid = vec![m(240.0, 99.03), m(2700.0, 105.01)];
+        fit_marker_tempos(&mut grid);
+        assert!((grid[0].bpm - 4.0 * 60_000.0 / 2460.0).abs() < 1e-9);
+        assert_eq!(grid[1].bpm, 105.01);
+        // A steady grid stays as it is.
+        let mut one = vec![m(54.0, 133.0)];
+        fit_marker_tempos(&mut one);
+        assert_eq!(one[0].bpm, 133.0);
     }
 
     #[test]
