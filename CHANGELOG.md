@@ -14,6 +14,10 @@
   selected playlist in the sidebar.
 
 ### Fixes
+- **Album art in Engine DJ:** tracks Krate adds to Engine DJ (on your
+  computer and on USB sticks) now get the cover from their audio file, so
+  it shows in Engine DJ and on Denon players. Tracks Krate added before
+  without one get it with the next sync (the preview says how many).
 - **USB sticks stay consistent with Rekordbox and Engine DJ.** Exports
   now mark the stick as your Rekordbox library's and keep each track's
   and playlist's number from the last export, so Rekordbox recognises its

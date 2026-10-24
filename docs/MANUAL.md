@@ -410,6 +410,11 @@ back exactly as it was before, and Krate's memory with it. The apps must
 be closed. Changes made in them since that sync are undone too; their
 current state is backed up first, so you can go back from Backups.
 
+**Album art (Engine DJ):** tracks get the cover embedded in their audio
+file, stored the way Engine DJ stores it, so it shows in Engine DJ and on
+Denon players. Tracks already in Engine DJ without a cover get it with the
+next sync; covers Engine DJ already has stay.
+
 ### Exporting to a USB stick
 
 **Sync → USB stick → Export to stick** copies playlists from Rekordbox's

@@ -60,7 +60,27 @@ pub fn plan(
     )?;
     check_schema(&conn)?;
     let state = TargetState::read(&conn, library_dir)?;
-    Ok(compute(source, &state, library_dir, options)?.summary)
+    let mut plan = compute(source, &state, library_dir, options)?;
+    plan.summary.artwork_missing = without_artwork(&conn, &plan.in_scope)?;
+    Ok(plan.summary)
+}
+
+/// How many of `tracks` have no artwork (none, or Engine's empty row)
+/// while their file has a cover (only those files' tags are read).
+fn without_artwork(conn: &Connection, tracks: &[(i64, String)]) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT t.albumArtId IS NULL OR a.id IS NULL OR a.albumArt IS NULL
+           FROM Track t LEFT JOIN AlbumArt a ON a.id = t.albumArtId WHERE t.id = ?1",
+    )?;
+    let mut n = 0;
+    for (id, location) in tracks {
+        if stmt.query_row([id], |r| r.get::<_, bool>(0))?
+            && crate::audio::artwork::embedded(Path::new(location)).is_some()
+        {
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// Apply a sync the user has previewed as `expected`.
@@ -87,7 +107,8 @@ pub fn apply(
     // database, this fails instead of waiting.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let state = TargetState::read(&tx, library_dir)?;
-    let plan = compute(source, &state, library_dir, options)?;
+    let mut plan = compute(source, &state, library_dir, options)?;
+    plan.summary.artwork_missing = without_artwork(&tx, &plan.in_scope)?;
     if &plan.summary != expected {
         return Err(Error::Unsupported(
             "the Engine library changed since the preview; please preview again".into(),
@@ -987,6 +1008,9 @@ struct Plan {
     removed_lists: Vec<i64>,
     /// Unsaved playlists to mark saved again, because the source has them.
     revived_lists: Vec<i64>,
+    /// Existing tracks in the sync (id, the source's file): those without
+    /// artwork get the file's cover.
+    in_scope: Vec<(i64, String)>,
 }
 
 fn compute(
@@ -1024,6 +1048,7 @@ fn compute(
 
     // 2. Tracks: match by path, add or update.
     let mut track_refs: HashMap<usize, TrackRef> = HashMap::new();
+    let mut in_scope_existing: Vec<(i64, String)> = Vec::new();
     let mut new_tracks = Vec::new();
     let mut updates = Vec::new();
     let mut tag_updates = Vec::new();
@@ -1037,6 +1062,7 @@ fn compute(
         if let Some(&ti) = state.by_path.get(&path_key(&track.location)) {
             let existing = &state.tracks[ti];
             track_refs.insert(i, TrackRef::Existing(existing.id));
+            in_scope_existing.push((existing.id, track.location.clone()));
             let (perf, tags, change) = update_performance(track, existing, offset, options);
             if let Some(change) = change {
                 summary.mp3_offsets_estimated += usize::from(estimated);
@@ -1160,6 +1186,7 @@ fn compute(
         contents,
         removed_lists,
         revived_lists: revived,
+        in_scope: in_scope_existing,
     })
 }
 
@@ -1851,6 +1878,7 @@ fn execute(
     } else {
         no_artwork_id(tx)?
     };
+    let mut covers = Covers::default();
     let mut new_track_ids = Vec::with_capacity(plan.new_tracks.len());
     for nt in &plan.new_tracks {
         let track = &source.tracks[nt.source_index].1;
@@ -1895,12 +1923,16 @@ fn execute(
                 0,
                 now,
                 options.lock_beatgrids && nt.performance.beat_data.is_some(),
-                no_art,
+                covers.id(tx, Path::new(&track.location))?.unwrap_or(no_art),
             ],
         )?;
         let id = tx.last_insert_rowid();
         new_track_ids.push(id);
         write_performance(tx, id, &nt.performance)?;
+    }
+    let filled = fill_missing_covers(tx, &plan.in_scope, &mut covers)?;
+    if filled > 0 {
+        log::info!("Engine DJ: artwork added to {filled} tracks that had none");
     }
     for (id, t) in &plan.tag_updates {
         if let Some((track, fields)) = &t.tags {
@@ -1997,6 +2029,72 @@ fn execute(
     // Inherited entries in every parent playlist.
     rebuild_inherited(tx, &state.uuid)?;
     Ok(())
+}
+
+/// Covers written in this sync, by hash (one row per distinct image, as
+/// Engine DJ does: an album's tracks share theirs).
+#[derive(Default)]
+struct Covers {
+    by_hash: HashMap<String, i64>,
+}
+
+impl Covers {
+    /// The `AlbumArt` row for this file's cover, added if new; None if the
+    /// file has no readable cover.
+    fn id(&mut self, tx: &Transaction, file: &Path) -> Result<Option<i64>> {
+        let Some((hash, png)) = crate::audio::artwork::engine_cover(file) else {
+            return Ok(None);
+        };
+        if let Some(&id) = self.by_hash.get(&hash) {
+            return Ok(Some(id));
+        }
+        let found: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM AlbumArt WHERE hash = ?1 ORDER BY id LIMIT 1",
+                [&hash],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match found {
+            Some(id) => id,
+            None => {
+                tx.execute(
+                    "INSERT INTO AlbumArt (hash, albumArt) VALUES (?1, ?2)",
+                    rusqlite::params![hash, png],
+                )?;
+                tx.last_insert_rowid()
+            }
+        };
+        self.by_hash.insert(hash, id);
+        Ok(Some(id))
+    }
+}
+
+/// Give tracks of the sync that have no artwork (none, or Engine's empty
+/// "no artwork" row) their file's cover. Covers Engine DJ shows already
+/// are left alone.
+fn fill_missing_covers(
+    tx: &Transaction,
+    tracks: &[(i64, String)],
+    covers: &mut Covers,
+) -> Result<usize> {
+    let mut filled = 0;
+    for (id, location) in tracks {
+        let missing: bool = tx.query_row(
+            "SELECT t.albumArtId IS NULL OR a.id IS NULL OR a.albumArt IS NULL
+               FROM Track t LEFT JOIN AlbumArt a ON a.id = t.albumArtId WHERE t.id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        if !missing {
+            continue;
+        }
+        if let Some(art) = covers.id(tx, Path::new(location))? {
+            tx.execute("UPDATE Track SET albumArtId = ?1 WHERE id = ?2", [art, *id])?;
+            filled += 1;
+        }
+    }
+    Ok(filled)
 }
 
 /// Engine's "no artwork" row (empty hash and image), which tracks without

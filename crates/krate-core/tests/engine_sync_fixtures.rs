@@ -353,6 +353,78 @@ fn sync_into_a_fresh_engine_library() {
         engine_dj::parse(&lib).unwrap().tracks.len(),
         summary.tracks_added.len()
     );
+
+    // Tracks whose file has a cover get it, as Engine DJ stores covers: a
+    // 256x256 PNG named by its SHA-1, one row per distinct image.
+    let with_cover = source
+        .tracks
+        .iter()
+        .filter(|(_, t)| {
+            krate_core::audio::artwork::engine_cover(std::path::Path::new(&t.location)).is_some()
+        })
+        .count();
+    let mut stmt = c
+        .prepare("SELECT hash, albumArt FROM AlbumArt WHERE albumArt IS NOT NULL")
+        .unwrap();
+    let rows: Vec<(String, Vec<u8>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    if with_cover > 0 {
+        assert!(!rows.is_empty(), "covers were written");
+    }
+    for (hash, png) in &rows {
+        use sha1::Digest;
+        assert_eq!(&png[1..4], b"PNG");
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 256);
+        let sum: String = sha1::Sha1::digest(png)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(&sum, hash);
+    }
+    let pointing: i64 = c
+        .query_row(
+            "SELECT count(*) FROM Track t JOIN AlbumArt a ON a.id = t.albumArtId WHERE a.albumArt IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(pointing as usize >= rows.len());
+    eprintln!(
+        "{} tracks with a cover file, {} covers, {pointing} tracks pointing at one",
+        with_cover,
+        rows.len()
+    );
+
+    // An existing track without artwork gets it filled in by the next sync.
+    if !rows.is_empty() {
+        c.execute(
+            "UPDATE Track SET albumArtId = (SELECT id FROM AlbumArt WHERE albumArt IS NULL LIMIT 1) WHERE id = (SELECT min(t.id) FROM Track t JOIN AlbumArt a ON a.id = t.albumArtId WHERE a.albumArt IS NOT NULL)",
+            [],
+        )
+        .unwrap();
+        drop(stmt);
+        drop(c);
+        let again = writer::plan(&source, &lib, &options).unwrap();
+        assert_eq!(again.artwork_missing, 1);
+        let proof = backup::create(
+            &Target::EngineDj {
+                library_dir: lib.clone(),
+            },
+            &backups,
+            "test",
+        )
+        .unwrap();
+        writer::apply(&source, &lib, &options, &again, &proof, &backups).unwrap();
+        assert_eq!(
+            writer::plan(&source, &lib, &options)
+                .unwrap()
+                .artwork_missing,
+            0
+        );
+    }
 }
 
 #[test]

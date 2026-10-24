@@ -152,6 +152,10 @@ pub struct SyncSummary {
     /// What changed where since the last sync, and conflicts.
     #[serde(default)]
     pub two_way: crate::sync::merge::TwoWayReport,
+    /// Tracks already in the target that have no artwork there; the sync
+    /// gives them their file's cover (Engine DJ).
+    #[serde(default)]
+    pub artwork_missing: usize,
 }
 
 impl SyncSummary {
