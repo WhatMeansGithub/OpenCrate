@@ -241,7 +241,22 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 
 ### M3 — Analysis module (last blocker for replacing Rekordbox)
 - [x] Benchmark (2026-10-24, `analysis::bench`, `examples/analysis_bench.rs`): the developer's Rekordbox library (copy in `test-libraries/rekordbox-db-current`: 793 grids, 584 keys) as the reference; any analyser's output as JSON lines (location, bpm, beats, downbeats, key in ms); scores tempo (exact ±0.05 / 4% / double-half), beats and downbeats (F-measure ±70 ms, share within 10 / 20 ms, signed median offset), key (MIREX weighted), per file type. Checked with Engine DJ's library as the candidate: MP3 median offset −52.0 ms = the known 2292 samples, WAV / AIFF 0. Outputs go to `test-libraries/bench/` (git-ignored). Engine's grids there mostly came from OpenCrate's sync, so they aren't an independent analyser
-- [ ] Evaluate engines (Essentia, libKeyFinder, aubio, others) on accuracy, size and licence with the benchmark; report before choosing. Each runs on the reference tracks' audio and writes the benchmark's JSON lines
+- [~] Evaluate engines with the benchmark (2026-10-24, runners in `scripts/analysis/`, all 793 reference tracks):
+
+  | | Essentia 2.1b6 | Beat This! (final0) + grid fit | stratum-dsp 1.0 |
+  |---|---|---|---|
+  | Tempo exact / within 4% | 64% / 88% | **88% / 97%** | (13 tracks: 0-15% / 92%) |
+  | Beats F (±70 ms) | 0.55 | **0.87** | 0.31 |
+  | Beats within 10 / 20 ms | 34% / 55% | 52% / 81% (AIFF 61% / 90%) | 25% / 43% |
+  | Tracks half a beat off | 290 | 17 | |
+  | Downbeats F | none | **0.65** | 0.15 |
+  | Key exact (MIREX) | 52% (0.61), `edma` profile | none | 45% |
+
+  - **Decision (proposed): Beat This! for beats / bars / tempo** (MIT; the smaller model, as ONNX in Rust, in the Analysis module), with `analysis::grid` on top (straight grid fit: exact tempo 5% → 88%; bar start from the downbeat votes). Essentia is AGPL (not shippable) and puts beats on the off-beat on 37% of tracks; stratum-dsp is far slower than claimed (34 min for 13 tracks here) and worse on everything
+  - Timing: Beat This! puts beats a steady ~6 ms after Rekordbox (AIFF: a −6 ms correction → 72% within 10 ms, 89% within 20 ms); calibrate once on OpenCrate's decoder. The MP3 offset in the table (−18 ms) is Essentia's decoder dropping the encoder delay; OpenCrate's decoder matches Rekordbox's MP3 timeline (checked: Rekordbox beats vs detected kicks, median 0 ms for MP3)
+  - Tried and dropped: moving grids onto the kick drum (low-passed energy rise, per beat or as a whole-grid search): worse, and it moves Rekordbox's own grids by −7…+27 ms. Kept in git history (commit "experimental kick-drum refinement")
+  - Downbeats are the weakest part (F 0.65), partly Rekordbox's own errors: a hand-checked reference playlist (30-50 tracks with corrected grids) would measure them properly
+  - Still to do: key (libKeyFinder, GPL-3, as used by Mixxx; then a neural key model), Beat This!'s small model as ONNX (same scores? speed?), and a run on OpenCrate's own decoding
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
 - [ ] Energy and loudness analysis

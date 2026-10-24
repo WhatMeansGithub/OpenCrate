@@ -19,10 +19,9 @@
 //!     score test-libraries/bench/rekordbox.jsonl test-libraries/bench/engine.jsonl --worst 10
 //! ```
 //!
-//! # An analyser's raw beats → DJ grids (`analysis::grid`); --refine moves
-//! # each grid onto the kick drum (decodes every track; uses half the cores):
+//! # An analyser's raw beats → DJ grids (`analysis::grid`):
 //! cargo run --release -p krate-core --example analysis_bench -- \
-//!     grid test-libraries/bench/beat_this-beats.jsonl test-libraries/bench/beat_this-refined.jsonl --refine
+//!     grid test-libraries/bench/beat_this-beats.jsonl test-libraries/bench/beat_this-grid.jsonl
 //!
 //! A library path is a Rekordbox `master.db`, a Rekordbox `.xml`, or an
 //! Engine DJ `Engine Library` folder.
@@ -40,9 +39,7 @@ fn main() {
         Some("reference") if args.len() == 3 || args.len() == 5 && args[3] == "--original" => {
             reference(&args[1], &args[2], args.get(4).map(String::as_str))
         }
-        Some("grid") if args.len() >= 3 => {
-            grids(&args[1], &args[2], args.iter().any(|a| a == "--refine"))
-        }
+        Some("grid") if args.len() == 3 => grids(&args[1], &args[2]),
         Some("score") if args.len() >= 3 => {
             let worst = args
                 .iter()
@@ -55,7 +52,7 @@ fn main() {
         _ => {
             eprintln!(
                 "usage: analysis_bench reference <library> <out.jsonl> [--original <path>]\n       \
-                 analysis_bench grid <raw.jsonl> <out.jsonl> [--refine]\n       \
+                 analysis_bench grid <raw.jsonl> <out.jsonl>\n       \
                  analysis_bench score <reference.jsonl> <estimate.jsonl> [--worst N]"
             );
             std::process::exit(2);
@@ -144,58 +141,28 @@ fn score(reference: &str, estimate: &str, worst: usize) -> krate_core::Result<()
     Ok(())
 }
 
-fn grids(raw: &str, out: &str, refine: bool) -> krate_core::Result<()> {
+fn grids(raw: &str, out: &str) -> krate_core::Result<()> {
     use krate_core::analysis::grid;
-    use std::sync::Mutex;
 
     let raw = bench::read_jsonl(BufReader::new(File::open(raw)?))?;
-    let results: Mutex<Vec<bench::TrackAnalysis>> = Mutex::new(Vec::new());
-    let next = Mutex::new(0usize);
-    let workers = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
-    let started = std::time::Instant::now();
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| {
-                loop {
-                    let i = {
-                        let mut n = next.lock().expect("lock");
-                        *n += 1;
-                        *n - 1
-                    };
-                    let Some(a) = raw.get(i) else { break };
-                    let Some(mut line) = grid::fit(&a.beats) else {
-                        continue;
-                    };
-                    if refine {
-                        match krate_core::audio::decode::decode(Path::new(&a.location)) {
-                            Ok(audio) => {
-                                let onsets = grid::kick_onsets(&audio.samples, audio.sample_rate);
-                                line = grid::refine(&line, &onsets);
-                            }
-                            Err(e) => eprintln!("  not refined, {e}: {}", a.location),
-                        }
-                    }
-                    let beats = line.beats();
-                    let downbeats = grid::bar_phase(&line, &a.downbeats)
-                        .map(|p| beats.iter().skip(p).step_by(4).copied().collect())
-                        .unwrap_or_default();
-                    results.lock().expect("lock").push(bench::TrackAnalysis {
-                        location: a.location.clone(),
-                        bpm: Some(line.bpm()),
-                        beats,
-                        downbeats,
-                        key: a.key.clone(),
-                    });
-                }
-            });
-        }
-    });
-    let results = results.into_inner().expect("lock");
-    bench::write_jsonl(&mut BufWriter::new(File::create(out)?), &results)?;
-    println!(
-        "{} grids in {:.0} s ({workers} workers) → {out}",
-        results.len(),
-        started.elapsed().as_secs_f64()
-    );
+    let grids: Vec<bench::TrackAnalysis> = raw
+        .iter()
+        .filter_map(|a| {
+            let line = grid::fit(&a.beats)?;
+            let beats = line.beats();
+            let downbeats = grid::bar_phase(&line, &a.downbeats)
+                .map(|p| beats.iter().skip(p).step_by(4).copied().collect())
+                .unwrap_or_default();
+            Some(bench::TrackAnalysis {
+                location: a.location.clone(),
+                bpm: Some(line.bpm()),
+                beats,
+                downbeats,
+                key: a.key.clone(),
+            })
+        })
+        .collect();
+    bench::write_jsonl(&mut BufWriter::new(File::create(out)?), &grids)?;
+    println!("{} grids → {out}", grids.len());
     Ok(())
 }
