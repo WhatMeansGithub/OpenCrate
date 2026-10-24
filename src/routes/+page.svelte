@@ -131,12 +131,18 @@
     return () => clearTimeout(timer);
   });
 
+  /** OpenCrate's own library is always there; "nothing imported" means no
+   * DJ library and no music in it. */
+  const nothingYet = $derived(sources.every((s) => s.kind === "opencrate" && s.track_count === 0));
+  const hasDjLibrary = $derived(sources.some((s) => s.kind !== "opencrate"));
+
   async function loadSources() {
     sources = await listSources();
     // Always show one library: an unfiltered view would list every track
-    // once per library it's in.
+    // once per library it's in. A DJ library first, else OpenCrate's own.
     if (selectedSource === null || !sources.some((s) => s.id === selectedSource)) {
-      selectedSource = (sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
+      const own = (s: Source) => s.kind === "opencrate";
+      selectedSource = (sources.find((s) => !isDevice(s) && !own(s)) ?? sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
       selectedPlaylist = null;
     }
   }
@@ -252,7 +258,7 @@
   }
 
   /** Pick music files or folders and add them to OpenCrate's own library. */
-  async function addMusic(mode: "files" | "folder" | "playlists") {
+  async function addMusic(mode: "files" | "folder" | "playlists", intoPlaylist?: string) {
     try {
       const picked = await open(
         mode === "files"
@@ -265,13 +271,14 @@
       );
       if (!picked) return;
       const paths = Array.isArray(picked) ? picked : [picked];
-      const r = await track("Adding music…", addMusicToLibrary(paths, mode === "playlists"));
+      const r = await track("Adding music…", addMusicToLibrary(paths, mode === "playlists", intoPlaylist));
       await loadSources();
       const own = sources.find((s) => s.kind === "opencrate");
-      if (own) {
+      if (own && !intoPlaylist) {
         selectedSource = own.id;
         selectedPlaylist = null;
       }
+      window.dispatchEvent(new Event("krate:playlists-reload"));
       revision += 1;
       const parts = [`Added ${r.added.toLocaleString()} ${r.added === 1 ? "track" : "tracks"} to OpenCrate`];
       if (r.already_there) parts.push(`${r.already_there.toLocaleString()} were already there`);
@@ -351,7 +358,7 @@
   </header>
   <UpdateBanner />
   <AfterUpdate />
-  {#if found.length && sources.length}
+  {#if found.length && hasDjLibrary}
     <FoundLibraries libraries={found} onadd={addFound} onclose={() => (found = [])} />
   {/if}
 
@@ -400,10 +407,13 @@
       ></div>
     </div>
     <section>
-      {#if sources.length === 0}
+      {#if nothingYet}
         <div class="welcome">
           <h2>Welcome to OpenCrate</h2>
-          <p>Import a DJ library to get started. OpenCrate only reads your libraries; it never changes them.</p>
+          <p>
+            Import a DJ library to get started (OpenCrate only reads it; changes to your DJ apps are always previewed and
+            backed up first), or add music straight to OpenCrate's own library with the + next to it in the sidebar.
+          </p>
           <div class="welcome-actions">
             {#if detected.rekordbox_db}
               <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>

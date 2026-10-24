@@ -51,16 +51,27 @@ pub async fn add_music(
     app: AppHandle,
     paths: Vec<String>,
     folders_as_playlists: bool,
+    into_playlist: Option<String>,
 ) -> CmdResult<MusicAdded> {
     use krate_core::audio::import;
+    use krate_core::convert::PathEdit;
     blocking(move || {
         let picked: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         let mut out = MusicAdded::default();
-        for group in import::groups(&picked, folders_as_playlists) {
+        // Into an existing playlist: no new playlists from folders.
+        let as_playlists = folders_as_playlists && into_playlist.is_none();
+        for group in import::groups(&picked, as_playlists) {
             // Read the files without holding the library lock.
             let tracks: Vec<_> = group.files.iter().map(|f| import::read_track(f)).collect();
             let state = app.state::<AppState>();
-            let added = locked(&state)?.own_add(&tracks, group.playlist.as_deref())?;
+            let mut lib = locked(&state)?;
+            let added = lib.own_add(&tracks, group.playlist.as_deref())?;
+            if let Some(path) = &into_playlist {
+                lib.own_apply_path_edits(&[PathEdit::AddTracks {
+                    path: path.clone(),
+                    locations: tracks.iter().map(|t| t.location.clone()).collect(),
+                }])?;
+            }
             out.added += added.added;
             out.already_there += added.already_there;
             out.playlists.extend(group.playlist);
@@ -672,7 +683,10 @@ pub fn forget_devices(state: &AppState) {
 
 #[tauri::command]
 pub fn list_sources(state: State<'_, AppState>) -> CmdResult<Vec<Source>> {
-    Ok(locked(&state)?.sources()?)
+    let mut lib = locked(&state)?;
+    // OpenCrate's own library is always there, empty at first.
+    lib.own_source()?;
+    Ok(lib.sources()?)
 }
 
 /// Removes an import from OpenCrate. The DJ app's own files are not touched.
@@ -961,6 +975,15 @@ pub async fn edit_playlists(
             .iter()
             .find(|s| s.id == source_id)
             .ok_or_else(|| CommandError("that library isn't in OpenCrate".into()))?;
+        if own.kind == SourceKind::OpenCrate {
+            // OpenCrate's own database: no backup needed (one transaction,
+            // all or nothing). Reaching the DJ apps is Sync's / export's job.
+            locked(&state)?.own_apply_path_edits(&edits)?;
+            return Ok(PlaylistsSaved {
+                saved_in: vec!["OpenCrate".to_string()],
+                skipped: Vec::new(),
+            });
+        }
         let mut targets = vec![own];
         if primary == Some(source_id) {
             targets.extend(sources.iter().filter(|s| {
@@ -982,7 +1005,7 @@ pub async fn edit_playlists(
                 }
                 SourceKind::OpenCrate => {
                     return Err(CommandError(
-                        "playlists in OpenCrate's own library can't be edited yet".into(),
+                        "OpenCrate's own library isn't a target of other libraries' edits".into(),
                     ));
                 }
                 SourceKind::RekordboxUsb | SourceKind::EngineUsb => {

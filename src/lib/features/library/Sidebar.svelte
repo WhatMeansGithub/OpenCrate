@@ -31,7 +31,7 @@
     onselect: (sourceId: number, playlistId: number | null) => void;
     onremove: (source: Source) => void;
     /** Add music to OpenCrate's own library (file / folder pickers). */
-    onaddmusic: (mode: "files" | "folder" | "playlists") => void;
+    onaddmusic: (mode: "files" | "folder" | "playlists", intoPlaylist?: string) => void;
     /** Hide the sidebar. */
     oncollapse?: () => void;
     /** A stick's libraries were read, changed or went away. */
@@ -195,7 +195,7 @@
     void save(source, [{ kind: "move", path: moving.path, parent, after }], `Moved ${name}`);
   }
 
-  const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj";
+  const editable = (s: Source) => s.kind === "rekordbox_db" || s.kind === "engine_dj" || s.kind === "opencrate";
   const join = (parent: string, name: string) => (parent ? `${parent} / ${name}` : name);
 
   function askName(e: MouseEvent, title: string, value: string, done: (name: string) => void) {
@@ -214,16 +214,28 @@
         expanded = next;
         await save(source, [{ kind: "create", path: join(parent, name), folder, after }], folder ? "New folder" : "New playlist");
       });
-    return [
+    const items: MenuItem[] = [
       { label: "New playlist…", action: () => create(false) },
       { label: "New folder…", action: () => create(true) },
     ];
+    // OpenCrate's own library is also where music comes in.
+    if (source.kind === "opencrate" && !parent) {
+      items.push(
+        { label: "Add files…", action: () => onaddmusic("files"), hint: "Songs from anywhere on this computer" },
+        { label: "Add folder…", action: () => onaddmusic("folder"), hint: "Everything inside, without making a playlist" },
+        { label: "Add folder as playlist…", action: () => onaddmusic("playlists"), hint: "A playlist named after each folder" },
+      );
+    }
+    return items;
   }
 
   function nodeMenu(e: MouseEvent, source: Source, path: string, p: PlaylistRow) {
     if (!editable(source)) return;
     e.preventDefault();
     const items: MenuItem[] = p.is_folder ? createItems(e, source, path) : [];
+    if (source.kind === "opencrate" && !p.is_folder) {
+      items.push({ label: "Add files here…", action: () => onaddmusic("files", path) });
+    }
     items.push(
       {
         label: "Rename…",
@@ -329,9 +341,9 @@
           children: [],
         };
         const i = below(list, edit.after);
-        // Rekordbox puts a new one first, Engine DJ last (as when saved).
+        // Rekordbox puts a new one first, Engine DJ and OpenCrate last (as when saved).
         if (i >= 0) list.splice(i + 1, 0, node);
-        else if (source.kind === "engine_dj") list.push(node);
+        else if (source.kind === "engine_dj" || source.kind === "opencrate") list.push(node);
         else list.unshift(node);
         break;
       }
@@ -397,23 +409,6 @@
 <nav onkeydown={onNavKey}>
   <div class="head">
     <h2>Libraries</h2>
-    <button
-      class="collapse addmusic"
-      title="Add music to OpenCrate"
-      aria-label="Add music to OpenCrate"
-      onclick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        menu = {
-          x: r.left,
-          y: r.bottom + 2,
-          items: [
-            { label: "Add files…", action: () => onaddmusic("files"), hint: "Songs from anywhere on this computer" },
-            { label: "Add folder…", action: () => onaddmusic("folder"), hint: "Everything inside, without making a playlist" },
-            { label: "Add folder as playlist…", action: () => onaddmusic("playlists"), hint: "A playlist named after each folder" },
-          ],
-        };
-      }}>+</button
-    >
     {#if oncollapse}
       <button class="collapse" onclick={oncollapse} title="Hide the sidebar" aria-label="Hide the sidebar">‹</button>
     {/if}
@@ -478,7 +473,7 @@
         {#if editable(source)}
           <button
             class="add"
-            title="New playlist or folder"
+            title={source.kind === "opencrate" ? "New playlist or folder, add music" : "New playlist or folder"}
             aria-label="New playlist or folder"
             onclick={(e) => {
               menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, "") };
@@ -660,11 +655,7 @@
     color: var(--text);
     background: var(--hover);
   }
-  /* Next to the collapse arrow, not in the middle of the header. */
-  .addmusic {
-    margin-left: auto;
-    font-size: 17px;
-  }
+
   h2 {
     font-size: 11px;
     text-transform: uppercase;

@@ -18,8 +18,8 @@ export interface MusicAdded {
 }
 
 /** Add files and folders to OpenCrate's own library (the files are only read). */
-export const addMusic = (paths: string[], foldersAsPlaylists: boolean) =>
-  invoke<MusicAdded>("add_music", { paths, foldersAsPlaylists });
+export const addMusic = (paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) =>
+  invoke<MusicAdded>("add_music", { paths, foldersAsPlaylists, intoPlaylist: intoPlaylist ?? null });
 
 /** A connected stick and OpenCrate's ids for the libraries on it. */
 export interface Device {
