@@ -244,6 +244,7 @@ Keep this list current: add what the developer reports, move fixes to
 
 | Issue | Notes |
 |---|---|
+| **Low priority:** "Check now" (Settings → updates) doesn't find a new release while the app stays open; after restarting the app it does | Reported 2026-10-25 (0.1.15 → 0.1.16). Not looked into. Guesses to check: the updater feed `latest.json` is read from `raw.githubusercontent.com`, which caches for about 5 minutes; or the check keeps its first answer until restart (`src/lib/updates.svelte.ts`, `tauri-plugin-updater`) |
 | Tracks can't be deleted from the OpenCrate library | Reported 2026-10-25; agreed behaviour in Next steps 1 (the older "or delete it" remark of 2026-10-24 was probably this) |
 | Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
 | Old "-1" duplicates on TEILE STICK | From Rekordbox's crashed export: 55 "-1" tracks in the stick's Engine library, 50 in playlists; 40 originals in no playlist. Wasted space only. Needs stick cleanup (M6), keeping files Engine's stick library points at |
