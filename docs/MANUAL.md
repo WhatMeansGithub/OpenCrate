@@ -744,10 +744,12 @@ range, track end warning, waveform style, player colours and the rest of
 what Engine DJ's own preferences hold. A stick keeps **one** profile, with
 no name; Engine DJ's named profiles live on this computer.
 
-- The **Profile** menu lists Engine DJ's profiles from this computer.
-  **Picking one puts it on the stick straight away** (the stick's old
-  profile is backed up first). The menu shows which profile the stick
-  matches now, or the stick's own name when it matches none.
+- Choosing a stick opens **the profile that is on the stick** (first in
+  the **Profile** menu, under the stick's name; it says "same as …" when
+  its settings equal one of Engine DJ's profiles). The menu's other
+  entries are Engine DJ's profiles from this computer: **picking one puts
+  it on the stick straight away** (the stick's old profile is backed up
+  first).
 - Click a choice to change a setting, then **Save**: that changes the
   stick's own profile only. The old file is backed up first (in
   `player-settings`). Engine DJ must be closed.

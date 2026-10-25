@@ -176,9 +176,18 @@
   <div class="bar">
     <label for="profile">Profile</label>
     {#if onStick}
-      <select id="profile" value={view?.matching_profile ?? ""} disabled={busy || !view} onchange={(e) => useProfile(e.currentTarget.value)}>
-        <!-- The stick's own profile, as Engine DJ lists it (shown by the drive's name). -->
-        <option value="">{stickName}{view?.matching_profile ? " (own profile)" : ""}</option>
+      <!-- Always opens on the stick's own profile (what is loaded below); picking a named one puts it on the stick. -->
+      <select
+        id="profile"
+        value=""
+        disabled={busy || !view}
+        onchange={(e) => {
+          const name = e.currentTarget.value;
+          e.currentTarget.value = "";
+          void useProfile(name);
+        }}
+      >
+        <option value="">{stickName}{view?.matching_profile ? ` (same as ${view.matching_profile})` : ""}</option>
         {#each view?.computer_profiles ?? [] as p (p)}<option value={p}>{p}</option>{/each}
       </select>
     {:else}
