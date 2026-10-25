@@ -135,25 +135,48 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-10-25)
 
-**Released:** 0.1.16-alpha (Apple Silicon only, built locally with
-`scripts/release.sh`). `main` = 0.1.16, nothing in progress; every feature
-branch is merged (the old merged branches can be deleted when the
-developer agrees).
+**Released:** 0.1.17-alpha (Apple Silicon only, built locally with
+`scripts/release.sh`). `main` = 0.1.17, nothing in progress; every feature
+branch is merged (the old merged branches, and the unmerged
+`analysis-module-download` (dropped), can be deleted when the developer
+agrees).
 
-- 0.1.15-alpha froze the app when music was added (without the Analysis
-  module the analysis worker restarted itself in a tight loop). 0.1.16
-  fixes that: a run only restarts if it got somewhere.
-- **The beat analysis module is bundled inside the app for now** (installer
-  22 MB; budget raised from 15 to 25 MB): `scripts/release.sh` builds
-  `krate-beats`, stages it with the model from
+- **The beat analysis module is bundled inside the app** (installer
+  ~22 MB; budget 25 MB; developer 2026-10-25: it stays bundled, the
+  modular system is for bigger, optional parts): `scripts/release.sh`
+  builds `krate-beats`, stages it with the model from
   `test-libraries/bench/beat_this_small0.onnx` in git-ignored
   `src-tauri/resources/beat-analysis/`, and `src-tauri/tauri.bundle.conf.json`
   adds it to the bundle; the app finds it through `resource_dir()` after the
   installed module. The GitHub Actions build doesn't bundle it (no model
-  there), so Intel / Windows builds have no analysis until it is a
-  download. Analysis is in the manual and changelog since 0.1.16.
+  there), so Intel / Windows builds have no analysis until Actions are back.
 
-### What was built in the last sessions (all on `main`)
+### What was built in 0.1.17 (session 2026-10-25)
+
+- **Remove tracks from the OpenCrate library** (`own_remove_tracks`; ⌫ or
+  right-click, asks first, files never touched).
+- **Key detection** (`analysis::key`, a port of libKeyFinder 2.2.8; same
+  keys as the C++ library on 584 tracks, ~59 % agree with Rekordbox /
+  Engine; errors are fifths and major-as-minor; ideas for more in M3).
+  Filled only where a track has no key.
+- **List waveforms:** OpenCrate tracks get a preview from analysis
+  (`audio::waveform::Preview`: heights + three bands); settings for place
+  (behind title / own column), Blue / Tri-band / RGB, full / half
+  (`MiniWave.svelte`, `waveformColors.ts`). DB migration 11 adds
+  `waveform_bands` and clears `sources.fingerprint` (DJ libraries
+  re-import once). Tracks analysed earlier need right-click → Analyze once.
+- **⌘A / Ctrl+A selects every track in the list** (loads all pages);
+  the app no longer text-selects (`user-select: none`, inputs excepted);
+  selected rows have a separator line and alternating tint; right-click
+  actions get all selected tracks (`TrackAction.run(trackId, trackIds)`),
+  so Analyze runs on the whole selection; drop line cleared when a drag
+  leaves a row.
+- **Stop button for background analysis** (✕, fixed at the left of the
+  status bar; `analysis_stop`, `Library::own_skip_pending` marks the rest
+  "stopped by you" so it isn't re-queued until Analyze).
+- Roadmap: Engine-DJ-style preferences (M3c).
+
+### Built earlier (all on `main`)
 
 - **Drag and drop, pointer based** (`src/lib/drag.svelte.ts`:
   `dragSource` / `dropZone` / `dragScroll` actions): every drag inside the
@@ -198,12 +221,9 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. A setting to switch automatic analysis off (M3c) and a battery pause.
-   (Done and merged: list waveforms for OpenCrate tracks (analysis keeps
-   the preview, `audio::waveform::Preview::from_decoded`), the list
-   waveform settings (place, Blue / Tri-band / RGB, full / half, with
-   three-band previews from Rekordbox's `.EXT`, Engine's overview and the
-   decoder), key detection, removing tracks from the OpenCrate library.)
+1. A setting to switch automatic analysis off (M3c) and a battery pause
+   (the stop button already ends a running analysis; this is the
+   permanent switch).
 2. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
    DJ → Rekordbox (last, riskiest).
@@ -242,6 +262,7 @@ Keep this list current: add what the developer reports, move fixes to
 | Removing tracks from the OpenCrate library | `delete-oc-tracks` (developer confirmed 2026-10-25) | Select tracks, ⌫ or right-click → Remove from library: asks, tracks leave playlists, files stay |
 | Key detection for OpenCrate tracks | `key-detection`: libKeyFinder port, same keys as the C++ library on 584 tracks; ~59 % agree with Rekordbox / Engine | Right-click → Analyze on a track without a key: Key column fills; a tag's key is kept |
 | Track list waveforms | `own-waveform`, `list-waveform-options` (developer confirmed 2026-10-25) | Settings → Appearance: place, colours, shape; OpenCrate tracks get a waveform after Analyze |
+| Select all, selected-row look, Analyze on a selection, stop button | `select-all-tracks` (developer confirmed 2026-10-25) | ⌘A in a playlist; right-click → Analyze with several selected; ✕ in the status bar while analysing. Windows: Ctrl+A untested |
 | Wrong tempo from analysis on tracks with a messy intro (Laguna Deepcast Tool 142.3 vs 137) | `analysis::grid::fit` seeds from several places | Right-click → Analyze on that track: 137.0 |
 
 **Open:**
