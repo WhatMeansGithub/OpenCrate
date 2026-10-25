@@ -136,10 +136,12 @@ Rekordbox and Engine DJ without known ways to lose data:
 ## Status and handoff (2026-10-25)
 
 **Released:** 0.1.17-alpha (Apple Silicon only, built locally with
-`scripts/release.sh`). `main` = 0.1.17, nothing in progress; every feature
-branch is merged (the old merged branches, and the unmerged
-`analysis-module-download` (dropped), can be deleted when the developer
-agrees).
+`scripts/release.sh`). `main` is **ahead of it**: everything under "Built
+after 0.1.17" below is merged but unreleased (the version files still say
+0.1.17; `CHANGELOG.md` has a `## 0.1.18` section ready). Nothing is in
+progress; every feature branch is merged (the old merged branches, and
+the unmerged `analysis-module-download` (dropped), can be deleted when the
+developer agrees).
 
 - **The beat analysis module is bundled inside the app** (installer
   ~22 MB; budget 25 MB; developer 2026-10-25: it stays bundled, the
@@ -150,6 +152,56 @@ agrees).
   adds it to the bundle; the app finds it through `resource_dir()` after the
   installed module. The GitHub Actions build doesn't bundle it (no model
   there), so Intel / Windows builds have no analysis until Actions are back.
+
+### Built after 0.1.17 (merged to `main`, not released; changelog 0.1.18)
+
+- **Stick export no longer leaves tracks out** (`convert::stick`:
+  `generate_analysis: true` in the baken options): a track whose Rekordbox
+  analysis is missing or doesn't match OpenCrate's grid (the exporter
+  matches by file name, first beat ±2 ms and tempo to 0.01 BPM) gets its
+  ANLZ files made from the audio and the grid. Cause of the 8 left-out
+  tracks: grids OpenCrate refitted (`variable-tempo-grids`) and two files
+  of one name ("Empire State"). Tested on a scratch folder and on the
+  developer's stick: 796 / 796 tracks.
+- **List waveforms for Rekordbox sticks** (`rekordbox_usb::stick_previews`,
+  `rekordbox_db::previews` shared with the master.db reader; reads each
+  track's `.DAT` / `.EXT` from `PIONEER/USBANLZ`; ~1.3 s cold for 796
+  tracks). **Migration 12** clears `sources.fingerprint` again: a source
+  whose files didn't change is not re-read, so a new reader needs this.
+- **Settings → Analysis** (`features/analysis.rs`, own commands and a
+  settings page in the analysis feature folder): *Analyse tracks
+  automatically* (default on) and *Wait for the power adapter* (default
+  off). Tracks the user picks with Analyze (`ASKED` set) ignore both. A
+  60 s poll in `analysis::start` restarts a run that waited for power.
+  The ✕ stop button leaves everything unanalysed ("stopped by you").
+- **Players tab** (`features/prefs.rs`, `krate_core::prefs`,
+  `src/lib/features/prefs/`):
+  - **Rekordbox My Settings** (`prefs::rekordbox`): the four
+    `*SETTING.DAT` files (`MYSETTING`, `MYSETTING2`, `DJMMYSETTING`,
+    `DEVSETTING`) of a stick's `PIONEER/` folder, 46 settings, edited as
+    single bytes with the CRC16-XMODEM footer recomputed (DJMMYSETTING's
+    covers the whole file; the others the body). The table of settings is
+    **generated** from `vendor/rbox/src/settings.rs` by
+    `scripts/gen-rekordbox-settings.py` (`prefs/rekordbox_schema.rs`).
+    Real files rewrite byte for byte identical. Rekordbox's own copy
+    lives in `~/Library/Application Support/Pioneer/rekordbox6/` (rbox's
+    `settings_root`; Windows `%APPDATA%\Pioneer\rekordbox6`): the tab can
+    edit it too (Rekordbox closed), and **Keep Rekordbox's own settings the
+    same** (default on, DB key `prefs_sync_rekordbox`) copies a saved
+    stick's values there so Rekordbox doesn't ask "update My Settings on
+    the device?". A stick that differs from Rekordbox's offers "Use
+    Rekordbox's settings". Reset to Rekordbox's defaults, copy from another
+    stick, create missing files. Backups in `backups/player-settings/`.
+  - **Stick menus** (`prefs::library_menus`): Category, Sort, Column
+    (default right column) and Color names, written to **both** stick
+    formats together (`exportLibrary.db` via rbox's `OneLibrary`,
+    snapshot copy incl. the `-wal`; `export.pdb` tables 0x11 / 0x12 / 0x06
+    patched in place). Refuses when Rekordbox is open or when the pdb's
+    menu table ids don't match the db (it is what Rekordbox leaves after
+    its own category edit, see Known bugs). Tests need a real stick's
+    files: `KRATE_STICK_FIXTURE=<dir with PIONEER/rekordbox/>`.
+  - Verified by the developer 2026-10-25: a colour rename saved from
+    OpenCrate (both formats), Rekordbox opens the stick, no crash.
 
 ### What was built in 0.1.17 (session 2026-10-25)
 
@@ -221,19 +273,45 @@ agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. ~~A setting to switch automatic analysis off and a battery pause~~ (done: Settings → Analysis; BPM range and key notation are still open under M3c).
-2. Tracks from other libraries into OpenCrate with the keep / ask /
+1. **Engine DJ player profile** (Players tab, second half). A stick's
+   `Engine Library/user.profile` is plain JSON (`data/User/children/<Name>`
+   each `{type, string|state|value|color}`, 39 settings: SyncMode, Quantize
+   (`QuantizeToGrid`), `DefaultSpeedRange`, `TrackEndWarningTime`,
+   `WaveformStyle`, `PlayerColor*`, ...; `childorder` lists them). Seen
+   2026-10-25: one profile per file, `Name` empty, shown under the drive's
+   name. **Open**: how several profiles are stored (the developer made
+   "TEST Profile" on the SC6000; the stick shows only the one file),
+   which settings the SC6000 itself writes, and why the profile on
+   TEILE STICK vanished once (OpenCrate's code never touches
+   `user.profile`; Engine DJ's own drive operations are the suspect). Ask
+   the developer for a stick listing before / after creating a second
+   profile in Engine DJ. Same safety rules (backup, atomic write, keep
+   unknown keys).
+2. **OpenCrate's own preference profiles** (developer: "create preference
+   files in OC"): keep named sets of Rekordbox My Settings / Engine
+   profile values in the data folder and apply one to a stick; "save this
+   stick's settings as a profile".
+3. Old-format default right column (not found in `export.pdb`; the new
+   format has it as `sort.is_selected_as_sub_column`), a repair button for
+   a stick whose old-format menu tables Rekordbox damaged (rebuild the
+   table rows from the new-format database), and "Check for the Sync
+   Manager files" (see Known bugs).
+4. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
-   DJ → Rekordbox (last, riskiest).
-3. A hand-checked reference for the benchmark (developer 2026-10-25: yes; Claude makes an OpenCrate playlist of analysed tracks for the developer to check against the same playlist in Rekordbox): a Rekordbox playlist of grids
+   DJ → Rekordbox (last, riskiest). (Stick export from Rekordbox's library
+   now includes every track.)
+5. A hand-checked reference for the benchmark (developer 2026-10-25: yes; Claude makes an OpenCrate playlist of analysed tracks for the developer to check against the same playlist in Rekordbox): a Rekordbox playlist of grids
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
-4. Foreign-stick import with tracks (agreed, not started; developer 2026-10-25: an import only ever adds to playlists that already exist on the computer and never removes any); clean up old branches when the developer agrees.
-5. (Low priority, developer 2026-10-25: has no such tracks.) Analysis on tracks whose tempo isn't constant (see the open issue
+6. Foreign-stick import with tracks (agreed, not started; developer 2026-10-25: an import only ever adds to playlists that already exist on the computer and never removes any); clean up old branches when the developer agrees.
+7. (Low priority, developer 2026-10-25: has no such tracks.) Analysis on tracks whose tempo isn't constant (see the open issue
    below: needs audio evidence, not just the model's beats), and the
    low-priority "Check now" update bug.
-6. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
+8. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
+9. Release 0.1.18 (version bump in `tauri.conf.json`, workspace
+   `Cargo.toml`, `package.json`; tag `v0.1.18-alpha`; `scripts/release.sh`)
+   only on the developer's go. Also M3c: BPM range and key notation.
 
 ### Known bugs and open issues
 
@@ -261,12 +339,22 @@ Keep this list current: add what the developer reports, move fixes to
 | Key detection for OpenCrate tracks | `key-detection`: libKeyFinder port, same keys as the C++ library on 584 tracks; ~59 % agree with Rekordbox / Engine | Right-click → Analyze on a track without a key: Key column fills; a tag's key is kept |
 | Track list waveforms | `own-waveform`, `list-waveform-options` (developer confirmed 2026-10-25) | Settings → Appearance: place, colours, shape; OpenCrate tracks get a waveform after Analyze |
 | Select all, selected-row look, Analyze on a selection, stop button | `select-all-tracks` (developer confirmed 2026-10-25) | ⌘A in a playlist; right-click → Analyze with several selected; ✕ in the status bar while analysing. Windows: Ctrl+A untested |
+| Stick export left 8 tracks out ("does not match the XML's beat grid") | `stick-generate-analysis` (merged, unreleased) | Sync → USB stick preview: 0 left out; after an export, the 8 tracks (10 Rising Love, 2 Call For Noise, Empire State ×2, Day By Day, Spooky, Clearly Rushing, Ocean Eyes) on the stick have grid and waveform in Rekordbox / a CDJ |
+| Rekordbox sticks showed no waveform in OpenCrate's list | Previews read from the stick's ANLZ files (migration 12) | Developer confirmed 2026-10-25 |
+| Settings → Analysis (auto on/off, wait for power) | `analysis-switch` (developer confirmed 2026-10-25) | Also: pull the power cable with "wait for the power adapter" on |
+| Players tab: My Settings, menus | `player-preferences` | Developer confirmed a colour rename + a pad brightness change on TEILE STICK. Untested: on a real CDJ / SC6000, "Keep Rekordbox's own settings the same" making Rekordbox's "update My Settings on the device?" dialog go away (not confirmed), Windows path of Rekordbox's own settings |
 | Wrong tempo from analysis on tracks with a messy intro (Laguna Deepcast Tool 142.3 vs 137) | `analysis::grid::fit` seeds from several places | Right-click → Analyze on that track: 137.0 |
 
 **Open:**
 
 | Issue | Notes |
 |---|---|
+| **Rekordbox 6.8.7's own category editing corrupts a stick** (Rekordbox → Preferences → device → Category: adding GENRE to the active list) | Reproduced twice 2026-10-25 on TEILE STICK, Rekordbox then says "Device library is corrupted. Delete the device library?" (answer No). In `export.pdb` table 17 (categories) it zeroes the category-id field of some rows, sets FOLDER's position to 0, and appends a GENRE row with position 1; the new-format database keeps a complete, consistent copy. The very first stick backup (Oct 21, Rekordbox's own export, before OpenCrate wrote to the stick) already had a mangled table 17, so it is probably Rekordbox, not OpenCrate. The Players tab edits the same menus safely (both formats) and refuses a stick in that state. Not decided: a repair button (rebuild table 17 / 18 from the new-format db), and whether to mirror the menus into Rekordbox's own `master.db` (`djmdCategory` / `djmdSort` / `djmdColor`; developer: stick only for now) |
+| Rekordbox graphics crash (`LevelMeter::drawMetalTextures`, 6.8.7) | Seen 2026-10-22 and 18:48 2026-10-25 with no stick involved: Rekordbox's own bug |
+| Stick crashed Rekordbox while it ran Sync Manager's auto-sync (2026-10-25 18:19) | `PIONEER/rekordbox/playlists3.sync` / `playlists3Plus.sync` listed 5 playlists deleted in Rekordbox; Rekordbox crashed in its "removing tracks" progress window. The two files were moved off the stick (copies in `/private/tmp/.../teile-stick-2026-10-25/`), so Sync Manager no longer auto-syncs that stick. OpenCrate's stick export doesn't touch these files; a warning (or update) is open |
+| macOS leaves `._` AppleDouble files when files are copied onto the exFAT stick (`cp`, even `cat >`) | Seen in `PIONEER/rekordbox/` after restoring files by hand: delete them (Tidy → USB stick check does). OpenCrate's own writes don't create them |
+| The stick's Engine `user.profile` vanished once (2026-10-25) | Cause unknown; OpenCrate's code never touches `user.profile`. The developer re-wrote it from the SC6000 |
+| Tracks analysed before this version need right-click → Analyze once for key and list waveform | Not auto-requeued |
 | Analysis grid drifts on tracks whose tempo isn't constant ("Saeed & Palash – Watching You", 10 min, MP3 and AIFF) | Reported 2026-10-25. Investigated, **not fixed**. Measured with the track's own sub-bass kicks (python, scipy): against a constant 130.12 BPM grid (Rekordbox's) the kicks slide by up to ±200 ms and come back by the end, so no straight grid fits: OpenCrate's 129.99 is right at the start and drifts, and Rekordbox's constant grid drifts too. The model's beats follow the audio, so the fit isn't at fault; one straight line can't follow it. A variable-tempo grid was tried (numbered beats, marker every 4 bars, local fit) and **dropped**: the model's local tempo wanders by more than 0.3 % on 325 of the 791 benchmark tracks, nearly all steady, so a grid built from the model's beats alone would fit noise. A usable trigger needs audio evidence: measure the kick phase against the straight grid in ~30 s windows (low-passed onset envelope, as in `analysis::onsets`) and only build markers where it drifts by more than ~40 ms with a clear kick; then take the marker times from those kick phases. Meanwhile edit the grid in the player |
 | **Low priority:** "Check now" (Settings → updates) doesn't find a new release while the app stays open; after restarting the app it does | Reported 2026-10-25 (0.1.15 → 0.1.16). Not looked into. Guesses to check: the updater feed `latest.json` is read from `raw.githubusercontent.com`, which caches for about 5 minutes; or the check keeps its first answer until restart (`src/lib/updates.svelte.ts`, `tauri-plugin-updater`) |
 | Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
@@ -292,6 +380,10 @@ stick's damaged database ("V··Kost") came from Rekordbox's crashed export
 on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 
 **Facts learned (keep):**
+- Rekordbox's computer-side My Settings are the same four `*SETTING.DAT` files as a stick's, in `~/Library/Application Support/Pioneer/rekordbox6/` (Windows `%APPDATA%\Pioneer\rekordbox6`), not in `master.db`; stick files and Rekordbox's own are compared by Rekordbox when a stick connects ("Do you want to update My Settings on the device?")
+- A stick's browse menus exist twice: new format `exportLibrary.db` tables `category` / `sort` / `color` / `menuItem` (`sort.is_selected_as_sub_column` = default right column) and old format `export.pdb` table 17 (categories), 18 (sorts), 6 (colours, one page of 8 variable-length rows), 16 (column names). Old rows: category `[menu id, category id, code | 0x100 if hidden (| 0x200 for Matching), position]`, sort `[menu id, sort id, 1 if hidden else position << 8, 0]` (u16s). Positions count only active rows. `baken-export`'s `pdb::fixed` has the defaults. Row index at a page's end: groups of 16 offsets (u16, reverse order) + presence flags + 2 bytes, 0x24 per group; page header: rows at 0x18 (u8), free size 0x1c, used size 0x1e
+- `exportLibrary.db` on a stick is SQLCipher in WAL mode: Rekordbox leaves `-wal` / `-shm` files while a stick is mounted; read a copy of all three (OpenCrate's `rekordbox_usb::parse` copies only the main file; fine while Rekordbox has merged the log, a latent staleness risk otherwise)
+- Engine DJ's *Drive Preferences / user profile* are saved on the stick: `Engine Library/user.profile`, JSON
 - Engine DJ's `pdbImportKey` is the import run's counter (`Information.lastRekordBoxLibraryImportReadCounter`), not the Rekordbox track id. Engine DJ (desktop and SC6000) imports a stick's Rekordbox export into the stick's Engine library by itself
 - Engine DJ writes its tags into files it copies (a few hundred bytes bigger); a library holding a song twice gets "(2)" / "-1" copies
 - Engine stick covers: `AlbumArt(hash = sha1(png), albumArt = 256×256 PNG)`; Engine 4 desktop rows have no image data
