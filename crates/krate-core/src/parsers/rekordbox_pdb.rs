@@ -95,7 +95,11 @@ fn read_library(db: &Database, stick_root: &Path) -> ParsedLibrary {
     let mut tracks = Vec::with_capacity(rows.len());
     let mut index_by_id = HashMap::with_capacity(rows.len());
     for t in rows {
+        let (waveform, waveform_bands) =
+            super::rekordbox_usb::stick_previews(stick_root, Some(t.analyze_path()));
         let track = Track {
+            waveform,
+            waveform_bands,
             title: t.title().to_string(),
             artist: name(&artists, t.artist_id),
             album: name(&albums, t.album_id),

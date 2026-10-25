@@ -3,6 +3,8 @@
 ## 0.1.18
 
 ### Fixed
+- **Waveforms for Rekordbox sticks in the track list:** tracks on a stick
+  now show their small waveform (from the stick's own analysis files).
 - **Exporting to a stick no longer leaves tracks out** whose beatgrid
   changed since Rekordbox analysed them (or that Rekordbox never
   analysed): their waveform and grid are made from the audio.
