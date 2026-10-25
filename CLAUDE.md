@@ -261,7 +261,8 @@ cargo fmt --all            # Rust formatting
 
 **Releases**
 - Installers must stay under 25 MB (raised from 15 MB on 2026-10-25 so the
-  beat analysis module could be bundled for now, until it is a download;
+  beat analysis module could be bundled (developer 2026-10-25: it stays
+  bundled; the modular system is for bigger, optional parts);
   the release script and workflow refuse
   a bigger one); big parts become downloadable modules.
 - **Releases are built locally for now** (GitHub Actions minutes ran out,

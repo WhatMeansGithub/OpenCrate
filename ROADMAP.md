@@ -198,11 +198,11 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. **Package the analysis module as a download** (installer back to
-   ~9 MB; it is bundled for now): build, sign, `modules.json` entry in
-   OpenCrate-releases per platform, compress the 10.6 MB model; check
-   `modules::install`; then drop the bundling from `scripts/release.sh`
-   and put the budget back to 15 MB.
+1. ~~Analysis module as a download~~ — decided against (developer
+   2026-10-25): the module stays bundled in the installer (22 MB, budget
+   25 MB); the module system stays for bigger, optional parts. A download
+   was built and checked (13 MB archive, signed catalogue) in the unmerged
+   branch `analysis-module-download` if it is ever wanted.
 2. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
    a setting to switch automatic analysis off, battery pause.
 3. Tracks from other libraries into OpenCrate with the keep / ask /
