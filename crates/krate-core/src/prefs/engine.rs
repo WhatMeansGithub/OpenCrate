@@ -82,6 +82,9 @@ struct Meta {
     /// For a toggle: what Engine calls it when off, and when on.
     off_on: Option<(&'static str, &'static str)>,
     choices: &'static [&'static str],
+    /// Engine DJ shows it as a slider (the choices are its steps, or, for a
+    /// number, the number is the position).
+    slider: bool,
 }
 
 const fn toggle(
@@ -97,6 +100,7 @@ const fn toggle(
         group,
         off_on: Some((off, on)),
         choices: &[],
+        slider: false,
     }
 }
 
@@ -112,6 +116,19 @@ const fn choice(
         group,
         off_on: None,
         choices,
+        slider: false,
+    }
+}
+
+const fn slider(
+    key: &'static str,
+    label: &'static str,
+    group: &'static str,
+    choices: &'static [&'static str],
+) -> Meta {
+    Meta {
+        slider: true,
+        ..choice(key, label, group, choices)
     }
 }
 
@@ -195,7 +212,7 @@ const META: &[Meta] = &[
         "Playback",
         &["±4", "±8", "±10", "±20", "±50"],
     ),
-    choice(
+    slider(
         "NudgeSensitivity",
         "Nudge Sensitivity",
         "Playback",
@@ -294,11 +311,7 @@ const META: &[Meta] = &[
         "Dynamic",
         "Static",
     ),
-    plain(
-        "TrackEndWarningTime",
-        "Track End Warning (seconds)",
-        "Display",
-    ),
+    slider("TrackEndWarningTime", "Track End Warning", "Display", &[]),
     toggle("OnAirMode", "On Air Mode", "Display", "Off", "On"),
     choice(
         "SyncIndicator",
@@ -359,7 +372,14 @@ const META: &[Meta] = &[
         "Library",
         &["Select", "Open"],
     ),
-    // Deck colors (the "Players" device; the consoles' colours are 1-4)
+    // Deck colors: the device picks which colours are shown (Players: four
+    // players with two layers; consoles: one colour per deck)
+    choice(
+        "Product",
+        "Device",
+        "Deck colors",
+        &["Players", "2 Deck Consoles", "4 Deck Consoles"],
+    ),
     plain("PlayerColor1A", "Player 1 · Layer A", "Deck colors"),
     plain("PlayerColor1B", "Player 1 · Layer B", "Deck colors"),
     plain("PlayerColor2A", "Player 2 · Layer A", "Deck colors"),
@@ -395,6 +415,8 @@ pub struct SettingView {
     pub off_on: Option<(&'static str, &'static str)>,
     /// For a choice: what it can be changed to. Empty when not known.
     pub choices: Vec<&'static str>,
+    /// Shown as a slider (a number, or the steps of `choices`).
+    pub slider: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -490,6 +512,7 @@ impl EngineProfile {
                     kind,
                     value: child[kind.field()].clone(),
                     off_on: known.and_then(|m| m.off_on),
+                    slider: known.is_some_and(|m| m.slider),
                     choices: if kind == Kind::Choice {
                         known.map_or(&[][..], |m| m.choices).to_vec()
                     } else {
@@ -514,7 +537,7 @@ impl EngineProfile {
             self.kind_of(key, child)?
         };
         let ok = match (kind, &value) {
-            (Kind::Number, Value::Number(n)) => n.is_i64(),
+            (Kind::Number, Value::Number(n)) => n.as_i64().is_some_and(|n| (0..=3600).contains(&n)),
             (Kind::Toggle, Value::Bool(_)) => true,
             (Kind::Choice, Value::String(s)) => {
                 meta(key).is_some_and(|m| m.choices.contains(&s.as_str()))

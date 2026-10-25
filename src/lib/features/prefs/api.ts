@@ -79,6 +79,8 @@ export interface EngineSetting {
   value: number | boolean | string;
   /** For a choice: what it can be changed to; empty when OpenCrate doesn't know them. */
   choices: string[];
+  /** Engine DJ shows it as a slider (a number, or the steps of `choices`). */
+  slider: boolean;
 }
 export interface EngineView {
   settings: EngineSetting[];

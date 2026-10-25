@@ -754,8 +754,13 @@ no name; Engine DJ's named profiles live on this computer.
   lists Engine DJ's own profiles on this computer, which you can change the
   same way (with a backup). Handy for trying a change: edit one, pick it in
   Engine DJ and see what it does, before touching the stick.
-- Deck colours are picked from the eight colours of Engine DJ's colour
-  wheel.
+- The page looks like Engine DJ's: a chosen option is green and
+  underlined, and **Nudge Sensitivity** and **Track End Warning** are
+  sliders.
+- **Deck colors:** pick the **Device** (Players, 2 Deck Consoles or 4 Deck
+  Consoles), then click a coloured cell in the grid (a player's Layer A or
+  B, or a console deck) to open Engine DJ's colour wheel and click one of
+  its eight colours. Changed cells get an outline until you save.
 - The settings are grouped and named as in Engine DJ's own profile window
   (Playback, Cues/Loops, Display, Safety, Library, Deck colors).  A profile file OpenCrate doesn't
   recognise is never overwritten.

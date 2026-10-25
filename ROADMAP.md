@@ -291,8 +291,11 @@ developer agrees).
    developer's answers. The Profile menu edits the stick's file or a
    profile on the computer, so changes can be tried in Engine first (the
    developer's plan: edit TEST Profile, see whether Engine reads it).
-   **To do:** the Deck colors device choice (`Product`), the Track End
-   Warning slider's range,
+   The panel copies Engine's window (cells, sliders, deck colour grid +
+   wheel). **Unverified:** which colour keys the 2 / 4 Deck Consoles use
+   (assumed `PlayerColor1..2` / `1..4`; needs Engine screenshots of those
+   devices), the Track End Warning slider's range (assumed 0-90 s).
+   **To do:** those two,
    the Windows path. The profile that vanished once: `tests/stick_export.rs`
    now checks that our exports (both formats) leave `user.profile` alone,
    so Engine DJ's own drive operations are the likely cause.
