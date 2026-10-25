@@ -9,6 +9,7 @@
 //! Both are edited as lists of settings with named choices; every write
 //! keeps the bytes OpenCrate doesn't understand as they were.
 
+pub mod engine;
 pub mod library_menus;
 pub mod rekordbox;
 mod rekordbox_schema;
