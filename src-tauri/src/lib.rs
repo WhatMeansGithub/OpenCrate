@@ -132,6 +132,7 @@ pub fn run() {
             features::analysis::analysis_queue,
             // library
             features::library::import_rekordbox_xml,
+            features::library::remove_own_tracks,
             features::library::track_thumb,
             features::library::thumb_save,
             features::library::artwork_cache_stats,

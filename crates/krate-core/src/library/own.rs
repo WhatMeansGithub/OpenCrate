@@ -268,6 +268,26 @@ impl Library {
         tx.commit()?;
         Ok(queued)
     }
+
+    /// Take these tracks out of the OpenCrate library, and so out of its
+    /// playlists (the foreign keys cascade, as do their analysis and
+    /// cues). Only OpenCrate's list changes: the audio files are never
+    /// touched, and tracks of other libraries are ignored. Returns how many
+    /// were removed.
+    pub fn own_remove_tracks(&mut self, track_ids: &[i64]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut removed = 0;
+        for id in track_ids {
+            removed += tx.execute(
+                "DELETE FROM tracks WHERE id = ?1
+                   AND source_id IN (SELECT id FROM sources WHERE kind = ?2)",
+                params![id, SourceKind::OpenCrate.as_str()],
+            )?;
+        }
+        tx.commit()?;
+        log::info!("OpenCrate library: {removed} tracks removed from the list (files untouched)");
+        Ok(removed)
+    }
 }
 
 /// Playlist edits in OpenCrate's own library. Same edits (and paths, "Folder
@@ -817,6 +837,53 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(lib.playlists(source).unwrap()[0].track_count, 1);
+    }
+
+    #[test]
+    fn removed_tracks_leave_their_playlists_and_other_libraries_are_safe() {
+        use crate::model::ParsedLibrary;
+        let mut lib = Library::open_in_memory().unwrap();
+        let parsed = ParsedLibrary {
+            tracks: vec![("1".into(), track("/m/rb.mp3", "From Rekordbox"))],
+            playlists: Vec::new(),
+        };
+        lib.import(SourceKind::RekordboxXml, "/x.xml", "x.xml", &parsed, None)
+            .unwrap();
+        lib.own_add(
+            &[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")],
+            Some("Mix"),
+        )
+        .unwrap();
+        let source = lib.own_source().unwrap().id;
+        let own_ids: Vec<i64> = lib
+            .conn
+            .prepare("SELECT id FROM tracks WHERE source_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map([source], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let foreign: i64 = lib
+            .conn
+            .query_row(
+                "SELECT id FROM tracks WHERE source_id != ?1",
+                [source],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // The Rekordbox track is ignored; one OpenCrate track goes.
+        let removed = lib.own_remove_tracks(&[own_ids[0], foreign]).unwrap();
+        assert_eq!(removed, 1);
+        assert_eq!(lib.own_source().unwrap().track_count, 1);
+        assert_eq!(lib.playlists(source).unwrap()[0].track_count, 1);
+        assert_eq!(
+            lib.sources()
+                .unwrap()
+                .iter()
+                .map(|s| s.track_count)
+                .sum::<i64>(),
+            2
+        );
     }
 
     #[test]

@@ -19,7 +19,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 1. **Never corrupt a user's library or music.** Backup before every write,
    refuse to write while the DJ app is running, verify after writing, restore
    must work.
-2. **Stay fast and small.** Startup speed and library navigation are OpenCrate's
+1. **Stay fast and small.** Startup speed and library navigation are OpenCrate's
    selling points. Installer budget: 25 MB (15 MB until 2026-10-25, raised while the
    analysis module is bundled), enforced in CI.
 3. **Modular by design.** Every feature lives in its own folder (Rust core
@@ -198,29 +198,25 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. **Deleting tracks in the OpenCrate library** (developer's report
-   2026-10-25: can't delete them from the main library). Agreed: remove
-   from OpenCrate's list only, never the audio files, ask first like
-   "Remove from playlist"; a track leaves its playlists with it.
-2. **Package the analysis module as a download** (installer back to
+1. **Package the analysis module as a download** (installer back to
    ~9 MB; it is bundled for now): build, sign, `modules.json` entry in
    OpenCrate-releases per platform, compress the 10.6 MB model; check
    `modules::install`; then drop the bundling from `scripts/release.sh`
    and put the budget back to 15 MB.
-3. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
+2. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
    a setting to switch automatic analysis off, battery pause.
-4. Tracks from other libraries into OpenCrate with the keep / ask /
+3. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
    DJ → Rekordbox (last, riskiest).
-5. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
+4. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
-6. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
-7. Analysis on tracks whose tempo isn't constant (see the open issue
+5. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
+6. Analysis on tracks whose tempo isn't constant (see the open issue
    below: needs audio evidence, not just the model's beats), and the
    low-priority "Check now" update bug.
-8. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
+7. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
 
 ### Known bugs and open issues
 
@@ -252,7 +248,6 @@ Keep this list current: add what the developer reports, move fixes to
 |---|---|
 | Analysis grid drifts on tracks whose tempo isn't constant ("Saeed & Palash – Watching You", 10 min, MP3 and AIFF) | Reported 2026-10-25. Investigated, **not fixed**. Measured with the track's own sub-bass kicks (python, scipy): against a constant 130.12 BPM grid (Rekordbox's) the kicks slide by up to ±200 ms and come back by the end, so no straight grid fits: OpenCrate's 129.99 is right at the start and drifts, and Rekordbox's constant grid drifts too. The model's beats follow the audio, so the fit isn't at fault; one straight line can't follow it. A variable-tempo grid was tried (numbered beats, marker every 4 bars, local fit) and **dropped**: the model's local tempo wanders by more than 0.3 % on 325 of the 791 benchmark tracks, nearly all steady, so a grid built from the model's beats alone would fit noise. A usable trigger needs audio evidence: measure the kick phase against the straight grid in ~30 s windows (low-passed onset envelope, as in `analysis::onsets`) and only build markers where it drifts by more than ~40 ms with a clear kick; then take the marker times from those kick phases. Meanwhile edit the grid in the player |
 | **Low priority:** "Check now" (Settings → updates) doesn't find a new release while the app stays open; after restarting the app it does | Reported 2026-10-25 (0.1.15 → 0.1.16). Not looked into. Guesses to check: the updater feed `latest.json` is read from `raw.githubusercontent.com`, which caches for about 5 minutes; or the check keeps its first answer until restart (`src/lib/updates.svelte.ts`, `tauri-plugin-updater`) |
-| Tracks can't be deleted from the OpenCrate library | Reported 2026-10-25; agreed behaviour in Next steps 1 (the older "or delete it" remark of 2026-10-24 was probably this) |
 | Engine export failed on another stick ("different Engine library") | Need the exact error text or the stick |
 | Old "-1" duplicates on TEILE STICK | From Rekordbox's crashed export: 55 "-1" tracks in the stick's Engine library, 50 in playlists; 40 originals in no playlist. Wasted space only. Needs stick cleanup (M6), keeping files Engine's stick library points at |
 | Two tracks on TEILE STICK have an empty title | Seen 2026-10-24, not looked into |
