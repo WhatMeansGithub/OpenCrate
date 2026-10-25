@@ -299,6 +299,17 @@ impl EngineProfile {
     }
 }
 
+/// The file of the computer profile called `name` in `dir`. A name that
+/// could point outside the folder (or is empty) is refused.
+pub fn local_path(dir: &Path, name: &str) -> Result<PathBuf> {
+    let name = name.trim();
+    let bad_char = |c: char| c.is_control() || "/\\:*?\"<>|".contains(c);
+    if name.is_empty() || name.len() > 64 || name.starts_with('.') || name.contains(bad_char) {
+        return Err(bad("that isn't a usable profile name"));
+    }
+    Ok(dir.join(format!("{name}.profile")))
+}
+
 /// The named profiles in `dir` (Engine DJ's `UserProfiles` folder): name
 /// and path, by name. Files that don't parse are left out.
 pub fn list_local(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
@@ -436,6 +447,15 @@ mod tests {
         assert!(EngineProfile::parse(b"{}").is_err());
         let no_type = SAMPLE.replace("\"type\": 1", "\"type\": 99");
         assert!(EngineProfile::parse(no_type.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn profile_names_cannot_leave_the_folder() {
+        let dir = Path::new("/profiles");
+        assert!(local_path(dir, "Club A").is_ok());
+        for name in ["", "  ", "../x", "a/b", "a\\b", ".hidden", "x:y"] {
+            assert!(local_path(dir, name).is_err(), "{name}");
+        }
     }
 
     #[test]

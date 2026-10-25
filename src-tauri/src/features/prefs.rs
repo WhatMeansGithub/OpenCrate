@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use krate_core::prefs::engine::{self, EngineProfile};
 use krate_core::prefs::library_menus::{self as menus, Menus};
 use krate_core::prefs::rekordbox::{self, RekordboxPrefs, SettingView};
 use serde::{Deserialize, Serialize};
@@ -238,6 +239,127 @@ pub async fn prefs_menus_write(app: AppHandle, stick: String, menus: Menus) -> C
             &root,
         )?;
         menus::write(stick, &menus)?;
+        Ok(())
+    })
+    .await
+}
+
+// --- Engine DJ profile -------------------------------------------------
+
+/// A stick's Engine DJ profile and the named ones on this computer.
+#[derive(Debug, Serialize)]
+pub struct EngineView {
+    pub settings: Vec<engine::SettingView>,
+    /// Names of Engine DJ's profiles on this computer.
+    pub computer_profiles: Vec<String>,
+}
+
+fn engine_file(stick: &str) -> PathBuf {
+    Path::new(stick).join(engine::STICK_FILE)
+}
+
+fn refuse_if_engine_open(what: &str) -> CmdResult<()> {
+    if krate_core::convert::engine_dj::is_engine_running() {
+        return Err(CommandError(format!(
+            "Engine DJ is open. Quit it before {what}."
+        )));
+    }
+    Ok(())
+}
+
+/// The profile on a stick (`Engine Library/user.profile`).
+#[tauri::command]
+pub async fn prefs_engine_read(stick: String) -> CmdResult<EngineView> {
+    blocking(move || {
+        let file = engine_file(&stick);
+        if !file.is_file() {
+            return Err(CommandError(
+                "This stick has no Engine DJ profile (no Engine Library/user.profile).".into(),
+            ));
+        }
+        let profile = EngineProfile::load(&file)?;
+        let computer_profiles = engine::local_dir()
+            .and_then(|d| engine::list_local(&d).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        Ok(EngineView {
+            settings: profile.view(),
+            computer_profiles,
+        })
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EngineChange {
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+/// Change settings of a stick's profile (the old file is backed up first).
+#[tauri::command]
+pub async fn prefs_engine_write(
+    app: AppHandle,
+    stick: String,
+    changes: Vec<EngineChange>,
+) -> CmdResult<()> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        refuse_if_engine_open("changing a stick's profile")?;
+        let file = engine_file(&stick);
+        let mut profile = EngineProfile::load(&file)?;
+        for c in changes {
+            profile.set(&c.key, c.value)?;
+        }
+        krate_core::prefs::backup(Path::new(&stick), &[engine::STICK_FILE], &root)?;
+        profile.write(&file)?;
+        log::info!("player settings: changed the Engine DJ profile on {stick}");
+        Ok(())
+    })
+    .await
+}
+
+/// Put the settings of one of the computer's profiles onto the stick (its
+/// name stays empty; the old file is backed up first).
+#[tauri::command]
+pub async fn prefs_engine_use(app: AppHandle, stick: String, profile: String) -> CmdResult<()> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        refuse_if_engine_open("changing a stick's profile")?;
+        let dir = engine::local_dir()
+            .ok_or_else(|| CommandError("Engine DJ has no profiles on this computer.".into()))?;
+        let theirs = EngineProfile::load(&engine::local_path(&dir, &profile)?)?;
+        let file = engine_file(&stick);
+        let mut mine = EngineProfile::load(&file)?;
+        mine.take_from(&theirs)?;
+        krate_core::prefs::backup(Path::new(&stick), &[engine::STICK_FILE], &root)?;
+        mine.write(&file)?;
+        log::info!("player settings: put Engine DJ profile '{profile}' on {stick}");
+        Ok(())
+    })
+    .await
+}
+
+/// Save the stick's profile as a new named profile on this computer. An
+/// existing profile of that name is never overwritten.
+#[tauri::command]
+pub async fn prefs_engine_save_as(stick: String, name: String) -> CmdResult<()> {
+    blocking(move || {
+        refuse_if_engine_open("adding a profile")?;
+        let dir = engine::local_dir()
+            .ok_or_else(|| CommandError("Engine DJ isn't set up on this computer.".into()))?;
+        let path = engine::local_path(&dir, &name)?;
+        if path.exists() {
+            return Err(CommandError(format!(
+                "A profile called {name} already exists."
+            )));
+        }
+        let mut profile = EngineProfile::load(&engine_file(&stick))?;
+        profile.set_name(name.trim())?;
+        profile.write(&path)?;
+        log::info!("player settings: saved the profile on {stick} as '{name}'");
         Ok(())
     })
     .await
