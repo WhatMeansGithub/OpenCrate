@@ -20,7 +20,10 @@ export interface MusicAdded {
 }
 
 /** Add files and folders to OpenCrate's own library (the files are only read). */
-export const addMusic = (paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) =>
+/** Remove tracks from OpenCrate's own library; the files stay on disk. */
+export const removeOwnTracks = (trackIds: number[]) => invoke<number>("remove_own_tracks", { trackIds });
+
+export const addMusic =(paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) =>
   invoke<MusicAdded>("add_music", { paths, foldersAsPlaylists, intoPlaylist: intoPlaylist ?? null });
 
 /** A connected stick and OpenCrate's ids for the libraries on it. */

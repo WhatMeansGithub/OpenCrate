@@ -11,21 +11,24 @@
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { rowVars } from "$lib/features/library/rows";
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
-  import { listPlaylists, playlistPath, queryTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
+  import { listPlaylists, playlistPath, queryTracks, removeOwnTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
   import { savePlaylistEdits } from "./playlistEdits";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
+  import { flash } from "$lib/status.svelte";
 
   interface Props {
     sourceId: number | null;
     playlistId: number | null;
     /** OpenCrate can edit the library's playlists (not XML or a stick). */
     editable: boolean;
+    /** The open library is OpenCrate's own: its tracks can be removed from it. */
+    own?: boolean;
     search: string;
     /** Bumped when the library was re-imported, to reload rows. */
     revision: number;
   }
-  let { sourceId, playlistId, editable, search, revision }: Props = $props();
+  let { sourceId, playlistId, editable, own = false, search, revision }: Props = $props();
 
   // Row height comes from Settings → Appearance → Track list size.
   const ROW_HEIGHT = $derived(ui.rowHeight);
@@ -274,12 +277,40 @@
     );
   }
 
+  /** Take `these` out of OpenCrate's library, and so out of all its
+   * playlists. Always asks: the audio files stay where they are. */
+  async function removeFromLibrary(these: TrackRow[]) {
+    if (!own || !these.length) return;
+    const what = these.length > 1 ? `${these.length} tracks` : `"${these[0].title}"`;
+    const ok = await ask(
+      `Remove ${what} from the OpenCrate library? ${these.length > 1 ? "They leave" : "It leaves"} all OpenCrate playlists too. The music files on your disk are not deleted.`,
+      { title: "Remove from library?", kind: "warning", okLabel: "Remove" },
+    );
+    if (!ok) return;
+    try {
+      const n = await removeOwnTracks(these.map((r) => r.id));
+      selected = new Set();
+      flash(`Removed ${n.toLocaleString()} ${n === 1 ? "track" : "tracks"} from the OpenCrate library`, 6000);
+    } catch (e) {
+      flash(`Couldn't remove: ${e}`, 10000);
+    }
+    window.dispatchEvent(new Event("krate:sources-reload"));
+    window.dispatchEvent(new Event("krate:playlists-reload"));
+    revision += 1;
+  }
+
   // 0-5 rates the selected tracks; Delete / Backspace removes them from the
-  // open playlist (⌘/Ctrl too: without asking). Not while typing, on a
+  // open playlist (⌘/Ctrl too: without asking), or, in OpenCrate's main
+  // library, from the library (always asks). Not while typing, on a
   // slider or in the sidebar (which deletes playlists with these keys).
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
     if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true], nav")) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && selected.size) {
+      e.preventDefault();
+      void removeFromLibrary([...pages.values()].flat().filter((x) => selected.has(x.id)));
+      return;
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && playlistId !== null && selected.size) {
       e.preventDefault();
       const rows = [...pages.values()].flat().filter((x) => selected.has(x.id));
@@ -434,6 +465,15 @@
         label: these.length > 1 ? `Remove ${these.length} tracks from playlist` : "Remove from playlist",
         hint: "⌫",
         action: () => void removeFromPlaylist(these, false),
+      });
+    }
+    // OpenCrate's own library: remove the track from it (files stay).
+    if (own && t) {
+      const these = selectionWith(t);
+      items.push({
+        label: these.length > 1 ? `Remove ${these.length} tracks from library` : "Remove from library",
+        ...(playlistId === null ? { hint: "⌫" } : {}),
+        action: () => void removeFromLibrary(these),
       });
     }
     if (items.length > 0) menu = { x, y, items };

@@ -135,7 +135,11 @@ that in Settings → General.
   one of its playlists (the track is copied into OpenCrate's library,
   without its cues and grid). Inside OpenCrate's library you can drag tracks onto its playlists,
   remove them from a playlist (**Remove from playlist**, ⌫) and drag them
-  to reorder, as in your DJ libraries. MP3, M4A, WAV, AIFF and FLAC files
+  to reorder, as in your DJ libraries. To take a track out of OpenCrate
+  altogether, select it in the library and press ⌫ (or right-click →
+  **Remove from library**); OpenCrate asks first. It also leaves every
+  OpenCrate playlist; the music file on your disk is never deleted.
+  MP3, M4A, WAV, AIFF and FLAC files
   are added; title, artist, album, genre, year, length and bitrate are
   read from the file's tags (a file with unreadable tags still appears,
   named after the file). The files themselves are never changed or moved,

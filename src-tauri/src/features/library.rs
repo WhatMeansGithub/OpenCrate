@@ -83,6 +83,15 @@ pub async fn add_music(
     .await
 }
 
+/// Remove tracks from OpenCrate's own library (and its playlists). Only the
+/// list changes; the audio files are never touched. Returns how many went.
+#[tauri::command]
+pub fn remove_own_tracks(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<usize> {
+    locked(&app.state::<AppState>())?
+        .own_remove_tracks(&track_ids)
+        .map_err(Into::into)
+}
+
 /// DJ libraries found in their default locations on this computer.
 #[derive(Debug, Serialize)]
 pub struct DetectedLibraries {

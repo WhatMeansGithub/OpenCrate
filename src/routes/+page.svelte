@@ -67,6 +67,13 @@
     return () => window.removeEventListener("krate:libraries-changed", onChanged);
   });
 
+  // Tracks were removed from OpenCrate's library: the counts changed.
+  $effect(() => {
+    const onSources = () => void loadSources();
+    window.addEventListener("krate:sources-reload", onSources);
+    return () => window.removeEventListener("krate:sources-reload", onSources);
+  });
+
   // A feature changed tracks (e.g. analysis found tempos): reload the list.
   $effect(() => {
     const onTracks = () => (revision += 1);
@@ -546,6 +553,7 @@
           sourceId={selectedSource}
           playlistId={selectedPlaylist}
           editable={sources.some((s) => s.id === selectedSource && canEditPlaylists(s))}
+          own={sources.some((s) => s.id === selectedSource && s.kind === "opencrate")}
           {search}
           {revision}
         />

@@ -1,5 +1,12 @@
 # What's new in OpenCrate
 
+## 0.1.17
+
+### New
+- **Remove tracks from OpenCrate's own library:** select them and press ⌫,
+  or right-click → **Remove from library**. OpenCrate asks first; the
+  tracks also leave its playlists, and your music files are never deleted.
+
 ## 0.1.16
 
 ### New
