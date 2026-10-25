@@ -19,11 +19,12 @@ files so they work on every player.
 4. [Library: browsing your tracks](#library-browsing-your-tracks)
 5. [Sync: Rekordbox to Engine DJ](#sync-rekordbox-to-engine-dj)
 6. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
-7. [Backups: undoing changes](#backups-undoing-changes)
-8. [Settings](#settings)
-9. [The status bar](#the-status-bar)
-10. [Not in OpenCrate yet](#not-in-krate-yet)
-11. [Reporting problems](#reporting-problems)
+7. [Players: settings on a USB stick](#players-settings-on-a-usb-stick)
+8. [Backups: undoing changes](#backups-undoing-changes)
+9. [Settings](#settings)
+10. [The status bar](#the-status-bar)
+11. [Not in OpenCrate yet](#not-in-krate-yet)
+12. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -687,6 +688,57 @@ Nothing on the stick is changed, except junk you choose to delete.
 
 ---
 
+## Players: settings on a USB stick
+
+The **Players** tab edits what a DJ player takes from a USB stick, the
+same settings Rekordbox calls **My Settings** (Preferences → DJ System).
+At the top, choose **Rekordbox on this computer** (Rekordbox's own copy)
+or a plugged-in stick that was exported from Rekordbox. The settings are on
+three pages, as Rekordbox groups them: **Player** (quantize, auto cue,
+sync, time mode, tempo range, jog, display and brightness, language and
+more), **Mixer** (fader curves, headphones, talk-over, MIDI) and
+**General** (overview waveform, key display).
+
+- Click a choice to change a setting; changed ones are marked. **Save**
+  writes them. The old settings files are copied to OpenCrate's backups
+  first (in `player-settings`), and only the settings you changed are
+  touched.
+- **Keep Rekordbox's own settings the same** (on by default): when you
+  save a stick's settings, Rekordbox's own My Settings on this computer get
+  the same values, so Rekordbox doesn't ask "Do you want to update My
+  Settings on the device?" when you plug the stick in. This needs Rekordbox
+  closed; if it's open, the stick is saved and OpenCrate says Rekordbox's
+  own weren't changed. A change you make in Rekordbox itself shows up here:
+  a stick whose settings differ from Rekordbox's offers **Use Rekordbox's
+  settings**.
+- **Reset** gives the stick (or Rekordbox) Rekordbox's own default
+  settings. **Copy from** another plugged-in stick takes over its
+  settings. If a stick has no settings files yet, **Create** makes them.
+- A settings file OpenCrate doesn't recognise (damaged, or from a newer
+  Rekordbox) is never overwritten: OpenCrate says so instead.
+
+For a USB stick there are four more pages, Rekordbox's **Category**,
+**Sort**, **Column** and **Color** preferences:
+
+- **Category** and **Sort:** an *active* list (in the order a player shows
+  it) and an *inactive* list. Select an entry, then use the arrows to make
+  it active or inactive and **Up** / **Down** to move it. Rekordbox keeps
+  some entries (Track, Playlist, History, Search, Folder; Default and
+  Alphabet in Sort) always on.
+- **Column:** the item a player shows next to the track name (newer players
+  only).
+- **Color:** the names of the eight track colours.
+
+**Save** here changes both of the stick's Rekordbox databases (the older
+one that CDJ-2000 style players read and the newer one) in step, after a
+backup. Rekordbox must be closed. Don't change these in Rekordbox itself
+on a stick OpenCrate exported: Rekordbox 6.8.7 damaged such a stick when a
+category was added.
+
+Engine DJ players' profiles (Engine's Drive Preferences) aren't here yet.
+
+---
+
 ## Backups: undoing changes
 
 ### Libraries
@@ -880,6 +932,7 @@ Planned, but not available in this version:
   players
 - Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
+- Editing Engine DJ players' profiles on a stick
 
 The Windows version hasn't been tested much yet; reports are especially
 welcome.

@@ -3,6 +3,12 @@
 ## 0.1.18
 
 ### New
+- **Players tab:** edit the settings a CDJ / XDJ takes from a USB stick
+  (Rekordbox's My Settings: quantize, auto cue, sync, tempo range,
+  brightness, mixer curves and more), reset them to Rekordbox's defaults or
+  copy them from another stick. The old files are backed up first. For a
+  stick there are also pages for the Category, Sort, Column and Color
+  menus a player shows (both stick formats are kept in step).
 - **Settings → Analysis:** turn automatic analysis off (only right-click →
   Analyze then analyses), and optionally wait for the power adapter
   before analysing on battery.
