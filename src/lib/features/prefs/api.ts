@@ -64,3 +64,29 @@ export interface Menus {
 }
 export const prefsMenusRead = (stick: string) => invoke<Menus>("prefs_menus_read", { stick });
 export const prefsMenusWrite = (stick: string, menus: Menus) => invoke<void>("prefs_menus_write", { stick, menus });
+
+/** One setting of an Engine DJ profile. */
+export interface EngineSetting {
+  key: string;
+  kind: "number" | "toggle" | "choice" | "text" | "color";
+  /** A number, true / false, or text (colours as `#aarrggbb`). */
+  value: number | boolean | string;
+  /** For a choice: what it can be changed to; empty when OpenCrate doesn't know them. */
+  choices: string[];
+}
+export interface EngineView {
+  settings: EngineSetting[];
+  /** Engine DJ's named profiles on this computer. */
+  computer_profiles: string[];
+}
+export interface EngineChange {
+  key: string;
+  value: number | boolean | string;
+}
+export const prefsEngineRead = (stick: string) => invoke<EngineView>("prefs_engine_read", { stick });
+export const prefsEngineWrite = (stick: string, changes: EngineChange[]) =>
+  invoke<void>("prefs_engine_write", { stick, changes });
+export const prefsEngineUse = (stick: string, profile: string) =>
+  invoke<void>("prefs_engine_use", { stick, profile });
+export const prefsEngineSaveAs = (stick: string, name: string) =>
+  invoke<void>("prefs_engine_save_as", { stick, name });

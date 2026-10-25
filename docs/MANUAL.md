@@ -735,7 +735,24 @@ backup. Rekordbox must be closed. Don't change these in Rekordbox itself
 on a stick OpenCrate exported: Rekordbox 6.8.7 damaged such a stick when a
 category was added.
 
-Engine DJ players' profiles (Engine's Drive Preferences) aren't here yet.
+### Engine DJ profile
+
+Switch the tab to **Engine DJ** to edit the profile on an Engine DJ stick
+(Denon, Numark and other Engine players): sync mode, quantize, speed
+range, track end warning, waveform style, player colours and the rest of
+what Engine DJ's own preferences hold. A stick keeps **one** profile, with
+no name; Engine DJ's named profiles live on this computer.
+
+- Click a choice to change a setting, then **Save**. The old profile file
+  is copied to OpenCrate's backups first (in `player-settings`). Engine DJ
+  must be closed.
+- **Use profile…** puts the settings of one of Engine DJ's profiles from
+  this computer on the stick (the stick's profile stays nameless).
+- **Save as** stores the stick's settings as a new named profile for Engine
+  DJ on this computer. An existing profile is never overwritten.
+- Some settings (for example nudge sensitivity) are only shown: OpenCrate
+  doesn't know their other values yet. A profile file OpenCrate doesn't
+  recognise is never overwritten.
 
 ---
 
@@ -932,7 +949,6 @@ Planned, but not available in this version:
   players
 - Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
-- Editing Engine DJ players' profiles on a stick
 
 The Windows version hasn't been tested much yet; reports are especially
 welcome.

@@ -2,12 +2,13 @@
   // Players: the settings a DJ player (CDJ, XDJ, SC6000...) reads from a USB
   // stick, and Rekordbox's own copy of them on this computer. Pick where,
   // change settings, save: the old files are backed up first. Rekordbox's
-  // My Settings for now; Engine DJ's profile is next.
+  // My Settings, or Engine DJ's profile (a stick only).
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { devices, type Device } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import type { TabProps } from "$lib/features/types";
+  import EnginePanel from "./EnginePanel.svelte";
   import MenusPanel from "./MenusPanel.svelte";
   import {
     prefsGetSync,
@@ -34,6 +35,8 @@
   let copyFrom = $state("");
   let syncOn = $state(true);
   let page = $state("PLAYER");
+  /** Which player family's settings are open. */
+  let app = $state<"rekordbox" | "engine">("rekordbox");
 
   const target = $derived<Target>(where === COMPUTER ? { kind: "Computer" } : { kind: "Stick", path: where });
   const stick = $derived(sticks.find((s) => s.root === where) ?? null);
@@ -100,6 +103,11 @@
   }
   $effect(() => {
     void where;
+    if (app === "engine") {
+      view = null;
+      error = "";
+      return;
+    }
     if (where === COMPUTER && MENU_PAGES.includes(page)) page = "PLAYER";
     void load();
   });
@@ -200,12 +208,16 @@
 <div class="players">
   <header>
     <div class="pick">
+      <div class="subnav" role="tablist" aria-label="Player family">
+        <button role="tab" aria-selected={app === "rekordbox"} class:on={app === "rekordbox"} onclick={() => (app = "rekordbox")}>Rekordbox</button>
+        <button role="tab" aria-selected={app === "engine"} class:on={app === "engine"} onclick={() => { app = "engine"; if (where === COMPUTER && sticks[0]) where = sticks[0].root; }}>Engine DJ</button>
+      </div>
       <label for="where">Settings of</label>
       <select id="where" bind:value={where} disabled={busy}>
-        <option value={COMPUTER}>Rekordbox on this computer</option>
+        {#if app === "rekordbox"}<option value={COMPUTER}>Rekordbox on this computer</option>{/if}
         {#each sticks as s (s.root)}<option value={s.root}>{s.name} (USB stick)</option>{/each}
       </select>
-      {#if where !== COMPUTER}
+      {#if where !== COMPUTER && app === "rekordbox"}
         <label class="sync" title="When you save a stick's settings, Rekordbox's own My Settings on this computer get the same values, so Rekordbox doesn't ask to update the device. Needs Rekordbox closed.">
           <input type="checkbox" checked={syncOn} onchange={(e) => toggleSync(e.currentTarget.checked)} />
           Keep Rekordbox's own settings the same
@@ -253,7 +265,13 @@
   </header>
 
   <div class="scroll">
-    {#if onMenus}
+    {#if app === "engine"}
+      {#if where !== COMPUTER}
+        <EnginePanel stick={where} stickName={placeName} />
+      {:else}
+        <p class="muted pad">Plug in an Engine DJ stick to edit its profile.</p>
+      {/if}
+    {:else if onMenus}
       <MenusPanel stick={where} stickName={placeName} {page} />
     {:else if view}
       {#each groups as g (g.name)}
