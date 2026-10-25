@@ -280,12 +280,14 @@ developer agrees).
    stick, save the stick's as a new one. One file = one profile: a stick
    holds one (`Name` empty, shown under the drive's name); named profiles
    are `<Name>.profile` in `~/Library/Application Support/AIR Music
-   Technology/EnginePrime/UserProfiles/` (Windows path untested). Choice
-   settings are editable only where the choices are known
-   (`known_choices`: 8 of them); the others are shown read-only. **To do:**
-   the other choices (nudge sensitivity, waveform style, ...: read them off
-   Engine DJ's window), grouping like Engine's pages (Player / Cues / ...),
-   Windows path. The profile that vanished once: `tests/stick_export.rs`
+   Technology/EnginePrime/UserProfiles/` (Windows path untested). Labels, pages and
+   options come from Engine DJ's window (screenshots 2026-10-25; `META` in
+   `prefs::engine`; the app's own string table confirmed the words). The
+   on/off meanings were worked out against a profile with known values.
+   **To do:** Nudge Sensitivity's options (a slider; seen "Min" and "Mid"),
+   "None" for loop size / beat jump (stored name unknown), the Deck colors
+   device choice (`Product`), the Track End Warning slider's range,
+   the Windows path. The profile that vanished once: `tests/stick_export.rs`
    now checks that our exports (both formats) leave `user.profile` alone,
    so Engine DJ's own drive operations are the likely cause.
 2. **OpenCrate's own preference profiles** (developer: "create preference

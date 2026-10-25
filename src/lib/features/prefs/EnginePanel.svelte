@@ -26,8 +26,11 @@
 
   const changed = $derived(Object.keys(pending).length);
   const shown = (s: EngineSetting) => (s.key in pending ? pending[s.key] : s.value);
-  /** "TrackEndWarningTime" → "Track End Warning Time". */
-  const label = (key: string) => key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+  const GROUPS = ["Playback", "Cues/Loops", "Display", "Safety", "Library", "Deck colors", "Other"];
+  /** The settings by page, in the order of Engine DJ's window. */
+  const pages = $derived(
+    GROUPS.map((name) => ({ name, settings: (view?.settings ?? []).filter((s) => s.group === name) })).filter((g) => g.settings.length),
+  );
 
   async function load() {
     view = null;
@@ -110,13 +113,15 @@
       <button onclick={saveAs} disabled={busy || !newName.trim()}>Save as</button>
     </div>
     <p class="muted note">Engine DJ must be closed to save. A stick holds one profile, without a name; named profiles live on this computer.</p>
-    {#each view.settings as s (s.key)}
+    {#each pages as g (g.name)}
+      <h3>{g.name}</h3>
+      {#each g.settings as s (s.key)}
       <div class="row" class:edited={s.key in pending}>
-        <span class="name">{label(s.key)}</span>
+        <span class="name">{s.label}</span>
         <span class="choices">
           {#if s.kind === "toggle"}
-            <button class:on={shown(s) === false} onclick={() => choose(s, false)} disabled={busy}>Off</button>
-            <button class:on={shown(s) === true} onclick={() => choose(s, true)} disabled={busy}>On</button>
+            <button class:on={shown(s) === false} onclick={() => choose(s, false)} disabled={busy}>{s.off_on?.[0] ?? "Off"}</button>
+            <button class:on={shown(s) === true} onclick={() => choose(s, true)} disabled={busy}>{s.off_on?.[1] ?? "On"}</button>
           {:else if s.kind === "choice" && s.choices.length}
             {#each s.choices as c (c)}
               <button class:on={shown(s) === c} onclick={() => choose(s, c)} disabled={busy}>{c}</button>
@@ -131,6 +136,7 @@
           {/if}
         </span>
       </div>
+      {/each}
     {/each}
   {:else if !error}
     <p class="muted pad">Reading the profile…</p>
@@ -154,6 +160,12 @@
   .note {
     margin: 0 0 8px;
     font-size: 12px;
+  }
+  h3 {
+    margin: 18px 0 6px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--accent);
   }
   .row {
     display: flex;

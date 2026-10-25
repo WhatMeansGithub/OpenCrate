@@ -68,6 +68,12 @@ export const prefsMenusWrite = (stick: string, menus: Menus) => invoke<void>("pr
 /** One setting of an Engine DJ profile. */
 export interface EngineSetting {
   key: string;
+  /** Its name in Engine DJ's window. */
+  label: string;
+  /** The page it is on there ("Playback", "Cues/Loops", ... or "Other"). */
+  group: string;
+  /** For a toggle: the names of off and on. */
+  off_on: [string, string] | null;
   kind: "number" | "toggle" | "choice" | "text" | "color";
   /** A number, true / false, or text (colours as `#aarrggbb`). */
   value: number | boolean | string;

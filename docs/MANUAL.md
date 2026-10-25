@@ -750,8 +750,9 @@ no name; Engine DJ's named profiles live on this computer.
   this computer on the stick (the stick's profile stays nameless).
 - **Save as** stores the stick's settings as a new named profile for Engine
   DJ on this computer. An existing profile is never overwritten.
-- Some settings (for example nudge sensitivity) are only shown: OpenCrate
-  doesn't know their other values yet. A profile file OpenCrate doesn't
+- The settings are grouped and named as in Engine DJ's own profile window
+  (Playback, Cues/Loops, Display, Safety, Library, Deck colors). Nudge
+  sensitivity is only shown: OpenCrate doesn't know its other values yet. A profile file OpenCrate doesn't
   recognise is never overwritten.
 
 ---

@@ -71,31 +71,309 @@ impl Kind {
     }
 }
 
-/// The choices OpenCrate knows for a choice setting (read off Engine DJ's
-/// own preferences window). A choice setting not listed here is shown but
-/// not changed: its other values aren't known.
-fn known_choices(key: &str) -> Option<&'static [&'static str]> {
-    Some(match key {
-        "TrackSpeed" => &["33 RPM", "45 RPM"],
-        "DefaultPlayBackPosition" => &["Cue Position", "Track Start"],
-        "DefaultSpeedRange" => &["±4", "±8", "±10", "±20", "±50"],
-        "SyncMode" => &["Bar", "Beat", "Tempo"],
-        "SyncButtonAction" => &["Toggle", "Shift Disable"],
-        "PitchBendAction" => &["Pitch Bend", "Range"],
-        "PitchBendBehavior" => &["Fixed", "Progressive"],
-        "KeySyncMode" => &["Fuzzy", "Strict"],
-        _ => return None,
-    })
+/// What OpenCrate knows about one setting, read off Engine DJ's own
+/// preferences window (2026-10-25, against a profile whose values were
+/// known): its name there, the page it is on, and either the two names of
+/// an on/off switch or the choices of a choice setting.
+struct Meta {
+    key: &'static str,
+    label: &'static str,
+    group: &'static str,
+    /// For a toggle: what Engine calls it when off, and when on.
+    off_on: Option<(&'static str, &'static str)>,
+    choices: &'static [&'static str],
+}
+
+const fn toggle(
+    key: &'static str,
+    label: &'static str,
+    group: &'static str,
+    off: &'static str,
+    on: &'static str,
+) -> Meta {
+    Meta {
+        key,
+        label,
+        group,
+        off_on: Some((off, on)),
+        choices: &[],
+    }
+}
+
+const fn choice(
+    key: &'static str,
+    label: &'static str,
+    group: &'static str,
+    choices: &'static [&'static str],
+) -> Meta {
+    Meta {
+        key,
+        label,
+        group,
+        off_on: None,
+        choices,
+    }
+}
+
+const fn plain(key: &'static str, label: &'static str, group: &'static str) -> Meta {
+    choice(key, label, group, &[])
+}
+
+/// The pages of Engine DJ's profile window, in its order.
+pub const GROUPS: [&str; 7] = [
+    "Playback",
+    "Cues/Loops",
+    "Display",
+    "Safety",
+    "Library",
+    "Deck colors",
+    "Other",
+];
+
+const LOOP_SIZES: &[&str] = &["1", "2", "4", "8", "16", "32"];
+
+const META: &[Meta] = &[
+    // Playback
+    toggle(
+        "PlatterMode",
+        "Motorized Platter Start",
+        "Playback",
+        "Normal",
+        "Instant",
+    ),
+    toggle(
+        "MotorizedPlatterTorque",
+        "Motor Torque",
+        "Playback",
+        "Low",
+        "High",
+    ),
+    choice(
+        "TrackSpeed",
+        "Track Speed",
+        "Playback",
+        &["33 RPM", "45 RPM"],
+    ),
+    toggle("TurntableMode", "Turntable Mode", "Playback", "Off", "On"),
+    choice(
+        "DefaultPlayBackPosition",
+        "Track Start Position",
+        "Playback",
+        &["Cue Position", "Track Start"],
+    ),
+    toggle(
+        "MaintainPlayState",
+        "Maintain Play State on Load",
+        "Playback",
+        "Off",
+        "On",
+    ),
+    toggle(
+        "CensorBehavior",
+        "Censor Button Behavior",
+        "Playback",
+        "Censor",
+        "Silent Cue",
+    ),
+    choice(
+        "DefaultSpeedRange",
+        "Default Speed Range",
+        "Playback",
+        &["±4", "±8", "±10", "±20", "±50"],
+    ),
+    plain("NudgeSensitivity", "Nudge Sensitivity", "Playback"),
+    choice(
+        "SyncMode",
+        "Sync Mode",
+        "Playback",
+        &["Bar", "Beat", "Tempo"],
+    ),
+    choice(
+        "SyncButtonAction",
+        "Sync Button Action",
+        "Playback",
+        &["Toggle", "Shift Disable"],
+    ),
+    choice(
+        "PitchBendAction",
+        "Pitch Control Type",
+        "Playback",
+        &["Pitch Bend", "Range"],
+    ),
+    choice(
+        "PitchBendBehavior",
+        "Pitch Bend Behavior",
+        "Playback",
+        &["Fixed", "Progressive"],
+    ),
+    choice(
+        "KeySyncMode",
+        "Key Sync Mode",
+        "Playback",
+        &["Fuzzy", "Strict"],
+    ),
+    toggle(
+        "StemFxBehavior",
+        "Acapella/Instrumental FX",
+        "Playback",
+        "Primary",
+        "Shift",
+    ),
+    // Cues/Loops
+    choice(
+        "QuantizeToGrid",
+        "Cue/Loop Quantization",
+        "Cues/Loops",
+        &["1/8", "1/4", "1/2", "1", "4"],
+    ),
+    toggle(
+        "PausedHotCueBehaviour",
+        "Paused Hot Cue Behavior",
+        "Cues/Loops",
+        "Momentary",
+        "Trigger",
+    ),
+    choice(
+        "DefaultLoopSize",
+        "Default Loop Size",
+        "Cues/Loops",
+        LOOP_SIZES,
+    ),
+    choice(
+        "DefaultBeatJump",
+        "Default Beat Jump Size",
+        "Cues/Loops",
+        LOOP_SIZES,
+    ),
+    choice("LoopOutMode", "Smart Loops", "Cues/Loops", &["On", "Off"]),
+    toggle(
+        "SavedLoopBehaviour",
+        "Saved Loop Behavior",
+        "Cues/Loops",
+        "Disable",
+        "Reloop",
+    ),
+    toggle(
+        "PausedSavedLoopBehavior",
+        "Paused Saved Loop Behavior",
+        "Cues/Loops",
+        "Enable",
+        "Trigger",
+    ),
+    // Display
+    toggle(
+        "DisplayFileName",
+        "Track Title",
+        "Display",
+        "Metadata",
+        "Filename",
+    ),
+    toggle(
+        "TimeDisplayMode",
+        "Time Format",
+        "Display",
+        "Dynamic",
+        "Static",
+    ),
+    plain(
+        "TrackEndWarningTime",
+        "Track End Warning (seconds)",
+        "Display",
+    ),
+    toggle("OnAirMode", "On Air Mode", "Display", "Off", "On"),
+    choice(
+        "SyncIndicator",
+        "Sync Indicator",
+        "Display",
+        &["Beat Phase", "Beat Keeper"],
+    ),
+    choice(
+        "WaveformStyle",
+        "Waveform Style",
+        "Display",
+        &["Tri-Band", "RGB"],
+    ),
+    // Safety
+    choice(
+        "LockPlayingDeck",
+        "Lock Playing Deck",
+        "Safety",
+        &["On", "Off"],
+    ),
+    toggle("NeedleLock", "Needle Lock", "Safety", "Off", "On"),
+    toggle("PadLock", "Pad Lock", "Safety", "Off", "On"),
+    choice(
+        "KeyAdjust",
+        "Key Adjust",
+        "Safety",
+        &["Normal", "Long Press"],
+    ),
+    // Library
+    toggle("ShowStemsList", "Stems List", "Library", "Off", "On"),
+    choice(
+        "KeyDisplayMode",
+        "Key Notation",
+        "Library",
+        &["Sharps", "Flats", "Open Key", "Camelot"],
+    ),
+    choice(
+        "KeyCompatibility",
+        "Key Filter",
+        "Library",
+        &["Match", "Compatible"],
+    ),
+    choice(
+        "BPMRange",
+        "BPM Range",
+        "Library",
+        &["58-115", "68-135", "78-155", "88-175", "98-195"],
+    ),
+    choice(
+        "BpmTolerance",
+        "BPM Filter Tolerance",
+        "Library",
+        &["±0", "±1", "±2", "±3", "±5", "±10", "±15"],
+    ),
+    choice(
+        "CollectionBrowseBehavior",
+        "Collection Browse Behavior",
+        "Library",
+        &["Select", "Open"],
+    ),
+    // Deck colors (the "Players" device; the consoles' colours are 1-4)
+    plain("PlayerColor1A", "Player 1 · Layer A", "Deck colors"),
+    plain("PlayerColor1B", "Player 1 · Layer B", "Deck colors"),
+    plain("PlayerColor2A", "Player 2 · Layer A", "Deck colors"),
+    plain("PlayerColor2B", "Player 2 · Layer B", "Deck colors"),
+    plain("PlayerColor3A", "Player 3 · Layer A", "Deck colors"),
+    plain("PlayerColor3B", "Player 3 · Layer B", "Deck colors"),
+    plain("PlayerColor4A", "Player 4 · Layer A", "Deck colors"),
+    plain("PlayerColor4B", "Player 4 · Layer B", "Deck colors"),
+    plain("PlayerColor1", "Consoles · Deck 1", "Deck colors"),
+    plain("PlayerColor2", "Consoles · Deck 2", "Deck colors"),
+    plain("PlayerColor3", "Consoles · Deck 3", "Deck colors"),
+    plain("PlayerColor4", "Consoles · Deck 4", "Deck colors"),
+];
+
+fn meta(key: &str) -> Option<&'static Meta> {
+    META.iter().find(|m| m.key == key)
 }
 
 /// A setting with its current value, for showing.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SettingView {
     pub key: String,
+    /// Its name in Engine DJ's window (the key when OpenCrate doesn't
+    /// know it).
+    pub label: String,
+    /// The page it is on in Engine DJ's window (one of [`GROUPS`]).
+    pub group: &'static str,
     pub kind: Kind,
     /// The value as JSON: a number, true / false, or text (colours as
     /// `#aarrggbb`).
     pub value: Value,
+    /// For a toggle: the names of off and on.
+    pub off_on: Option<(&'static str, &'static str)>,
     /// For a choice: what it can be changed to. Empty when not known.
     pub choices: Vec<&'static str>,
 }
@@ -185,12 +463,16 @@ impl EngineProfile {
             .filter_map(|key| {
                 let child = children.get(key)?;
                 let kind = self.kind_of(key, child).ok()?;
+                let known = meta(key);
                 Some(SettingView {
                     key: key.to_owned(),
+                    label: known.map_or(key, |m| m.label).to_owned(),
+                    group: known.map_or("Other", |m| m.group),
                     kind,
                     value: child[kind.field()].clone(),
+                    off_on: known.and_then(|m| m.off_on),
                     choices: if kind == Kind::Choice {
-                        known_choices(key).unwrap_or(&[]).to_vec()
+                        known.map_or(&[][..], |m| m.choices).to_vec()
                     } else {
                         Vec::new()
                     },
@@ -216,7 +498,7 @@ impl EngineProfile {
             (Kind::Number, Value::Number(n)) => n.is_i64(),
             (Kind::Toggle, Value::Bool(_)) => true,
             (Kind::Choice, Value::String(s)) => {
-                known_choices(key).is_some_and(|c| c.contains(&s.as_str()))
+                meta(key).is_some_and(|m| m.choices.contains(&s.as_str()))
             }
             (Kind::Color, Value::String(s)) => {
                 s.len() == 9 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
@@ -439,6 +721,50 @@ mod tests {
         assert_eq!(stick.name(), "");
         let sync = stick.view().into_iter().find(|v| v.key == "SyncMode");
         assert_eq!(sync.unwrap().value, Value::from("Bar"));
+    }
+
+    #[test]
+    fn every_known_setting_is_on_a_page_and_fits_its_kind() {
+        for m in META {
+            assert!(GROUPS.contains(&m.group), "{}", m.key);
+            assert!(m.off_on.is_none() || m.choices.is_empty(), "{}", m.key);
+        }
+    }
+
+    /// Real files, when around: the table matches what's in them (kinds
+    /// and the current value being one of the choices).
+    #[test]
+    fn the_table_fits_real_profiles() {
+        let mut paths: Vec<PathBuf> = local_dir()
+            .and_then(|d| list_local(&d).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+        paths.extend(
+            std::fs::read_dir("/Volumes")
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|v| v.path().join(STICK_FILE))
+                .filter(|p| p.is_file()),
+        );
+        for path in paths {
+            for v in EngineProfile::load(&path).unwrap().view() {
+                let Some(m) = meta(&v.key) else { continue };
+                match v.kind {
+                    Kind::Toggle => assert!(m.off_on.is_some(), "{} toggle", v.key),
+                    Kind::Choice if !m.choices.is_empty() => assert!(
+                        m.choices.contains(&v.value.as_str().unwrap()),
+                        "{} = {} in {}",
+                        v.key,
+                        v.value,
+                        path.display()
+                    ),
+                    _ => {}
+                }
+            }
+        }
     }
 
     #[test]
