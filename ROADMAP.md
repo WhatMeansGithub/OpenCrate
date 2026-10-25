@@ -136,22 +136,22 @@ Rekordbox and Engine DJ without known ways to lose data:
 ## Status and handoff (2026-10-25)
 
 **Released:** 0.1.16-alpha (Apple Silicon only, built locally with
-`scripts/release.sh`). 0.1.15-alpha froze the app when music was added
-(without the Analysis module the analysis worker restarted itself in a
-tight loop); 0.1.16 fixes that: a run only restarts if it got somewhere.
-**The beat analysis module is bundled inside the app for now** (installer
-22 MB, budget raised to 25 MB): `scripts/release.sh` builds `krate-beats`,
-stages it with the model from `test-libraries/bench/beat_this_small0.onnx`
-in git-ignored `src-tauri/resources/beat-analysis/`, and
-`src-tauri/tauri.bundle.conf.json` adds it to the bundle; the app finds it
-through `resource_dir()` after the installed module. The GitHub Actions
-build doesn't bundle it (no model there), so Intel / Windows builds have
-no analysis until it is a download. `main` = 0.1.16, nothing in progress. All feature
-branches are merged (`beat-analysis`, `add-to-playlist`,
-`variable-tempo-grids`, `primary-library-default`,
-`drag-from-other-libraries`, `pointer-drag`); the old merged branches can
-be deleted when the developer agrees. Analysis is in the manual and
-changelog since 0.1.16 (module bundled, see above).
+`scripts/release.sh`). `main` = 0.1.16, nothing in progress; every feature
+branch is merged (the old merged branches can be deleted when the
+developer agrees).
+
+- 0.1.15-alpha froze the app when music was added (without the Analysis
+  module the analysis worker restarted itself in a tight loop). 0.1.16
+  fixes that: a run only restarts if it got somewhere.
+- **The beat analysis module is bundled inside the app for now** (installer
+  22 MB; budget raised from 15 to 25 MB): `scripts/release.sh` builds
+  `krate-beats`, stages it with the model from
+  `test-libraries/bench/beat_this_small0.onnx` in git-ignored
+  `src-tauri/resources/beat-analysis/`, and `src-tauri/tauri.bundle.conf.json`
+  adds it to the bundle; the app finds it through `resource_dir()` after the
+  installed module. The GitHub Actions build doesn't bundle it (no model
+  there), so Intel / Windows builds have no analysis until it is a
+  download. Analysis is in the manual and changelog since 0.1.16.
 
 ### What was built in the last sessions (all on `main`)
 
@@ -202,9 +202,11 @@ changelog since 0.1.16 (module bundled, see above).
    2026-10-25: can't delete them from the main library). Agreed: remove
    from OpenCrate's list only, never the audio files, ask first like
    "Remove from playlist"; a track leaves its playlists with it.
-2. **Package the analysis module as a download** (installer back to ~9 MB; it is bundled for now) (build, sign, `modules.json` entry in
+2. **Package the analysis module as a download** (installer back to
+   ~9 MB; it is bundled for now): build, sign, `modules.json` entry in
    OpenCrate-releases per platform, compress the 10.6 MB model; check
-   `modules::install`), then add analysis to the manual and changelog.
+   `modules::install`; then drop the bundling from `scripts/release.sh`
+   and put the budget back to 15 MB.
 3. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
    a setting to switch automatic analysis off, battery pause.
 4. Tracks from other libraries into OpenCrate with the keep / ask /
@@ -215,7 +217,10 @@ changelog since 0.1.16 (module bundled, see above).
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
 6. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
-7. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
+7. Analysis on tracks whose tempo isn't constant (see the open issue
+   below: needs audio evidence, not just the model's beats), and the
+   low-priority "Check now" update bug.
+8. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
 
 ### Known bugs and open issues
 
@@ -238,6 +243,7 @@ Keep this list current: add what the developer reports, move fixes to
 | Playlist removals didn't reach Engine DJ, adds didn't sync | Branch `primary-library-default` (developer's go 2026-10-24): never chosen → Rekordbox's library is primary when Engine DJ's is there too (`Library::primary_library`, used by every edit path); "None" stays none | Remove / add tracks in a Rekordbox playlist in OpenCrate with Engine DJ closed: both change. Removals made in Rekordbox itself still need Rewrite (Merge never removes) |
 | Drag and drop inside the window broken on macOS; Finder drops ignored | `pointer-drag`: pointer-based drags (`drag.svelte.ts`), native file drop on, drop position in page pixels on macOS. Developer confirmed on macOS 2026-10-25 | Windows: Finder-style drops of files onto a playlist row (the position scale there is an assumption); tracks onto playlists / decks, playlist and column moves |
 | Tracks dragged from Rekordbox / Engine DJ onto an OpenCrate playlist vanished | `drag-from-other-libraries` (`own::adopt`) | Drag a Rekordbox track onto an OpenCrate playlist: it appears, also after a restart |
+| App froze when adding music in the installed 0.1.15 (analysis worker restarting itself without a module) | `fix-analysis-loop` (0.1.16) | Install 0.1.16, add files / folders: the app stays responsive and tracks get tempo and grid in the background |
 | Wrong tempo from analysis on tracks with a messy intro (Laguna Deepcast Tool 142.3 vs 137) | `analysis::grid::fit` seeds from several places | Right-click → Analyze on that track: 137.0 |
 
 **Open:**
