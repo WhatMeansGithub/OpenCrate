@@ -4,7 +4,8 @@
 //! timeline matches Rekordbox's), finds beats and downbeats with the Beat
 //! This! model ([`super::beats`]), fits them to one straight grid
 //! ([`super::grid`]) and applies [`BEAT_OFFSET_MS`]. The model runs in the
-//! beat analysis module, a separate program ([`ModuleModel`]).
+//! beat analysis module, a separate program ([`ModuleModel`]). The key
+//! ([`super::key`]) comes from the same decoded audio.
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
@@ -35,6 +36,8 @@ pub struct Analysis {
     /// One marker (a straight grid), or none if no steady beat was found.
     pub beatgrid: Vec<BeatMarker>,
     pub bpm: Option<f64>,
+    /// The key ("Am", "F#", ...), if the audio isn't silent.
+    pub key: Option<String>,
     /// The raw detections the grid was fitted to (ms), for checking.
     pub detected: beats::Detected,
 }
@@ -42,6 +45,7 @@ pub struct Analysis {
 /// Analyse the audio file at `path` with `model`.
 pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
     let audio = crate::audio::decode::decode(path)?;
+    let key = super::key::detect(&audio.samples, audio.sample_rate);
     let detected = beats::detect(model, &audio.samples, audio.sample_rate)?;
     let (beatgrid, bpm) = match grid::fit(&detected.beats) {
         Some(mut line) => {
@@ -66,6 +70,7 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
     Ok(Analysis {
         beatgrid,
         bpm,
+        key,
         detected,
     })
 }

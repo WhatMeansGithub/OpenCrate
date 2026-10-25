@@ -198,25 +198,20 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. ~~Analysis module as a download~~ — decided against (developer
-   2026-10-25): the module stays bundled in the installer (22 MB, budget
-   25 MB); the module system stays for bigger, optional parts. A download
-   was built and checked (13 MB archive, signed catalogue) in the unmerged
-   branch `analysis-module-download` if it is ever wanted.
-2. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
-   a setting to switch automatic analysis off, battery pause.
-3. Tracks from other libraries into OpenCrate with the keep / ask /
+1. Waveform for OpenCrate tracks (nothing generates one yet; the list shows none),
+   a setting to switch automatic analysis off (M3c), battery pause.
+2. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
    DJ → Rekordbox (last, riskiest).
-4. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
+3. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
-5. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
-6. Analysis on tracks whose tempo isn't constant (see the open issue
+4. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
+5. Analysis on tracks whose tempo isn't constant (see the open issue
    below: needs audio evidence, not just the model's beats), and the
    low-priority "Check now" update bug.
-7. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
+6. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
 
 ### Known bugs and open issues
 
@@ -327,7 +322,9 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
   - **Key** (2026-10-24, `analysis_bench keys` + `scripts/analysis/keyfinder_pipe.cpp`, 584 tracks with a Rekordbox key, OpenCrate's decoder): libKeyFinder 2.2.8 (GPL-3, Mixxx's) agrees with Rekordbox on 58.7% (MIREX 0.66; a fifth apart 11%, far apart 26%), Essentia 52%. ~0.8 s per track incl. decoding. Rekordbox is no reliable key reference: on 13% of tracks libKeyFinder and Essentia agree with each other and not with Rekordbox; all three agree on 40%. **Proposed: libKeyFinder** (small, fast, GPL-compatible; ~2-3k lines of C++ on FFTW, so a Rust port on rustfft is realistic and avoids a C++ build on every platform). Measuring key accuracy properly needs another reference (store key tags in the files, or keys the developer checks by ear)
   - **Small model as ONNX in Rust** (2026-10-24; `krate-beats` module program = `tract`, spectrogram in `analysis::beats`, grid in `analysis::grid`, `analysis::analyse`; `analysis_bench analyse`): ONNX output = PyTorch within 5e-5, spectrogram = torchaudio within 2e-4. All 793 reference tracks through OpenCrate's own code (decoder → module → grid): tempo exact 86.6% / within 4% 97.2%, beats F 0.859, within 10 / 20 ms 48% / 77%, downbeats F 0.632 (the full model scored 87.5% / 96.8%, 0.872, 52% / 81%, 0.648: the small one is ~2 points behind and its beat timing a bit less exact). Model 10.6 MB, `krate-beats` 13.5 MB. Speed: ~10 core-seconds per 6 min track (tract, 1 thread per track): fine in the background, worth optimising later (f16 / quantised model, ort)
   - **MP3 timing:** with OpenCrate's decoder, MP3s whose first frame is a LAME / Lavc Xing/Info header sit ~27 ms earlier than other formats (102 of 139; the 1105-sample decoder delay), so the analyser adds `MP3_HEADER_OFFSET_MS` = +27 for them and `BEAT_OFFSET_MS` = −5 for all (the model is ~5 ms later than Rekordbox); MP3 beats within 20 ms 55% → 73%. The earlier claim that OpenCrate's decoder already matched Rekordbox for MP3s was wrong (it rested on a kick-drum comparison)
-  - Still to do: key (libKeyFinder port), downbeats against a hand-checked reference, speed
+  - **Key port done** (2026-10-25, branch `key-detection`): `analysis::key` is a Rust port of libKeyFinder 2.2.8 (rustfft, no C++), run on the same decoded audio as the beat analysis and saved into tracks of the OpenCrate library that have no key (a tag's key is kept). `analysis_bench keys <ref> <out> builtin`: **identical keys to the C++ library on all 584 reference tracks**, so the same 58.7 % exact / MIREX 0.662 against Rekordbox; ~0.3 core-seconds per track on top of decoding. Tracks analysed before need right-click → Analyze once
+  - **Key accuracy experiments** (2026-10-25; per-frame chromagrams cached with `examples/key_chroma_dump.rs`, `examples/key_explain.rs <file>` shows a track's pitch classes and best keys): Rekordbox and Engine agree on 525 of 574 tracks, a cleaner reference (82 % minor); libKeyFinder gets 59.0 % exact / 0.667 on it. Errors: fifths 58 (+5 / +7), major read as minor 75 of 91 majors. Tried, all within ±2 points: dropping bass octaves (worse, 55 %), per-frame normalising, sqrt / log, median / percentile pooling (worse), tonal-frame weighting, per-frame voting, middle of the track only, loud / quiet frames, flat octave weights, and a discriminatively learned 72-d profile (5-fold CV 61.0 %, +2). The averaged chroma of bass-heavy dance music just doesn't separate keys (e.g. Peter Napoli – Lick Your Lips V2 Master: Am / Cm / C all score 0.88; Rekordbox and Engine say Cm, libKeyFinder and OpenCrate Am). A real gain needs better features or a trained model (harmonic / percussive separation, bass-note tracking, a small CNN on this library's 525 labels with transposition augmentation), not tuning
+  - Still to do: downbeats against a hand-checked reference, speed, a better key model if 59 % isn't enough
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
 - [ ] Energy and loudness analysis
@@ -429,6 +426,15 @@ Agreed with the developer 2026-10-24. The end goal: drag files, folders or whole
 - [ ] **Outputs from the OpenCrate library**, easiest and safest first (the stick exporter and Engine's writer already take any `ParsedLibrary`): USB stick in either format (Rekordbox sticks need analysis files: `baken-export` can generate them from audio, to confirm for unanalysed tracks), then Engine DJ, then Rekordbox last (new tracks plus their analysis files into `master.db` is the riskiest write)
 
 - [x] **Where OpenCrate's data lives** (developer's request 2026-10-24: "in settings you should be able to set/change the location of your library", meaning the database): Settings → General → OpenCrate's data (`krate_core::datadir`, commands `data_location` / `move_data` / `use_standard_data_folder` / `data_problem`). A pointer file `data-location.json` in the standard folder (the database can't hold it); applies at the next start; moving = copy backups / tag backups / modules (`copy_missing`, temp name + rename, repeatable), each `krate.db` by SQLite's `VACUUM INTO` (consistent while open, integrity-checked), a second pass for what changed meanwhile, `first_difference` check, then the pointer; destination must be an empty folder outside the data folder; the old folder is never deleted; a chosen folder that's missing at startup → empty in-memory stand-in and a screen that says so (never silently the standard folder). Development builds keep their `dev/krate.db` inside the chosen folder. Still to do: test with a real move (developer), removing the old copy from the app, free-space check before copying
+
+### M3c — Preferences like Engine DJ's (developer 2026-10-25: later, before beta / final; not urgent)
+Engine DJ's Preferences (Performance and Library tabs, screenshots from the developer) as a model for OpenCrate's Settings. Already there: output device (Settings → Audio), waveform style (Blue / Tri-band / RGB), waveform frame rate, EQ. To add, grouped as in Settings:
+- [ ] **Analysis** (Settings → Analysis, new page): **Auto analysis** on / off (today it always runs; roadmap M3b "a setting to switch automatic analysis off"; also the battery pause); **BPM range** (Engine: 58-115, 68-135, 78-155, 88-175, 98-195; where the analyser folds half / double tempos: the "BPM range setting" noted under M3); **Key notation**: Sharps / Flats / Open Key / Camelot (a display choice for the Key column, decks and Tidy; the stored key stays as the file or app wrote it; Rekordbox and Engine use their own, so it is converted on display); a "re-analyse tracks without a key" action for tracks analysed before key detection existed
+- [ ] **Audio** (extends Settings → Audio): **sample rate** (44100 / 48000 / ...), **buffer size** (latency against crackles; Engine: 512), **output channel pair** (Engine: "Audio Output 1/2", for a DJ interface; cueing to headphones on 3/4 is a bigger feature, M11)
+- [ ] **Playback** (Settings → Player & mixer): **track start position** (cue position or track start; today a loaded track always lands on its cue), **sync mode** (Bar / Beat / Tempo) and **sync button action** (Toggle / Shift disable) if the decks' sync gets more than one mode, **cue / loop quantization** (snap new cues and loops to the beat grid: off / 1 beat / ...; check what the cue editing already does), **time format** (Engine's Dynamic / Static, explained by the developer: *Static* shows the track's original time, unaffected by the tempo slider; *Dynamic* scales elapsed / remaining time with the pitch / tempo change, so it shows the real time left at the new tempo; check which one the decks show today and make it a setting), **waveform zoom** (seconds of track shown on the scrolling waveform, a slider; today fixed)
+- [ ] **Library** (Settings → General or Library): **cue / loop type** to show and sync (memory cues / hot cues; ties in with the sync design's "hot cues only / memory cues only / both"), and a place for other library-wide options
+- Not copied (out of scope): stems, Apple Music / Serato / Traktor library integrations, SoundSwitch export, Sync Manager export
+- Every new option goes into `docs/MANUAL.md` (Settings) and the changelog when it is built; settings are stored through `getSettings` / `save` like the existing ones
 
 ### M8 — Import pipeline
 - [ ] Watched inbox folder: convert to default format, organize, tag, add to playlists, sync

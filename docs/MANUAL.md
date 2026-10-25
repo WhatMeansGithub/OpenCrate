@@ -152,9 +152,14 @@ that in Settings → General.
   else to add them to the playlist that's open. Tracks in OpenCrate's
   library are **analysed in the background**, one at a time (the status
   bar shows "Analysing 3 of 12"): OpenCrate listens to each track and
-  fills in its tempo and a beatgrid (one steady grid, with the bars
-  marked). Right-click a track → **Analyze** to do it again. It's an
-  estimate: check the grid in the player, and fix it there if it's off.
+  fills in its tempo, a beatgrid (one steady grid, with the bars
+  marked) and its musical key (only where the file has no key of its
+  own; a key from the file's tags is never replaced). Right-click a
+  track → **Analyze** to do it again. It's an estimate: check the grid
+  in the player, and fix it there if it's off. The key is an estimate
+  too: it matches Rekordbox's on about six tracks in ten, and when it
+  differs it is often a fifth or a relative key away, so check it by
+  ear.
   Tracks from your Rekordbox or Engine DJ library that you drag into an
   OpenCrate playlist are copied with their details, not their cues and
   grids. Sending OpenCrate's tracks on to Rekordbox, Engine DJ or a USB
