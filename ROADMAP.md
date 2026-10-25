@@ -199,10 +199,11 @@ developer agrees).
 
 **Next steps:**
 1. A setting to switch automatic analysis off (M3c) and a battery pause.
-   (The list waveform of OpenCrate tracks is done, branch `own-waveform`:
-   analysis keeps the preview from the audio it decodes anyway
-   (`audio::waveform::preview_from_detail`); the deck waveform always worked,
-   it is drawn from the decoded file.)
+   (Done and merged: list waveforms for OpenCrate tracks (analysis keeps
+   the preview, `audio::waveform::Preview::from_decoded`), the list
+   waveform settings (place, Blue / Tri-band / RGB, full / half, with
+   three-band previews from Rekordbox's `.EXT`, Engine's overview and the
+   decoder), key detection, removing tracks from the OpenCrate library.)
 2. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
    DJ → Rekordbox (last, riskiest).
@@ -238,6 +239,9 @@ Keep this list current: add what the developer reports, move fixes to
 | Drag and drop inside the window broken on macOS; Finder drops ignored | `pointer-drag`: pointer-based drags (`drag.svelte.ts`), native file drop on, drop position in page pixels on macOS. Developer confirmed on macOS 2026-10-25 | Windows: Finder-style drops of files onto a playlist row (the position scale there is an assumption); tracks onto playlists / decks, playlist and column moves |
 | Tracks dragged from Rekordbox / Engine DJ onto an OpenCrate playlist vanished | `drag-from-other-libraries` (`own::adopt`) | Drag a Rekordbox track onto an OpenCrate playlist: it appears, also after a restart |
 | App froze when adding music in the installed 0.1.15 (analysis worker restarting itself without a module) | `fix-analysis-loop` (0.1.16) | Install 0.1.16, add files / folders: the app stays responsive and tracks get tempo and grid in the background |
+| Removing tracks from the OpenCrate library | `delete-oc-tracks` (developer confirmed 2026-10-25) | Select tracks, ⌫ or right-click → Remove from library: asks, tracks leave playlists, files stay |
+| Key detection for OpenCrate tracks | `key-detection`: libKeyFinder port, same keys as the C++ library on 584 tracks; ~59 % agree with Rekordbox / Engine | Right-click → Analyze on a track without a key: Key column fills; a tag's key is kept |
+| Track list waveforms | `own-waveform`, `list-waveform-options` (developer confirmed 2026-10-25) | Settings → Appearance: place, colours, shape; OpenCrate tracks get a waveform after Analyze |
 | Wrong tempo from analysis on tracks with a messy intro (Laguna Deepcast Tool 142.3 vs 137) | `analysis::grid::fit` seeds from several places | Right-click → Analyze on that track: 137.0 |
 
 **Open:**
