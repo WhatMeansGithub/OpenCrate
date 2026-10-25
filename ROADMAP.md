@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-25: release **0.1.16-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-10-25: release **0.1.18-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -135,13 +135,12 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-10-25)
 
-**Released:** 0.1.17-alpha (Apple Silicon only, built locally with
-`scripts/release.sh`). `main` is **ahead of it**: everything under "Built
-after 0.1.17" below is merged but unreleased (the version files still say
-0.1.17; `CHANGELOG.md` has a `## 0.1.18` section ready). Nothing is in
-progress; every feature branch is merged (the old merged branches, and
-the unmerged `analysis-module-download` (dropped), can be deleted when the
-developer agrees).
+**Released:** 0.1.18-alpha (2026-10-25; Apple Silicon only, built locally
+with `scripts/release.sh`). `main` is at the release: version files say
+0.1.18, `CHANGELOG.md` has its section. Nothing is in progress; every
+feature branch is merged (the old merged branches, and the unmerged
+`analysis-module-download` (dropped), can be deleted when the developer
+agrees).
 
 - **The beat analysis module is bundled inside the app** (installer
   ~22 MB; budget 25 MB; developer 2026-10-25: it stays bundled, the
@@ -153,7 +152,24 @@ developer agrees).
   installed module. The GitHub Actions build doesn't bundle it (no model
   there), so Intel / Windows builds have no analysis until Actions are back.
 
-### Built after 0.1.17 (merged to `main`, not released; changelog 0.1.18)
+### Built in 0.1.18 (released)
+
+- **Players tab redesign + Engine DJ profiles** (`prefs::engine`,
+  `features/prefs.rs`, `EnginePanel.svelte`, `PlayersTab.svelte`): the tab
+  shows **This computer** and each plugged-in stick as buttons (laptop /
+  USB icons), then Rekordbox | Engine DJ. Engine: a stick opens **its own
+  profile** (`Engine Library/user.profile`); the Profile menu lists Engine's
+  named profiles (computer: `<Name>.profile` in `UserProfiles/`) and
+  picking one **puts it on the stick at once** (backup first); settings
+  are edited and saved to the stick's own copy; "Save as profile" stores
+  it on the computer; under This computer the named profiles and the
+  sticks' profiles are editable. Labels / pages / options from Engine's
+  window (`META`), sliders (Nudge Sensitivity, Track End Warning), deck
+  colour grid + wheel (`PALETTE`). Look: OpenCrate's own by default, Engine's
+  as Settings → Appearance → Engine DJ profile settings
+  (`engine_profile_style`). Developer-tested on TEST Profile and the
+  stick 2026-10-25; Engine reads the changes. `tests/stick_export.rs`
+  checks exports leave `user.profile` alone.
 
 - **Stick export no longer leaves tracks out** (`convert::stick`:
   `generate_analysis: true` in the baken options): a track whose Rekordbox
@@ -273,20 +289,18 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. **Engine DJ player profile** (Players tab, second half). A stick's
-   `Engine Library/user.profile` is plain JSON (`data/User/children/<Name>`
-   each `{type, string|state|value|color}`, 39 settings: SyncMode, Quantize
-   (`QuantizeToGrid`), `DefaultSpeedRange`, `TrackEndWarningTime`,
-   `WaveformStyle`, `PlayerColor*`, ...; `childorder` lists them). Seen
-   2026-10-25: one profile per file, `Name` empty, shown under the drive's
-   name. **Open**: how several profiles are stored (the developer made
-   "TEST Profile" on the SC6000; the stick shows only the one file),
-   which settings the SC6000 itself writes, and why the profile on
-   TEILE STICK vanished once (OpenCrate's code never touches
-   `user.profile`; Engine DJ's own drive operations are the suspect). Ask
-   the developer for a stick listing before / after creating a second
-   profile in Engine DJ. Same safety rules (backup, atomic write, keep
-   unknown keys).
+1. **Engine DJ profile follow-ups:** the 2 / 4 Deck Consoles colour keys
+   (assumed `PlayerColor1..2` / `1..4`; needs Engine screenshots of those
+   devices), the Track End Warning slider's range (assumed 0-90 s),
+   Nudge Sensitivity's finer steps on the player (the file may store more
+   than Min..Max), "Rekordbox's profiles" equivalent (Rekordbox has no named
+   profiles; decide what they would be), the Windows profile folder
+   (`%APPDATA%\AIR Music Technology\EnginePrime\UserProfiles`, untested),
+   layout tweaks (developer: later). The profile that vanished once is
+   probably Engine DJ's own drive handling (our exports don't touch it).
+1b. **Player-settings backups** (see Known bugs: invisible in the Backups
+   tab, Rekordbox ones filed under `PIONEER`): branch
+   `player-settings-backups`. Worth doing before more settings writers.
 2. **OpenCrate's own preference profiles** (developer: "create preference
    files in OC"): keep named sets of Rekordbox My Settings / Engine
    profile values in the data folder and apply one to a stick; "save this
@@ -309,14 +323,23 @@ developer agrees).
    below: needs audio evidence, not just the model's beats), and the
    low-priority "Check now" update bug.
 8. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
-9. Release 0.1.18 (version bump in `tauri.conf.json`, workspace
-   `Cargo.toml`, `package.json`; tag `v0.1.18-alpha`; `scripts/release.sh`)
-   only on the developer's go. Also M3c: BPM range and key notation.
+9. M3c: BPM range and key notation. Next release (0.1.19): bump the
+   versions, tag `v0.1.19-alpha`, `scripts/release.sh`, only on the
+   developer's go.
 
 ### Known bugs and open issues
 
 Keep this list current: add what the developer reports, move fixes to
 "To test", and drop them once confirmed (the release is in `CHANGELOG.md`).
+
+**Player-settings backups are invisible (parked 2026-10-25):**
+`prefs::backup` copies the files into `backups/player-settings/<name>/`
+but writes no `manifest.json`, so the Backups tab (which lists only
+folders with one) never shows them and they can't be restored there. Also
+Rekordbox My Settings backups of a stick are filed under `PIONEER`, not the
+stick's name. Fix: name by stick, add a manifest + a "player settings"
+backup target with restore (safety backup first), use it for the Engine
+profile too. Branch `player-settings-backups`.
 
 **To test (fixed in `main`):**
 

@@ -29,6 +29,9 @@ pub struct Settings {
     pub list_wave_style: String,
     /// Track list preview: "full" (mirrored) or "half".
     pub list_wave_shape: String,
+    /// Engine DJ profile editor: "own" (OpenCrate's look) or "engine"
+    /// (copies Engine DJ's window).
+    pub engine_profile_style: String,
     /// "simple", "single" or "double".
     pub player_layout: String,
     /// EQ shown as "knobs" or kill "buttons".
@@ -89,6 +92,10 @@ pub(crate) const LIST_WAVE_STYLE: &str = "list_wave_style";
 pub(crate) const LIST_WAVE_SHAPE: &str = "list_wave_shape";
 
 pub(crate) const LIST_WAVE_SHAPES: &[&str] = &["full", "half"];
+
+pub(crate) const ENGINE_PROFILE_STYLE: &str = "engine_profile_style";
+
+pub(crate) const ENGINE_PROFILE_STYLES: &[&str] = &["own", "engine"];
 
 pub(crate) const PLAYER_LAYOUT: &str = "player_layout";
 
@@ -171,6 +178,10 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(LIST_WAVE_SHAPE)?
         .filter(|s| LIST_WAVE_SHAPES.contains(&s.as_str()))
         .unwrap_or_else(|| "full".to_string());
+    let engine_profile_style = lib
+        .setting(ENGINE_PROFILE_STYLE)?
+        .filter(|s| ENGINE_PROFILE_STYLES.contains(&s.as_str()))
+        .unwrap_or_else(|| "own".to_string());
     let player_layout = lib
         .setting(PLAYER_LAYOUT)?
         .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
@@ -226,6 +237,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         list_wave_place,
         list_wave_style,
         list_wave_shape,
+        engine_profile_style,
         player_layout,
         eq_controls,
         mixer_model,
@@ -264,6 +276,9 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         || !LIST_WAVE_SHAPES.contains(&settings.list_wave_shape.as_str())
     {
         return Err(CommandError("unknown track list waveform option".into()));
+    }
+    if !ENGINE_PROFILE_STYLES.contains(&settings.engine_profile_style.as_str()) {
+        return Err(CommandError("unknown Engine DJ settings style".into()));
     }
     if settings.library_layout.len() > 16_384 {
         return Err(CommandError("library layout is too large".into()));
@@ -306,6 +321,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(LIST_WAVE_PLACE, &settings.list_wave_place)?;
     lib.set_setting(LIST_WAVE_STYLE, &settings.list_wave_style)?;
     lib.set_setting(LIST_WAVE_SHAPE, &settings.list_wave_shape)?;
+    lib.set_setting(ENGINE_PROFILE_STYLE, &settings.engine_profile_style)?;
     lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
     lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
     lib.set_setting(MIXER_MODEL, &mixer_model)?;

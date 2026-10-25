@@ -2,12 +2,13 @@
   // Players: the settings a DJ player (CDJ, XDJ, SC6000...) reads from a USB
   // stick, and Rekordbox's own copy of them on this computer. Pick where,
   // change settings, save: the old files are backed up first. Rekordbox's
-  // My Settings for now; Engine DJ's profile is next.
+  // My Settings, or Engine DJ's profile (a stick only).
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { devices, type Device } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import type { TabProps } from "$lib/features/types";
+  import EnginePanel from "./EnginePanel.svelte";
   import MenusPanel from "./MenusPanel.svelte";
   import {
     prefsGetSync,
@@ -34,6 +35,8 @@
   let copyFrom = $state("");
   let syncOn = $state(true);
   let page = $state("PLAYER");
+  /** Which player family's settings are open. */
+  let app = $state<"rekordbox" | "engine">("rekordbox");
 
   const target = $derived<Target>(where === COMPUTER ? { kind: "Computer" } : { kind: "Stick", path: where });
   const stick = $derived(sticks.find((s) => s.root === where) ?? null);
@@ -100,6 +103,11 @@
   }
   $effect(() => {
     void where;
+    if (app === "engine") {
+      view = null;
+      error = "";
+      return;
+    }
     if (where === COMPUTER && MENU_PAGES.includes(page)) page = "PLAYER";
     void load();
   });
@@ -199,13 +207,24 @@
 
 <div class="players">
   <header>
+    <div class="devices" role="tablist" aria-label="Where the settings are">
+      <button role="tab" aria-selected={where === COMPUTER} class:on={where === COMPUTER} onclick={() => (where = COMPUTER)} disabled={busy}>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.5" /><path d="M2 19h20" /></svg>
+        This computer
+      </button>
+      {#each sticks as s (s.root)}
+        <button role="tab" aria-selected={where === s.root} class:on={where === s.root} onclick={() => (where = s.root)} disabled={busy} title={s.root}>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="9" rx="1" /><path d="M10.5 5h.01M13.5 5h.01" /><path d="M7 11h10v3a5 5 0 0 1-10 0z" /><path d="M12 19v3" /></svg>
+          {s.name}
+        </button>
+      {/each}
+    </div>
     <div class="pick">
-      <label for="where">Settings of</label>
-      <select id="where" bind:value={where} disabled={busy}>
-        <option value={COMPUTER}>Rekordbox on this computer</option>
-        {#each sticks as s (s.root)}<option value={s.root}>{s.name} (USB stick)</option>{/each}
-      </select>
-      {#if where !== COMPUTER}
+      <div class="subnav" role="tablist" aria-label="Player family">
+        <button role="tab" aria-selected={app === "rekordbox"} class:on={app === "rekordbox"} onclick={() => (app = "rekordbox")}>Rekordbox</button>
+        <button role="tab" aria-selected={app === "engine"} class:on={app === "engine"} onclick={() => (app = "engine")}>Engine DJ</button>
+      </div>
+      {#if where !== COMPUTER && app === "rekordbox"}
         <label class="sync" title="When you save a stick's settings, Rekordbox's own My Settings on this computer get the same values, so Rekordbox doesn't ask to update the device. Needs Rekordbox closed.">
           <input type="checkbox" checked={syncOn} onchange={(e) => toggleSync(e.currentTarget.checked)} />
           Keep Rekordbox's own settings the same
@@ -253,7 +272,11 @@
   </header>
 
   <div class="scroll">
-    {#if onMenus}
+    {#if app === "engine"}
+      {#key where}
+        <EnginePanel stick={where === COMPUTER ? null : where} stickName={where === COMPUTER ? "" : placeName} sticks={sticks.map((s) => ({ root: s.root, name: s.name }))} />
+      {/key}
+    {:else if onMenus}
       <MenusPanel stick={where} stickName={placeName} {page} />
     {:else if view}
       {#each groups as g (g.name)}
@@ -289,6 +312,41 @@
     padding: 12px 24px 0;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
+  }
+  .devices {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+  }
+  .devices button {
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .devices button:hover:not(.on) {
+    background: var(--hover);
+  }
+  .devices button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .ico {
+    width: 15px;
+    height: 15px;
+    vertical-align: -2px;
+    margin-right: 4px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .pick {
     display: flex;

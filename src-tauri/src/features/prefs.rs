@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use krate_core::prefs::engine::{self, EngineProfile};
 use krate_core::prefs::library_menus::{self as menus, Menus};
 use krate_core::prefs::rekordbox::{self, RekordboxPrefs, SettingView};
 use serde::{Deserialize, Serialize};
@@ -238,6 +239,194 @@ pub async fn prefs_menus_write(app: AppHandle, stick: String, menus: Menus) -> C
             &root,
         )?;
         menus::write(stick, &menus)?;
+        Ok(())
+    })
+    .await
+}
+
+// --- Engine DJ profile -------------------------------------------------
+
+/// Whose profile: the one on a stick, or a named one of Engine DJ's on
+/// this computer.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind")]
+pub enum EngineTarget {
+    Stick { path: String },
+    Profile { name: String },
+}
+
+impl EngineTarget {
+    fn file(&self) -> CmdResult<PathBuf> {
+        match self {
+            EngineTarget::Stick { path } => Ok(Path::new(path).join(engine::STICK_FILE)),
+            EngineTarget::Profile { name } => {
+                let dir = engine::local_dir().ok_or_else(|| {
+                    CommandError("Engine DJ has no profiles on this computer.".into())
+                })?;
+                Ok(engine::local_path(&dir, name)?)
+            }
+        }
+    }
+
+    /// Back the file up before it's changed (named after the stick, or
+    /// the profile's folder).
+    fn backup(&self, root: &Path) -> CmdResult<()> {
+        match self {
+            EngineTarget::Stick { path } => {
+                krate_core::prefs::backup(Path::new(path), &[engine::STICK_FILE], root)?;
+            }
+            EngineTarget::Profile { name } => {
+                let file = self.file()?;
+                if let Some(dir) = file.parent() {
+                    let leaf = format!("{name}.profile");
+                    krate_core::prefs::backup(dir, &[leaf.as_str()], root)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A profile and the choices around it.
+#[derive(Debug, Serialize)]
+pub struct EngineView {
+    pub settings: Vec<engine::SettingView>,
+    /// Names of Engine DJ's profiles on this computer.
+    pub computer_profiles: Vec<String>,
+    /// The colours Engine DJ's colour wheel offers (`#aarrggbb`).
+    pub palette: Vec<&'static str>,
+    /// For a stick: the computer profile whose settings the stick holds
+    /// now, if any.
+    pub matching_profile: Option<String>,
+}
+
+fn refuse_if_engine_open(what: &str) -> CmdResult<()> {
+    if krate_core::convert::engine_dj::is_engine_running() {
+        return Err(CommandError(format!(
+            "Engine DJ is open. Quit it before {what}."
+        )));
+    }
+    Ok(())
+}
+
+fn computer_profiles() -> Vec<String> {
+    engine::local_dir()
+        .and_then(|d| engine::list_local(&d).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The names of Engine DJ's profiles on this computer, to pick from before
+/// a profile is opened.
+#[tauri::command]
+pub async fn prefs_engine_profiles() -> CmdResult<Vec<String>> {
+    blocking(|| Ok(computer_profiles())).await
+}
+
+/// A profile (a stick's `Engine Library/user.profile`, or a named one on
+/// this computer).
+#[tauri::command]
+pub async fn prefs_engine_read(target: EngineTarget) -> CmdResult<EngineView> {
+    blocking(move || {
+        let file = target.file()?;
+        if !file.is_file() {
+            return Err(CommandError(
+                "There is no Engine DJ profile there (no user.profile).".into(),
+            ));
+        }
+        let profile = EngineProfile::load(&file)?;
+        let matching_profile = match (&target, engine::local_dir()) {
+            (EngineTarget::Stick { .. }, Some(dir)) => engine::list_local(&dir)
+                .unwrap_or_default()
+                .into_iter()
+                .find(|(_, path)| {
+                    EngineProfile::load(path).is_ok_and(|p| p.same_settings(&profile))
+                })
+                .map(|(name, _)| name),
+            _ => None,
+        };
+        Ok(EngineView {
+            settings: profile.view(),
+            computer_profiles: computer_profiles(),
+            palette: engine::PALETTE.to_vec(),
+            matching_profile,
+        })
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EngineChange {
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+/// Change settings of a profile (the old file is backed up first).
+#[tauri::command]
+pub async fn prefs_engine_write(
+    app: AppHandle,
+    target: EngineTarget,
+    changes: Vec<EngineChange>,
+) -> CmdResult<()> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        refuse_if_engine_open("changing a profile")?;
+        let file = target.file()?;
+        let mut profile = EngineProfile::load(&file)?;
+        for c in changes {
+            profile.set(&c.key, c.value)?;
+        }
+        target.backup(&root)?;
+        profile.write(&file)?;
+        log::info!("player settings: changed the Engine DJ profile {target:?}");
+        Ok(())
+    })
+    .await
+}
+
+/// Put the settings of one of the computer's profiles onto the stick (its
+/// name stays empty; the old file is backed up first).
+#[tauri::command]
+pub async fn prefs_engine_use(app: AppHandle, stick: String, profile: String) -> CmdResult<()> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        refuse_if_engine_open("changing a stick's profile")?;
+        let from = EngineTarget::Profile { name: profile };
+        let theirs = EngineProfile::load(&from.file()?)?;
+        let to = EngineTarget::Stick { path: stick };
+        let file = to.file()?;
+        let mut mine = EngineProfile::load(&file)?;
+        mine.take_from(&theirs)?;
+        to.backup(&root)?;
+        mine.write(&file)?;
+        log::info!("player settings: put {from:?} on {to:?}");
+        Ok(())
+    })
+    .await
+}
+
+/// Save the stick's profile as a new named profile on this computer. An
+/// existing profile of that name is never overwritten.
+#[tauri::command]
+pub async fn prefs_engine_save_as(stick: String, name: String) -> CmdResult<()> {
+    blocking(move || {
+        refuse_if_engine_open("adding a profile")?;
+        let path = EngineTarget::Profile {
+            name: name.trim().to_owned(),
+        }
+        .file()?;
+        if path.exists() {
+            return Err(CommandError(format!(
+                "A profile called {name} already exists."
+            )));
+        }
+        let from = EngineTarget::Stick { path: stick };
+        let mut profile = EngineProfile::load(&from.file()?)?;
+        profile.set_name(name.trim())?;
+        profile.write(&path)?;
+        log::info!("player settings: saved {from:?} as '{name}'");
         Ok(())
     })
     .await

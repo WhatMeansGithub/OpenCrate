@@ -303,6 +303,8 @@ export type FileBackupMode = "tags" | "full";
 
 export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
 
+export type EngineProfileStyle = "own" | "engine";
+
 export interface Settings {
   file_backup_mode: FileBackupMode;
   theme: Theme;
@@ -322,6 +324,8 @@ export interface Settings {
   list_wave_style: WaveformStyle;
   /** Track list preview: full or half. */
   list_wave_shape: ListWaveShape;
+  /** Engine DJ profile editor in OpenCrate's own look or copying Engine DJ's. */
+  engine_profile_style: EngineProfileStyle;
   /** Simple player, one deck, or two decks. */
   player_layout: PlayerLayout;
   /** EQ as knobs or kill buttons. */

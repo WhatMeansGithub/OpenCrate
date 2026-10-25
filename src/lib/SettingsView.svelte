@@ -3,7 +3,7 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type Theme, type UpdateMode, type WaveformStyle } from "$lib/api";
+  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type WaveformStyle } from "$lib/api";
   import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
@@ -185,6 +185,15 @@
     ui.listWave = { ...ui.listWave, ...patch };
     save({ ...settings, list_wave_place: ui.listWave.place, list_wave_style: ui.listWave.style, list_wave_shape: ui.listWave.shape });
   }
+  function setEngineStyle(style: EngineProfileStyle) {
+    if (!settings) return;
+    ui.engineStyle = style;
+    save({ ...settings, engine_profile_style: style });
+  }
+  const engineStyles: [EngineProfileStyle, string, string][] = [
+    ["own", "OpenCrate", "The same look as the Rekordbox settings."],
+    ["engine", "Engine DJ", "Copies Engine DJ's own preferences window: flat cells with the chosen one underlined."],
+  ];
   const listWavePlaces: [ListWavePlace, string, string][] = [
     ["behind", "Behind the title", "A faint waveform fills the title cell."],
     ["column", "In its own column", "A separate Waveform column (move or resize it like the others; right-click the headers to hide it)."],
@@ -401,6 +410,16 @@
         {#each listWaveShapes as [id, title, desc] (id)}
           <label class="option">
             <input type="radio" name="list-wave-shape" checked={ui.listWave.shape === id} onchange={() => setListWave({ shape: id })} />
+            <span><b>{title}</b><span class="desc">{desc}</span></span>
+          </label>
+        {/each}
+      </section>
+      <h3>Engine DJ profile settings</h3>
+      <section>
+        <p class="desc first">How the Players tab shows an Engine DJ profile.</p>
+        {#each engineStyles as [id, title, desc] (id)}
+          <label class="option">
+            <input type="radio" name="engine-style" checked={ui.engineStyle === id} onchange={() => setEngineStyle(id)} />
             <span><b>{title}</b><span class="desc">{desc}</span></span>
           </label>
         {/each}

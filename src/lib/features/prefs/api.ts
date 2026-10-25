@@ -64,3 +64,44 @@ export interface Menus {
 }
 export const prefsMenusRead = (stick: string) => invoke<Menus>("prefs_menus_read", { stick });
 export const prefsMenusWrite = (stick: string, menus: Menus) => invoke<void>("prefs_menus_write", { stick, menus });
+
+/** One setting of an Engine DJ profile. */
+export interface EngineSetting {
+  key: string;
+  /** Its name in Engine DJ's window. */
+  label: string;
+  /** The page it is on there ("Playback", "Cues/Loops", ... or "Other"). */
+  group: string;
+  /** For a toggle: the names of off and on. */
+  off_on: [string, string] | null;
+  kind: "number" | "toggle" | "choice" | "text" | "color";
+  /** A number, true / false, or text (colours as `#aarrggbb`). */
+  value: number | boolean | string;
+  /** For a choice: what it can be changed to; empty when OpenCrate doesn't know them. */
+  choices: string[];
+  /** Engine DJ shows it as a slider (a number, or the steps of `choices`). */
+  slider: boolean;
+}
+export interface EngineView {
+  settings: EngineSetting[];
+  /** Engine DJ's named profiles on this computer. */
+  computer_profiles: string[];
+  /** The colours of Engine DJ's colour wheel, as `#aarrggbb`. */
+  palette: string[];
+  /** For a stick: the computer profile whose settings it holds now. */
+  matching_profile: string | null;
+}
+export interface EngineChange {
+  key: string;
+  value: number | boolean | string;
+}
+/** Whose profile: a stick's, or a named one of Engine DJ's on this computer. */
+export type EngineTarget = { kind: "Stick"; path: string } | { kind: "Profile"; name: string };
+export const prefsEngineProfiles = () => invoke<string[]>("prefs_engine_profiles");
+export const prefsEngineRead = (target: EngineTarget) => invoke<EngineView>("prefs_engine_read", { target });
+export const prefsEngineWrite = (target: EngineTarget, changes: EngineChange[]) =>
+  invoke<void>("prefs_engine_write", { target, changes });
+export const prefsEngineUse = (stick: string, profile: string) =>
+  invoke<void>("prefs_engine_use", { stick, profile });
+export const prefsEngineSaveAs = (stick: string, name: string) =>
+  invoke<void>("prefs_engine_save_as", { stick, name });

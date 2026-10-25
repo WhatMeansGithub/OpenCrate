@@ -692,8 +692,9 @@ Nothing on the stick is changed, except junk you choose to delete.
 
 The **Players** tab edits what a DJ player takes from a USB stick, the
 same settings Rekordbox calls **My Settings** (Preferences → DJ System).
-At the top, choose **Rekordbox on this computer** (Rekordbox's own copy)
-or a plugged-in stick that was exported from Rekordbox. The settings are on
+At the top, each plugged-in stick is a button, next to **This computer**
+(Rekordbox's own copy, and Engine DJ's profiles); click one to see its
+settings, then choose **Rekordbox** or **Engine DJ** below. The settings are on
 three pages, as Rekordbox groups them: **Player** (quantize, auto cue,
 sync, time mode, tempo range, jog, display and brightness, language and
 more), **Mixer** (fader curves, headphones, talk-over, MIDI) and
@@ -735,7 +736,41 @@ backup. Rekordbox must be closed. Don't change these in Rekordbox itself
 on a stick OpenCrate exported: Rekordbox 6.8.7 damaged such a stick when a
 category was added.
 
-Engine DJ players' profiles (Engine's Drive Preferences) aren't here yet.
+### Engine DJ profile
+
+Choose a stick, then **Engine DJ**, to edit the profile on an Engine DJ
+stick (Denon, Numark and other Engine players): sync mode, quantize, speed
+range, track end warning, waveform style, player colours and the rest of
+what Engine DJ's own preferences hold. A stick keeps **one** profile, with
+no name; Engine DJ's named profiles live on this computer.
+
+- Choosing a stick opens **the profile that is on the stick** (first in
+  the **Profile** menu, under the stick's name; it says "same as …" when
+  its settings equal one of Engine DJ's profiles). The menu's other
+  entries are Engine DJ's profiles from this computer: **picking one puts
+  it on the stick straight away** (the stick's old profile is backed up
+  first).
+- Click a choice to change a setting, then **Save**: that changes the
+  stick's own profile only. The old file is backed up first (in
+  `player-settings`). Engine DJ must be closed.
+- **Save as profile** stores the stick's settings as a new named profile
+  for Engine DJ on this computer. An existing profile is never overwritten.
+- The stick's own profile is listed first, under the stick's name, as in
+  Engine DJ.
+- Under **This computer** you can edit Engine DJ's own profiles, and each
+  plugged-in stick's profile, the same way (with a backup). Handy for trying a change: edit one, pick it in
+  Engine DJ and see what it does, before touching a stick.
+- **Nudge Sensitivity** and **Track End Warning** are sliders. The page
+  has OpenCrate's own look; **Settings → Appearance → Engine DJ profile
+  settings** can switch it to a copy of Engine DJ's preferences window
+  (flat cells, the chosen one green and underlined).
+- **Deck colors:** pick the **Device** (Players, 2 Deck Consoles or 4 Deck
+  Consoles), then click a coloured cell in the grid (a player's Layer A or
+  B, or a console deck) to open Engine DJ's colour wheel and click one of
+  its eight colours. Changed cells get an outline until you save.
+- The settings are grouped and named as in Engine DJ's own profile window
+  (Playback, Cues/Loops, Display, Safety, Library, Deck colors).  A profile file OpenCrate doesn't
+  recognise is never overwritten.
 
 ---
 
@@ -932,7 +967,6 @@ Planned, but not available in this version:
   players
 - Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
-- Editing Engine DJ players' profiles on a stick
 
 The Windows version hasn't been tested much yet; reports are especially
 welcome.
