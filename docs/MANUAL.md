@@ -154,7 +154,8 @@ that in Settings → General.
   bar shows "Analysing 3 of 12"): OpenCrate listens to each track and
   fills in its tempo, a beatgrid (one steady grid, with the bars
   marked) and its musical key (only where the file has no key of its
-  own; a key from the file's tags is never replaced). Right-click a
+  own; a key from the file's tags is never replaced) and the small
+  waveform shown behind its title in the track list. Right-click a
   track → **Analyze** to do it again. It's an estimate: check the grid
   in the player, and fix it there if it's off. The key is an estimate
   too: it matches Rekordbox's on about six tracks in ten, and when it

@@ -161,31 +161,36 @@ fn work(app: &AppHandle) -> Result<usize, String> {
                 .lock()
                 .map_err(|_| "the library is unavailable".to_string())?;
             match &result {
-                Ok(a) if !a.beatgrid.is_empty() => {
-                    lib.own_save_analysis(track.id, a.bpm, &a.beatgrid, a.key.as_deref(), None)
-                }
+                Ok(a) if !a.beatgrid.is_empty() => lib.own_save_analysis(
+                    track.id,
+                    a.bpm,
+                    &a.beatgrid,
+                    a.key.as_deref(),
+                    &a.waveform,
+                    None,
+                ),
                 Ok(a) => lib.own_save_analysis(
                     track.id,
                     None,
                     &[],
                     a.key.as_deref(),
+                    &a.waveform,
                     Some("no steady beat found"),
                 ),
-                Err(e) => lib.own_save_analysis(track.id, None, &[], None, Some(&e.to_string())),
+                Err(e) => {
+                    lib.own_save_analysis(track.id, None, &[], None, &[], Some(&e.to_string()))
+                }
             }
             .map_err(|e| e.to_string())?;
         }
         match &result {
             Ok(a) => log::info!(
-                "analysed {:?} in {:.1} s: {}",
+                "analysed {:?} in {:.1} s: {}, key {}",
                 track.title,
                 started.elapsed().as_secs_f64(),
-                format!(
-                    "{}, key {}",
-                    a.bpm
-                        .map_or("no steady beat".to_string(), |b| format!("{b:.2} BPM")),
-                    a.key.as_deref().unwrap_or("-")
-                )
+                a.bpm
+                    .map_or("no steady beat".to_string(), |b| format!("{b:.2} BPM")),
+                a.key.as_deref().unwrap_or("-")
             ),
             Err(e) => log::warn!("couldn't analyse {:?}: {e}", track.title),
         }
