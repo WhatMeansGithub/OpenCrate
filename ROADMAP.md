@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-25: release **0.1.15-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-10-25: release **0.1.16-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -20,7 +20,8 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
    refuse to write while the DJ app is running, verify after writing, restore
    must work.
 2. **Stay fast and small.** Startup speed and library navigation are OpenCrate's
-   selling points. Core installer budget: 15 MB, enforced in CI.
+   selling points. Installer budget: 25 MB (15 MB until 2026-10-25, raised while the
+   analysis module is bundled), enforced in CI.
 3. **Modular by design.** Every feature lives in its own folder (Rust core
    and UI) and registers itself, so it can be changed or removed without
    touching the rest. Small features are core and always on (measured: all
@@ -134,8 +135,10 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-10-25)
 
-**Released:** 0.1.15-alpha (Apple Silicon only, built locally with
-`scripts/release.sh`). `main` = 0.1.15, nothing in progress. All feature
+**Released:** 0.1.16-alpha (Apple Silicon only, built locally with
+`scripts/release.sh`). 0.1.15-alpha froze the app when music was added
+(without the Analysis module the analysis worker restarted itself in a
+tight loop); 0.1.16 fixes that: a run only restarts if it got somewhere. `main` = 0.1.16, nothing in progress. All feature
 branches are merged (`beat-analysis`, `add-to-playlist`,
 `variable-tempo-grids`, `primary-library-default`,
 `drag-from-other-libraries`, `pointer-drag`); the old merged branches can
@@ -284,7 +287,7 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 - [x] Detect Rekordbox Cloud Library Sync before writing cues to `master.db` and warn (Tidy too)
 
 ### M2 — Safety and foundations still missing
-- [x] CI size budget: fail the release build if the core installer exceeds 15 MB
+- [x] CI size budget: fail the release build if the installer exceeds the size budget (now 25 MB)
 - [x] Feature structure: each feature in its own folder (Rust + UI), self-registering (tabs, settings pages, panels, hooks), no cross-feature imports; `commands.rs` split per feature
 - [x] Module system: modules are separate programs/data; catalogue (`modules.json` in `OpenCrate-releases`: version, per-platform URL, size, SHA-256, minimum app version), signed with OpenCrate's key; download on first use, verify, install to the app data folder, remove from Settings → Modules; graceful fallback ("Download module (N MB)", `NeedsModule.svelte`) (needed before M3/M5). Publishing a module: sign the archive and `modules.json` with `tauri signer sign` (same key as updates), upload `modules.json` + `modules.json.sig` to `OpenCrate-releases`
 - [x] Release workflow: each platform is published as soon as its build finishes (alpha only; revert at beta, see Release stages)

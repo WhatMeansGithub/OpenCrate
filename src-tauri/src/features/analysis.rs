@@ -35,8 +35,9 @@ pub fn start(app: AppHandle) {
     });
 }
 
-/// The module's program and model: the installed module, else (development
-/// builds only) the ones built in this checkout.
+/// The module's program and model: the installed module, else the one
+/// bundled in the app, else (development builds only) the ones built in
+/// this checkout.
 fn module_files(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     let program_name = if cfg!(windows) {
         "krate-beats.exe"
@@ -46,6 +47,14 @@ fn module_files(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     if let Ok(dir) = data_dir(app)
         && let Some(module) = krate_core::modules::module_dir(&dir.join("modules"), MODULE_ID)
     {
+        let (program, model) = (module.join(program_name), module.join("beat_this.onnx"));
+        if program.is_file() && model.is_file() {
+            return Some((program, model));
+        }
+    }
+    // The copy inside the app (release builds made by scripts/release.sh).
+    if let Ok(dir) = app.path().resource_dir() {
+        let module = dir.join("beat-analysis");
         let (program, model) = (module.join(program_name), module.join("beat_this.onnx"));
         if program.is_file() && model.is_file() {
             return Some((program, model));
