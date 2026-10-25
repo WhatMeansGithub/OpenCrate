@@ -53,11 +53,11 @@
 <footer class="status-bar">
   <div class="left">
     {#if activity.text}
-      <span class="spinner" aria-hidden="true"></span>
-      <span>{activity.text}</span>
       {#if activity.cancel}
         <button class="stop" onclick={() => activity.cancel?.()} title="Stop" aria-label="Stop">✕</button>
       {/if}
+      <span class="spinner" aria-hidden="true"></span>
+      <span>{activity.text}</span>
     {:else}
       <span class:warn={apps?.rekordbox || apps?.engine}>{hint}</span>
     {/if}
@@ -147,17 +147,23 @@
   .chip.warn .dot {
     background: var(--warn);
   }
+  /* Always first on the left, so it doesn't move with the text. */
   .stop {
-    background: none;
-    border: none;
-    color: var(--muted);
+    flex: none;
+    width: 22px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--text);
     cursor: pointer;
-    padding: 0 4px;
-    font-size: 12px;
+    font-size: 11px;
     line-height: 1;
   }
   .stop:hover {
-    color: var(--text);
+    border-color: var(--accent);
+    background: var(--accent-bg);
   }
   .spinner {
     width: 10px;
