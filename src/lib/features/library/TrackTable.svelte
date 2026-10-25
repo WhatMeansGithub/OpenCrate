@@ -918,8 +918,20 @@
   .row:hover .star:not(.on) {
     opacity: 0.6;
   }
+  /* Selected rows stay separate (a whole selected list is not one blue
+     block): a thin line between them and every other one a bit darker. */
   .row.selected {
     background: var(--accent-bg);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--bg) 55%, transparent);
+  }
+  .row.selected.odd {
+    background: color-mix(in srgb, var(--accent-bg) 82%, var(--bg));
+  }
+  .row.selected.drop-below {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .row.selected.drop-above {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
   .message {
     position: absolute;
