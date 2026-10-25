@@ -39,6 +39,20 @@ pub fn parse(stick_root: &Path) -> Result<ParsedLibrary> {
     parsed
 }
 
+/// The track's list preview from its analysis files on the stick
+/// (`analysis_data_file_path` is the `.DAT`; the `.EXT` sits beside it).
+pub(crate) fn stick_previews(stick_root: &Path, dat: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+    let Some(dat) = dat.filter(|d| !d.is_empty()) else {
+        return Default::default();
+    };
+    let dat = stick_root.join(dat.trim_start_matches('/'));
+    let Ok(mut dat_file) = rbox::anlz::Anlz::load(&dat) else {
+        return Default::default();
+    };
+    let mut ext_file = rbox::anlz::Anlz::load(dat.with_extension("EXT")).ok();
+    super::rekordbox_db::previews(&mut dat_file, ext_file.as_mut())
+}
+
 fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
     let mut contents = db.get_contents_with_relations()?;
     contents.sort_by_key(|v| v.content.id);
@@ -48,7 +62,11 @@ fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
     for view in &contents {
         let c = &view.content;
         let name = |n: Option<&String>| n.cloned().unwrap_or_default();
+        let (waveform, waveform_bands) =
+            stick_previews(stick_root, c.analysis_data_file_path.as_deref());
         let track = Track {
+            waveform,
+            waveform_bands,
             title: c.title.clone().unwrap_or_default(),
             artist: name(view.artist.as_ref().map(|a| &a.name)),
             album: name(view.album.as_ref().map(|a| &a.name)),

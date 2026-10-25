@@ -322,8 +322,19 @@ fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u
         ),
         _ => Vec::new(),
     };
+    let (waveform, bands) = previews(&mut files.dat, files.ext.as_mut());
+    (grid, waveform, bands)
+}
+
+/// The list preview of a track from its analysis files: the shape (from
+/// the `.DAT`) and the three frequency bands (from the `.EXT`). Either is
+/// empty when the file lacks it. Also used for sticks (`rekordbox_usb`).
+pub(crate) fn previews(
+    dat: &mut rbox::anlz::Anlz,
+    ext: Option<&mut rbox::anlz::Anlz>,
+) -> (Vec<u8>, Vec<u8>) {
     // PWAV: 400 columns, each a 5-bit height.
-    let waveform = match files.dat.get_waveform_preview() {
+    let waveform = match dat.get_waveform_preview() {
         Ok(Some(preview)) => {
             let heights: Vec<f32> = preview.data.iter().map(|c| c.height() as f32).collect();
             crate::audio::waveform::preview_from(&heights)
@@ -332,9 +343,7 @@ fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u
     };
     // PWV4 (in the `.EXT` file): the colour preview, energy per third of the
     // frequencies, for the Tri-band and RGB looks of the list preview.
-    let bands = files
-        .ext
-        .as_mut()
+    let bands = ext
         .and_then(|ext| ext.get_waveform_color_preview().ok().flatten())
         .map(|p| {
             let entries: Vec<(u8, u8, u8)> = p
@@ -351,7 +360,7 @@ fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u
             crate::audio::waveform::preview_from_rekordbox_color(&entries)
         })
         .unwrap_or_default();
-    (grid, waveform, bands)
+    (waveform, bands)
 }
 
 /// ANLZ stores every single beat. The model only needs a marker where the
