@@ -671,6 +671,9 @@
           use:dropZone={{
             accepts: (p) => p.kind === "tracks" && reorderable && dragIndex !== null,
             over: () => (dropIndex = index),
+            leave: () => {
+              if (dropIndex === index) dropIndex = null;
+            },
             drop: () => void dropOnRow(index),
           }}
           class:drop-below={dragIndex !== null &&
