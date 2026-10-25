@@ -247,7 +247,11 @@ pub async fn module_install(app: AppHandle, id: String) -> CmdResult<Installed> 
     }
     let root = modules_root(&app)?;
     let key = public_key(&app)?;
-    blocking(move || Ok(modules::install(&root, &info, &data, &key)?)).await
+    let id = info.id.clone();
+    let installed = blocking(move || Ok(modules::install(&root, &info, &data, &key)?)).await?;
+    // Features waiting for a module listen for this (payload: the id).
+    let _ = app.emit("module-installed", id);
+    Ok(installed)
 }
 
 /// Remove an installed module.

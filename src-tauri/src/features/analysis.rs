@@ -27,6 +27,13 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 pub fn start(app: AppHandle) {
     let again = app.clone();
     app.listen("library-music-added", move |_| kick(again.clone()));
+    // The Analysis module was just downloaded: what was waiting can run.
+    let installed = app.clone();
+    app.listen("module-installed", move |e| {
+        if e.payload().contains(MODULE_ID) {
+            kick(installed.clone());
+        }
+    });
     // A moment after startup, so the window comes first.
     let first = app.clone();
     std::thread::spawn(move || {
@@ -35,8 +42,8 @@ pub fn start(app: AppHandle) {
     });
 }
 
-/// The module's program and model: the installed module, else the one
-/// bundled in the app, else (development builds only) the ones built in
+/// The module's program and model: the installed module, else (development
+/// builds only) the ones built in
 /// this checkout.
 fn module_files(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     let program_name = if cfg!(windows) {
@@ -47,14 +54,6 @@ fn module_files(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     if let Ok(dir) = data_dir(app)
         && let Some(module) = krate_core::modules::module_dir(&dir.join("modules"), MODULE_ID)
     {
-        let (program, model) = (module.join(program_name), module.join("beat_this.onnx"));
-        if program.is_file() && model.is_file() {
-            return Some((program, model));
-        }
-    }
-    // The copy inside the app (release builds made by scripts/release.sh).
-    if let Ok(dir) = app.path().resource_dir() {
-        let module = dir.join("beat-analysis");
         let (program, model) = (module.join(program_name), module.join("beat_this.onnx"));
         if program.is_file() && model.is_file() {
             return Some((program, model));
@@ -128,10 +127,11 @@ fn work(app: &AppHandle) -> Result<usize, String> {
     if pending(1)?.is_empty() {
         return Ok(0);
     }
-    // Not packaged for download yet (ROADMAP M3b), so without the module
-    // nothing is analysed and nothing is said: the tracks stay queued.
+    // Without the module nothing is analysed: the tracks stay queued, and
+    // the window says where to get it.
     let Some((program, model_file)) = module_files(app) else {
         log::info!("analysis skipped: the Analysis module isn't installed");
+        let _ = app.emit("analysis-needs-module", ());
         return Ok(0);
     };
     let mut model = ModuleModel::start(&program, Some(&model_file)).map_err(|e| e.to_string())?;

@@ -23,6 +23,13 @@ const analysis: FeatureUI = {
     // New tempos and grids: the track lists read them again.
     void listen("analysis-changed", () => window.dispatchEvent(new Event("krate:tracks-changed")));
     void listen("analysis-finished", () => setBackgroundActivity(""));
+    // Tracks are waiting but the module isn't installed: say so once.
+    let toldAboutModule = false;
+    void listen("analysis-needs-module", () => {
+      if (toldAboutModule) return;
+      toldAboutModule = true;
+      flash("Tracks are waiting to be analysed. Download the Analysis module in Settings → Modules (about 13 MB).", 20000);
+    });
     void listen<string>("analysis-problem", (e) => flash(e.payload, 15000));
     addTrackActions({
       label: () => "Analyze",

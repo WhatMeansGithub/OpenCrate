@@ -198,11 +198,18 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. **Package the analysis module as a download** (installer back to
-   ~9 MB; it is bundled for now): build, sign, `modules.json` entry in
-   OpenCrate-releases per platform, compress the 10.6 MB model; check
-   `modules::install`; then drop the bundling from `scripts/release.sh`
-   and put the budget back to 15 MB.
+1. **Analysis module as a download** (branch `analysis-module-download`):
+   built. `scripts/publish-module.sh` packages `krate-beats` + the model
+   (13.2 MB: the weights don't compress), signs it, uploads a
+   `module-beat-analysis-<version>` release and updates the signed
+   `modules.json` in OpenCrate-releases (dry run checked, and
+   `modules::install` unpacks it). The app says when tracks wait for the
+   module (`analysis-needs-module`) and starts analysing once it is
+   installed (`module-installed`). Bundling is gone from `release.sh`
+   (budget back to 15 MB). **Still to do:** run the publish for real
+   (developer's go), install it from Settings → Modules in a release
+   build, then release 0.1.17. Intel / Windows builds need their own
+   archive (`krate-beats` per platform).
 2. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
    a setting to switch automatic analysis off, battery pause.
 3. Tracks from other libraries into OpenCrate with the keep / ask /

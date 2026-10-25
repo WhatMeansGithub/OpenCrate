@@ -260,10 +260,10 @@ cargo fmt --all            # Rust formatting
   for the after-update notice and Settings → About.
 
 **Releases**
-- Installers must stay under 25 MB (raised from 15 MB on 2026-10-25 so the
-  beat analysis module could be bundled for now, until it is a download;
-  the release script and workflow refuse
-  a bigger one); big parts become downloadable modules.
+- Installers must stay under 15 MB (the release script and workflow refuse
+  a bigger one); big parts become downloadable modules. The beat analysis
+  module is published with `scripts/publish-module.sh` (archive + signed
+  `modules.json` in OpenCrate-releases), not bundled.
 - **Releases are built locally for now** (GitHub Actions minutes ran out,
   developer 2026-10-21): `scripts/release.sh` on the developer's Apple
   Silicon Mac builds, signs, size-checks and publishes to the public

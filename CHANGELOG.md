@@ -3,6 +3,11 @@
 ## 0.1.17
 
 ### New
+- **The analysis part is a download again:** the installer is back to
+  about 9 MB. If tracks are waiting to be analysed, OpenCrate tells you;
+  download the **Analysis** module (about 13 MB, once) in
+  **Settings → Modules** and analysis starts by itself. If you had
+  0.1.16 you need to do this once after updating.
 - **Remove tracks from OpenCrate's own library:** select them and press ⌫,
   or right-click → **Remove from library**. OpenCrate asks first; the
   tracks also leave its playlists, and your music files are never deleted.

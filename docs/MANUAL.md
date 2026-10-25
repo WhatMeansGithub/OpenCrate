@@ -153,7 +153,9 @@ that in Settings → General.
   library are **analysed in the background**, one at a time (the status
   bar shows "Analysing 3 of 12"): OpenCrate listens to each track and
   fills in its tempo and a beatgrid (one steady grid, with the bars
-  marked). Right-click a track → **Analyze** to do it again. It's an
+  marked). The analysis part is a one-time download of about 13 MB: when
+  tracks are waiting, OpenCrate says so; get it in **Settings → Modules**.
+  Right-click a track → **Analyze** to do it again. It's an
   estimate: check the grid in the player, and fix it there if it's off.
   Tracks from your Rekordbox or Engine DJ library that you drag into an
   OpenCrate playlist are copied with their details, not their cues and
