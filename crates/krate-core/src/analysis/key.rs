@@ -96,8 +96,52 @@ pub fn detect(samples: &[i16], rate: u32) -> Option<String> {
     classify(&chroma).map(|k| NAMES[k].to_string())
 }
 
+/// How well each of the 24 keys fits (cosine similarity, [`NAMES`] order),
+/// and the strength of each pitch class (A, Bb, ... summed over octaves).
+/// For checking why a track got its key.
+pub fn explain(samples: &[i16], rate: u32) -> Option<([f64; 24], [f64; 12])> {
+    let mono: Vec<f64> = samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| (f64::from(c[0]) + f64::from(c[1])) / 2.0 / 32768.0)
+        .collect();
+    let chroma = chroma_of(&mono, rate)?;
+    let mut classes = [0.0; 12];
+    for (i, v) in chroma.iter().enumerate() {
+        // Band 0 is C, three semitones above A.
+        classes[(i % 12 + 9) % 12] += v;
+    }
+    Some((scores(&chroma), classes))
+}
+
 /// The averaged 72-band chromagram.
 fn chroma_of(mono: &[f64], rate: u32) -> Option<[f64; BANDS]> {
+    let frames = chroma_frames(mono, rate)?;
+    let mut sum = [0.0f64; BANDS];
+    for frame in &frames {
+        for (s, v) in sum.iter_mut().zip(frame) {
+            *s += v;
+        }
+    }
+    for s in &mut sum {
+        *s /= frames.len() as f64;
+    }
+    Some(sum)
+}
+
+/// The 72-band chromagram of every frame (for experiments).
+pub fn chroma_frames_of(samples: &[i16], rate: u32) -> Option<Vec<[f64; BANDS]>> {
+    let mono: Vec<f64> = samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| (f64::from(c[0]) + f64::from(c[1])) / 2.0 / 32768.0)
+        .collect();
+    chroma_frames(&mono, rate)
+}
+
+fn chroma_frames(mono: &[f64], rate: u32) -> Option<Vec<[f64; BANDS]>> {
     let last = band_frequency(BANDS - 1);
     let cutoff = last * 1.012;
     let downsample = (f64::from(rate) / 2.0 / (last * 1.10)).floor() as usize;
@@ -144,7 +188,7 @@ fn chroma_of(mono: &[f64], rate: u32) -> Option<[f64; BANDS]> {
     let fft = FftPlanner::<f64>::new().plan_fft_forward(FFT_SIZE);
     let mut buffer = vec![Complex::new(0.0, 0.0); FFT_SIZE];
     let mut magnitude = vec![0.0f64; FFT_SIZE / 2 + 1];
-    let mut sum = [0.0f64; BANDS];
+    let mut out = Vec::with_capacity(frames);
     for frame in 0..frames {
         let start = frame * HOP;
         for (i, b) in buffer.iter_mut().enumerate() {
@@ -155,14 +199,13 @@ fn chroma_of(mono: &[f64], rate: u32) -> Option<[f64; BANDS]> {
         for (m, b) in magnitude.iter_mut().zip(&buffer) {
             *m = b.norm();
         }
-        for (band, total) in sum.iter_mut().enumerate() {
-            *total += kernels.apply(band, &magnitude);
+        let mut bands = [0.0f64; BANDS];
+        for (band, total) in bands.iter_mut().enumerate() {
+            *total = kernels.apply(band, &magnitude);
         }
+        out.push(bands);
     }
-    for s in &mut sum {
-        *s /= frames as f64;
-    }
-    Some(sum)
+    Some(out)
 }
 
 /// The cosine-shaped kernels turning FFT bins into the 72 bands.
@@ -264,14 +307,14 @@ impl Lowpass {
     }
 }
 
-/// Best of the 24 keys by cosine similarity with the tone profiles; `None`
-/// if nothing matches (silence).
-fn classify(chroma: &[f64; BANDS]) -> Option<usize> {
+/// Cosine similarity of the chromagram with each of the 24 keys' profiles
+/// (index = tonic semitones above A × 2, +1 for minor).
+fn scores(chroma: &[f64; BANDS]) -> [f64; 24] {
     let input_norm: f64 = chroma.iter().map(|v| v * v).sum();
+    let mut out = [0.0; 24];
     if input_norm <= 0.0 {
-        return None;
+        return out;
     }
-    let mut best: Option<(usize, f64)> = None;
     for tonic in 0..SEMITONES {
         for (mode, profile) in [&MAJOR_PROFILE, &MINOR_PROFILE].into_iter().enumerate() {
             let (mut dot, mut norm) = (0.0, 0.0);
@@ -285,10 +328,19 @@ fn classify(chroma: &[f64; BANDS]) -> Option<usize> {
                     norm += p * p;
                 }
             }
-            let score = dot / (norm.sqrt() * input_norm.sqrt());
-            if score > best.map_or(0.0, |b| b.1) {
-                best = Some((tonic * 2 + mode, score));
-            }
+            out[tonic * 2 + mode] = dot / (norm.sqrt() * input_norm.sqrt());
+        }
+    }
+    out
+}
+
+/// Best of the 24 keys; `None` if nothing matches (silence).
+fn classify(chroma: &[f64; BANDS]) -> Option<usize> {
+    let all = scores(chroma);
+    let mut best: Option<(usize, f64)> = None;
+    for (i, &score) in all.iter().enumerate() {
+        if score > best.map_or(0.0, |b| b.1) {
+            best = Some((i, score));
         }
     }
     best.map(|b| b.0)
