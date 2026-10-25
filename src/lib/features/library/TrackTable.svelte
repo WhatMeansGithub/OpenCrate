@@ -310,6 +310,11 @@
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
     if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true], nav")) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault(); // not the whole window
+      void selectAll();
+      return;
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && selected.size) {
       e.preventDefault();
       void removeFromLibrary([...pages.values()].flat().filter((x) => selected.has(x.id)));
@@ -383,6 +388,28 @@
     void loadPage(0, q, generation);
   });
 
+  /** ⌘/Ctrl-A: every track in the list. Reads the pages not loaded yet
+   * (the other actions work on loaded rows). */
+  async function selectAll() {
+    const q = baseQuery();
+    const gen = generation;
+    for (let i = 0; i * PAGE_SIZE < total; i++) {
+      if (!pages.has(i)) await loadPage(i, q, gen);
+      if (gen !== generation) return;
+    }
+    const ids = new Set<number>();
+    for (const rows of pages.values()) for (const r of rows) ids.add(r.id);
+    selected = ids;
+    if (selectedId === null) {
+      const first = trackAt(0);
+      if (first) {
+        selectedId = first.id;
+        ui.selectedTrackId = first.id;
+      }
+    }
+    anchor = anchor ?? 0;
+  }
+
   async function loadPage(index: number, q: ReturnType<typeof baseQuery>, gen: number) {
     if (loading.has(index)) return;
     loading.add(index);
@@ -450,8 +477,9 @@
   let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
   // Items come from other features (e.g. the player's "Load to Deck").
   async function openMenu(x: number, y: number, trackId: number) {
-    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId) }));
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
+    const ids = t ? selectionWith(t).map((r) => r.id) : [trackId];
+    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId, ids) }));
     if (editable && sourceId !== null && t) {
       const these = selectionWith(t);
       const lists = await listPlaylists(sourceId).catch(() => [] as PlaylistRow[]);
@@ -643,6 +671,9 @@
           use:dropZone={{
             accepts: (p) => p.kind === "tracks" && reorderable && dragIndex !== null,
             over: () => (dropIndex = index),
+            leave: () => {
+              if (dropIndex === index) dropIndex = null;
+            },
             drop: () => void dropOnRow(index),
           }}
           class:drop-below={dragIndex !== null &&
@@ -890,8 +921,20 @@
   .row:hover .star:not(.on) {
     opacity: 0.6;
   }
+  /* Selected rows stay separate (a whole selected list is not one blue
+     block): a thin line between them and every other one a bit darker. */
   .row.selected {
     background: var(--accent-bg);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--bg) 55%, transparent);
+  }
+  .row.selected.odd {
+    background: color-mix(in srgb, var(--accent-bg) 82%, var(--bg));
+  }
+  .row.selected.drop-below {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .row.selected.drop-above {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
   .message {
     position: absolute;

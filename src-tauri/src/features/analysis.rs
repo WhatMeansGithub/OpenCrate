@@ -22,6 +22,8 @@ use crate::state::*;
 pub const MODULE_ID: &str = "beat-analysis";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The user pressed stop: the worker ends after the track it's on.
+static STOP: AtomicBool = AtomicBool::new(false);
 
 /// Register for "music was added" and pick up what's waiting from last time.
 pub fn start(app: AppHandle) {
@@ -88,6 +90,7 @@ pub fn kick(app: AppHandle) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
+    STOP.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
         // Whether this run got anywhere: only then is another run worth
         // starting (a run that fails at once would fail again, in a loop).
@@ -138,6 +141,15 @@ fn work(app: &AppHandle) -> Result<usize, String> {
     log::info!("analysis started with {}", program.display());
     let (mut done, mut last_refresh) = (0usize, std::time::Instant::now());
     while let Some(track) = pending(1)?.into_iter().next() {
+        if STOP.load(Ordering::SeqCst) {
+            state
+                .library
+                .lock()
+                .map_err(|_| "the library is unavailable".to_string())?
+                .own_skip_pending("stopped by you")
+                .map_err(|e| e.to_string())?;
+            break;
+        }
         let total = done
             + state
                 .library
@@ -226,4 +238,11 @@ pub fn analysis_queue(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<usize> {
         kick(app);
     }
     Ok(queued)
+}
+
+/// Stop analysing: the track in progress finishes, the rest leaves the
+/// queue (right-click → Analyze puts tracks back).
+#[tauri::command]
+pub fn analysis_stop() {
+    STOP.store(true, Ordering::SeqCst);
 }

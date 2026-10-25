@@ -151,7 +151,9 @@ that in Settings → General.
   the OpenCrate library in the sidebar (the row lights up), or anywhere
   else to add them to the playlist that's open. Tracks in OpenCrate's
   library are **analysed in the background**, one at a time (the status
-  bar shows "Analysing 3 of 12"): OpenCrate listens to each track and
+  bar shows "Analysing 3 of 12", with an **✕** to stop it after the
+  track in progress; tracks left over stay unanalysed until you pick
+  Analyze): OpenCrate listens to each track and
   fills in its tempo, a beatgrid (one steady grid, with the bars
   marked) and its musical key (only where the file has no key of its
   own; a key from the file's tags is never replaced) and the small
@@ -174,7 +176,8 @@ that in Settings → General.
   A stick leaves the sidebar when it's ejected or unplugged.
 - **Selecting tracks:** click a track to select it, **⌘-click** (Ctrl-click
   on Windows) to add or remove one, **Shift-click** to select everything
-  between it and the last one you clicked. Ratings keys, **Remove from
+  between it and the last one you clicked, **⌘A** (Ctrl+A) to select
+  every track in the list. Ratings keys, **Remove from
   playlist**, dragging onto a playlist and dragging to reorder work on all
   selected tracks.
 - **Played tracks:** a track you've played in OpenCrate's player shows in

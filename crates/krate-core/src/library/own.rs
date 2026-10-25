@@ -207,6 +207,22 @@ impl Library {
         )? as usize)
     }
 
+    /// Take every waiting track out of the queue without analysing it (the
+    /// user stopped the analysis): each is marked as looked at with `why`,
+    /// so it isn't picked up again until asked for. Returns how many.
+    pub fn own_skip_pending(&mut self, why: &str) -> Result<usize> {
+        let n = self.conn.execute(
+            "INSERT INTO own_analysis (track_id, analysed_at, error)
+             SELECT t.id, unixepoch(), ?2 FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)",
+            params![SourceKind::OpenCrate.as_str(), why],
+        )?;
+        if n > 0 {
+            log::info!("analysis stopped: {n} waiting tracks left unanalysed");
+        }
+        Ok(n)
+    }
+
     /// Store what analysis found for a track: its tempo and grid (a failed
     /// or beatless result keeps the track as it was) and that it's done.
     /// `key` is only filled in where the track has none (a key from the
@@ -863,6 +879,24 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(lib.playlists(source).unwrap()[0].track_count, 1);
+    }
+
+    #[test]
+    fn stopping_takes_waiting_tracks_out_of_the_queue_until_asked_again() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")], None)
+            .unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 2);
+        assert_eq!(lib.own_skip_pending("stopped by you").unwrap(), 2);
+        assert_eq!(lib.own_pending_count().unwrap(), 0);
+        let id = lib.own_pending_analysis(1).unwrap().len();
+        assert_eq!(id, 0);
+        let first: i64 = lib
+            .conn
+            .query_row("SELECT MIN(id) FROM tracks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lib.own_queue_analysis(&[first]).unwrap(), 1);
+        assert_eq!(lib.own_pending_count().unwrap(), 1);
     }
 
     #[test]

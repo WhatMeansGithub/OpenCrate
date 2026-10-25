@@ -53,6 +53,9 @@
 <footer class="status-bar">
   <div class="left">
     {#if activity.text}
+      {#if activity.cancel}
+        <button class="stop" onclick={() => activity.cancel?.()} title="Stop" aria-label="Stop">✕</button>
+      {/if}
       <span class="spinner" aria-hidden="true"></span>
       <span>{activity.text}</span>
     {:else}
@@ -143,6 +146,24 @@
   }
   .chip.warn .dot {
     background: var(--warn);
+  }
+  /* Always first on the left, so it doesn't move with the text. */
+  .stop {
+    flex: none;
+    width: 22px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1;
+  }
+  .stop:hover {
+    border-color: var(--accent);
+    background: var(--accent-bg);
   }
   .spinner {
     width: 10px;

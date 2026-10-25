@@ -616,6 +616,19 @@
     cursor: pointer;
   }
 
+  /* An app, not a page: ⌘A must not paint the whole window. Text stays
+     selectable where it's typed. */
+  :global(body) {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  :global(input),
+  :global(textarea),
+  :global([contenteditable="true"]) {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
   /* While something is dragged inside the window (src/lib/drag.svelte.ts). */
   :global(body.dragging),
   :global(body.dragging *) {
