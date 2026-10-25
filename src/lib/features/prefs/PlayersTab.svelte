@@ -1,37 +1,64 @@
 <script lang="ts">
   // Players: the settings a DJ player (CDJ, XDJ, SC6000...) reads from a USB
-  // stick. Pick a stick, change settings, save: the old files are backed up
-  // first. Rekordbox's My Settings for now; Engine DJ's profile is next.
+  // stick, and Rekordbox's own copy of them on this computer. Pick where,
+  // change settings, save: the old files are backed up first. Rekordbox's
+  // My Settings for now; Engine DJ's profile is next.
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { devices, type Device } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import type { TabProps } from "$lib/features/types";
-  import { prefsRekordboxRead, prefsRekordboxReplace, prefsRekordboxWrite, type RekordboxView, type SettingView } from "./api";
+  import {
+    prefsGetSync,
+    prefsRekordboxRead,
+    prefsRekordboxReplace,
+    prefsRekordboxWrite,
+    prefsSetSync,
+    type RekordboxView,
+    type SettingView,
+    type Target,
+  } from "./api";
 
   let {}: TabProps = $props();
 
+  const COMPUTER = "computer";
   let sticks = $state<Device[]>([]);
-  let stickRoot = $state("");
+  /** A stick's root, or COMPUTER. */
+  let where = $state(COMPUTER);
   let view = $state<RekordboxView | null>(null);
   let error = $state("");
   let busy = $state(false);
   /** Unsaved choices, by "file/key". */
   let pending = $state<Record<string, number>>({});
   let copyFrom = $state("");
+  let syncOn = $state(true);
+  let page = $state("PLAYER");
 
-  const stick = $derived(sticks.find((s) => s.root === stickRoot) ?? null);
-  const others = $derived(sticks.filter((s) => s.root !== stickRoot));
+  const target = $derived<Target>(where === COMPUTER ? { kind: "Computer" } : { kind: "Stick", path: where });
+  const stick = $derived(sticks.find((s) => s.root === where) ?? null);
+  const placeName = $derived(where === COMPUTER ? "Rekordbox on this computer" : (stick?.name ?? "the stick"));
+  const others = $derived(sticks.filter((s) => s.root !== where));
   const id = (s: SettingView) => `${s.file}/${s.key}`;
   const shown = (s: SettingView) => pending[id(s)] ?? s.value;
   const changed = $derived(Object.keys(pending).length);
 
-  /** Settings grouped by where Rekordbox shows them, in file order. */
+  /** The sub-tabs: where Rekordbox puts the settings. */
+  const PAGES: { id: string; name: string }[] = [
+    { id: "PLAYER", name: "Player" },
+    { id: "MIXER", name: "Mixer" },
+    { id: "GENERAL", name: "General" },
+  ];
+  const pageOf = (s: SettingView) => s.group.split(" › ")[0];
+  const countOn = (p: string) => (view?.settings ?? []).filter((s) => pageOf(s) === p).length;
+
+  /** The open sub-tab's settings, grouped as Rekordbox shows them. */
   const groups = $derived.by(() => {
     const out: { name: string; settings: SettingView[] }[] = [];
     for (const s of view?.settings ?? []) {
-      let g = out.find((x) => x.name === s.group);
-      if (!g) out.push((g = { name: s.group, settings: [] }));
+      if (pageOf(s) !== page) continue;
+      const name = s.group.includes(" › ") ? s.group.split(" › ").slice(1).join(" › ") : "";
+      let g = out.find((x) => x.name === name);
+      if (!g) out.push((g = { name, settings: [] }));
       g.settings.push(s);
     }
     return out;
@@ -40,13 +67,14 @@
   async function listSticks() {
     try {
       sticks = await devices();
-      if (!sticks.some((s) => s.root === stickRoot)) stickRoot = sticks[0]?.root ?? "";
+      if (where !== COMPUTER && !sticks.some((s) => s.root === where)) where = sticks[0]?.root ?? COMPUTER;
     } catch (e) {
       error = String(e);
     }
   }
   onMount(() => {
     void listSticks();
+    void prefsGetSync().then((v) => (syncOn = v));
     window.addEventListener("focus", listSticks);
     return () => window.removeEventListener("focus", listSticks);
   });
@@ -55,15 +83,15 @@
     view = null;
     pending = {};
     error = "";
-    if (!stickRoot) return;
+    copyFrom = "";
     try {
-      view = await prefsRekordboxRead(stickRoot);
+      view = await prefsRekordboxRead(target);
     } catch (e) {
       error = String(e);
     }
   }
   $effect(() => {
-    void stickRoot;
+    void where;
     void load();
   });
 
@@ -87,33 +115,69 @@
     }
   }
 
+  /** After a stick's settings changed: also put them into Rekordbox's own, when asked to. */
+  async function followOnComputer() {
+    if (where === COMPUTER || !syncOn) return;
+    try {
+      await prefsRekordboxReplace({ kind: "Computer" }, { from: "Stick", path: where });
+    } catch (e) {
+      flash(`The stick is saved, but Rekordbox's own My Settings weren't changed: ${e}`, 12000);
+    }
+  }
+
   const save = () =>
     run("Saving player settings…", async () => {
       const changes = Object.entries(pending).map(([k, value]) => {
         const [file, key] = k.split("/");
         return { file, key, value };
       });
-      await prefsRekordboxWrite(stickRoot, changes);
-      flash(`Saved ${changes.length} setting${changes.length === 1 ? "" : "s"} to ${stick?.name}. The old files are backed up.`, 6000);
+      await prefsRekordboxWrite(target, changes);
+      await followOnComputer();
+      flash(`Saved ${changes.length} setting${changes.length === 1 ? "" : "s"} to ${placeName}. The old files are backed up.`, 6000);
     });
 
   async function reset() {
-    const ok = await ask(`Replace all of ${stick?.name}'s Rekordbox player settings with Rekordbox's defaults? The current files are backed up first.`, {
+    const ok = await ask(`Replace all of ${placeName}'s Rekordbox player settings with Rekordbox's defaults? The current files are backed up first.`, {
       title: "Reset player settings?",
       kind: "warning",
       okLabel: "Reset",
     });
-    if (ok) await run("Resetting player settings…", () => prefsRekordboxReplace(stickRoot, { from: "Defaults" }));
+    if (!ok) return;
+    await run("Resetting player settings…", async () => {
+      await prefsRekordboxReplace(target, { from: "Defaults" });
+      await followOnComputer();
+    });
   }
 
-  async function copy() {
+  async function copyFromStick() {
     const from = others.find((s) => s.root === copyFrom);
     if (!from) return;
-    const ok = await ask(`Replace ${stick?.name}'s Rekordbox player settings with the ones on ${from.name}? The current files are backed up first.`, {
+    const ok = await ask(`Replace ${placeName}'s Rekordbox player settings with the ones on ${from.name}? The current files are backed up first.`, {
       title: "Copy player settings?",
       okLabel: "Copy",
     });
-    if (ok) await run("Copying player settings…", () => prefsRekordboxReplace(stickRoot, { from: "Stick", stick: from.root }));
+    if (!ok) return;
+    await run("Copying player settings…", async () => {
+      await prefsRekordboxReplace(target, { from: "Stick", path: from.root });
+      await followOnComputer();
+    });
+  }
+
+  async function takeComputers() {
+    const ok = await ask(`Replace ${placeName}'s Rekordbox player settings with Rekordbox's own on this computer? The current files are backed up first.`, {
+      title: "Use Rekordbox's settings?",
+      okLabel: "Replace",
+    });
+    if (ok) await run("Copying Rekordbox's settings…", () => prefsRekordboxReplace(target, { from: "Computer" }));
+  }
+
+  async function toggleSync(on: boolean) {
+    syncOn = on;
+    try {
+      await prefsSetSync(on);
+    } catch (e) {
+      error = String(e);
+    }
   }
 
   const FILE_NAMES: Record<string, string> = {
@@ -127,47 +191,60 @@
 <div class="players">
   <header>
     <div class="pick">
-      <label for="stick">USB stick</label>
-      {#if sticks.length}
-        <select id="stick" bind:value={stickRoot} disabled={busy}>
-          {#each sticks as s (s.root)}<option value={s.root}>{s.name}</option>{/each}
-        </select>
-      {:else}
-        <span class="muted">No stick plugged in.</span>
+      <label for="where">Settings of</label>
+      <select id="where" bind:value={where} disabled={busy}>
+        <option value={COMPUTER}>Rekordbox on this computer</option>
+        {#each sticks as s (s.root)}<option value={s.root}>{s.name} (USB stick)</option>{/each}
+      </select>
+      {#if where !== COMPUTER}
+        <label class="sync" title="When you save a stick's settings, Rekordbox's own My Settings on this computer get the same values, so Rekordbox doesn't ask to update the device. Needs Rekordbox closed.">
+          <input type="checkbox" checked={syncOn} onchange={(e) => toggleSync(e.currentTarget.checked)} />
+          Keep Rekordbox's own settings the same
+        </label>
       {/if}
     </div>
-    <p class="muted intro">
-      The settings your CDJ, XDJ or other Pioneer DJ player takes from the stick (Rekordbox → Preferences → DJ System → My Settings). Engine DJ players' profiles come next.
-    </p>
-  </header>
-
-  {#if error}<p class="banner error">{error}</p>{/if}
-
-  {#if view}
-    {#if view.missing.length}
+    {#if error}<p class="banner error">{error}</p>{/if}
+    {#if view?.missing.length}
       <p class="banner">
-        This stick has no {view.missing.map((m) => FILE_NAMES[m] ?? m).join(", ")} settings file{view.missing.length === 1 ? "" : "s"} yet ({view.missing.join(", ")}).
-        <button onclick={() => run("Creating settings files…", () => prefsRekordboxReplace(stickRoot, { from: "Defaults" }).then(() => undefined))} disabled={busy}>Create with Rekordbox's defaults</button>
+        {placeName} has no {view.missing.map((m) => FILE_NAMES[m] ?? m).join(", ")} settings file{view.missing.length === 1 ? "" : "s"} yet ({view.missing.join(", ")}).
+        <button onclick={() => run("Creating settings files…", () => prefsRekordboxReplace(target, { from: "Defaults" }))} disabled={busy}>Create with Rekordbox's defaults</button>
       </p>
     {/if}
+    {#if view?.differs_from_computer?.length}
+      <p class="banner">
+        {view.differs_from_computer.length} setting{view.differs_from_computer.length === 1 ? "" : "s"} differ from Rekordbox's own on this computer ({view.differs_from_computer.slice(0, 3).join(", ")}{view.differs_from_computer.length > 3 ? "…" : ""}).
+        Rekordbox will ask whether to update the device.
+        <button onclick={takeComputers} disabled={busy}>Use Rekordbox's settings</button>
+      </p>
+    {/if}
+    {#if view}
+      <div class="bar">
+        <div class="subnav" role="tablist" aria-label="Settings pages">
+          {#each PAGES as p (p.id)}
+            {#if countOn(p.id)}
+              <button role="tab" aria-selected={page === p.id} class:on={page === p.id} onclick={() => (page = p.id)}>{p.name}</button>
+            {/if}
+          {/each}
+        </div>
+        <span class="grow"></span>
+        <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""}</button>
+        <button onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
+        {#if others.length}
+          <select bind:value={copyFrom} disabled={busy} aria-label="Copy settings from">
+            <option value="">Copy from…</option>
+            {#each others as s (s.root)}<option value={s.root}>{s.name}</option>{/each}
+          </select>
+          <button onclick={copyFromStick} disabled={busy || !copyFrom}>Copy</button>
+        {/if}
+        <button onclick={reset} disabled={busy}>Reset…</button>
+      </div>
+    {/if}
+  </header>
 
-    <div class="bar">
-      <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""} to the stick</button>
-      <button onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
-      <span class="grow"></span>
-      {#if others.length}
-        <select bind:value={copyFrom} disabled={busy} aria-label="Copy settings from">
-          <option value="">Copy settings from…</option>
-          {#each others as s (s.root)}<option value={s.root}>{s.name}</option>{/each}
-        </select>
-        <button onclick={copy} disabled={busy || !copyFrom}>Copy</button>
-      {/if}
-      <button onclick={reset} disabled={busy}>Reset to defaults…</button>
-    </div>
-
-    <div class="list">
+  <div class="scroll">
+    {#if view}
       {#each groups as g (g.name)}
-        <h3>{g.name}</h3>
+        {#if g.name}<h3>{g.name}</h3>{/if}
         {#each g.settings as s (id(s))}
           <div class="row" class:edited={id(s) in pending}>
             <span class="name">{s.label}</span>
@@ -182,44 +259,52 @@
           </div>
         {/each}
       {/each}
-    </div>
-  {:else if stickRoot && !error}
-    <p class="muted pad">Reading the stick's settings…</p>
-  {/if}
+    {:else if !error}
+      <p class="muted pad">Reading the settings…</p>
+    {/if}
+  </div>
 </div>
 
 <style>
   .players {
     height: 100%;
-    overflow-y: auto;
-    padding: 16px 24px 32px;
-    max-width: 980px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   header {
-    margin-bottom: 12px;
+    padding: 12px 24px 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
   }
   .pick {
     display: flex;
     gap: 10px;
     align-items: center;
+    flex-wrap: wrap;
   }
-  .intro {
-    margin: 8px 0 0;
+  .sync {
+    display: flex;
+    gap: 6px;
+    align-items: center;
     font-size: 13px;
+    margin-left: 12px;
   }
   .bar {
     display: flex;
     gap: 8px;
     align-items: center;
-    margin: 12px 0 8px;
-    position: sticky;
-    top: 0;
-    padding: 8px 0;
-    background: var(--bg);
-    z-index: 1;
+    padding: 10px 0;
   }
   .grow {
     flex: 1;
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 24px 32px;
+    max-width: 980px;
   }
   h3 {
     margin: 18px 0 6px;

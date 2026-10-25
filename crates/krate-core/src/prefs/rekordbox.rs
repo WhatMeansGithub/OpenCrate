@@ -88,6 +88,13 @@ fn validate(file: &File, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Where Rekordbox keeps its own (computer-side) My Settings files, if it
+/// is set up on this computer.
+pub fn local_dir() -> Option<std::path::PathBuf> {
+    let dir = rbox::RekordboxOptions::open().ok()?.settings_root;
+    dir.is_dir().then_some(dir)
+}
+
 /// A setting with its current value, for showing.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SettingView {

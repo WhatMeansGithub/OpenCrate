@@ -692,19 +692,28 @@ Nothing on the stick is changed, except junk you choose to delete.
 
 The **Players** tab edits what a DJ player takes from a USB stick, the
 same settings Rekordbox calls **My Settings** (Preferences → DJ System).
-Plug in a stick that was exported from Rekordbox, pick it at the top, and
-you see every setting in groups as Rekordbox shows them: the player
-(quantize, auto cue, sync, time mode, tempo range, jog and display
-brightness, language and more), the mixer (fader curves, headphones,
-talk-over, MIDI), and the device page (overview waveform, key display).
+At the top, choose **Rekordbox on this computer** (Rekordbox's own copy)
+or a plugged-in stick that was exported from Rekordbox. The settings are on
+three pages, as Rekordbox groups them: **Player** (quantize, auto cue,
+sync, time mode, tempo range, jog, display and brightness, language and
+more), **Mixer** (fader curves, headphones, talk-over, MIDI) and
+**General** (overview waveform, key display).
 
-- Click a choice to change a setting; changed ones are marked. **Save to
-  the stick** writes them. The stick's old settings files are copied to
-  OpenCrate's backups first (in `player-settings`), and only the settings
-  you changed are touched.
-- **Reset to defaults** gives the stick Rekordbox's own default settings.
-  **Copy settings from** another plugged-in stick takes over its settings.
-  If a stick has no settings files yet, **Create** makes them.
+- Click a choice to change a setting; changed ones are marked. **Save**
+  writes them. The old settings files are copied to OpenCrate's backups
+  first (in `player-settings`), and only the settings you changed are
+  touched.
+- **Keep Rekordbox's own settings the same** (on by default): when you
+  save a stick's settings, Rekordbox's own My Settings on this computer get
+  the same values, so Rekordbox doesn't ask "Do you want to update My
+  Settings on the device?" when you plug the stick in. This needs Rekordbox
+  closed; if it's open, the stick is saved and OpenCrate says Rekordbox's
+  own weren't changed. A change you make in Rekordbox itself shows up here:
+  a stick whose settings differ from Rekordbox's offers **Use Rekordbox's
+  settings**.
+- **Reset** gives the stick (or Rekordbox) Rekordbox's own default
+  settings. **Copy from** another plugged-in stick takes over its
+  settings. If a stick has no settings files yet, **Create** makes them.
 - A settings file OpenCrate doesn't recognise (damaged, or from a newer
   Rekordbox) is never overwritten: OpenCrate says so instead.
 

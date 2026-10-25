@@ -1,49 +1,111 @@
 //! Player settings feature: edit what a DJ player reads from a USB stick
-//! (Rekordbox's My Settings files; Engine DJ's profile comes next). The
-//! work is `krate_core::prefs`; this file adapts it to IPC and makes the
-//! backup before every write.
+//! (Rekordbox's My Settings files; Engine DJ's profile comes next), and
+//! Rekordbox's own copy of them on this computer. The work is
+//! `krate_core::prefs`; this file adapts it to IPC and makes the backup
+//! before every write.
 
 use std::path::{Path, PathBuf};
 
-use krate_core::prefs::rekordbox::{RekordboxPrefs, SettingView};
+use krate_core::prefs::rekordbox::{self, RekordboxPrefs, SettingView};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::state::*;
 
-/// The files OpenCrate may change on a Rekordbox stick (below its root).
+/// The files OpenCrate may change (names, in a stick's `PIONEER` folder or
+/// Rekordbox's own settings folder).
 const REKORDBOX_FILES: [&str; 4] = [
-    "PIONEER/MYSETTING.DAT",
-    "PIONEER/MYSETTING2.DAT",
-    "PIONEER/DJMMYSETTING.DAT",
-    "PIONEER/DEVSETTING.DAT",
+    "MYSETTING.DAT",
+    "MYSETTING2.DAT",
+    "DJMMYSETTING.DAT",
+    "DEVSETTING.DAT",
 ];
 
-fn pioneer_dir(stick: &str) -> CmdResult<PathBuf> {
-    let dir = Path::new(stick).join("PIONEER");
-    if !dir.is_dir() {
-        return Err(CommandError(
-            "This stick has no Rekordbox export (no PIONEER folder).".into(),
-        ));
+/// Whose My Settings.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Target {
+    /// A USB stick (its root).
+    Stick { path: String },
+    /// Rekordbox's own settings on this computer.
+    Computer,
+}
+
+impl Target {
+    /// The folder holding the settings files.
+    fn dir(&self) -> CmdResult<PathBuf> {
+        match self {
+            Target::Stick { path } => {
+                let dir = Path::new(path).join("PIONEER");
+                if !dir.is_dir() {
+                    return Err(CommandError(
+                        "This stick has no Rekordbox export (no PIONEER folder).".into(),
+                    ));
+                }
+                Ok(dir)
+            }
+            Target::Computer => rekordbox::local_dir()
+                .ok_or_else(|| CommandError("Rekordbox isn't set up on this computer.".into())),
+        }
     }
-    Ok(dir)
+
+    /// Back up the files before changing them; Rekordbox's own copy
+    /// is only changed while Rekordbox is closed (it would write over it).
+    fn prepare_write(&self, backups: &Path) -> CmdResult<PathBuf> {
+        let dir = self.dir()?;
+        if matches!(self, Target::Computer)
+            && krate_core::parsers::rekordbox_db::is_rekordbox_running()
+        {
+            return Err(CommandError(
+                "Rekordbox is open. Quit it to change its own My Settings.".into(),
+            ));
+        }
+        // `backup` names the copy after the folder holding the files.
+        let holder = match self {
+            Target::Stick { path } => Path::new(path).join("PIONEER"),
+            Target::Computer => dir.clone(),
+        };
+        krate_core::prefs::backup(&holder, &REKORDBOX_FILES, backups)?;
+        Ok(dir)
+    }
 }
 
 #[derive(Debug, Serialize)]
 pub struct RekordboxView {
-    /// Settings files the stick doesn't have yet.
+    /// Settings files not there yet.
     pub missing: Vec<&'static str>,
     pub settings: Vec<SettingView>,
+    /// For a stick: the settings (names) that differ from Rekordbox's own
+    /// on this computer, when it has them.
+    pub differs_from_computer: Option<Vec<String>>,
 }
 
-/// A stick's Rekordbox My Settings.
+/// Rekordbox My Settings of a stick, or of Rekordbox on this computer.
 #[tauri::command]
-pub async fn prefs_rekordbox_read(stick: String) -> CmdResult<RekordboxView> {
+pub async fn prefs_rekordbox_read(target: Target) -> CmdResult<RekordboxView> {
     blocking(move || {
-        let prefs = RekordboxPrefs::load(&pioneer_dir(&stick)?)?;
+        let prefs = RekordboxPrefs::load(&target.dir()?)?;
+        let settings = prefs.view();
+        let differs_from_computer = match (&target, rekordbox::local_dir()) {
+            (Target::Stick { .. }, Some(local)) => RekordboxPrefs::load(&local).ok().map(|l| {
+                let local = l.view();
+                settings
+                    .iter()
+                    .filter(|s| {
+                        local
+                            .iter()
+                            .find(|o| o.key == s.key)
+                            .is_some_and(|o| o.value != s.value)
+                    })
+                    .map(|s| s.label.to_string())
+                    .collect()
+            }),
+            _ => None,
+        };
         Ok(RekordboxView {
             missing: prefs.missing(),
-            settings: prefs.view(),
+            settings,
+            differs_from_computer,
         })
     })
     .await
@@ -56,25 +118,25 @@ pub struct Change {
     pub value: u8,
 }
 
-/// Change settings on the stick (the old files are backed up first).
+/// Change settings (the old files are backed up first).
 #[tauri::command]
 pub async fn prefs_rekordbox_write(
     app: AppHandle,
-    stick: String,
+    target: Target,
     changes: Vec<Change>,
 ) -> CmdResult<()> {
     let root = backups_root(&app)?;
     blocking(move || {
-        let dir = pioneer_dir(&stick)?;
+        let dir = target.dir()?;
         let mut prefs = RekordboxPrefs::load(&dir)?;
         for c in &changes {
             prefs.set(&c.file, &c.key, c.value)?;
         }
         log::info!(
-            "player settings: {} changes to the Rekordbox settings on {stick}",
+            "player settings: {} changes to the Rekordbox settings ({target:?})",
             changes.len()
         );
-        krate_core::prefs::backup(Path::new(&stick), &REKORDBOX_FILES, &root)?;
+        target.prepare_write(&root)?;
         prefs.write(&dir)?;
         Ok(())
     })
@@ -83,36 +145,65 @@ pub async fn prefs_rekordbox_write(
 
 /// Where the settings come from for [`prefs_rekordbox_replace`].
 #[derive(Debug, Deserialize)]
-#[serde(tag = "from", content = "stick")]
-pub enum Replacement {
+#[serde(tag = "from")]
+pub enum Source {
     /// Rekordbox's own default values.
     Defaults,
     /// Another stick's settings files.
-    Stick(String),
+    Stick { path: String },
+    /// Rekordbox's settings on this computer.
+    Computer,
 }
 
-/// Replace the stick's settings with Rekordbox's defaults or another
-/// stick's (files the other stick lacks stay as they are); creates files
-/// the stick doesn't have. Backed up first.
+/// Replace the target's settings with Rekordbox's defaults, a stick's or
+/// Rekordbox's own on this computer (files the source lacks stay as they
+/// are); creates files the target doesn't have. Backed up first.
 #[tauri::command]
 pub async fn prefs_rekordbox_replace(
     app: AppHandle,
-    stick: String,
-    replacement: Replacement,
+    target: Target,
+    source: Source,
 ) -> CmdResult<()> {
     let root = backups_root(&app)?;
     blocking(move || {
-        let dir = pioneer_dir(&stick)?;
+        let dir = target.dir()?;
         let mut prefs = RekordboxPrefs::load(&dir)?;
-        let new = match &replacement {
-            Replacement::Defaults => RekordboxPrefs::defaults()?,
-            Replacement::Stick(other) => RekordboxPrefs::load(&pioneer_dir(other)?)?,
+        let new = match &source {
+            Source::Defaults => RekordboxPrefs::defaults()?,
+            Source::Stick { path } => {
+                RekordboxPrefs::load(&Target::Stick { path: path.clone() }.dir()?)?
+            }
+            Source::Computer => RekordboxPrefs::load(&Target::Computer.dir()?)?,
         };
         prefs.take_from(&new);
-        log::info!("player settings: replacing the Rekordbox settings on {stick}");
-        krate_core::prefs::backup(Path::new(&stick), &REKORDBOX_FILES, &root)?;
+        log::info!(
+            "player settings: replacing the Rekordbox settings ({target:?}) from {source:?}"
+        );
+        target.prepare_write(&root)?;
         prefs.write(&dir)?;
         Ok(())
     })
     .await
+}
+
+/// Whether saving settings to a stick also puts them into Rekordbox's own
+/// My Settings on this computer (so Rekordbox doesn't ask to update the
+/// device). On unless turned off.
+const SYNC_KEY: &str = "prefs_sync_rekordbox";
+
+#[tauri::command]
+pub fn prefs_get_sync(app: AppHandle) -> CmdResult<bool> {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let lib = locked(&state)?;
+    Ok(lib.setting(SYNC_KEY)?.as_deref() != Some("0"))
+}
+
+#[tauri::command]
+pub fn prefs_set_sync(app: AppHandle, on: bool) -> CmdResult<()> {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let mut lib = locked(&state)?;
+    lib.set_setting(SYNC_KEY, if on { "1" } else { "0" })?;
+    Ok(())
 }

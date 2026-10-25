@@ -17,9 +17,11 @@ export interface SettingView {
 }
 
 export interface RekordboxView {
-  /** Settings files the stick doesn't have yet. */
+  /** Settings files that aren't there yet. */
   missing: string[];
   settings: SettingView[];
+  /** For a stick: the settings that differ from Rekordbox's own on this computer. */
+  differs_from_computer: string[] | null;
 }
 
 export interface Change {
@@ -28,10 +30,14 @@ export interface Change {
   value: number;
 }
 
-export type Replacement = { from: "Defaults" } | { from: "Stick"; stick: string };
+/** Whose My Settings: a stick, or Rekordbox's own on this computer. */
+export type Target = { kind: "Stick"; path: string } | { kind: "Computer" };
+export type Source = { from: "Defaults" } | { from: "Stick"; path: string } | { from: "Computer" };
 
-export const prefsRekordboxRead = (stick: string) => invoke<RekordboxView>("prefs_rekordbox_read", { stick });
-export const prefsRekordboxWrite = (stick: string, changes: Change[]) =>
-  invoke<void>("prefs_rekordbox_write", { stick, changes });
-export const prefsRekordboxReplace = (stick: string, replacement: Replacement) =>
-  invoke<void>("prefs_rekordbox_replace", { stick, replacement });
+export const prefsRekordboxRead = (target: Target) => invoke<RekordboxView>("prefs_rekordbox_read", { target });
+export const prefsRekordboxWrite = (target: Target, changes: Change[]) =>
+  invoke<void>("prefs_rekordbox_write", { target, changes });
+export const prefsRekordboxReplace = (target: Target, source: Source) =>
+  invoke<void>("prefs_rekordbox_replace", { target, source });
+export const prefsGetSync = () => invoke<boolean>("prefs_get_sync");
+export const prefsSetSync = (on: boolean) => invoke<void>("prefs_set_sync", { on });
