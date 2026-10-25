@@ -24,6 +24,9 @@ src-tauri/gen/schemas
 # Bundled FFmpeg binaries are downloaded per platform, not committed
 src-tauri/binaries/
 
+# The beat analysis module staged for a release build (scripts/release.sh)
+src-tauri/resources/
+
 # Never commit real DJ libraries or Krate databases used while testing
 *.db
 *.db-shm
