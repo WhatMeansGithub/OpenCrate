@@ -2,6 +2,11 @@
 
 ## 0.1.18
 
+### New
+- **Settings → Analysis:** turn automatic analysis off (only right-click →
+  Analyze then analyses), and optionally wait for the power adapter
+  before analysing on battery.
+
 ### Fixed
 - **Waveforms for Rekordbox sticks in the track list:** tracks on a stick
   now show their small waveform (from the stick's own analysis files).

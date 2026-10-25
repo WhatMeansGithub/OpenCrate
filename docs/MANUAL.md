@@ -153,7 +153,7 @@ that in Settings → General.
   library are **analysed in the background**, one at a time (the status
   bar shows "Analysing 3 of 12", with an **✕** to stop it after the
   track in progress; tracks left over stay unanalysed until you pick
-  Analyze): OpenCrate listens to each track and
+  Analyze; Settings → Analysis can turn automatic analysis off): OpenCrate listens to each track and
   fills in its tempo, a beatgrid (one steady grid, with the bars
   marked) and its musical key (only where the file has no key of its
   own; a key from the file's tags is never replaced) and the small
@@ -734,6 +734,12 @@ Settings are grouped in a sidebar:
 - **General → DJ libraries:** the libraries you chose not to be asked
   about at startup. **Ask again** offers one again the next time OpenCrate
   starts.
+- **Analysis:** **Analyse tracks automatically** (on by default) decides
+  whether tracks you add to OpenCrate are analysed by themselves. Turn
+  it off to analyse only what you pick with right-click → **Analyze**.
+  **Wait for the power adapter** pauses automatic analysis while the
+  computer runs on battery and carries on once it's plugged in. Analyze
+  always works, and the ✕ in the status bar stops a running analysis.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Track list size:** a slider from smaller (more tracks on
