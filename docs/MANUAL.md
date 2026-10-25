@@ -481,8 +481,10 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    the stick already: plug the stick in with Engine DJ open once, so it
    sets one up.
 4. **Preview** shows how many playlists and tracks go on the stick, and
-   tracks left out (for example ones Rekordbox hasn't analysed). Nothing
-   is written yet: the button then changes to **Export to *stick***.
+   tracks left out (for example files missing on the computer). A track
+   Rekordbox hasn't analysed, or whose beatgrid you've changed since,
+   still goes on the stick: OpenCrate makes its waveform and grid from the
+   audio and the grid. Nothing is written yet: the button then changes to **Export to *stick***.
 5. **Export to *stick*** (Engine DJ must be closed for an Engine export).
    The bar at the bottom shows how far it is in percent, the track just
    written (copied, or already on the stick) and the playlists it's in,

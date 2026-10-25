@@ -1,5 +1,12 @@
 # What's new in OpenCrate
 
+## 0.1.18
+
+### Fixed
+- **Exporting to a stick no longer leaves tracks out** whose beatgrid
+  changed since Rekordbox analysed them (or that Rekordbox never
+  analysed): their waveform and grid are made from the audio.
+
 ## 0.1.17
 
 ### New

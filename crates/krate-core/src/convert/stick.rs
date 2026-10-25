@@ -285,6 +285,11 @@ pub fn plan(
             }
         }],
         no_settings: true,
+        // A track whose Rekordbox analysis is missing or no longer fits its
+        // grid (changed in OpenCrate, or the analysis of another file of
+        // the same name) gets its analysis files made from the audio and
+        // the grid, instead of being left out.
+        generate_analysis: true,
         onelibrary: true,
         artwork: true,
         // Each file and playlist keeps its number from the stick's last
