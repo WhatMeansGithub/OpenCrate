@@ -250,14 +250,13 @@ impl EngineProfile {
         let mut order = order;
         let theirs = other.children()?.clone();
         let user = &mut self.root["data"]["User"];
+        let their_order = other.user()?["childorder"].as_array().cloned();
         for (key, child) in theirs {
+            let listed = |list: &[Value]| list.iter().any(|k| k.as_str() == Some(&key));
+            let new_here = !listed(&order) && their_order.as_deref().is_some_and(listed);
             user["children"][&key] = child;
-            if !order.iter().any(|k| k.as_str() == Some(&key)) {
-                if let Some(o) = other.user()?["childorder"].as_array() {
-                    if o.iter().any(|k| k.as_str() == Some(&key)) {
-                        order.push(Value::String(key));
-                    }
-                }
+            if new_here {
+                order.push(Value::String(key));
             }
         }
         user["childorder"] = Value::Array(order);
