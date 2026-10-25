@@ -207,16 +207,19 @@
 
 <div class="players">
   <header>
+    <div class="devices" role="tablist" aria-label="Where the settings are">
+      <button role="tab" aria-selected={where === COMPUTER} class:on={where === COMPUTER} onclick={() => (where = COMPUTER)} disabled={busy}>This computer</button>
+      {#each sticks as s (s.root)}
+        <button role="tab" aria-selected={where === s.root} class:on={where === s.root} onclick={() => (where = s.root)} disabled={busy} title={s.root}>
+          <span class="usb" aria-hidden="true">⏏</span> {s.name}
+        </button>
+      {/each}
+    </div>
     <div class="pick">
       <div class="subnav" role="tablist" aria-label="Player family">
         <button role="tab" aria-selected={app === "rekordbox"} class:on={app === "rekordbox"} onclick={() => (app = "rekordbox")}>Rekordbox</button>
         <button role="tab" aria-selected={app === "engine"} class:on={app === "engine"} onclick={() => (app = "engine")}>Engine DJ</button>
       </div>
-      <label for="where">Settings of</label>
-      <select id="where" bind:value={where} disabled={busy}>
-        <option value={COMPUTER}>{app === "rekordbox" ? "Rekordbox" : "Engine DJ"} on this computer</option>
-        {#each sticks as s (s.root)}<option value={s.root}>{s.name} (USB stick)</option>{/each}
-      </select>
       {#if where !== COMPUTER && app === "rekordbox"}
         <label class="sync" title="When you save a stick's settings, Rekordbox's own My Settings on this computer get the same values, so Rekordbox doesn't ask to update the device. Needs Rekordbox closed.">
           <input type="checkbox" checked={syncOn} onchange={(e) => toggleSync(e.currentTarget.checked)} />
@@ -266,7 +269,9 @@
 
   <div class="scroll">
     {#if app === "engine"}
-      <EnginePanel stick={where === COMPUTER ? null : where} stickName={where === COMPUTER ? "" : placeName} />
+      {#key where}
+        <EnginePanel stick={where === COMPUTER ? null : where} stickName={where === COMPUTER ? "" : placeName} />
+      {/key}
     {:else if onMenus}
       <MenusPanel stick={where} stickName={placeName} {page} />
     {:else if view}
@@ -303,6 +308,33 @@
     padding: 12px 24px 0;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
+  }
+  .devices {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+  }
+  .devices button {
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .devices button:hover:not(.on) {
+    background: var(--hover);
+  }
+  .devices button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .usb {
+    opacity: 0.7;
   }
   .pick {
     display: flex;

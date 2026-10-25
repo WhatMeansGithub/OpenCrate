@@ -88,6 +88,8 @@ export interface EngineView {
   computer_profiles: string[];
   /** The colours of Engine DJ's colour wheel, as `#aarrggbb`. */
   palette: string[];
+  /** For a stick: the computer profile whose settings it holds now. */
+  matching_profile: string | null;
 }
 export interface EngineChange {
   key: string;

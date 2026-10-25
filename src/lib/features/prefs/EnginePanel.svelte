@@ -1,11 +1,10 @@
 <script lang="ts">
-  // An Engine DJ profile: the one on a stick (Engine Library/user.profile,
-  // what the player reads) or a named one of Engine DJ's on this computer.
-  // Change and save (old file backed up first). For the stick: put one of
-  // Engine DJ's profiles on it, or save its settings as a new profile.
-  import { untrack } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
-  import { flash, track } from "$lib/status.svelte";
+  // Engine DJ profiles. With a stick: its profile (Engine Library/user.profile,
+  // what the player reads), editable here; picking one of Engine DJ's named
+  // profiles puts it straight on the stick (the old file is backed up).
+  // Without a stick (this computer): edit Engine DJ's named profiles.
+  // The parent re-creates this panel when the stick changes.
+    import { flash, track } from "$lib/status.svelte";
   import { ui } from "$lib/ui.svelte";
   import {
     prefsEngineProfiles,
@@ -20,19 +19,17 @@
 
   let { stick, stickName }: { stick: string | null; stickName: string } = $props();
 
-  /** "" = the stick's own profile, else the name of a profile on this computer. */
-  let which = $state("");
-  let profiles = $state<string[]>([]);
-  const onStick = $derived(which === "" && stick !== null);
-  const target = $derived<EngineTarget | null>(onStick ? { kind: "Stick", path: stick! } : which ? { kind: "Profile", name: which } : null);
-  const placeName = $derived(onStick ? stickName : `the profile "${which}"`);
-
   type Value = EngineSetting["value"];
+  let profiles = $state<string[]>([]);
+  /** On this computer: the profile being edited. */
+  let editing = $state("");
+  const onStick = $derived(stick !== null);
+  const target = $derived<EngineTarget | null>(stick !== null ? { kind: "Stick", path: stick } : editing ? { kind: "Profile", name: editing } : null);
+  const placeName = $derived(onStick ? stickName : `the profile "${editing}"`);
   let view = $state<EngineView | null>(null);
   let error = $state("");
   let busy = $state(false);
   let pending = $state<Record<string, Value>>({});
-  let useProfile = $state("");
   let newName = $state("");
 
   const changed = $derived(Object.keys(pending).length);
@@ -93,14 +90,12 @@
     view = null;
     pending = {};
     error = "";
-    useProfile = "";
     try {
       profiles = await prefsEngineProfiles();
-      // Without a stick (or after it's gone) fall back to a profile on this computer.
-      if (!stick && !which) which = profiles[0] ?? "";
-      if (which && !profiles.includes(which)) which = stick ? "" : (profiles[0] ?? "");
+      // On this computer: edit the first profile until another is picked.
+      if (!onStick && !profiles.includes(editing)) editing = profiles[0] ?? "";
       if (!target) {
-        error = "Plug in an Engine DJ stick, or set up Engine DJ on this computer, to edit a profile.";
+        error = "Engine DJ has no profiles on this computer yet. Save a stick's settings as a profile first.";
         return;
       }
       view = await prefsEngineRead(target);
@@ -108,14 +103,8 @@
       error = String(e);
     }
   }
-  // Picking a stick (or none) at the top switches to that stick's own profile
-  // (or, without a stick, to the first profile on this computer).
   $effect(() => {
-    which = stick ? "" : untrack(() => profiles[0] ?? "");
-  });
-  $effect(() => {
-    void stick;
-    void which;
+    void editing;
     void load();
   });
 
@@ -147,13 +136,13 @@
       flash(`Saved ${changes.length} setting${changes.length === 1 ? "" : "s"} to ${placeName}. The old file is backed up.`, 6000);
     });
 
-  async function use() {
-    if (!stick) return;
-    const ok = await ask(`Put the settings of the profile "${useProfile}" on ${stickName}? Its current profile is backed up first.`, {
-      title: "Use this profile?",
-      okLabel: "Use profile",
+  /** Pick a profile for the stick: it goes straight on the stick. */
+  async function useProfile(name: string) {
+    if (!stick || !name || name === view?.matching_profile) return;
+    await run("Putting the profile on the stick…", async () => {
+      await prefsEngineUse(stick, name);
+      flash(`${stickName} now has the profile "${name}". Its old profile is backed up.`, 6000);
     });
-    if (ok) await run("Copying the profile…", () => prefsEngineUse(stick!, useProfile));
   }
 
   const saveAs = () =>
@@ -171,11 +160,17 @@
 <div class="engine" class:engine-look={ui.engineStyle === "engine"}>
   {#if error}<p class="banner error">{error}</p>{/if}
   <div class="bar">
-    <label for="which">Profile</label>
-    <select id="which" bind:value={which} disabled={busy}>
-      {#if stick}<option value="">{stickName} (USB stick)</option>{/if}
-      {#each profiles as p (p)}<option value={p}>{p} (on this computer)</option>{/each}
-    </select>
+    <label for="profile">Profile</label>
+    {#if onStick}
+      <select id="profile" value={view?.matching_profile ?? ""} disabled={busy || !view} onchange={(e) => useProfile(e.currentTarget.value)}>
+        {#if !view?.matching_profile}<option value="">{stickName} (own settings)</option>{/if}
+        {#each view?.computer_profiles ?? [] as p (p)}<option value={p}>{p}</option>{/each}
+      </select>
+    {:else}
+      <select id="profile" bind:value={editing} disabled={busy}>
+        {#each profiles as p (p)}<option value={p}>{p}</option>{/each}
+      </select>
+    {/if}
     <span class="grow"></span>
     {#if view}
       <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""}</button>
@@ -185,19 +180,18 @@
   {#if view}
     {#if onStick}
       <div class="bar">
-        {#if view.computer_profiles.length}
-          <select bind:value={useProfile} disabled={busy} aria-label="Use a profile from this computer">
-            <option value="">Use profile…</option>
-            {#each view.computer_profiles as p (p)}<option value={p}>{p}</option>{/each}
-          </select>
-          <button onclick={use} disabled={busy || !useProfile}>Use</button>
-        {/if}
         <span class="grow"></span>
-        <input type="text" placeholder="Save as profile…" bind:value={newName} disabled={busy} maxlength="64" />
-        <button onclick={saveAs} disabled={busy || !newName.trim()}>Save as</button>
+        <input type="text" placeholder="Save these settings as a profile…" bind:value={newName} disabled={busy} maxlength="64" />
+        <button onclick={saveAs} disabled={busy || !newName.trim()}>Save as profile</button>
       </div>
     {/if}
-    <p class="muted note">Engine DJ must be closed to save. A stick holds one profile, without a name; named profiles live on this computer. To try a change safely, edit a profile on this computer and pick it in Engine DJ.</p>
+    <p class="muted note">
+      {#if onStick}
+        Picking a profile puts it on the stick at once; changes you save here change the stick's own copy only. Engine DJ must be closed.
+      {:else}
+        These are Engine DJ's own profiles on this computer. Engine DJ must be closed to save.
+      {/if}
+    </p>
     {#each pages as g (g.name)}
       <h3>{g.name}</h3>
       {#each g.settings as s (s.key)}

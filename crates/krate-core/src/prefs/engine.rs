@@ -560,6 +560,16 @@ impl EngineProfile {
         Ok(())
     }
 
+    /// Whether `other` holds the same settings, whatever its name.
+    pub fn same_settings(&self, other: &EngineProfile) -> bool {
+        let strip = |p: &EngineProfile| {
+            let mut children = p.children().cloned().unwrap_or_default();
+            children.remove("Name");
+            children
+        };
+        strip(self) == strip(other)
+    }
+
     /// Take another profile's settings (for "use this profile") but keep
     /// this one's name. Settings this profile lacks are added; ones the
     /// other lacks stay.
@@ -812,6 +822,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_name_doesnt_make_profiles_differ() {
+        let mut a = EngineProfile::parse(SAMPLE.as_bytes()).unwrap();
+        let mut b = a.clone();
+        b.set_name("Club").unwrap();
+        assert!(a.same_settings(&b));
+        a.set("SyncMode", "Bar".into()).unwrap();
+        assert!(!a.same_settings(&b));
     }
 
     #[test]

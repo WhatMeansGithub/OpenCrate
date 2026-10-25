@@ -295,6 +295,9 @@ pub struct EngineView {
     pub computer_profiles: Vec<String>,
     /// The colours Engine DJ's colour wheel offers (`#aarrggbb`).
     pub palette: Vec<&'static str>,
+    /// For a stick: the computer profile whose settings the stick holds
+    /// now, if any.
+    pub matching_profile: Option<String>,
 }
 
 fn refuse_if_engine_open(what: &str) -> CmdResult<()> {
@@ -334,10 +337,21 @@ pub async fn prefs_engine_read(target: EngineTarget) -> CmdResult<EngineView> {
             ));
         }
         let profile = EngineProfile::load(&file)?;
+        let matching_profile = match (&target, engine::local_dir()) {
+            (EngineTarget::Stick { .. }, Some(dir)) => engine::list_local(&dir)
+                .unwrap_or_default()
+                .into_iter()
+                .find(|(_, path)| {
+                    EngineProfile::load(path).is_ok_and(|p| p.same_settings(&profile))
+                })
+                .map(|(name, _)| name),
+            _ => None,
+        };
         Ok(EngineView {
             settings: profile.view(),
             computer_profiles: computer_profiles(),
             palette: engine::PALETTE.to_vec(),
+            matching_profile,
         })
     })
     .await
