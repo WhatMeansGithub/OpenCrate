@@ -1,5 +1,13 @@
 # What's new in OpenCrate
 
+## 0.1.16
+
+### Fixes
+- Adding music to OpenCrate (files, folders, or dragging them in) no
+  longer freezes the app. Behind the scenes it kept trying to analyse the
+  new tracks over and over, thousands of times a second, even though the
+  analysis part can't be installed yet.
+
 ## 0.1.15
 
 ### New

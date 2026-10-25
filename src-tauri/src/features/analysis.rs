@@ -80,10 +80,16 @@ pub fn kick(app: AppHandle) {
         return;
     }
     std::thread::spawn(move || {
-        if let Err(e) = work(&app) {
-            log::warn!("analysis stopped: {e}");
-            let _ = app.emit("analysis-problem", e);
-        }
+        // Whether this run got anywhere: only then is another run worth
+        // starting (a run that fails at once would fail again, in a loop).
+        let progressed = match work(&app) {
+            Ok(done) => done > 0,
+            Err(e) => {
+                log::warn!("analysis stopped: {e}");
+                let _ = app.emit("analysis-problem", e);
+                false
+            }
+        };
         RUNNING.store(false, Ordering::SeqCst);
         let _ = app.emit("analysis-finished", ());
         // Something may have been added while the last track was finishing.
@@ -94,13 +100,14 @@ pub fn kick(app: AppHandle) {
             .ok()
             .and_then(|l| l.own_pending_count().ok())
             .unwrap_or(0);
-        if waiting > 0 {
+        if progressed && waiting > 0 {
             kick(app);
         }
     });
 }
 
-fn work(app: &AppHandle) -> Result<(), String> {
+/// Analyse what's waiting; returns how many tracks were done.
+fn work(app: &AppHandle) -> Result<usize, String> {
     let state = app.state::<AppState>();
     let pending = |n: usize| {
         let lib = state
@@ -110,13 +117,13 @@ fn work(app: &AppHandle) -> Result<(), String> {
         lib.own_pending_analysis(n).map_err(|e| e.to_string())
     };
     if pending(1)?.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
+    // Not packaged for download yet (ROADMAP M3b), so without the module
+    // nothing is analysed and nothing is said: the tracks stay queued.
     let Some((program, model_file)) = module_files(app) else {
-        return Err(
-            "Analysing tracks needs the Analysis module (about 24 MB): Settings → Modules → Download"
-                .to_string(),
-        );
+        log::info!("analysis skipped: the Analysis module isn't installed");
+        return Ok(0);
     };
     let mut model = ModuleModel::start(&program, Some(&model_file)).map_err(|e| e.to_string())?;
     log::info!("analysis started with {}", program.display());
@@ -178,7 +185,7 @@ fn work(app: &AppHandle) -> Result<(), String> {
         }
     }
     let _ = app.emit("analysis-changed", ());
-    Ok(())
+    Ok(done)
 }
 
 /// Analyse these tracks (again). Only tracks in OpenCrate's own library;
