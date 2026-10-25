@@ -3,6 +3,7 @@
   // what the player reads) or a named one of Engine DJ's on this computer.
   // Change and save (old file backed up first). For the stick: put one of
   // Engine DJ's profiles on it, or save its settings as a new profile.
+  import { untrack } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { flash, track } from "$lib/status.svelte";
   import { ui } from "$lib/ui.svelte";
@@ -107,6 +108,11 @@
       error = String(e);
     }
   }
+  // Picking a stick (or none) at the top switches to that stick's own profile
+  // (or, without a stick, to the first profile on this computer).
+  $effect(() => {
+    which = stick ? "" : untrack(() => profiles[0] ?? "");
+  });
   $effect(() => {
     void stick;
     void which;
