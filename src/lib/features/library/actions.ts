@@ -7,7 +7,9 @@ export interface TrackAction {
   /** Menu label (may depend on state, e.g. "(playing)"). */
   label: () => string;
   hint?: () => string | undefined;
-  run: (trackId: number) => void;
+  /** `trackId` is the one right-clicked; `trackIds` all the selected
+   * tracks (just that one when it isn't part of a selection). */
+  run: (trackId: number, trackIds: number[]) => void;
 }
 
 const menu: TrackAction[] = [];

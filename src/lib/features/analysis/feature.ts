@@ -27,10 +27,10 @@ const analysis: FeatureUI = {
     addTrackActions({
       label: () => "Analyze",
       hint: () => "Find the tempo and beatgrid (tracks in OpenCrate's own library)",
-      run: async (trackId) => {
+      run: async (trackId, trackIds) => {
         try {
-          const queued = await analysisQueue([trackId]);
-          flash(queued ? "Analysing this track in the background." : "Only tracks in OpenCrate's own library can be analysed so far.", 6000);
+          const queued = await analysisQueue(trackIds.length ? trackIds : [trackId]);
+          flash(queued ? `Analysing ${queued === 1 ? "this track" : `${queued} tracks`} in the background.` : "Only tracks in OpenCrate's own library can be analysed so far.", 6000);
         } catch (e) {
           flash(`Couldn't analyse: ${e}`, 8000);
         }

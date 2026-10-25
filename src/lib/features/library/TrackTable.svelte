@@ -477,8 +477,9 @@
   let menu: { x: number; y: number; items: MenuItem[] } | null = $state(null);
   // Items come from other features (e.g. the player's "Load to Deck").
   async function openMenu(x: number, y: number, trackId: number) {
-    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId) }));
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
+    const ids = t ? selectionWith(t).map((r) => r.id) : [trackId];
+    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId, ids) }));
     if (editable && sourceId !== null && t) {
       const these = selectionWith(t);
       const lists = await listPlaylists(sourceId).catch(() => [] as PlaylistRow[]);
