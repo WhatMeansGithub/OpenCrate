@@ -8,6 +8,7 @@
   import { devices, type Device } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import type { TabProps } from "$lib/features/types";
+  import MenusPanel from "./MenusPanel.svelte";
   import {
     prefsGetSync,
     prefsRekordboxRead,
@@ -47,9 +48,16 @@
     { id: "PLAYER", name: "Player" },
     { id: "MIXER", name: "Mixer" },
     { id: "GENERAL", name: "General" },
+    // On a stick only: its browse menus (not part of My Settings).
+    { id: "CATEGORY", name: "Category" },
+    { id: "SORT", name: "Sort" },
+    { id: "COLUMN", name: "Column" },
+    { id: "COLOR", name: "Color" },
   ];
+  const MENU_PAGES = ["CATEGORY", "SORT", "COLUMN", "COLOR"];
+  const onMenus = $derived(MENU_PAGES.includes(page) && where !== COMPUTER);
   const pageOf = (s: SettingView) => s.group.split(" › ")[0];
-  const countOn = (p: string) => (view?.settings ?? []).filter((s) => pageOf(s) === p).length;
+  const countOn = (p: string) => (MENU_PAGES.includes(p) ? (where === COMPUTER ? 0 : 1) : (view?.settings ?? []).filter((s) => pageOf(s) === p).length);
 
   /** The open sub-tab's settings, grouped as Rekordbox shows them. */
   const groups = $derived.by(() => {
@@ -92,6 +100,7 @@
   }
   $effect(() => {
     void where;
+    if (where === COMPUTER && MENU_PAGES.includes(page)) page = "PLAYER";
     void load();
   });
 
@@ -227,6 +236,7 @@
           {/each}
         </div>
         <span class="grow"></span>
+        {#if !onMenus}
         <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""}</button>
         <button onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
         {#if others.length}
@@ -237,12 +247,15 @@
           <button onclick={copyFromStick} disabled={busy || !copyFrom}>Copy</button>
         {/if}
         <button onclick={reset} disabled={busy}>Reset…</button>
+        {/if}
       </div>
     {/if}
   </header>
 
   <div class="scroll">
-    {#if view}
+    {#if onMenus}
+      <MenusPanel stick={where} stickName={placeName} {page} />
+    {:else if view}
       {#each groups as g (g.name)}
         {#if g.name}<h3>{g.name}</h3>{/if}
         {#each g.settings as s (id(s))}

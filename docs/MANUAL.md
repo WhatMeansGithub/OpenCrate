@@ -717,6 +717,24 @@ more), **Mixer** (fader curves, headphones, talk-over, MIDI) and
 - A settings file OpenCrate doesn't recognise (damaged, or from a newer
   Rekordbox) is never overwritten: OpenCrate says so instead.
 
+For a USB stick there are four more pages, Rekordbox's **Category**,
+**Sort**, **Column** and **Color** preferences:
+
+- **Category** and **Sort:** an *active* list (in the order a player shows
+  it) and an *inactive* list. Select an entry, then use the arrows to make
+  it active or inactive and **Up** / **Down** to move it. Rekordbox keeps
+  some entries (Track, Playlist, History, Search, Folder; Default and
+  Alphabet in Sort) always on.
+- **Column:** the item a player shows next to the track name (newer players
+  only).
+- **Color:** the names of the eight track colours.
+
+**Save** here changes both of the stick's Rekordbox databases (the older
+one that CDJ-2000 style players read and the newer one) in step, after a
+backup. Rekordbox must be closed. Don't change these in Rekordbox itself
+on a stick OpenCrate exported: Rekordbox 6.8.7 damaged such a stick when a
+category was added.
+
 Engine DJ players' profiles (Engine's Drive Preferences) aren't here yet.
 
 ---

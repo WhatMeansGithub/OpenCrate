@@ -41,3 +41,26 @@ export const prefsRekordboxReplace = (target: Target, source: Source) =>
   invoke<void>("prefs_rekordbox_replace", { target, source });
 export const prefsGetSync = () => invoke<boolean>("prefs_get_sync");
 export const prefsSetSync = (on: boolean) => invoke<void>("prefs_set_sync", { on });
+
+/** A category or sort option of a stick's browse menus. */
+export interface MenuEntry {
+  id: number;
+  name: string;
+  /** Offered by the player (else in the inactive list). */
+  visible: boolean;
+  /** Rekordbox won't let it be switched off. */
+  locked: boolean;
+}
+export interface ColorName {
+  id: number;
+  name: string;
+}
+export interface Menus {
+  categories: MenuEntry[];
+  sorts: MenuEntry[];
+  /** The sort option shown as the default right-hand column, or null. */
+  right_column: number | null;
+  colors: ColorName[];
+}
+export const prefsMenusRead = (stick: string) => invoke<Menus>("prefs_menus_read", { stick });
+export const prefsMenusWrite = (stick: string, menus: Menus) => invoke<void>("prefs_menus_write", { stick, menus });

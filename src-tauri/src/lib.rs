@@ -134,6 +134,8 @@ pub fn run() {
             features::prefs::prefs_rekordbox_replace,
             features::prefs::prefs_get_sync,
             features::prefs::prefs_set_sync,
+            features::prefs::prefs_menus_read,
+            features::prefs::prefs_menus_write,
             // analysis
             features::analysis::analysis_queue,
             features::analysis::analysis_stop,

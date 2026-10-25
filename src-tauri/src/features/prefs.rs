@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use krate_core::prefs::library_menus::{self as menus, Menus};
 use krate_core::prefs::rekordbox::{self, RekordboxPrefs, SettingView};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -206,4 +207,38 @@ pub fn prefs_set_sync(app: AppHandle, on: bool) -> CmdResult<()> {
     let mut lib = locked(&state)?;
     lib.set_setting(SYNC_KEY, if on { "1" } else { "0" })?;
     Ok(())
+}
+
+/// The browse menus of a stick: categories, sort options, default column
+/// and colour names (Rekordbox's Category / Sort / Column / Color pages).
+#[tauri::command]
+pub async fn prefs_menus_read(stick: String) -> CmdResult<Menus> {
+    blocking(move || Ok(menus::read(Path::new(&stick))?)).await
+}
+
+/// Write them to the stick, both of its formats. Rekordbox must be closed;
+/// the stick's databases are backed up first.
+#[tauri::command]
+pub async fn prefs_menus_write(app: AppHandle, stick: String, menus: Menus) -> CmdResult<()> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        if krate_core::parsers::rekordbox_db::is_rekordbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Quit it before changing a stick's menus.".into(),
+            ));
+        }
+        let stick = Path::new(&stick);
+        krate_core::prefs::backup(
+            stick,
+            &[
+                "PIONEER/rekordbox/export.pdb",
+                "PIONEER/rekordbox/exportLibrary.db",
+                "PIONEER/rekordbox/exportLibrary.db-wal",
+            ],
+            &root,
+        )?;
+        menus::write(stick, &menus)?;
+        Ok(())
+    })
+    .await
 }
