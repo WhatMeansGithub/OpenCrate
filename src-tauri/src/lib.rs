@@ -131,6 +131,8 @@ pub fn run() {
             // analysis
             features::analysis::analysis_queue,
             features::analysis::analysis_stop,
+            features::analysis::analysis_get_settings,
+            features::analysis::analysis_set_settings,
             // library
             features::library::import_rekordbox_xml,
             features::library::remove_own_tracks,

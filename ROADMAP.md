@@ -221,9 +221,7 @@ agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. A setting to switch automatic analysis off (M3c) and a battery pause
-   (the stop button already ends a running analysis; this is the
-   permanent switch).
+1. ~~A setting to switch automatic analysis off and a battery pause~~ (done: Settings → Analysis; BPM range and key notation are still open under M3c).
 2. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
    DJ → Rekordbox (last, riskiest).
@@ -457,7 +455,7 @@ Agreed with the developer 2026-10-24. The end goal: drag files, folders or whole
 
 ### M3c — Preferences like Engine DJ's (developer 2026-10-25: later, before beta / final; not urgent)
 Engine DJ's Preferences (Performance and Library tabs, screenshots from the developer) as a model for OpenCrate's Settings. Already there: output device (Settings → Audio), waveform style (Blue / Tri-band / RGB), waveform frame rate, EQ. To add, grouped as in Settings:
-- [ ] **Analysis** (Settings → Analysis, new page): **Auto analysis** on / off (today it always runs; roadmap M3b "a setting to switch automatic analysis off"; also the battery pause); **BPM range** (Engine: 58-115, 68-135, 78-155, 88-175, 98-195; where the analyser folds half / double tempos: the "BPM range setting" noted under M3); **Key notation**: Sharps / Flats / Open Key / Camelot (a display choice for the Key column, decks and Tidy; the stored key stays as the file or app wrote it; Rekordbox and Engine use their own, so it is converted on display); a "re-analyse tracks without a key" action for tracks analysed before key detection existed
+- [ ] **Analysis** (Settings → Analysis, new page): **Auto analysis** on / off and the battery pause (**done**, Settings → Analysis); **BPM range** (Engine: 58-115, 68-135, 78-155, 88-175, 98-195; where the analyser folds half / double tempos: the "BPM range setting" noted under M3); **Key notation**: Sharps / Flats / Open Key / Camelot (a display choice for the Key column, decks and Tidy; the stored key stays as the file or app wrote it; Rekordbox and Engine use their own, so it is converted on display); a "re-analyse tracks without a key" action for tracks analysed before key detection existed
 - [ ] **Audio** (extends Settings → Audio): **sample rate** (44100 / 48000 / ...), **buffer size** (latency against crackles; Engine: 512), **output channel pair** (Engine: "Audio Output 1/2", for a DJ interface; cueing to headphones on 3/4 is a bigger feature, M11)
 - [ ] **Playback** (Settings → Player & mixer): **track start position** (cue position or track start; today a loaded track always lands on its cue), **sync mode** (Bar / Beat / Tempo) and **sync button action** (Toggle / Shift disable) if the decks' sync gets more than one mode, **cue / loop quantization** (snap new cues and loops to the beat grid: off / 1 beat / ...; check what the cue editing already does), **time format** (Engine's Dynamic / Static, explained by the developer: *Static* shows the track's original time, unaffected by the tempo slider; *Dynamic* scales elapsed / remaining time with the pitch / tempo change, so it shows the real time left at the new tempo; check which one the decks show today and make it a setting), **waveform zoom** (seconds of track shown on the scrolling waveform, a slider; today fixed)
 - [ ] **Library** (Settings → General or Library): **cue / loop type** to show and sync (memory cues / hot cues; ties in with the sync design's "hot cues only / memory cues only / both"), and a place for other library-wide options
