@@ -805,9 +805,14 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .titled,
+  .titled {
+    position: relative;
+  }
+  /* Only holds the canvas, so it must fill the row itself (rows centre
+     their cells, which would shrink it to nothing). */
   .wavecell {
     position: relative;
+    align-self: stretch;
   }
   .titled .label {
     position: relative;
