@@ -273,24 +273,21 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. **Engine DJ player profile** (Players tab, second half). A stick's
-   `Engine Library/user.profile` is plain JSON (`data/User/children/<Name>`
-   each `{type, string|state|value|color}`, 39 settings: SyncMode, Quantize
-   (`QuantizeToGrid`), `DefaultSpeedRange`, `TrackEndWarningTime`,
-   `WaveformStyle`, `PlayerColor*`, ...; `childorder` lists them). Answered
-   2026-10-25 (stick + Engine DJ's profile dialog): **one file = one
-   profile**. A stick holds only the profile last copied to it (`Name`
-   empty, shown under the drive's name). The named profiles live on the
-   computer, one `<Name>.profile` each in `~/Library/Application
-   Support/AIR Music Technology/EnginePrime/UserProfiles/` (Windows path
-   untested); same JSON, `Name` set. "TEST Profile" differs from the
-   stick's in 8 settings (BPMRange, NeedleLock, NudgeSensitivity,
-   PlayerColor1A/1B, SyncIndicator, TimeDisplayMode, WaveformStyle). So the
-   tab edits the stick's file, can pick a computer profile to copy onto it
-   (and save the stick's as a new computer profile). **Still open**: why
-   the stick's profile vanished once (OpenCrate's code never touches
-   `user.profile`; Engine DJ's own drive operations are the suspect). Same safety rules (backup, atomic write, keep
-   unknown keys).
+1. **Engine DJ player profile** (branch `engine-profile`, built
+   2026-10-25, not merged; developer tests pending). Players tab → Engine
+   DJ (`prefs::engine`, `EnginePanel.svelte`): edit a stick's
+   `Engine Library/user.profile`, put one of Engine DJ's profiles on the
+   stick, save the stick's as a new one. One file = one profile: a stick
+   holds one (`Name` empty, shown under the drive's name); named profiles
+   are `<Name>.profile` in `~/Library/Application Support/AIR Music
+   Technology/EnginePrime/UserProfiles/` (Windows path untested). Choice
+   settings are editable only where the choices are known
+   (`known_choices`: 8 of them); the others are shown read-only. **To do:**
+   the other choices (nudge sensitivity, waveform style, ...: read them off
+   Engine DJ's window), grouping like Engine's pages (Player / Cues / ...),
+   Windows path. The profile that vanished once: `tests/stick_export.rs`
+   now checks that our exports (both formats) leave `user.profile` alone,
+   so Engine DJ's own drive operations are the likely cause.
 2. **OpenCrate's own preference profiles** (developer: "create preference
    files in OC"): keep named sets of Rekordbox My Settings / Engine
    profile values in the data folder and apply one to a stick; "save this
@@ -321,6 +318,15 @@ developer agrees).
 
 Keep this list current: add what the developer reports, move fixes to
 "To test", and drop them once confirmed (the release is in `CHANGELOG.md`).
+
+**Player-settings backups are invisible (parked 2026-10-25):**
+`prefs::backup` copies the files into `backups/player-settings/<name>/`
+but writes no `manifest.json`, so the Backups tab (which lists only
+folders with one) never shows them and they can't be restored there. Also
+Rekordbox My Settings backups of a stick are filed under `PIONEER`, not the
+stick's name. Fix: name by stick, add a manifest + a "player settings"
+backup target with restore (safety backup first), use it for the Engine
+profile too. Branch `player-settings-backups`.
 
 **To test (fixed in `main`):**
 

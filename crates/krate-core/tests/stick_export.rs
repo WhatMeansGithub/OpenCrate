@@ -32,6 +32,12 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     let usb = tmp.path().join("stick");
     std::fs::create_dir_all(&usb).unwrap();
     let backups = tmp.path().join("backups");
+    // The stick's Engine DJ profile is the player's setting, not ours: no
+    // export may change or remove it.
+    let profile_path = stick::engine_dir(&usb).join("user.profile");
+    let profile = b"{\n    \"data\": {}\n}\n";
+    std::fs::create_dir_all(profile_path.parent().unwrap()).unwrap();
+    std::fs::write(&profile_path, profile).unwrap();
 
     let dnb = "Imported Playlists / DnB Jungle".to_string();
     let house = "Imported Playlists / House".to_string();
@@ -215,4 +221,9 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     )
     .unwrap();
     assert!(done.tracks_added.is_empty(), "{:?}", done.tracks_added);
+    assert_eq!(
+        std::fs::read(&profile_path).unwrap(),
+        profile,
+        "exports left Engine DJ's user.profile alone"
+    );
 }
