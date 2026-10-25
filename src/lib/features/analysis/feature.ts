@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { addTrackActions } from "$lib/features/library/actions";
 import type { FeatureUI } from "$lib/features/types";
 import { flash, setBackgroundActivity } from "$lib/status.svelte";
-import { analysisQueue } from "./api";
+import { analysisQueue, analysisStop } from "./api";
 
 interface Progress {
   done: number;
@@ -13,12 +13,17 @@ interface Progress {
   title: string;
 }
 
+const stop = () => {
+  void analysisStop();
+  flash("Stopping the analysis after this track. Right-click → Analyze to queue tracks again.", 8000);
+};
+
 const analysis: FeatureUI = {
   id: "analysis",
   init: () => {
     void listen<Progress>("analysis-progress", (e) => {
       const { done, total, title } = e.payload;
-      setBackgroundActivity(`Analysing ${done + 1} of ${total}: ${title}`);
+      setBackgroundActivity(`Analysing ${done + 1} of ${total}: ${title}`, stop);
     });
     // New tempos and grids: the track lists read them again.
     void listen("analysis-changed", () => window.dispatchEvent(new Event("krate:tracks-changed")));

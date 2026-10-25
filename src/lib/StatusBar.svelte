@@ -55,6 +55,9 @@
     {#if activity.text}
       <span class="spinner" aria-hidden="true"></span>
       <span>{activity.text}</span>
+      {#if activity.cancel}
+        <button class="stop" onclick={() => activity.cancel?.()} title="Stop" aria-label="Stop">✕</button>
+      {/if}
     {:else}
       <span class:warn={apps?.rekordbox || apps?.engine}>{hint}</span>
     {/if}
@@ -143,6 +146,18 @@
   }
   .chip.warn .dot {
     background: var(--warn);
+  }
+  .stop {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .stop:hover {
+    color: var(--text);
   }
   .spinner {
     width: 10px;
