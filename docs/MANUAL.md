@@ -19,11 +19,12 @@ files so they work on every player.
 4. [Library: browsing your tracks](#library-browsing-your-tracks)
 5. [Sync: Rekordbox to Engine DJ](#sync-rekordbox-to-engine-dj)
 6. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
-7. [Backups: undoing changes](#backups-undoing-changes)
-8. [Settings](#settings)
-9. [The status bar](#the-status-bar)
-10. [Not in OpenCrate yet](#not-in-krate-yet)
-11. [Reporting problems](#reporting-problems)
+7. [Players: settings on a USB stick](#players-settings-on-a-usb-stick)
+8. [Backups: undoing changes](#backups-undoing-changes)
+9. [Settings](#settings)
+10. [The status bar](#the-status-bar)
+11. [Not in OpenCrate yet](#not-in-krate-yet)
+12. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -687,6 +688,30 @@ Nothing on the stick is changed, except junk you choose to delete.
 
 ---
 
+## Players: settings on a USB stick
+
+The **Players** tab edits what a DJ player takes from a USB stick, the
+same settings Rekordbox calls **My Settings** (Preferences → DJ System).
+Plug in a stick that was exported from Rekordbox, pick it at the top, and
+you see every setting in groups as Rekordbox shows them: the player
+(quantize, auto cue, sync, time mode, tempo range, jog and display
+brightness, language and more), the mixer (fader curves, headphones,
+talk-over, MIDI), and the device page (overview waveform, key display).
+
+- Click a choice to change a setting; changed ones are marked. **Save to
+  the stick** writes them. The stick's old settings files are copied to
+  OpenCrate's backups first (in `player-settings`), and only the settings
+  you changed are touched.
+- **Reset to defaults** gives the stick Rekordbox's own default settings.
+  **Copy settings from** another plugged-in stick takes over its settings.
+  If a stick has no settings files yet, **Create** makes them.
+- A settings file OpenCrate doesn't recognise (damaged, or from a newer
+  Rekordbox) is never overwritten: OpenCrate says so instead.
+
+Engine DJ players' profiles (Engine's Drive Preferences) aren't here yet.
+
+---
+
 ## Backups: undoing changes
 
 ### Libraries
@@ -880,6 +905,7 @@ Planned, but not available in this version:
   players
 - Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
+- Editing Engine DJ players' profiles on a stick
 
 The Windows version hasn't been tested much yet; reports are especially
 welcome.

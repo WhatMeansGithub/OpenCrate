@@ -128,6 +128,10 @@ pub fn run() {
             // settings
             features::settings::get_settings,
             features::settings::set_settings,
+            // player settings
+            features::prefs::prefs_rekordbox_read,
+            features::prefs::prefs_rekordbox_write,
+            features::prefs::prefs_rekordbox_replace,
             // analysis
             features::analysis::analysis_queue,
             features::analysis::analysis_stop,
