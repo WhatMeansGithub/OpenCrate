@@ -154,7 +154,7 @@ const SORT_TABLE: u32 = 18;
 /// 8 bytes (categories and sorts).
 fn table_rows(data: &[u8], table: u32) -> Result<Vec<usize>> {
     let bad = |why: &str| Error::Prefs(format!("export.pdb: {why}"));
-    if data.len() < PAGE * 2 || data.len() % PAGE != 0 {
+    if data.len() < PAGE * 2 || !data.len().is_multiple_of(PAGE) {
         return Err(bad("unexpected size"));
     }
     let u32at = |o: usize| u32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
@@ -235,7 +235,7 @@ fn apply_colors(data: &mut [u8], colors: &[ColorName]) -> Result<()> {
     for k in 0..rows {
         let at = base + PAGE - 4 - 2 * (k + 1);
         let off = u16::from_le_bytes([data[at], data[at + 1]]) as usize;
-        ids.push(u8::try_from(data[base + 0x28 + off + 4]).map_err(|_| bad("row"))?);
+        ids.push(data[base + 0x28 + off + 4]);
     }
     let mut heap: Vec<u8> = Vec::new();
     let mut offsets = Vec::new();
