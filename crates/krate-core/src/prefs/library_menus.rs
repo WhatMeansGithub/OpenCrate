@@ -246,7 +246,7 @@ fn apply_colors(data: &mut [u8], colors: &[ColorName]) -> Result<()> {
             .ok_or_else(|| bad("a colour is missing"))?;
         offsets.push(heap.len() as u16);
         heap.extend(baken_export::pdb::rows::color(*id, name.name.trim()));
-        while heap.len() % 4 != 0 {
+        while !heap.len().is_multiple_of(4) {
             heap.push(0);
         }
     }
