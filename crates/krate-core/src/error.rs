@@ -47,6 +47,9 @@ pub enum Error {
     #[error("Rekordbox stick database (export.pdb): {0}")]
     Pdb(String),
 
+    #[error("player settings: {0}")]
+    Prefs(String),
+
     #[error("OpenCrate library database is newer (v{found}) than this app supports (v{supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 }
