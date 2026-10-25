@@ -3,6 +3,10 @@
 ## 0.1.17
 
 ### New
+- **Analysis finds the key too:** tracks you add to OpenCrate get a
+  musical key along with their tempo and beatgrid (shown in the Key
+  column). A key already in the file's tags is left alone. Tracks
+  analysed before this update get one when you right-click → **Analyze**.
 - **Remove tracks from OpenCrate's own library:** select them and press ⌫,
   or right-click → **Remove from library**. OpenCrate asks first; the
   tracks also leave its playlists, and your music files are never deleted.

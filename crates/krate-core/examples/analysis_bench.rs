@@ -199,6 +199,12 @@ fn keys(reference: &str, out: &str, tool: &str) -> krate_core::Result<()> {
     let started = std::time::Instant::now();
     let key_of = |location: &str| -> krate_core::Result<Option<String>> {
         let audio = krate_core::audio::decode::decode(Path::new(location))?;
+        if tool == "builtin" {
+            return Ok(krate_core::analysis::key::detect(
+                &audio.samples,
+                audio.sample_rate,
+            ));
+        }
         let mut child = Command::new(tool)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

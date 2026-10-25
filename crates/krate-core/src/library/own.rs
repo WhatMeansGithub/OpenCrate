@@ -209,15 +209,24 @@ impl Library {
 
     /// Store what analysis found for a track: its tempo and grid (a failed
     /// or beatless result keeps the track as it was) and that it's done.
-    /// `error` says why no grid was found.
+    /// `key` is only filled in where the track has none (a key from the
+    /// file's tags stays). `error` says why no grid was found.
     pub fn own_save_analysis(
         &mut self,
         track_id: i64,
         bpm: Option<f64>,
         grid: &[crate::model::BeatMarker],
+        key: Option<&str>,
         error: Option<&str>,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
+        if let Some(key) = key {
+            tx.execute(
+                "UPDATE tracks SET musical_key = ?1
+                 WHERE id = ?2 AND (musical_key IS NULL OR musical_key = '')",
+                params![key, track_id],
+            )?;
+        }
         if !grid.is_empty() {
             tx.execute("DELETE FROM beatgrid WHERE track_id = ?1", [track_id])?;
             for m in grid {
@@ -887,6 +896,27 @@ mod tests {
     }
 
     #[test]
+    fn a_detected_key_fills_gaps_but_never_replaces_a_tag() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let mut tagged = track("/m/b.mp3", "B");
+        tagged.musical_key = Some("Gm".into());
+        lib.own_add(&[track("/m/a.mp3", "A"), tagged], None)
+            .unwrap();
+        let ids = lib.own_pending_analysis(5).unwrap();
+        assert_eq!(ids.len(), 2);
+        for t in &ids {
+            lib.own_save_analysis(t.id, None, &[], Some("Am"), Some("no steady beat found"))
+                .unwrap();
+        }
+        let key = |title: &str| {
+            let id = ids.iter().find(|t| t.title == title).unwrap().id;
+            lib.playback_track(id).unwrap().musical_key
+        };
+        assert_eq!(key("A").as_deref(), Some("Am"));
+        assert_eq!(key("B").as_deref(), Some("Gm"));
+    }
+
+    #[test]
     fn analysis_is_queued_once_and_kept() {
         use crate::model::BeatMarker;
         let mut lib = Library::open_in_memory().unwrap();
@@ -902,12 +932,12 @@ mod tests {
             beats_per_bar: 4,
             beat_number: 3,
         }];
-        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None)
+        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None, None)
             .unwrap();
         // A is done; B is next; a failure counts as done (not retried).
         let next = lib.own_pending_analysis(5).unwrap();
         assert_eq!(next.len(), 1);
-        lib.own_save_analysis(next[0].id, None, &[], Some("no steady beat found"))
+        lib.own_save_analysis(next[0].id, None, &[], None, Some("no steady beat found"))
             .unwrap();
         assert_eq!(lib.own_pending_count().unwrap(), 0);
         // The grid is in the track (what the player and the list read).
@@ -919,7 +949,7 @@ mod tests {
         assert_eq!(lib.own_queue_analysis(&[first[0].id, 999_999]).unwrap(), 1);
         assert_eq!(lib.own_pending_count().unwrap(), 1);
         assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
-        lib.own_save_analysis(first[0].id, None, &[], Some("no steady beat found"))
+        lib.own_save_analysis(first[0].id, None, &[], None, Some("no steady beat found"))
             .unwrap();
         assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
     }

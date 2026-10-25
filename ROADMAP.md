@@ -203,7 +203,7 @@ developer agrees).
    OpenCrate-releases per platform, compress the 10.6 MB model; check
    `modules::install`; then drop the bundling from `scripts/release.sh`
    and put the budget back to 15 MB.
-2. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
+2. ~~Key detection~~ (done, `key-detection`); waveform for OpenCrate tracks,
    a setting to switch automatic analysis off, battery pause.
 3. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
@@ -327,7 +327,8 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
   - **Key** (2026-10-24, `analysis_bench keys` + `scripts/analysis/keyfinder_pipe.cpp`, 584 tracks with a Rekordbox key, OpenCrate's decoder): libKeyFinder 2.2.8 (GPL-3, Mixxx's) agrees with Rekordbox on 58.7% (MIREX 0.66; a fifth apart 11%, far apart 26%), Essentia 52%. ~0.8 s per track incl. decoding. Rekordbox is no reliable key reference: on 13% of tracks libKeyFinder and Essentia agree with each other and not with Rekordbox; all three agree on 40%. **Proposed: libKeyFinder** (small, fast, GPL-compatible; ~2-3k lines of C++ on FFTW, so a Rust port on rustfft is realistic and avoids a C++ build on every platform). Measuring key accuracy properly needs another reference (store key tags in the files, or keys the developer checks by ear)
   - **Small model as ONNX in Rust** (2026-10-24; `krate-beats` module program = `tract`, spectrogram in `analysis::beats`, grid in `analysis::grid`, `analysis::analyse`; `analysis_bench analyse`): ONNX output = PyTorch within 5e-5, spectrogram = torchaudio within 2e-4. All 793 reference tracks through OpenCrate's own code (decoder → module → grid): tempo exact 86.6% / within 4% 97.2%, beats F 0.859, within 10 / 20 ms 48% / 77%, downbeats F 0.632 (the full model scored 87.5% / 96.8%, 0.872, 52% / 81%, 0.648: the small one is ~2 points behind and its beat timing a bit less exact). Model 10.6 MB, `krate-beats` 13.5 MB. Speed: ~10 core-seconds per 6 min track (tract, 1 thread per track): fine in the background, worth optimising later (f16 / quantised model, ort)
   - **MP3 timing:** with OpenCrate's decoder, MP3s whose first frame is a LAME / Lavc Xing/Info header sit ~27 ms earlier than other formats (102 of 139; the 1105-sample decoder delay), so the analyser adds `MP3_HEADER_OFFSET_MS` = +27 for them and `BEAT_OFFSET_MS` = −5 for all (the model is ~5 ms later than Rekordbox); MP3 beats within 20 ms 55% → 73%. The earlier claim that OpenCrate's decoder already matched Rekordbox for MP3s was wrong (it rested on a kick-drum comparison)
-  - Still to do: key (libKeyFinder port), downbeats against a hand-checked reference, speed
+  - **Key port done** (2026-10-25, branch `key-detection`): `analysis::key` is a Rust port of libKeyFinder 2.2.8 (rustfft, no C++), run on the same decoded audio as the beat analysis and saved into tracks of the OpenCrate library that have no key (a tag's key is kept). `analysis_bench keys <ref> <out> builtin`: **identical keys to the C++ library on all 584 reference tracks**, so the same 58.7 % exact / MIREX 0.662 against Rekordbox; ~0.3 core-seconds per track on top of decoding. Tracks analysed before need right-click → Analyze once
+  - Still to do: downbeats against a hand-checked reference, speed, a better key (e.g. a model) if 59 % isn't enough
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
 - [ ] Energy and loudness analysis
