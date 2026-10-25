@@ -210,16 +210,25 @@ impl Library {
     /// Store what analysis found for a track: its tempo and grid (a failed
     /// or beatless result keeps the track as it was) and that it's done.
     /// `key` is only filled in where the track has none (a key from the
-    /// file's tags stays). `error` says why no grid was found.
+    /// file's tags stays); likewise the list `waveform` preview (one from
+    /// Rekordbox or Engine DJ stays). `error` says why no grid was found.
     pub fn own_save_analysis(
         &mut self,
         track_id: i64,
         bpm: Option<f64>,
         grid: &[crate::model::BeatMarker],
         key: Option<&str>,
+        waveform: &[u8],
         error: Option<&str>,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
+        if !waveform.is_empty() {
+            tx.execute(
+                "UPDATE tracks SET waveform = ?1
+                 WHERE id = ?2 AND (waveform IS NULL OR length(waveform) = 0)",
+                params![waveform, track_id],
+            )?;
+        }
         if let Some(key) = key {
             tx.execute(
                 "UPDATE tracks SET musical_key = ?1
@@ -896,17 +905,28 @@ mod tests {
     }
 
     #[test]
-    fn a_detected_key_fills_gaps_but_never_replaces_a_tag() {
+    fn detected_key_and_waveform_fill_gaps_but_never_replace_what_a_file_or_app_gave() {
         let mut lib = Library::open_in_memory().unwrap();
         let mut tagged = track("/m/b.mp3", "B");
         tagged.musical_key = Some("Gm".into());
         lib.own_add(&[track("/m/a.mp3", "A"), tagged], None)
             .unwrap();
+        // B already has a preview (as one adopted from Rekordbox would).
+        lib.conn
+            .execute("UPDATE tracks SET waveform = x'0909' WHERE title = 'B'", [])
+            .unwrap();
         let ids = lib.own_pending_analysis(5).unwrap();
         assert_eq!(ids.len(), 2);
         for t in &ids {
-            lib.own_save_analysis(t.id, None, &[], Some("Am"), Some("no steady beat found"))
-                .unwrap();
+            lib.own_save_analysis(
+                t.id,
+                None,
+                &[],
+                Some("Am"),
+                &[1, 2, 3],
+                Some("no steady beat found"),
+            )
+            .unwrap();
         }
         let key = |title: &str| {
             let id = ids.iter().find(|t| t.title == title).unwrap().id;
@@ -914,6 +934,17 @@ mod tests {
         };
         assert_eq!(key("A").as_deref(), Some("Am"));
         assert_eq!(key("B").as_deref(), Some("Gm"));
+        // The same for the list preview: filled where there is none.
+        let wave = |title: &str| -> Option<Vec<u8>> {
+            let id = ids.iter().find(|t| t.title == title).unwrap().id;
+            lib.conn
+                .query_row("SELECT waveform FROM tracks WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(wave("A"), Some(vec![1, 2, 3]));
+        assert_eq!(wave("B"), Some(vec![9, 9]));
     }
 
     #[test]
@@ -932,13 +963,20 @@ mod tests {
             beats_per_bar: 4,
             beat_number: 3,
         }];
-        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None, None)
+        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None, &[], None)
             .unwrap();
         // A is done; B is next; a failure counts as done (not retried).
         let next = lib.own_pending_analysis(5).unwrap();
         assert_eq!(next.len(), 1);
-        lib.own_save_analysis(next[0].id, None, &[], None, Some("no steady beat found"))
-            .unwrap();
+        lib.own_save_analysis(
+            next[0].id,
+            None,
+            &[],
+            None,
+            &[],
+            Some("no steady beat found"),
+        )
+        .unwrap();
         assert_eq!(lib.own_pending_count().unwrap(), 0);
         // The grid is in the track (what the player and the list read).
         let t = lib.playback_track(first[0].id).unwrap();
@@ -949,8 +987,15 @@ mod tests {
         assert_eq!(lib.own_queue_analysis(&[first[0].id, 999_999]).unwrap(), 1);
         assert_eq!(lib.own_pending_count().unwrap(), 1);
         assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
-        lib.own_save_analysis(first[0].id, None, &[], None, Some("no steady beat found"))
-            .unwrap();
+        lib.own_save_analysis(
+            first[0].id,
+            None,
+            &[],
+            None,
+            &[],
+            Some("no steady beat found"),
+        )
+        .unwrap();
         assert_eq!(lib.playback_track(first[0].id).unwrap().beatgrid, grid);
     }
 

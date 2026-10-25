@@ -31,6 +31,25 @@ pub fn preview_from(values: &[f32]) -> Vec<u8> {
         .collect()
 }
 
+/// The list preview of a track OpenCrate decoded itself, from the decoder's
+/// peak levels (`TrackAudio::detail`): the average of each of
+/// `PREVIEW_LEN` stretches (the peaks themselves would make a loud track
+/// a flat block), the loudest stretch scaled to 255.
+pub fn preview_from_detail(detail: &[u8]) -> Vec<u8> {
+    if detail.is_empty() {
+        return Vec::new();
+    }
+    let averages: Vec<f32> = (0..PREVIEW_LEN)
+        .map(|i| {
+            let start = i * detail.len() / PREVIEW_LEN;
+            let end = ((i + 1) * detail.len() / PREVIEW_LEN).max(start + 1);
+            let part = &detail[start.min(detail.len() - 1)..end.min(detail.len())];
+            part.iter().map(|&v| f32::from(v)).sum::<f32>() / part.len() as f32
+        })
+        .collect();
+    preview_from(&averages)
+}
+
 /// Engine DJ's `overviewWaveFormData` (already uncompressed): u64 entry
 /// count, u64 count again, f64 samples per entry (all big-endian), then one
 /// (low, mid, high) byte triple per entry, then the three bands' maximums.
@@ -56,6 +75,19 @@ pub fn preview_from_engine_overview(data: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decoded_tracks_preview_averages_its_stretches() {
+        // Quiet intro, loud rest; one peak must not flatten the shape.
+        let mut detail = vec![10u8; 1000];
+        detail.extend(vec![200u8; 3000]);
+        detail[2000] = 255;
+        let p = preview_from_detail(&detail);
+        assert_eq!(p.len(), PREVIEW_LEN);
+        assert!(p[0] < 60 && p[PREVIEW_LEN - 1] > 190);
+        assert!(preview_from_detail(&[]).is_empty());
+        assert!(preview_from_detail(&[0; 50]).is_empty());
+    }
 
     #[test]
     fn resamples_to_fixed_length_and_scales_to_peak() {

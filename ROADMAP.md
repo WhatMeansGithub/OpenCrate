@@ -198,17 +198,20 @@ developer agrees).
   reading used to put the playhead back at 0).
 
 **Next steps:**
-1. Waveform for OpenCrate tracks (nothing generates one yet; the list shows none),
-   a setting to switch automatic analysis off (M3c), battery pause.
+1. A setting to switch automatic analysis off (M3c) and a battery pause.
+   (The list waveform of OpenCrate tracks is done, branch `own-waveform`:
+   analysis keeps the preview from the audio it decodes anyway
+   (`audio::waveform::preview_from_detail`); the deck waveform always worked,
+   it is drawn from the decoded file.)
 2. Tracks from other libraries into OpenCrate with the keep / ask /
    re-analyse choice and popup (see M3b), then outputs: USB stick → Engine
    DJ → Rekordbox (last, riskiest).
-3. A hand-checked reference for the benchmark: a Rekordbox playlist of grids
+3. A hand-checked reference for the benchmark (developer 2026-10-25: yes; Claude makes an OpenCrate playlist of analysed tracks for the developer to check against the same playlist in Rekordbox): a Rekordbox playlist of grids
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
-4. Foreign-stick import with tracks (agreed, not started); clean up old branches when the developer agrees.
-5. Analysis on tracks whose tempo isn't constant (see the open issue
+4. Foreign-stick import with tracks (agreed, not started; developer 2026-10-25: an import only ever adds to playlists that already exist on the computer and never removes any); clean up old branches when the developer agrees.
+5. (Low priority, developer 2026-10-25: has no such tracks.) Analysis on tracks whose tempo isn't constant (see the open issue
    below: needs audio evidence, not just the model's beats), and the
    low-priority "Check now" update bug.
 6. M4 follow-ups after Add to playlist: "New playlist from selection", ratings for several selected tracks from the stars, lossy round-trips in the sync baseline.
@@ -326,7 +329,7 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
   - **Key accuracy experiments** (2026-10-25; per-frame chromagrams cached with `examples/key_chroma_dump.rs`, `examples/key_explain.rs <file>` shows a track's pitch classes and best keys): Rekordbox and Engine agree on 525 of 574 tracks, a cleaner reference (82 % minor); libKeyFinder gets 59.0 % exact / 0.667 on it. Errors: fifths 58 (+5 / +7), major read as minor 75 of 91 majors. Tried, all within ±2 points: dropping bass octaves (worse, 55 %), per-frame normalising, sqrt / log, median / percentile pooling (worse), tonal-frame weighting, per-frame voting, middle of the track only, loud / quiet frames, flat octave weights, and a discriminatively learned 72-d profile (5-fold CV 61.0 %, +2). The averaged chroma of bass-heavy dance music just doesn't separate keys (e.g. Peter Napoli – Lick Your Lips V2 Master: Am / Cm / C all score 0.88; Rekordbox and Engine say Cm, libKeyFinder and OpenCrate Am). A real gain needs better features or a trained model (harmonic / percussive separation, bass-note tracking, a small CNN on this library's 525 labels with transposition augmentation), not tuning
   - Still to do: downbeats against a hand-checked reference, speed, a better key model if 59 % isn't enough
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
-- [ ] OpenCrate's own waveform generation for unanalysed tracks (currently only Rekordbox / Engine analysis is shown)
+- [x] OpenCrate's own list waveform for tracks in its library (from analysis, `own-waveform`; the deck waveform was always drawn from the decoded file). Still no waveform *written* for Engine / Rekordbox (decision 3)
 - [ ] Energy and loudness analysis
 - [ ] Auto cue points at phrase starts, drops and breakdowns
 - [ ] Fake lossless detection (frequency cutoff)

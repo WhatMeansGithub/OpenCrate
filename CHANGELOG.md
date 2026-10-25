@@ -3,6 +3,10 @@
 ## 0.1.17
 
 ### New
+- **Waveform in the track list for tracks you add to OpenCrate:** the
+  small waveform behind the title (until now only tracks from Rekordbox
+  or Engine DJ had one) is drawn when OpenCrate analyses the track. Tracks
+  analysed earlier get it with right-click → **Analyze**.
 - **Analysis finds the key too:** tracks you add to OpenCrate get a
   musical key along with their tempo and beatgrid (shown in the Key
   column). A key already in the file's tags is left alone. Tracks
