@@ -310,6 +310,11 @@
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
     if (el?.closest("input, textarea, select, [role=slider], [contenteditable=true], nav")) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault(); // not the whole window
+      void selectAll();
+      return;
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && selected.size) {
       e.preventDefault();
       void removeFromLibrary([...pages.values()].flat().filter((x) => selected.has(x.id)));
@@ -382,6 +387,28 @@
     scrollTop = 0;
     void loadPage(0, q, generation);
   });
+
+  /** ⌘/Ctrl-A: every track in the list. Reads the pages not loaded yet
+   * (the other actions work on loaded rows). */
+  async function selectAll() {
+    const q = baseQuery();
+    const gen = generation;
+    for (let i = 0; i * PAGE_SIZE < total; i++) {
+      if (!pages.has(i)) await loadPage(i, q, gen);
+      if (gen !== generation) return;
+    }
+    const ids = new Set<number>();
+    for (const rows of pages.values()) for (const r of rows) ids.add(r.id);
+    selected = ids;
+    if (selectedId === null) {
+      const first = trackAt(0);
+      if (first) {
+        selectedId = first.id;
+        ui.selectedTrackId = first.id;
+      }
+    }
+    anchor = anchor ?? 0;
+  }
 
   async function loadPage(index: number, q: ReturnType<typeof baseQuery>, gen: number) {
     if (loading.has(index)) return;

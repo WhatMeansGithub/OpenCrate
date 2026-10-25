@@ -174,7 +174,8 @@ that in Settings → General.
   A stick leaves the sidebar when it's ejected or unplugged.
 - **Selecting tracks:** click a track to select it, **⌘-click** (Ctrl-click
   on Windows) to add or remove one, **Shift-click** to select everything
-  between it and the last one you clicked. Ratings keys, **Remove from
+  between it and the last one you clicked, **⌘A** (Ctrl+A) to select
+  every track in the list. Ratings keys, **Remove from
   playlist**, dragging onto a playlist and dragging to reorder work on all
   selected tracks.
 - **Played tracks:** a track you've played in OpenCrate's player shows in

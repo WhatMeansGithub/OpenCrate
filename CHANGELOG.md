@@ -3,6 +3,8 @@
 ## 0.1.17
 
 ### New
+- **⌘A / Ctrl+A selects all tracks** in the open list (it used to
+  select the whole window).
 - **Track list waveform settings** (Settings → Appearance): show the
   waveform behind the title or in its own column, in Blue, Tri-band or
   RGB like the decks, as a full or half waveform. OpenCrate reads your
