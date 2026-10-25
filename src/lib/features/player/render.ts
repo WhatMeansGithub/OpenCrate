@@ -6,6 +6,7 @@
 // All data here is plain (non-reactive) and typed arrays: reading from
 // Svelte's reactive state in a per-pixel loop is far too slow.
 import type { WaveformStyle } from "$lib/api";
+import { WAVE_BLUE, WAVE_RGB_WEIGHT, WAVE_TRI } from "$lib/waveformColors";
 import type { BeatMarker, Cue, Loop } from "$lib/features/player/api";
 
 export const DETAIL_PER_SECOND = 150;
@@ -56,9 +57,9 @@ if (typeof window !== "undefined") {
   });
 }
 
-const BLUE = "#2f8fff";
-const TRI = ["#1f5fe0", "#ff9a1f", "#f2f2f2"]; // bass, mids, highs
-const RGB_WEIGHT = [1, 1.2, 1.8];
+const BLUE = WAVE_BLUE;
+const TRI = WAVE_TRI; // bass, mids, highs
+const RGB_WEIGHT = WAVE_RGB_WEIGHT;
 
 /** Column heights (0-1) for `n` pixels: the overall level and each band.
  * Where a pixel covers less than one waveform value (zoomed in), values

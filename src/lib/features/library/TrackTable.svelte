@@ -36,7 +36,8 @@
   const OVERSCAN = 10;
 
   interface Column {
-    key: SortColumn;
+    /** "waveform" is the preview column (Settings → Appearance); not sortable. */
+    key: SortColumn | "waveform";
     label: string;
     width: string;
     cell: (t: TrackRow) => string;
@@ -45,6 +46,7 @@
 
   const columns: Column[] = [
     { key: "title", label: "Title", width: "minmax(180px, 3fr)", cell: (t) => t.title },
+    { key: "waveform", label: "Waveform", width: "minmax(120px, 1.5fr)", cell: () => "" },
     { key: "artist", label: "Artist", width: "minmax(140px, 2fr)", cell: (t) => t.artist },
     { key: "album", label: "Album", width: "minmax(100px, 1.5fr)", cell: (t) => t.album },
     { key: "genre", label: "Genre", width: "minmax(80px, 1fr)", cell: (t) => t.genre },
@@ -76,7 +78,9 @@
         byKey.delete(k);
       }
     }
-    return [...out, ...byKey.values()].filter((c) => c.key === "title" || !hiddenColumns().includes(c.key));
+    return [...out, ...byKey.values()].filter(
+      (c) => c.key === "title" || (!hiddenColumns().includes(c.key) && (c.key !== "waveform" || ui.listWave.place === "column")),
+    );
   });
   const gridTemplate = $derived(
     (ui.showArtwork ? "34px " : "") +
@@ -531,7 +535,7 @@
         y: e.clientY,
         items: [
           ...columns
-            .filter((c) => c.key !== "title")
+            .filter((c) => c.key !== "title" && (c.key !== "waveform" || ui.listWave.place === "column"))
             .map((c) => ({
               label: `${hidden.includes(c.key) ? "\u2003" : "✓\u2002"}${c.label}`,
               action: () => setColumnShown(c.key, hidden.includes(c.key)),
@@ -554,7 +558,7 @@
         class:active={sort === col.key}
         class:drop-before={dropAt?.key === col.key && !dropAt.after}
         class:drop-after={dropAt?.key === col.key && dropAt.after}
-        onclick={() => !swallowClick && toggleSort(col.key)}
+        onclick={() => !swallowClick && col.key !== "waveform" && toggleSort(col.key)}
         use:dragSource={{
           payload: () => (resizingCol === null ? { kind: "column", key: col.key as string, label: col.label } : null),
           ignore: ".grip",
@@ -671,10 +675,18 @@
           {#if track}
             {#each ordered as col (col.key)}
               {#if col.key === "title"}
-                <!-- The waveform sits faintly behind the title. -->
+                <!-- The waveform sits faintly behind the title (or has its own column). -->
                 <span class="cell titled">
-                  {#if track.waveform}<MiniWave values={track.waveform} />{/if}
+                  {#if track.waveform && ui.listWave.place === "behind"}
+                    <MiniWave heights={track.waveform} bands={track.waveform_bands} style={ui.listWave.style} shape={ui.listWave.shape} faint />
+                  {/if}
                   <span class="label">{col.cell(track)}</span>
+                </span>
+              {:else if col.key === "waveform"}
+                <span class="cell wavecell">
+                  {#if track.waveform}
+                    <MiniWave heights={track.waveform} bands={track.waveform_bands} style={ui.listWave.style} shape={ui.listWave.shape} />
+                  {/if}
                 </span>
               {:else if col.key === "rating"}
                 {@const r = ratingOf(track)}
@@ -795,6 +807,12 @@
   }
   .titled {
     position: relative;
+  }
+  /* Only holds the canvas, so it must fill the row itself (rows centre
+     their cells, which would shrink it to nothing). */
+  .wavecell {
+    position: relative;
+    align-self: stretch;
   }
   .titled .label {
     position: relative;

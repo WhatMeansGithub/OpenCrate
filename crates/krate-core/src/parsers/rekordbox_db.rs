@@ -148,7 +148,7 @@ fn read_library(db: &mut MasterDb) -> Result<ParsedLibrary> {
     for view in &contents {
         let id = view.content.id.clone();
         let mut track = map_track(view);
-        (track.beatgrid, track.waveform) = read_analysis(db, &id);
+        (track.beatgrid, track.waveform, track.waveform_bands) = read_analysis(db, &id);
         if let Some(cues) = cues_by_content.get(&id) {
             add_cues(&mut track, cues);
         }
@@ -206,6 +206,7 @@ fn map_track(view: &DjmdContentView) -> Track {
         loops: Vec::new(),
         beatgrid: Vec::new(),
         waveform: Vec::new(),
+        waveform_bands: Vec::new(),
         edited_at: Some(c.updated_at.timestamp()),
     }
 }
@@ -309,9 +310,9 @@ fn add_cues(track: &mut Track, cues: &[DjmdCue]) {
 /// Read a track's beatgrid and preview waveform from its ANLZ `.DAT`
 /// file. Missing or unreadable analysis isn't an error - unanalysed tracks
 /// have neither.
-fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u8>) {
+fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u8>, Vec<u8>) {
     let Ok(Some(mut files)) = db.get_content_anlz_files(content_id) else {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), Vec::new());
     };
     let grid = match files.dat.get_beat_grid() {
         Ok(Some(grid)) => beats_to_markers(
@@ -329,7 +330,28 @@ fn read_analysis(db: &mut MasterDb, content_id: &str) -> (Vec<BeatMarker>, Vec<u
         }
         _ => Vec::new(),
     };
-    (grid, waveform)
+    // PWV4 (in the `.EXT` file): the colour preview, energy per third of the
+    // frequencies, for the Tri-band and RGB looks of the list preview.
+    let bands = files
+        .ext
+        .as_mut()
+        .and_then(|ext| ext.get_waveform_color_preview().ok().flatten())
+        .map(|p| {
+            let entries: Vec<(u8, u8, u8)> = p
+                .data
+                .iter()
+                .map(|c| {
+                    (
+                        c.energy_bottom_third_freq,
+                        c.energy_mid_third_freq,
+                        c.energy_top_third_freq,
+                    )
+                })
+                .collect();
+            crate::audio::waveform::preview_from_rekordbox_color(&entries)
+        })
+        .unwrap_or_default();
+    (grid, waveform, bands)
 }
 
 /// ANLZ stores every single beat. The model only needs a marker where the

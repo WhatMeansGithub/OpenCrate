@@ -195,12 +195,14 @@ fn map_track(row: Row, library_dir: &Path) -> Track {
 
     // Performance data is best-effort: a corrupt blob loses that track's
     // cues, grid or waveform, not the whole import.
-    track.waveform = row
+    let preview = row
         .overview
         .as_deref()
         .and_then(|d| blobs::uncompress(d).ok())
         .map(|d| crate::audio::waveform::preview_from_engine_overview(&d))
         .unwrap_or_default();
+    track.waveform = preview.heights;
+    track.waveform_bands = preview.bands;
     let sample_rate = row
         .track_data
         .as_deref()

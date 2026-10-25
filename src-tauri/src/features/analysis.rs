@@ -177,9 +177,14 @@ fn work(app: &AppHandle) -> Result<usize, String> {
                     &a.waveform,
                     Some("no steady beat found"),
                 ),
-                Err(e) => {
-                    lib.own_save_analysis(track.id, None, &[], None, &[], Some(&e.to_string()))
-                }
+                Err(e) => lib.own_save_analysis(
+                    track.id,
+                    None,
+                    &[],
+                    None,
+                    &Default::default(),
+                    Some(&e.to_string()),
+                ),
             }
             .map_err(|e| e.to_string())?;
         }

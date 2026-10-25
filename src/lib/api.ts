@@ -84,6 +84,8 @@ export interface TrackRow {
   cue_count: number;
   /** Tiny overview waveform (0-255 values), if the DJ app analysed it. */
   waveform: number[] | null;
+  /** The same in three bands, one after the other (low, mid, high), if known. */
+  waveform_bands: number[] | null;
 }
 
 export type SortColumn =
@@ -314,6 +316,12 @@ export interface Settings {
   skipped_update: string;
   /** Deck waveform colours. */
   waveform_style: WaveformStyle;
+  /** Track list preview: where it is drawn. */
+  list_wave_place: ListWavePlace;
+  /** Track list preview: colours. */
+  list_wave_style: WaveformStyle;
+  /** Track list preview: full or half. */
+  list_wave_shape: ListWaveShape;
   /** Simple player, one deck, or two decks. */
   player_layout: PlayerLayout;
   /** EQ as knobs or kill buttons. */
@@ -341,6 +349,10 @@ export interface Settings {
 }
 
 export type WaveformStyle = "blue" | "triband" | "rgb";
+/** Track list preview: behind the title or in its own column. */
+export type ListWavePlace = "behind" | "column";
+/** Track list preview: whole waveform (mirrored) or its top half only. */
+export type ListWaveShape = "full" | "half";
 
 export type PlayerLayout = "simple" | "single" | "double";
 

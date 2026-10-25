@@ -3,7 +3,7 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type Settings, type Theme, type UpdateMode } from "$lib/api";
+  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type Theme, type UpdateMode, type WaveformStyle } from "$lib/api";
   import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
@@ -17,6 +17,7 @@
   import { logTail, openLogFolder } from "$lib/logging";
   import { changesFor } from "$lib/whatsnew/changelog";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
+  import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { activeFeatures } from "$lib/features/state.svelte";
   import type { SettingsPageProps } from "$lib/features/types";
 
@@ -178,6 +179,40 @@
     { title: "Night Drive (Extended Mix)", artist: "Someone & Another", bpm: "124.0", key: "5A", time: "7:12", hue: 300 },
     { title: "Warehouse Tool", artist: "Label Artist", bpm: "128.0", key: "2A", time: "6:05", hue: 120 },
   ];
+  // Track list waveforms: the sample rows show the choice at once.
+  function setListWave(patch: Partial<{ place: ListWavePlace; style: WaveformStyle; shape: ListWaveShape }>) {
+    if (!settings) return;
+    ui.listWave = { ...ui.listWave, ...patch };
+    save({ ...settings, list_wave_place: ui.listWave.place, list_wave_style: ui.listWave.style, list_wave_shape: ui.listWave.shape });
+  }
+  const listWavePlaces: [ListWavePlace, string, string][] = [
+    ["behind", "Behind the title", "A faint waveform fills the title cell."],
+    ["column", "In its own column", "A separate Waveform column (move or resize it like the others; right-click the headers to hide it)."],
+  ];
+  const listWaveStyles: [WaveformStyle, string, string][] = [
+    ["blue", "Blue", "One colour."],
+    ["triband", "Tri-band", "Bass, mids and highs layered in blue, orange and white."],
+    ["rgb", "RGB", "Red = bass, green = mids, blue = highs. Needs the track's frequency analysis; tracks without it stay blue."],
+  ];
+  const listWaveShapes: [ListWaveShape, string, string][] = [
+    ["full", "Full", "Mirrored around the middle."],
+    ["half", "Half", "One side only, rising from the bottom."],
+  ];
+  // A made-up track: three bands, loud drop in the middle.
+  const sampleBands = (() => {
+    const n = 200;
+    const low: number[] = [];
+    const mid: number[] = [];
+    const high: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const section = i < 30 ? 0.35 : i < 80 ? 0.8 : i < 110 ? 0.3 : i < 170 ? 1 : 0.5;
+      const wobble = 0.8 + 0.2 * Math.sin(i * 1.7);
+      low.push(255 * section * wobble * (i % 8 < 5 ? 1 : 0.6));
+      mid.push(255 * section * 0.7 * (0.7 + 0.3 * Math.sin(i * 0.9 + 1)));
+      high.push(255 * section * 0.45 * (0.6 + 0.4 * Math.sin(i * 2.3)));
+    }
+    return { heights: low.map((l, i) => Math.max(l, mid[i], high[i])), bands: [...low, ...mid, ...high] };
+  })();
   function setShowArtwork(on: boolean) {
     if (!settings) return;
     ui.showArtwork = on;
@@ -325,6 +360,50 @@
           {/each}
         </div>
         <p class="desc">{ui.rowHeight} px per track: about {Math.floor(800 / ui.rowHeight)} tracks in 800 px of list.</p>
+      </section>
+      <h3>Track list waveforms</h3>
+      <section>
+        <div class="preview" style={rowVars(ui.rowHeight)} aria-hidden="true">
+          {#each sampleRows.slice(0, 3) as r, i (r.title)}
+            <div class="prow wrow" class:odd={i % 2 === 1}>
+              <span class="ptitle titled-sample">
+                {#if ui.listWave.place === "behind"}
+                  <MiniWave heights={sampleBands.heights} bands={sampleBands.bands} style={ui.listWave.style} shape={ui.listWave.shape} faint />
+                {/if}
+                <span class="plabel">{r.title}</span>
+              </span>
+              <span class="pmuted">{r.artist}</span>
+              {#if ui.listWave.place === "column"}
+                <span class="pwave">
+                  <MiniWave heights={sampleBands.heights} bands={sampleBands.bands} style={ui.listWave.style} shape={ui.listWave.shape} />
+                </span>
+              {/if}
+              <span class="pnum">{r.bpm}</span>
+              <span class="pnum">{r.time}</span>
+            </div>
+          {/each}
+        </div>
+        <h4>Where</h4>
+        {#each listWavePlaces as [id, title, desc] (id)}
+          <label class="option">
+            <input type="radio" name="list-wave-place" checked={ui.listWave.place === id} onchange={() => setListWave({ place: id })} />
+            <span><b>{title}</b><span class="desc">{desc}</span></span>
+          </label>
+        {/each}
+        <h4>Colours</h4>
+        {#each listWaveStyles as [id, title, desc] (id)}
+          <label class="option">
+            <input type="radio" name="list-wave-style" checked={ui.listWave.style === id} onchange={() => setListWave({ style: id })} />
+            <span><b>{title}</b><span class="desc">{desc}</span></span>
+          </label>
+        {/each}
+        <h4>Shape</h4>
+        {#each listWaveShapes as [id, title, desc] (id)}
+          <label class="option">
+            <input type="radio" name="list-wave-shape" checked={ui.listWave.shape === id} onchange={() => setListWave({ shape: id })} />
+            <span><b>{title}</b><span class="desc">{desc}</span></span>
+          </label>
+        {/each}
       </section>
       <h3>Album art</h3>
       <section>

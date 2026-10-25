@@ -39,9 +39,8 @@ pub struct Analysis {
     pub bpm: Option<f64>,
     /// The key ("Am", "F#", ...), if the audio isn't silent.
     pub key: Option<String>,
-    /// The track's list preview ([`crate::audio::waveform::PREVIEW_LEN`]
-    /// values), from the audio decoded for the analysis.
-    pub waveform: Vec<u8>,
+    /// The track's list preview, from the audio decoded for the analysis.
+    pub waveform: crate::audio::waveform::Preview,
     /// The raw detections the grid was fitted to (ms), for checking.
     pub detected: beats::Detected,
 }
@@ -50,7 +49,7 @@ pub struct Analysis {
 pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
     let audio = crate::audio::decode::decode(path)?;
     let key = super::key::detect(&audio.samples, audio.sample_rate);
-    let waveform = crate::audio::waveform::preview_from_detail(&audio.detail);
+    let waveform = crate::audio::waveform::Preview::from_decoded(&audio);
     let detected = beats::detect(model, &audio.samples, audio.sample_rate)?;
     let (beatgrid, bpm) = match grid::fit(&detected.beats) {
         Some(mut line) => {

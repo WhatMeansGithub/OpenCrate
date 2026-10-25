@@ -59,6 +59,8 @@ pub struct TrackRow {
     pub cue_count: i64,
     /// Tiny overview waveform (0-255 values), if the DJ app analysed it.
     pub waveform: Option<Vec<u8>>,
+    /// The same in three bands, one after the other (low, mid, high).
+    pub waveform_bands: Option<Vec<u8>>,
 }
 
 /// A playlist or folder, flattened; the frontend rebuilds the tree from
@@ -304,9 +306,9 @@ impl Library {
                 "INSERT INTO tracks (source_id, source_track_id, title, artist, album, genre,
                     label, remixer, comment, location, file_kind, duration_ms, bpm, musical_key,
                     year, rating, play_count, bitrate_kbps, sample_rate_hz, file_size_bytes,
-                    date_added, waveform)
+                    date_added, waveform, waveform_bands)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                    ?17, ?18, ?19, ?20, ?21, ?22)",
+                    ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             )?;
             let mut insert_cue = tx.prepare(
                 "INSERT INTO cues (track_id, slot, position_ms, name, color) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -345,6 +347,7 @@ impl Library {
                     t.file_size_bytes.map(|s| s as i64),
                     t.date_added,
                     (!t.waveform.is_empty()).then_some(&t.waveform),
+                    (!t.waveform_bands.is_empty()).then_some(&t.waveform_bands),
                 ])?;
                 let track_id = tx.last_insert_rowid();
                 track_ids.push(track_id);
@@ -537,7 +540,7 @@ impl Library {
             "SELECT t.id, t.source_id, t.title, t.artist, t.album, t.genre, t.label, t.location,
                     t.file_kind, t.duration_ms, t.bpm, t.musical_key, t.year, t.rating,
                     t.bitrate_kbps, t.date_added,
-                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id), t.waveform
+                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id), t.waveform, t.waveform_bands
              {from} {where_sql}
              ORDER BY {} {dir} NULLS LAST, t.id
              LIMIT {} OFFSET {}",
@@ -566,6 +569,7 @@ impl Library {
                 date_added: r.get(15)?,
                 cue_count: r.get(16)?,
                 waveform: r.get(17)?,
+                waveform_bands: r.get(18)?,
             })
         })?;
         Ok(TrackPage {

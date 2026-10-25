@@ -163,6 +163,10 @@ pub struct Track {
     /// when the DJ app hasn't analysed the track.
     #[serde(default)]
     pub waveform: Vec<u8>,
+    /// The same in three frequency bands (`3 * PREVIEW_LEN` values: low,
+    /// mid, high) for the coloured looks; empty when unknown.
+    #[serde(default)]
+    pub waveform_bands: Vec<u8>,
     /// When the DJ app last changed this track (Unix seconds), if it says;
     /// for the "newest change" conflict rule.
     #[serde(default)]

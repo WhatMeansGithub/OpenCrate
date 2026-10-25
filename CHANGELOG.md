@@ -3,6 +3,11 @@
 ## 0.1.17
 
 ### New
+- **Track list waveform settings** (Settings → Appearance): show the
+  waveform behind the title or in its own column, in Blue, Tri-band or
+  RGB like the decks, as a full or half waveform. OpenCrate reads your
+  Rekordbox and Engine DJ libraries once more after the update to get
+  the colour data.
 - **Waveform in the track list for tracks you add to OpenCrate:** the
   small waveform behind the title (until now only tracks from Rekordbox
   or Engine DJ had one) is drawn when OpenCrate analyses the track. Tracks
