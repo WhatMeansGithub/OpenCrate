@@ -130,7 +130,21 @@ pub const GROUPS: [&str; 7] = [
     "Other",
 ];
 
-const LOOP_SIZES: &[&str] = &["1", "2", "4", "8", "16", "32"];
+/// The eight colours of Engine DJ's deck colour wheel (stored as
+/// `#aarrggbb`), clockwise from the top right. Read off the wheel
+/// 2026-10-25; four of them match values seen in real profiles exactly.
+pub const PALETTE: [&str; 8] = [
+    "#ffbc3cc3", // purple
+    "#ffea2828", // red
+    "#ffea8f32", // orange
+    "#fff9ce19", // yellow
+    "#ff86e012", // lime
+    "#ff02c63e", // green
+    "#ff1cd2e5", // cyan
+    "#ff2b84ef", // blue
+];
+
+const LOOP_SIZES: &[&str] = &["None", "1", "2", "4", "8", "16", "32"];
 
 const META: &[Meta] = &[
     // Playback
@@ -181,7 +195,12 @@ const META: &[Meta] = &[
         "Playback",
         &["±4", "±8", "±10", "±20", "±50"],
     ),
-    plain("NudgeSensitivity", "Nudge Sensitivity", "Playback"),
+    choice(
+        "NudgeSensitivity",
+        "Nudge Sensitivity",
+        "Playback",
+        &["Min", "Low", "Mid", "High", "Max"],
+    ),
     choice(
         "SyncMode",
         "Sync Mode",
@@ -482,7 +501,7 @@ impl EngineProfile {
     }
 
     /// Change one setting. The value must suit the setting's kind; a choice
-    /// must be one OpenCrate knows, a colour `#aarrggbb`.
+    /// must be one OpenCrate knows, a colour one of [`PALETTE`].
     pub fn set(&mut self, key: &str, value: Value) -> Result<()> {
         if key == "Name" {
             return Err(bad("use set_name for the name"));
@@ -500,9 +519,7 @@ impl EngineProfile {
             (Kind::Choice, Value::String(s)) => {
                 meta(key).is_some_and(|m| m.choices.contains(&s.as_str()))
             }
-            (Kind::Color, Value::String(s)) => {
-                s.len() == 9 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
-            }
+            (Kind::Color, Value::String(s)) => PALETTE.contains(&s.as_str()),
             _ => false,
         };
         if !ok {
@@ -707,6 +724,7 @@ mod tests {
         assert!(p.set("NeedleLock", "yes".into()).is_err());
         assert!(p.set("TrackEndWarningTime", 1.5.into()).is_err());
         assert!(p.set("PlayerColor1", "red".into()).is_err());
+        assert!(p.set("PlayerColor1", "#ff123456".into()).is_err());
         assert!(p.set("Missing", true.into()).is_err());
         assert!(p.set("Name", "x".into()).is_err());
     }
@@ -760,6 +778,12 @@ mod tests {
                         v.key,
                         v.value,
                         path.display()
+                    ),
+                    Kind::Color => assert!(
+                        PALETTE.contains(&v.value.as_str().unwrap()),
+                        "{} = {}",
+                        v.key,
+                        v.value
                     ),
                     _ => {}
                 }

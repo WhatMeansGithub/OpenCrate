@@ -284,9 +284,15 @@ developer agrees).
    options come from Engine DJ's window (screenshots 2026-10-25; `META` in
    `prefs::engine`; the app's own string table confirmed the words). The
    on/off meanings were worked out against a profile with known values.
-   **To do:** Nudge Sensitivity's options (a slider; seen "Min" and "Mid"),
-   "None" for loop size / beat jump (stored name unknown), the Deck colors
-   device choice (`Product`), the Track End Warning slider's range,
+   Nudge Sensitivity (Min / Low / Mid / High / Max; the player may store
+   finer steps, untested), loop size / beat jump "None" (stored as "None",
+   **untested**: check on the TEST Profile) and the deck colour wheel
+   (`PALETTE`, sampled from Engine's wheel) were added from the
+   developer's answers. The Profile menu edits the stick's file or a
+   profile on the computer, so changes can be tried in Engine first (the
+   developer's plan: edit TEST Profile, see whether Engine reads it).
+   **To do:** the Deck colors device choice (`Product`), the Track End
+   Warning slider's range,
    the Windows path. The profile that vanished once: `tests/stick_export.rs`
    now checks that our exports (both formats) leave `user.profile` alone,
    so Engine DJ's own drive operations are the likely cause.

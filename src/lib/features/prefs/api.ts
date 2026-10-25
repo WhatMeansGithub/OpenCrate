@@ -84,14 +84,19 @@ export interface EngineView {
   settings: EngineSetting[];
   /** Engine DJ's named profiles on this computer. */
   computer_profiles: string[];
+  /** The colours of Engine DJ's colour wheel, as `#aarrggbb`. */
+  palette: string[];
 }
 export interface EngineChange {
   key: string;
   value: number | boolean | string;
 }
-export const prefsEngineRead = (stick: string) => invoke<EngineView>("prefs_engine_read", { stick });
-export const prefsEngineWrite = (stick: string, changes: EngineChange[]) =>
-  invoke<void>("prefs_engine_write", { stick, changes });
+/** Whose profile: a stick's, or a named one of Engine DJ's on this computer. */
+export type EngineTarget = { kind: "Stick"; path: string } | { kind: "Profile"; name: string };
+export const prefsEngineProfiles = () => invoke<string[]>("prefs_engine_profiles");
+export const prefsEngineRead = (target: EngineTarget) => invoke<EngineView>("prefs_engine_read", { target });
+export const prefsEngineWrite = (target: EngineTarget, changes: EngineChange[]) =>
+  invoke<void>("prefs_engine_write", { target, changes });
 export const prefsEngineUse = (stick: string, profile: string) =>
   invoke<void>("prefs_engine_use", { stick, profile });
 export const prefsEngineSaveAs = (stick: string, name: string) =>

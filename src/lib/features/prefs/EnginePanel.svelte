@@ -1,20 +1,29 @@
 <script lang="ts">
-  // Engine DJ's profile on a stick (Engine Library/user.profile): the
-  // settings the player reads. Change and save (old file backed up first),
-  // put one of Engine DJ's profiles from this computer on the stick, or
-  // save the stick's settings as a new profile on this computer.
+  // An Engine DJ profile: the one on a stick (Engine Library/user.profile,
+  // what the player reads) or a named one of Engine DJ's on this computer.
+  // Change and save (old file backed up first). For the stick: put one of
+  // Engine DJ's profiles on it, or save its settings as a new profile.
   import { ask } from "@tauri-apps/plugin-dialog";
   import { flash, track } from "$lib/status.svelte";
   import {
+    prefsEngineProfiles,
     prefsEngineRead,
     prefsEngineSaveAs,
     prefsEngineUse,
     prefsEngineWrite,
     type EngineSetting,
+    type EngineTarget,
     type EngineView,
   } from "./api";
 
-  let { stick, stickName }: { stick: string; stickName: string } = $props();
+  let { stick, stickName }: { stick: string | null; stickName: string } = $props();
+
+  /** "" = the stick's own profile, else the name of a profile on this computer. */
+  let which = $state("");
+  let profiles = $state<string[]>([]);
+  const onStick = $derived(which === "" && stick !== null);
+  const target = $derived<EngineTarget | null>(onStick ? { kind: "Stick", path: stick! } : which ? { kind: "Profile", name: which } : null);
+  const placeName = $derived(onStick ? stickName : `the profile "${which}"`);
 
   type Value = EngineSetting["value"];
   let view = $state<EngineView | null>(null);
@@ -38,13 +47,22 @@
     error = "";
     useProfile = "";
     try {
-      view = await prefsEngineRead(stick);
+      profiles = await prefsEngineProfiles();
+      // Without a stick (or after it's gone) fall back to a profile on this computer.
+      if (!stick && !which) which = profiles[0] ?? "";
+      if (which && !profiles.includes(which)) which = stick ? "" : (profiles[0] ?? "");
+      if (!target) {
+        error = "Plug in an Engine DJ stick, or set up Engine DJ on this computer, to edit a profile.";
+        return;
+      }
+      view = await prefsEngineRead(target);
     } catch (e) {
       error = String(e);
     }
   }
   $effect(() => {
     void stick;
+    void which;
     void load();
   });
 
@@ -71,48 +89,59 @@
   const save = () =>
     run("Saving Engine DJ profile…", async () => {
       const changes = Object.entries(pending).map(([key, value]) => ({ key, value }));
-      await prefsEngineWrite(stick, changes);
-      flash(`Saved ${changes.length} setting${changes.length === 1 ? "" : "s"} to ${stickName}. The old file is backed up.`, 6000);
+      if (!target) return;
+      await prefsEngineWrite(target, changes);
+      flash(`Saved ${changes.length} setting${changes.length === 1 ? "" : "s"} to ${placeName}. The old file is backed up.`, 6000);
     });
 
   async function use() {
+    if (!stick) return;
     const ok = await ask(`Put the settings of the profile "${useProfile}" on ${stickName}? Its current profile is backed up first.`, {
       title: "Use this profile?",
       okLabel: "Use profile",
     });
-    if (ok) await run("Copying the profile…", () => prefsEngineUse(stick, useProfile));
+    if (ok) await run("Copying the profile…", () => prefsEngineUse(stick!, useProfile));
   }
 
   const saveAs = () =>
     run("Saving the profile…", async () => {
+      if (!stick) return;
       await prefsEngineSaveAs(stick, newName);
       flash(`Saved ${stickName}'s settings as the profile "${newName.trim()}" in Engine DJ.`, 6000);
       newName = "";
     });
 
-  // Colours are stored as #aarrggbb; the picker works with #rrggbb.
-  const toPicker = (c: string) => `#${c.slice(3)}`;
-  const fromPicker = (old: string, c: string) => `#${old.slice(1, 3)}${c.slice(1)}`;
+  // Colours are stored as #aarrggbb; the swatches show #rrggbb.
+  const css = (c: string) => `#${c.slice(3)}`;
 </script>
 
 <div class="engine">
   {#if error}<p class="banner error">{error}</p>{/if}
+  <div class="bar">
+    <label for="which">Profile</label>
+    <select id="which" bind:value={which} disabled={busy}>
+      {#if stick}<option value="">{stickName} (USB stick)</option>{/if}
+      {#each profiles as p (p)}<option value={p}>{p} (on this computer)</option>{/each}
+    </select>
+  </div>
   {#if view}
     <div class="bar">
       <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""}</button>
       <button onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
       <span class="grow"></span>
-      {#if view.computer_profiles.length}
+      {#if onStick && view.computer_profiles.length}
         <select bind:value={useProfile} disabled={busy} aria-label="Use a profile from this computer">
           <option value="">Use profile…</option>
           {#each view.computer_profiles as p (p)}<option value={p}>{p}</option>{/each}
         </select>
         <button onclick={use} disabled={busy || !useProfile}>Use</button>
       {/if}
-      <input type="text" placeholder="Save as profile…" bind:value={newName} disabled={busy} maxlength="64" />
-      <button onclick={saveAs} disabled={busy || !newName.trim()}>Save as</button>
+      {#if onStick}
+        <input type="text" placeholder="Save as profile…" bind:value={newName} disabled={busy} maxlength="64" />
+        <button onclick={saveAs} disabled={busy || !newName.trim()}>Save as</button>
+      {/if}
     </div>
-    <p class="muted note">Engine DJ must be closed to save. A stick holds one profile, without a name; named profiles live on this computer.</p>
+    <p class="muted note">Engine DJ must be closed to save. A stick holds one profile, without a name; named profiles live on this computer. To try a change safely, edit a profile on this computer and pick it in Engine DJ.</p>
     {#each pages as g (g.name)}
       <h3>{g.name}</h3>
       {#each g.settings as s (s.key)}
@@ -130,7 +159,9 @@
           {:else if s.kind === "number"}
             <input type="number" value={shown(s)} disabled={busy} onchange={(e) => choose(s, Math.round(e.currentTarget.valueAsNumber))} />
           {:else if s.kind === "color"}
-            <input type="color" value={toPicker(String(shown(s)))} disabled={busy} onchange={(e) => choose(s, fromPicker(String(s.value), e.currentTarget.value))} />
+            {#each view.palette as c (c)}
+              <button class="swatch" class:on={shown(s) === c} style:background={css(c)} aria-label={css(c)} onclick={() => choose(s, c)} disabled={busy}></button>
+            {/each}
           {:else}
             <span class="tag" title="OpenCrate doesn't know this setting's other values yet, so it only shows it.">{shown(s)}</span>
           {/if}
@@ -205,6 +236,15 @@
     border-color: var(--accent);
     color: var(--accent-text);
     font-weight: 600;
+  }
+  .choices button.swatch {
+    width: 26px;
+    height: 22px;
+    padding: 0;
+    border: 2px solid transparent;
+  }
+  .choices button.swatch.on {
+    border-color: var(--text);
   }
   .choices input[type="number"] {
     width: 80px;

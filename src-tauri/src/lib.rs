@@ -136,6 +136,7 @@ pub fn run() {
             features::prefs::prefs_set_sync,
             features::prefs::prefs_menus_read,
             features::prefs::prefs_menus_write,
+            features::prefs::prefs_engine_profiles,
             features::prefs::prefs_engine_read,
             features::prefs::prefs_engine_write,
             features::prefs::prefs_engine_use,

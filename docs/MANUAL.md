@@ -750,9 +750,14 @@ no name; Engine DJ's named profiles live on this computer.
   this computer on the stick (the stick's profile stays nameless).
 - **Save as** stores the stick's settings as a new named profile for Engine
   DJ on this computer. An existing profile is never overwritten.
+- **Edit a profile on this computer instead:** the **Profile** menu also
+  lists Engine DJ's own profiles on this computer, which you can change the
+  same way (with a backup). Handy for trying a change: edit one, pick it in
+  Engine DJ and see what it does, before touching the stick.
+- Deck colours are picked from the eight colours of Engine DJ's colour
+  wheel.
 - The settings are grouped and named as in Engine DJ's own profile window
-  (Playback, Cues/Loops, Display, Safety, Library, Deck colors). Nudge
-  sensitivity is only shown: OpenCrate doesn't know its other values yet. A profile file OpenCrate doesn't
+  (Playback, Cues/Loops, Display, Safety, Library, Deck colors).  A profile file OpenCrate doesn't
   recognise is never overwritten.
 
 ---

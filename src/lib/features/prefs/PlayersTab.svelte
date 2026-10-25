@@ -210,11 +210,11 @@
     <div class="pick">
       <div class="subnav" role="tablist" aria-label="Player family">
         <button role="tab" aria-selected={app === "rekordbox"} class:on={app === "rekordbox"} onclick={() => (app = "rekordbox")}>Rekordbox</button>
-        <button role="tab" aria-selected={app === "engine"} class:on={app === "engine"} onclick={() => { app = "engine"; if (where === COMPUTER && sticks[0]) where = sticks[0].root; }}>Engine DJ</button>
+        <button role="tab" aria-selected={app === "engine"} class:on={app === "engine"} onclick={() => (app = "engine")}>Engine DJ</button>
       </div>
       <label for="where">Settings of</label>
       <select id="where" bind:value={where} disabled={busy}>
-        {#if app === "rekordbox"}<option value={COMPUTER}>Rekordbox on this computer</option>{/if}
+        <option value={COMPUTER}>{app === "rekordbox" ? "Rekordbox" : "Engine DJ"} on this computer</option>
         {#each sticks as s (s.root)}<option value={s.root}>{s.name} (USB stick)</option>{/each}
       </select>
       {#if where !== COMPUTER && app === "rekordbox"}
@@ -266,11 +266,7 @@
 
   <div class="scroll">
     {#if app === "engine"}
-      {#if where !== COMPUTER}
-        <EnginePanel stick={where} stickName={placeName} />
-      {:else}
-        <p class="muted pad">Plug in an Engine DJ stick to edit its profile.</p>
-      {/if}
+      <EnginePanel stick={where === COMPUTER ? null : where} stickName={where === COMPUTER ? "" : placeName} />
     {:else if onMenus}
       <MenusPanel stick={where} stickName={placeName} {page} />
     {:else if view}
