@@ -17,15 +17,29 @@
     type EngineView,
   } from "./api";
 
-  let { stick, stickName }: { stick: string | null; stickName: string } = $props();
+  let { stick, stickName, sticks = [] }: { stick: string | null; stickName: string; sticks?: { root: string; name: string }[] } = $props();
 
   type Value = EngineSetting["value"];
   let profiles = $state<string[]>([]);
-  /** On this computer: the profile being edited. */
+  /** On this computer: what is being edited, "p:<profile name>" or "s:<stick root>". */
   let editing = $state("");
   const onStick = $derived(stick !== null);
-  const target = $derived<EngineTarget | null>(stick !== null ? { kind: "Stick", path: stick } : editing ? { kind: "Profile", name: editing } : null);
-  const placeName = $derived(onStick ? stickName : `the profile "${editing}"`);
+  const entries = $derived([
+    ...sticks.map((s) => ({ id: `s:${s.root}`, label: `${s.name} (USB stick)` })),
+    ...profiles.map((p) => ({ id: `p:${p}`, label: p })),
+  ]);
+  const target = $derived<EngineTarget | null>(
+    stick !== null
+      ? { kind: "Stick", path: stick }
+      : editing.startsWith("s:")
+        ? { kind: "Stick", path: editing.slice(2) }
+        : editing.startsWith("p:")
+          ? { kind: "Profile", name: editing.slice(2) }
+          : null,
+  );
+  const placeName = $derived(
+    stick !== null ? stickName : editing.startsWith("s:") ? (sticks.find((s) => `s:${s.root}` === editing.slice(0))?.name ?? "the stick") : `the profile "${editing.slice(2)}"`,
+  );
   let view = $state<EngineView | null>(null);
   let error = $state("");
   let busy = $state(false);
@@ -93,9 +107,9 @@
     try {
       profiles = await prefsEngineProfiles();
       // On this computer: edit the first profile until another is picked.
-      if (!onStick && !profiles.includes(editing)) editing = profiles[0] ?? "";
+      if (!onStick && !entries.some((e) => e.id === editing)) editing = entries[0]?.id ?? "";
       if (!target) {
-        error = "Engine DJ has no profiles on this computer yet. Save a stick's settings as a profile first.";
+        error = "No Engine DJ profile found: Engine DJ has none on this computer yet and no stick is plugged in.";
         return;
       }
       view = await prefsEngineRead(target);
@@ -163,12 +177,13 @@
     <label for="profile">Profile</label>
     {#if onStick}
       <select id="profile" value={view?.matching_profile ?? ""} disabled={busy || !view} onchange={(e) => useProfile(e.currentTarget.value)}>
-        {#if !view?.matching_profile}<option value="">{stickName} (own settings)</option>{/if}
+        <!-- The stick's own profile, as Engine DJ lists it (shown by the drive's name). -->
+        <option value="">{stickName}{view?.matching_profile ? " (own profile)" : ""}</option>
         {#each view?.computer_profiles ?? [] as p (p)}<option value={p}>{p}</option>{/each}
       </select>
     {:else}
       <select id="profile" bind:value={editing} disabled={busy}>
-        {#each profiles as p (p)}<option value={p}>{p}</option>{/each}
+        {#each entries as e (e.id)}<option value={e.id}>{e.label}</option>{/each}
       </select>
     {/if}
     <span class="grow"></span>
