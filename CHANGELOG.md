@@ -13,6 +13,7 @@
   DJ stick (sync, quantize, speed range, waveform style, colours...), put
   one of Engine DJ's profiles from this computer on the stick, or save the
   stick's settings as a new profile. The old file is backed up first.
+  Settings → Appearance can switch the page to Engine DJ's own look.
 - **Settings → Analysis:** turn automatic analysis off (only right-click →
   Analyze then analyses), and optionally wait for the power adapter
   before analysing on battery.

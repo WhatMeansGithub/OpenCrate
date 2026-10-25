@@ -5,6 +5,7 @@
   // Engine DJ's profiles on it, or save its settings as a new profile.
   import { ask } from "@tauri-apps/plugin-dialog";
   import { flash, track } from "$lib/status.svelte";
+  import { ui } from "$lib/ui.svelte";
   import {
     prefsEngineProfiles,
     prefsEngineRead,
@@ -161,7 +162,7 @@
   const css = (c: string) => `#${c.slice(3)}`;
 </script>
 
-<div class="engine">
+<div class="engine" class:engine-look={ui.engineStyle === "engine"}>
   {#if error}<p class="banner error">{error}</p>{/if}
   <div class="bar">
     <label for="which">Profile</label>
@@ -307,11 +308,11 @@
     margin: 0 0 8px;
     font-size: 12px;
   }
+  /* OpenCrate's own look (as the Rekordbox settings); .engine-look copies Engine DJ's window. */
   h3 {
-    margin: 22px 0 6px;
-    font-size: 15px;
-    font-weight: 400;
-    letter-spacing: 0.02em;
+    margin: 18px 0 6px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--accent);
   }
@@ -320,56 +321,48 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    min-height: 40px;
-    padding: 0 0 0 12px;
-    margin-bottom: 3px;
+    padding: 6px 10px;
     background: var(--panel);
+    border-bottom: 1px solid var(--border);
   }
   .row.edited {
     box-shadow: inset 3px 0 0 var(--accent);
   }
   .name {
-    font-size: 14px;
+    font-size: 13px;
   }
-  /* Engine's cells: flat, equal width, the chosen one green and underlined. */
   .cells {
     display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
     justify-content: flex-end;
-    align-self: stretch;
   }
   .cells button {
-    min-width: 92px;
-    padding: 0 10px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: transparent;
+    font-size: 12px;
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
     color: var(--text);
-    font-size: 14px;
+    border-radius: 3px;
     cursor: pointer;
-    border-radius: 0;
   }
   .cells button:hover:not(.on) {
     background: var(--hover);
   }
   .cells button.on {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
   }
   .cells input[type="number"] {
     width: 80px;
-    align-self: center;
-    margin-right: 10px;
-  }
-  .row > select {
-    margin-right: 10px;
-    min-width: 200px;
   }
   .slider {
     display: flex;
     align-items: center;
-    gap: 14px;
-    width: 320px;
-    padding-right: 12px;
+    gap: 12px;
+    width: 280px;
   }
   .slider input {
     flex: 1;
@@ -378,14 +371,67 @@
   .val {
     min-width: 44px;
     text-align: right;
-    color: var(--accent);
-    font-size: 14px;
+    font-size: 12px;
+    font-weight: 600;
   }
   .tag {
-    font-size: 12px;
+    font-size: 11px;
     color: var(--muted);
     align-self: center;
-    padding: 0 8px;
+  }
+
+  .engine-look h3 {
+    margin-top: 22px;
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+  }
+  .engine-look .row {
+    min-height: 40px;
+    padding: 0 0 0 12px;
+    margin-bottom: 3px;
+    border-bottom: 0;
+  }
+  .engine-look .name {
+    font-size: 14px;
+  }
+  .engine-look .cells {
+    flex-wrap: nowrap;
+    gap: 0;
+    align-self: stretch;
+  }
+  .engine-look .cells button {
+    min-width: 92px;
+    padding: 0 10px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    font-size: 14px;
+    font-weight: 400;
+    border-radius: 0;
+  }
+  .engine-look .cells button.on {
+    background: transparent;
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .engine-look .cells input[type="number"] {
+    align-self: center;
+    margin-right: 10px;
+  }
+  .engine-look .slider {
+    width: 320px;
+    gap: 14px;
+    padding-right: 12px;
+  }
+  .engine-look .val {
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .row > select {
+    margin-right: 10px;
+    min-width: 200px;
   }
   /* Deck colours: a grid of coloured cells, as in Engine DJ. */
   .deck {
@@ -405,12 +451,16 @@
     font-size: 14px;
   }
   .cell {
-    height: 46px;
+    height: 32px;
     border: 0;
-    border-radius: 0;
+    border-radius: 3px;
     color: rgba(255, 255, 255, 0.8);
     font-size: 16px;
     cursor: pointer;
+  }
+  .engine-look .cell {
+    height: 46px;
+    border-radius: 0;
   }
   .cell:hover:not(:disabled) {
     filter: brightness(1.12);

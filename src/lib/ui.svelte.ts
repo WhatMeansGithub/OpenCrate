@@ -1,5 +1,5 @@
 // Display state shared by several features (track list, decks, Settings).
-import { getSettings, type ListWavePlace, type ListWaveShape, type WaveformStyle } from "$lib/api";
+import { getSettings, type EngineProfileStyle, type ListWavePlace, type ListWaveShape, type WaveformStyle } from "$lib/api";
 
 export const ui = $state({
   /** Album art in the track list and on decks (Settings → Appearance). */
@@ -8,6 +8,8 @@ export const ui = $state({
   rowHeight: 24,
   /** The track list's waveform previews (Settings → Appearance). */
   listWave: { place: "behind" as ListWavePlace, style: "blue" as WaveformStyle, shape: "full" as ListWaveShape },
+  /** The Engine DJ profile editor's look (Settings → Appearance). */
+  engineStyle: "own" as EngineProfileStyle,
   /** The track selected in the track list. */
   selectedTrackId: null as number | null,
   /** Files played in the player this session (shown in the played colour). */
@@ -25,6 +27,7 @@ export async function loadUi() {
     const s = await getSettings();
     ui.showArtwork = s.show_artwork;
     ui.rowHeight = s.row_height;
+    ui.engineStyle = s.engine_profile_style;
     ui.listWave = { place: s.list_wave_place, style: s.list_wave_style, shape: s.list_wave_shape };
   } catch {
     // Defaults stay.
