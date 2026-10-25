@@ -204,6 +204,9 @@ const MIGRATIONS: &[&str] = &[
     // get theirs.
     "ALTER TABLE tracks ADD COLUMN waveform_bands BLOB;
      UPDATE sources SET fingerprint = NULL;",
+    // 12: sticks now give list previews too (from their analysis files);
+    // re-import the libraries once so the ones already known get them.
+    "UPDATE sources SET fingerprint = NULL;",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own
