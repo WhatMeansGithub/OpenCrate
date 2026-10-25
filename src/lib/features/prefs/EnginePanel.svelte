@@ -38,7 +38,7 @@
           : null,
   );
   const placeName = $derived(
-    stick !== null ? stickName : editing.startsWith("s:") ? (sticks.find((s) => `s:${s.root}` === editing.slice(0))?.name ?? "the stick") : `the profile "${editing.slice(2)}"`,
+    stick !== null ? stickName : editing.startsWith("s:") ? (sticks.find((s) => `s:${s.root}` === editing)?.name ?? "the stick") : `the profile "${editing.slice(2)}"`,
   );
   let view = $state<EngineView | null>(null);
   let error = $state("");

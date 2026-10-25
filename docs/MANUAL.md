@@ -753,8 +753,10 @@ no name; Engine DJ's named profiles live on this computer.
   `player-settings`). Engine DJ must be closed.
 - **Save as profile** stores the stick's settings as a new named profile
   for Engine DJ on this computer. An existing profile is never overwritten.
-- Under **This computer** you can edit Engine DJ's own profiles the same
-  way (with a backup). Handy for trying a change: edit one, pick it in
+- The stick's own profile is listed first, under the stick's name, as in
+  Engine DJ.
+- Under **This computer** you can edit Engine DJ's own profiles, and each
+  plugged-in stick's profile, the same way (with a backup). Handy for trying a change: edit one, pick it in
   Engine DJ and see what it does, before touching a stick.
 - **Nudge Sensitivity** and **Track End Warning** are sliders. The page
   has OpenCrate's own look; **Settings → Appearance → Engine DJ profile
