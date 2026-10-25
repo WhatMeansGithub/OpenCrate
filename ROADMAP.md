@@ -138,13 +138,20 @@ Rekordbox and Engine DJ without known ways to lose data:
 **Released:** 0.1.16-alpha (Apple Silicon only, built locally with
 `scripts/release.sh`). 0.1.15-alpha froze the app when music was added
 (without the Analysis module the analysis worker restarted itself in a
-tight loop); 0.1.16 fixes that: a run only restarts if it got somewhere. `main` = 0.1.16, nothing in progress. All feature
+tight loop); 0.1.16 fixes that: a run only restarts if it got somewhere.
+**The beat analysis module is bundled inside the app for now** (installer
+22 MB, budget raised to 25 MB): `scripts/release.sh` builds `krate-beats`,
+stages it with the model from `test-libraries/bench/beat_this_small0.onnx`
+in git-ignored `src-tauri/resources/beat-analysis/`, and
+`src-tauri/tauri.bundle.conf.json` adds it to the bundle; the app finds it
+through `resource_dir()` after the installed module. The GitHub Actions
+build doesn't bundle it (no model there), so Intel / Windows builds have
+no analysis until it is a download. `main` = 0.1.16, nothing in progress. All feature
 branches are merged (`beat-analysis`, `add-to-playlist`,
 `variable-tempo-grids`, `primary-library-default`,
 `drag-from-other-libraries`, `pointer-drag`); the old merged branches can
-be deleted when the developer agrees. **Analysis is deliberately not in
-the manual / changelog yet:** the module isn't packaged, so an installed
-app couldn't download it.
+be deleted when the developer agrees. Analysis is in the manual and
+changelog since 0.1.16 (module bundled, see above).
 
 ### What was built in the last sessions (all on `main`)
 
@@ -195,7 +202,7 @@ app couldn't download it.
    2026-10-25: can't delete them from the main library). Agreed: remove
    from OpenCrate's list only, never the audio files, ask first like
    "Remove from playlist"; a track leaves its playlists with it.
-2. **Package the analysis module** (build, sign, `modules.json` entry in
+2. **Package the analysis module as a download** (installer back to ~9 MB; it is bundled for now) (build, sign, `modules.json` entry in
    OpenCrate-releases per platform, compress the 10.6 MB model; check
    `modules::install`), then add analysis to the manual and changelog.
 3. Key detection (port libKeyFinder to Rust), waveform for OpenCrate tracks,
