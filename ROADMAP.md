@@ -277,15 +277,19 @@ developer agrees).
    `Engine Library/user.profile` is plain JSON (`data/User/children/<Name>`
    each `{type, string|state|value|color}`, 39 settings: SyncMode, Quantize
    (`QuantizeToGrid`), `DefaultSpeedRange`, `TrackEndWarningTime`,
-   `WaveformStyle`, `PlayerColor*`, ...; `childorder` lists them). Seen
-   2026-10-25: one profile per file, `Name` empty, shown under the drive's
-   name. **Open**: how several profiles are stored (the developer made
-   "TEST Profile" on the SC6000; the stick shows only the one file),
-   which settings the SC6000 itself writes, and why the profile on
-   TEILE STICK vanished once (OpenCrate's code never touches
-   `user.profile`; Engine DJ's own drive operations are the suspect). Ask
-   the developer for a stick listing before / after creating a second
-   profile in Engine DJ. Same safety rules (backup, atomic write, keep
+   `WaveformStyle`, `PlayerColor*`, ...; `childorder` lists them). Answered
+   2026-10-25 (stick + Engine DJ's profile dialog): **one file = one
+   profile**. A stick holds only the profile last copied to it (`Name`
+   empty, shown under the drive's name). The named profiles live on the
+   computer, one `<Name>.profile` each in `~/Library/Application
+   Support/AIR Music Technology/EnginePrime/UserProfiles/` (Windows path
+   untested); same JSON, `Name` set. "TEST Profile" differs from the
+   stick's in 8 settings (BPMRange, NeedleLock, NudgeSensitivity,
+   PlayerColor1A/1B, SyncIndicator, TimeDisplayMode, WaveformStyle). So the
+   tab edits the stick's file, can pick a computer profile to copy onto it
+   (and save the stick's as a new computer profile). **Still open**: why
+   the stick's profile vanished once (OpenCrate's code never touches
+   `user.profile`; Engine DJ's own drive operations are the suspect). Same safety rules (backup, atomic write, keep
    unknown keys).
 2. **OpenCrate's own preference profiles** (developer: "create preference
    files in OC"): keep named sets of Rekordbox My Settings / Engine
