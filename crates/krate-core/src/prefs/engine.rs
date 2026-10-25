@@ -281,7 +281,7 @@ const META: &[Meta] = &[
         "Cues/Loops",
         LOOP_SIZES,
     ),
-    choice("LoopOutMode", "Smart Loops", "Cues/Loops", &["On", "Off"]),
+    choice("LoopOutMode", "Smart Loops", "Cues/Loops", &["Off", "On"]),
     toggle(
         "SavedLoopBehaviour",
         "Saved Loop Behavior",
@@ -330,7 +330,7 @@ const META: &[Meta] = &[
         "LockPlayingDeck",
         "Lock Playing Deck",
         "Safety",
-        &["On", "Off"],
+        &["Off", "On"],
     ),
     toggle("NeedleLock", "Needle Lock", "Safety", "Off", "On"),
     toggle("PadLock", "Pad Lock", "Safety", "Off", "On"),
