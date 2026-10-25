@@ -23,6 +23,12 @@ pub struct Settings {
     pub skipped_update: String,
     /// Deck waveform colours: "blue", "triband" or "rgb".
     pub waveform_style: String,
+    /// Track list preview: "behind" the title or in its own "column".
+    pub list_wave_place: String,
+    /// Track list preview colours: "blue", "triband" or "rgb".
+    pub list_wave_style: String,
+    /// Track list preview: "full" (mirrored) or "half".
+    pub list_wave_shape: String,
     /// "simple", "single" or "double".
     pub player_layout: String,
     /// EQ shown as "knobs" or kill "buttons".
@@ -73,6 +79,16 @@ pub(crate) const SKIPPED_UPDATE: &str = "skipped_update";
 pub(crate) const WAVEFORM_STYLE: &str = "waveform_style";
 
 pub(crate) const WAVEFORM_STYLES: &[&str] = &["blue", "triband", "rgb"];
+
+pub(crate) const LIST_WAVE_PLACE: &str = "list_wave_place";
+
+pub(crate) const LIST_WAVE_PLACES: &[&str] = &["behind", "column"];
+
+pub(crate) const LIST_WAVE_STYLE: &str = "list_wave_style";
+
+pub(crate) const LIST_WAVE_SHAPE: &str = "list_wave_shape";
+
+pub(crate) const LIST_WAVE_SHAPES: &[&str] = &["full", "half"];
 
 pub(crate) const PLAYER_LAYOUT: &str = "player_layout";
 
@@ -143,6 +159,18 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(WAVEFORM_STYLE)?
         .filter(|s| WAVEFORM_STYLES.contains(&s.as_str()))
         .unwrap_or_else(|| "blue".to_string());
+    let list_wave_place = lib
+        .setting(LIST_WAVE_PLACE)?
+        .filter(|s| LIST_WAVE_PLACES.contains(&s.as_str()))
+        .unwrap_or_else(|| "behind".to_string());
+    let list_wave_style = lib
+        .setting(LIST_WAVE_STYLE)?
+        .filter(|s| WAVEFORM_STYLES.contains(&s.as_str()))
+        .unwrap_or_else(|| "blue".to_string());
+    let list_wave_shape = lib
+        .setting(LIST_WAVE_SHAPE)?
+        .filter(|s| LIST_WAVE_SHAPES.contains(&s.as_str()))
+        .unwrap_or_else(|| "full".to_string());
     let player_layout = lib
         .setting(PLAYER_LAYOUT)?
         .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
@@ -195,6 +223,9 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         update_mode,
         skipped_update,
         waveform_style,
+        list_wave_place,
+        list_wave_style,
+        list_wave_shape,
         player_layout,
         eq_controls,
         mixer_model,
@@ -227,6 +258,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
             "unknown waveform style {:?}",
             settings.waveform_style
         )));
+    }
+    if !LIST_WAVE_PLACES.contains(&settings.list_wave_place.as_str())
+        || !WAVEFORM_STYLES.contains(&settings.list_wave_style.as_str())
+        || !LIST_WAVE_SHAPES.contains(&settings.list_wave_shape.as_str())
+    {
+        return Err(CommandError("unknown track list waveform option".into()));
     }
     if settings.library_layout.len() > 16_384 {
         return Err(CommandError("library layout is too large".into()));
@@ -266,6 +303,9 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
     lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
     lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;
+    lib.set_setting(LIST_WAVE_PLACE, &settings.list_wave_place)?;
+    lib.set_setting(LIST_WAVE_STYLE, &settings.list_wave_style)?;
+    lib.set_setting(LIST_WAVE_SHAPE, &settings.list_wave_shape)?;
     lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
     lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
     lib.set_setting(MIXER_MODEL, &mixer_model)?;

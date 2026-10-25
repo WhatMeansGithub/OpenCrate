@@ -198,6 +198,12 @@ const MIGRATIONS: &[&str] = &[
         analysed_at INTEGER NOT NULL,
         error       TEXT
     );",
+    // 11: the list preview in three frequency bands (3 * PREVIEW_LEN bytes:
+    // low, mid, high) for the Tri-band and RGB looks; clearing the
+    // fingerprints re-imports database libraries once so existing tracks
+    // get theirs.
+    "ALTER TABLE tracks ADD COLUMN waveform_bands BLOB;
+     UPDATE sources SET fingerprint = NULL;",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

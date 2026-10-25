@@ -200,3 +200,41 @@
   padding: 8px 12px;
   border-radius: 6px;
 }
+/* Track list waveform sample rows (Settings → Appearance). */
+.settings-content .wrow {
+  display: flex;
+}
+.settings-content .wrow .ptitle {
+  flex: 2 1 0;
+  min-width: 0;
+}
+.settings-content .wrow .pmuted {
+  flex: 1.4 1 0;
+  min-width: 0;
+}
+.settings-content .titled-sample,
+.settings-content .pwave {
+  position: relative;
+  align-self: stretch;
+}
+.settings-content .titled-sample {
+  display: flex;
+  align-items: center;
+}
+.settings-content .plabel {
+  position: relative;
+}
+.settings-content .pwave {
+  flex: 0 0 120px;
+}
+.settings-content .wrow .pnum {
+  flex: 0 0 48px;
+}
+.settings-content h4 {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

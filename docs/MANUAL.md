@@ -734,6 +734,18 @@ Settings are grouped in a sidebar:
 - **Appearance → Track list size:** a slider from smaller (more tracks on
   screen) to larger, with a preview; the list follows as you drag.
   **Reset** goes back to the standard size.
+- **Appearance → Track list waveforms:** the small overview waveform of
+  each track. **Where:** faint behind the title (the default) or in its
+  own **Waveform** column (move, resize or hide it like the other
+  columns). **Colours:** **Blue**, **Tri-band** (bass, mids and highs
+  layered in blue, orange and white) or **RGB** (red = bass, green =
+  mids, blue = highs), the same looks as the deck waveforms. Tri-band
+  and RGB need the track's frequency analysis, which Rekordbox, Engine
+  DJ and OpenCrate's own analysis provide; a track without it is drawn
+  blue. **Shape:** **Full** (mirrored around the middle) or **Half**
+  (one side, rising from the bottom). The sample rows show your choice
+  at once. After updating, OpenCrate reads your Rekordbox and Engine DJ
+  libraries once more to pick up the frequency data.
 - **Appearance → Album art:** show or hide covers in the track list and on
   the decks. OpenCrate keeps small copies of the covers (in your computer's
   cache folder), so they appear right away instead of being read from the

@@ -1,11 +1,13 @@
 // Display state shared by several features (track list, decks, Settings).
-import { getSettings } from "$lib/api";
+import { getSettings, type ListWavePlace, type ListWaveShape, type WaveformStyle } from "$lib/api";
 
 export const ui = $state({
   /** Album art in the track list and on decks (Settings → Appearance). */
   showArtwork: true,
   /** Track list row height (Settings → Appearance). */
   rowHeight: 24,
+  /** The track list's waveform previews (Settings → Appearance). */
+  listWave: { place: "behind" as ListWavePlace, style: "blue" as WaveformStyle, shape: "full" as ListWaveShape },
   /** The track selected in the track list. */
   selectedTrackId: null as number | null,
   /** Files played in the player this session (shown in the played colour). */
@@ -23,6 +25,7 @@ export async function loadUi() {
     const s = await getSettings();
     ui.showArtwork = s.show_artwork;
     ui.rowHeight = s.row_height;
+    ui.listWave = { place: s.list_wave_place, style: s.list_wave_style, shape: s.list_wave_shape };
   } catch {
     // Defaults stay.
   }

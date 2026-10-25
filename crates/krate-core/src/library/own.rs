@@ -210,23 +210,30 @@ impl Library {
     /// Store what analysis found for a track: its tempo and grid (a failed
     /// or beatless result keeps the track as it was) and that it's done.
     /// `key` is only filled in where the track has none (a key from the
-    /// file's tags stays); likewise the list `waveform` preview (one from
-    /// Rekordbox or Engine DJ stays). `error` says why no grid was found.
+    /// file's tags stays); likewise the list `preview` (one from Rekordbox or
+    /// Engine DJ stays). `error` says why no grid was found.
     pub fn own_save_analysis(
         &mut self,
         track_id: i64,
         bpm: Option<f64>,
         grid: &[crate::model::BeatMarker],
         key: Option<&str>,
-        waveform: &[u8],
+        preview: &crate::audio::waveform::Preview,
         error: Option<&str>,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
-        if !waveform.is_empty() {
+        if !preview.heights.is_empty() {
             tx.execute(
                 "UPDATE tracks SET waveform = ?1
                  WHERE id = ?2 AND (waveform IS NULL OR length(waveform) = 0)",
-                params![waveform, track_id],
+                params![preview.heights, track_id],
+            )?;
+        }
+        if !preview.bands.is_empty() {
+            tx.execute(
+                "UPDATE tracks SET waveform_bands = ?1
+                 WHERE id = ?2 AND (waveform_bands IS NULL OR length(waveform_bands) = 0)",
+                params![preview.bands, track_id],
             )?;
         }
         if let Some(key) = key {
@@ -471,10 +478,11 @@ fn adopt(tx: &Transaction, source: i64, locations: &[String]) -> Result<()> {
             "INSERT INTO tracks (source_id, source_track_id, title, artist, album, genre,
                 label, remixer, comment, location, file_kind, duration_ms, bpm, musical_key,
                 year, rating, play_count, bitrate_kbps, sample_rate_hz, file_size_bytes,
-                date_added)
+                date_added, waveform, waveform_bands)
              SELECT ?1, ?2, title, artist, album, genre, label, remixer, comment, location,
                 file_kind, duration_ms, bpm, musical_key, year, rating, play_count,
-                bitrate_kbps, sample_rate_hz, file_size_bytes, date_added
+                bitrate_kbps, sample_rate_hz, file_size_bytes, date_added, waveform,
+                waveform_bands
              FROM tracks WHERE source_id <> ?1 AND location = ?3 LIMIT 1",
             params![source, path_key(l), l],
         )?;
@@ -906,6 +914,11 @@ mod tests {
 
     #[test]
     fn detected_key_and_waveform_fill_gaps_but_never_replace_what_a_file_or_app_gave() {
+        use crate::audio::waveform::Preview;
+        let preview = Preview {
+            heights: vec![1, 2, 3],
+            bands: vec![4, 5, 6],
+        };
         let mut lib = Library::open_in_memory().unwrap();
         let mut tagged = track("/m/b.mp3", "B");
         tagged.musical_key = Some("Gm".into());
@@ -913,7 +926,10 @@ mod tests {
             .unwrap();
         // B already has a preview (as one adopted from Rekordbox would).
         lib.conn
-            .execute("UPDATE tracks SET waveform = x'0909' WHERE title = 'B'", [])
+            .execute(
+                "UPDATE tracks SET waveform = x'0909', waveform_bands = x'0a0a' WHERE title = 'B'",
+                [],
+            )
             .unwrap();
         let ids = lib.own_pending_analysis(5).unwrap();
         assert_eq!(ids.len(), 2);
@@ -923,7 +939,7 @@ mod tests {
                 None,
                 &[],
                 Some("Am"),
-                &[1, 2, 3],
+                &preview,
                 Some("no steady beat found"),
             )
             .unwrap();
@@ -945,6 +961,18 @@ mod tests {
         };
         assert_eq!(wave("A"), Some(vec![1, 2, 3]));
         assert_eq!(wave("B"), Some(vec![9, 9]));
+        let bands = |title: &str| -> Option<Vec<u8>> {
+            let id = ids.iter().find(|t| t.title == title).unwrap().id;
+            lib.conn
+                .query_row(
+                    "SELECT waveform_bands FROM tracks WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(bands("A"), Some(vec![4, 5, 6]));
+        assert_eq!(bands("B"), Some(vec![10, 10]));
     }
 
     #[test]
@@ -963,8 +991,15 @@ mod tests {
             beats_per_bar: 4,
             beat_number: 3,
         }];
-        lib.own_save_analysis(first[0].id, Some(128.02), &grid, None, &[], None)
-            .unwrap();
+        lib.own_save_analysis(
+            first[0].id,
+            Some(128.02),
+            &grid,
+            None,
+            &crate::audio::waveform::Preview::default(),
+            None,
+        )
+        .unwrap();
         // A is done; B is next; a failure counts as done (not retried).
         let next = lib.own_pending_analysis(5).unwrap();
         assert_eq!(next.len(), 1);
@@ -973,7 +1008,7 @@ mod tests {
             None,
             &[],
             None,
-            &[],
+            &crate::audio::waveform::Preview::default(),
             Some("no steady beat found"),
         )
         .unwrap();
@@ -992,7 +1027,7 @@ mod tests {
             None,
             &[],
             None,
-            &[],
+            &crate::audio::waveform::Preview::default(),
             Some("no steady beat found"),
         )
         .unwrap();
