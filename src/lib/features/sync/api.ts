@@ -176,6 +176,8 @@ export interface ImportPlaylist {
   matched: number;
   added: number;
   missing: string[];
+  /** Tracks only the stick has that this import copies to the computer. */
+  brought: string[];
 }
 
 export interface ImportPlan {

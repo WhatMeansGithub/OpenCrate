@@ -838,8 +838,13 @@ pub struct ImportPlaylist {
     /// Its tracks found on the computer, and how many of them it gains.
     pub matched: usize,
     pub added: usize,
-    /// Tracks the computer's library doesn't have ("Artist - Title").
+    /// Tracks the computer's library doesn't have ("Artist - Title"): left
+    /// out, or (with `bring_in`) listed in `brought` instead.
     pub missing: Vec<String>,
+    /// Tracks only the stick has, that this import copies to the computer
+    /// ("Artist - Title").
+    #[serde(default)]
+    pub brought: Vec<String>,
 }
 
 /// What an import from a stick will do: per playlist, and the edits.
@@ -926,10 +931,16 @@ impl<'a> Matcher<'a> {
 /// `stick` into the computer's library `computer`. A stick playlist goes
 /// where the computer has it (same path, else the only one ending with its
 /// path), else to the same path, its folders created.
+///
+/// With `bring_in`, a track the computer's library lacks is not left out:
+/// the plan adds it by its place on the stick, and saving the plan into
+/// OpenCrate's own library copies its audio to the import folder
+/// (`features::library::bring_in_from_devices`).
 pub fn import_plan(
     stick: &ParsedLibrary,
     computer: &ParsedLibrary,
     chosen: &[String],
+    bring_in: bool,
 ) -> Result<ImportPlan> {
     use crate::convert::PathEdit;
     let on_stick = playlist_tracks(stick);
@@ -986,11 +997,21 @@ pub fn import_plan(
                         add.push(location.clone());
                     }
                 }
-                None => item.missing.push(if t.artist.is_empty() {
-                    t.title.clone()
-                } else {
-                    format!("{} - {}", t.artist, t.title)
-                }),
+                None => {
+                    let name = if t.artist.is_empty() {
+                        t.title.clone()
+                    } else {
+                        format!("{} - {}", t.artist, t.title)
+                    };
+                    if bring_in {
+                        if !add.contains(&t.location) {
+                            add.push(t.location.clone());
+                        }
+                        item.brought.push(name);
+                    } else {
+                        item.missing.push(name);
+                    }
+                }
             }
         }
         item.added = add.len();
@@ -1116,6 +1137,7 @@ mod tests {
                 "Gigs / Friday".to_string(),
                 "Old / Empty".to_string(),
             ],
+            false,
         )
         .unwrap();
         let house = &plan.playlists[0];
@@ -1155,6 +1177,38 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn bringing_in_adds_tracks_the_computer_lacks_by_their_place_on_the_stick() {
+        use crate::convert::PathEdit;
+        use crate::model::PlaylistNode as N;
+        let computer = ParsedLibrary {
+            tracks: vec![track("Have", "A", "/m/have.mp3", 100, 200.0)],
+            playlists: vec![],
+        };
+        let stick = ParsedLibrary {
+            tracks: vec![
+                track("Have", "A", "/Volumes/S/Contents/x.mp3", 100, 200.0),
+                track("New", "B", "/Volumes/S/Contents/new.mp3", 555, 180.0),
+            ],
+            playlists: vec![N::Playlist {
+                name: "Set".into(),
+                tracks: vec![0, 1],
+            }],
+        };
+        let plan = import_plan(&stick, &computer, &["Set".to_string()], true).unwrap();
+        let set = &plan.playlists[0];
+        assert_eq!((set.matched, set.added), (1, 2));
+        assert_eq!(set.brought, ["B - New"]);
+        assert!(set.missing.is_empty());
+        assert!(plan.edits.contains(&PathEdit::AddTracks {
+            path: "Set".into(),
+            locations: vec!["/m/have.mp3".into(), "/Volumes/S/Contents/new.mp3".into()],
+        }));
+        // Without it the new one is left out, as before.
+        let plan = import_plan(&stick, &computer, &["Set".to_string()], false).unwrap();
+        assert_eq!(plan.playlists[0].missing, ["B - New"]);
     }
 
     #[test]

@@ -59,7 +59,7 @@
   let targets: Source[] = $state([]);
   let target: number | null = $state(null);
   let importPlan: ImportPlan | null = $state(null);
-  let imported: { saved_in: string[]; skipped: string[]; playlists: number; tracks: number } | null = $state(null);
+  let imported: { copied: number; saved_in: string[]; skipped: string[]; playlists: number; tracks: number } | null = $state(null);
 
   // The stick's playlists in the chosen format.
   $effect(() => {
@@ -78,7 +78,7 @@
     if (direction !== "import" || targets.length) return;
     listSources()
       .then((all) => {
-        targets = all.filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
+        targets = all.filter((s) => s.kind === "opencrate" || s.kind === "rekordbox_db" || s.kind === "engine_dj");
         target ??= targets[0]?.id ?? null;
       })
       .catch(() => {});
@@ -111,7 +111,7 @@
     try {
       const saved = plan.edits.length
         ? await track("Importing playlists…", editPlaylists(target, plan.edits))
-        : { saved_in: [], skipped: [] };
+        : { copied: 0, saved_in: [], skipped: [] };
       imported = {
         ...saved,
         playlists: plan.playlists.filter((p) => !p.exists).length,
@@ -376,19 +376,24 @@
       {#if direction === "import"}
         {#if imported}
           <h3>Imported into {targetName}</h3>
-          <p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>
+          <p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.copied ? ` (${imported.copied} copied from the stick into your import folder)` : ""}{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>
           {#each imported.skipped as s}<p class="small warn-text">{s}</p>{/each}
         {:else if importPlan}
           {@const plan = importPlan}
           {@const missing = plan.playlists.reduce((n, p) => n + p.missing.length, 0)}
+          {@const brought = new Set(plan.playlists.flatMap((p) => p.brought)).size}
           <h3>Preview · into {targetName}</h3>
-          <p class="small muted">Only adds: nothing is removed or copied from the stick. A backup is made first.</p>
+          {#if brought}
+            <p class="small muted">Only adds: nothing is removed from the stick or from {targetName}. {brought} track{brought === 1 ? "" : "s"} only the stick has will be copied into your import folder (Settings → General).</p>
+          {:else}
+            <p class="small muted">Only adds: nothing is removed or copied from the stick. A backup is made first.</p>
+          {/if}
           <table class="plan small">
             <tbody>
               {#each plan.playlists as p (p.stick_path)}
                 <tr>
                   <td title={p.stick_path}>{p.path}</td>
-                  <td>{p.exists ? (p.added ? `+${p.added} tracks` : "up to date") : `new · ${p.matched} tracks`}</td>
+                  <td>{p.exists ? (p.added ? `+${p.added} tracks` : "up to date") : `new · ${p.matched + p.brought.length} tracks`}{p.brought.length ? ` (${p.brought.length} to copy)` : ""}</td>
                   <td class="warn-text">{p.missing.length ? `${p.missing.length} not on this computer` : ""}</td>
                 </tr>
               {/each}

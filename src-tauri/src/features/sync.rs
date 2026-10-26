@@ -464,8 +464,10 @@ pub async fn stick_import_playlists(
 
 /// What importing the stick playlists `playlists` into the library
 /// `target` (OpenCrate's id of Rekordbox's or Engine DJ's library on this
-/// computer) would do. Writes nothing; the edits are then saved with
-/// `edit_playlists`.
+/// computer, or OpenCrate's own library) would do. Writes nothing; the
+/// edits are then saved with `edit_playlists`. Into OpenCrate's own
+/// library, tracks it lacks are brought in: saving the edits copies their
+/// audio from the stick into the import folder.
 #[tauri::command]
 pub async fn stick_import_preview(
     app: AppHandle,
@@ -481,14 +483,18 @@ pub async fn stick_import_preview(
             .into_iter()
             .find(|s| s.id == target)
             .ok_or_else(|| CommandError("that library isn't in OpenCrate".into()))?;
+        let from = stick_library(&stick, &format)?;
+        if source.kind == SourceKind::OpenCrate {
+            let computer = locked(&app.state::<AppState>())?.own_parsed()?;
+            return Ok(convert::stick::import_plan(&from, &computer, &playlists, true)?);
+        }
         if !matches!(source.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
             return Err(CommandError(
-                "Playlists can be imported into Rekordbox's or Engine DJ's library on this computer".into(),
+                "Playlists can be imported into OpenCrate's, Rekordbox's or Engine DJ's library on this computer".into(),
             ));
         }
         let computer = parsers::parse_source(source.kind, std::path::Path::new(&source.path))?;
-        let from = stick_library(&stick, &format)?;
-        Ok(convert::stick::import_plan(&from, &computer, &playlists)?)
+        Ok(convert::stick::import_plan(&from, &computer, &playlists, false)?)
     })
     .await
 }

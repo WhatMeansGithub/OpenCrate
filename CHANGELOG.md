@@ -9,6 +9,10 @@
   default `OpenCrate` inside your Music folder) instead of pointing at the
   stick, which stopped working once it was unplugged. Music already on your
   computer is never copied or moved.
+- **Import from stick into OpenCrate:** Sync → USB stick → Import from
+  stick can now import into OpenCrate's own library, bringing the
+  playlists and copying the audio of tracks only the stick has into your
+  import folder.
 
 ## 0.1.18
 

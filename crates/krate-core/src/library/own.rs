@@ -49,6 +49,85 @@ impl Library {
         read_source(&self.conn, id)
     }
 
+    /// OpenCrate's own library read back as a parsed library (track details
+    /// used for matching, and the playlist tree), so a stick's playlists can
+    /// be planned against it like against Rekordbox's or Engine DJ's.
+    pub fn own_parsed(&mut self) -> Result<crate::model::ParsedLibrary> {
+        use crate::model::{ParsedLibrary, PlaylistNode, Track};
+        use std::collections::HashMap;
+        let source = self.own_source()?;
+        let mut tracks = Vec::new();
+        let mut index: HashMap<i64, usize> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, title, artist, location, duration_ms, file_size_bytes
+                 FROM tracks WHERE source_id = ?1 ORDER BY id",
+            )?;
+            let rows = stmt.query_map([source.id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    Track {
+                        title: r.get(1)?,
+                        artist: r.get(2)?,
+                        location: r.get(3)?,
+                        duration_ms: r.get(4)?,
+                        file_size_bytes: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+                        ..Default::default()
+                    },
+                ))
+            })?;
+            for row in rows {
+                let (id, track) = row?;
+                index.insert(id, tracks.len());
+                tracks.push((track.location.clone(), track));
+            }
+        }
+        let rows = self.playlists(source.id)?;
+        let mut members: HashMap<i64, Vec<usize>> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT pt.playlist_id, pt.track_id FROM playlist_tracks pt
+                 JOIN playlists p ON p.id = pt.playlist_id
+                 WHERE p.source_id = ?1 ORDER BY pt.playlist_id, pt.position",
+            )?;
+            let rows = stmt.query_map([source.id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (list, track) = row?;
+                if let Some(&i) = index.get(&track) {
+                    members.entry(list).or_default().push(i);
+                }
+            }
+        }
+        fn build(
+            rows: &[crate::library::PlaylistRow],
+            parent: Option<i64>,
+            members: &HashMap<i64, Vec<usize>>,
+        ) -> Vec<PlaylistNode> {
+            rows.iter()
+                .filter(|p| p.parent_id == parent)
+                .map(|p| {
+                    if p.is_folder {
+                        PlaylistNode::Folder {
+                            name: p.name.clone(),
+                            children: build(rows, Some(p.id), members),
+                        }
+                    } else {
+                        PlaylistNode::Playlist {
+                            name: p.name.clone(),
+                            tracks: members.get(&p.id).cloned().unwrap_or_default(),
+                        }
+                    }
+                })
+                .collect()
+        }
+        Ok(ParsedLibrary {
+            tracks,
+            playlists: build(&rows, None, &members),
+        })
+    }
+
     /// Of `locations`, the files only known from a device library (a USB
     /// stick): no library on this computer has a track at that path. Those
     /// are the files that go away with the stick, so bringing them into
@@ -746,6 +825,27 @@ mod tests {
         assert_eq!(lib.playlists(source.id).unwrap().len(), 1);
         // The library is one source, however often it's asked for.
         assert_eq!(lib.sources().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_own_library_reads_back_with_its_playlists() {
+        use crate::model::PlaylistNode;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(
+            &[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")],
+            Some("Set"),
+        )
+        .unwrap();
+        let parsed = lib.own_parsed().unwrap();
+        assert_eq!(parsed.tracks.len(), 2);
+        assert_eq!(parsed.tracks[0].1.location, "/m/a.mp3");
+        assert_eq!(
+            parsed.playlists,
+            vec![PlaylistNode::Playlist {
+                name: "Set".into(),
+                tracks: vec![0, 1]
+            }]
+        );
     }
 
     #[test]

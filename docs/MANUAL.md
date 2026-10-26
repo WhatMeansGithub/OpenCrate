@@ -537,8 +537,12 @@ or Engine DJ's library on this computer.
 4. **Import into *library*** (that app must be closed).
 
 The stick's tracks are matched to the files already in your library (by
-file size, else artist, title and length); nothing is copied from the
-stick, and tracks your library doesn't have are left out. A playlist your
+file size, else artist, title and length). **Into OpenCrate's own
+library**, tracks only the stick has are **copied from the stick into your
+import folder** (Settings → General → Music from USB sticks) and added, so
+you get the playlists *and* the audio; the preview says how many will be
+copied. Into Rekordbox's or Engine DJ's library nothing is copied from
+the stick, and tracks that library doesn't have are left out. A playlist your
 library has already (also in another folder, e.g. "Imported Playlists")
 gets only the tracks it lacks; new ones are created in the folder of the
 same name, or at the same place as on the stick. Nothing is removed. The

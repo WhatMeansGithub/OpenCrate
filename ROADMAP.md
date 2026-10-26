@@ -325,9 +325,14 @@ agrees).
    `bring_in_from_devices` in `features/library.rs`). Developer's rule: only
    stick audio is copied; local files stay where they are unless the user
    asks (an explicit "copy to import folder" action isn't built yet).
-   **Still to do for the same complaint:** Sync → Import from stick should
-   also bring in the tracks the computer lacks (Rekordbox / Engine DJ as the
-   target means writing new track rows into their databases: riskiest);
+   Sync → Import from stick can target OpenCrate's own library
+   (`import_plan(.., bring_in: true)`, `Library::own_parsed`): playlists +
+   audio copied. Tested on the stick-database fixture
+   (`tests/stick_import_own.rs`, `KRATE_STICK=<root>` to also copy audio);
+   the app flow isn't tried with a real stick yet.
+   **Still to do for the same complaint:** the same import with Rekordbox /
+   Engine DJ as the target needs writing new track rows into their
+   databases (riskiest; to be tried against Rekordbox 7 once installed);
    the crash report from a friend's Rekordbox 7 import (need their
    `krate.log`; maybe switch the release build to unwind + per-track catch,
    and keep an unstripped build per release for symbolication).
