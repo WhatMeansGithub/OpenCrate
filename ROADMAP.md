@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-25: release **0.1.18-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-10-26: release **0.1.19-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -133,14 +133,38 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-10-25)
+## Status and handoff (2026-10-26)
 
-**Released:** 0.1.18-alpha (2026-10-25; Apple Silicon only, built locally
+**Released:** 0.1.19-alpha (2026-10-26; Apple Silicon only, built locally
 with `scripts/release.sh`). `main` is at the release: version files say
-0.1.18, `CHANGELOG.md` has its section. Nothing is in progress; every
-feature branch is merged (the old merged branches, and the unmerged
-`analysis-module-download` (dropped), can be deleted when the developer
-agrees).
+0.1.19, `CHANGELOG.md` has its section. The developer will test further
+and report issues the next day. Open items:
+
+- Step 7 of "Track data versions" (item 5): Check USB stick cleans up
+  duplicate copies of songs (TEILE STICK has up to four copies of 76
+  songs); check whether OpenCrate's own export creates them.
+- A way to confirm the "not for certain" song matches (listed in the
+  import result, never applied; about 35 per library on the developer's).
+- Choosing track **info** versions (they are kept and listed only).
+- The friend's Rekordbox 7 import crash: still needs their `krate.log`
+  (`~/Library/Logs/app.krate.desktop/krate.log`, the "crash:" line).
+- Import into Rekordbox's / Engine DJ's databases (new track rows;
+  riskiest; copies only, preview first).
+- Parked: player-settings backups visible in Backups (branch
+  `player-settings-backups`); Windows Engine profile path untested.
+
+### Built in 0.1.19 (released)
+
+Stick import and versions, see `CHANGELOG.md` and item 5 / 5a / 5b above:
+audio from sticks copied to the import folder; separate OneLibrary and
+Device Library sources (with the write-ahead log read); songs matched by
+content (`songs`: same place, size give or take 16 KB, artist + title +
+length); a song keeps every library's cues, grid and info (`library::versions`,
+migration 13) with defaults in Settings, a Cues/Grid column (RB / EDJ / OC),
+a per-song and a batch picker, merge duplicate songs (`library::merge`), and
+Import from stick reading all of a stick's libraries at once
+(`convert::stick_combine`), keeping versions and filling empty tempo / key /
+previews.
 
 - **The beat analysis module is bundled inside the app** (installer
   ~22 MB; budget 25 MB; developer 2026-10-25: it stays bundled, the
