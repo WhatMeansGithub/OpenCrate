@@ -600,22 +600,27 @@ impl Library {
     /// true (the user asked to update from the defaults) every song follows
     /// them again: where the default is OpenCrate's own, its own is chosen,
     /// and where the preferred library has no version the song is left as it
-    /// is. Returns how many choices were set.
+    /// is. Returns how many choices changed (a choice that stays the same is
+    /// not counted).
     pub fn apply_version_defaults(&mut self, track_ids: &[i64], replace: bool) -> Result<usize> {
         let defaults = self.version_defaults()?;
-        let mut set = 0;
+        let mut changed = 0;
         for &id in track_ids {
             let versions = self.track_versions(id)?;
             for (kind, prefer) in [
                 (VersionKind::Cues, defaults.cues),
                 (VersionKind::Grid, defaults.grid),
             ] {
-                let chosen: bool = self.conn.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM version_choice WHERE track_id = ?1 AND kind = ?2)",
-                    params![id, kind.as_str()],
-                    |r| r.get(0),
-                )?;
-                if chosen && !replace {
+                let before: Option<(String, String)> = self
+                    .conn
+                    .query_row(
+                        "SELECT origin_kind, origin_key FROM version_choice
+                         WHERE track_id = ?1 AND kind = ?2",
+                        params![id, kind.as_str()],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                if before.is_some() && !replace {
                     continue;
                 }
                 let of_kind: Vec<Version> = versions
@@ -623,22 +628,25 @@ impl Library {
                     .filter(|v| v.kind == kind)
                     .cloned()
                     .collect();
-                match pick_origin(&of_kind, prefer, defaults.place) {
-                    Some(origin) => {
-                        self.set_version_choice(id, kind, Some(&origin))?;
-                        set += 1;
-                    }
+                let wanted = match pick_origin(&of_kind, prefer, defaults.place) {
+                    Some(origin) => Some(origin),
                     // The default is OpenCrate's own: when replacing, say so
                     // (its analysis then applies and may run).
-                    None if replace && prefer == Prefer::Own => {
-                        self.set_version_choice(id, kind, None)?;
-                        set += 1;
-                    }
-                    None => {}
+                    None if replace && prefer == Prefer::Own => None,
+                    None => continue,
+                };
+                let after = match &wanted {
+                    Some(o) => (o.kind.as_str().to_string(), o.key.clone()),
+                    None => ("opencrate".to_string(), "own".to_string()),
+                };
+                if before.as_ref() == Some(&after) {
+                    continue;
                 }
+                self.set_version_choice(id, kind, wanted.as_ref())?;
+                changed += 1;
             }
         }
-        Ok(set)
+        Ok(changed)
     }
 }
 

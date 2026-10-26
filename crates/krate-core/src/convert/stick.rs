@@ -68,6 +68,22 @@ pub fn stick_playlists(stick: &Path) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// The tracks of the playlists `paths` (as listed by an import, folders
+/// included) of `lib`, each once.
+pub fn tracks_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<crate::model::Track> {
+    let lists = playlist_tracks(lib);
+    let mut seen = BTreeSet::new();
+    for path in paths {
+        let inside = format!("{path}{SEP}");
+        for (name, tracks) in &lists {
+            if name == path || name.starts_with(&inside) {
+                seen.extend(tracks.iter().copied());
+            }
+        }
+    }
+    seen.into_iter().map(|i| lib.tracks[i].1.clone()).collect()
+}
+
 /// The computer's playlists (not folders) by path, with their tracks.
 fn playlist_tracks(lib: &ParsedLibrary) -> std::collections::BTreeMap<String, Vec<usize>> {
     use crate::model::PlaylistNode;

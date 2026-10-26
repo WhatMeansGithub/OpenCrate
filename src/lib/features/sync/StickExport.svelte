@@ -145,7 +145,7 @@
     error = "";
     imported = null;
     try {
-      const versions = await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, true));
+      const versions = await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, toImport, true));
       imported = { copied: 0, saved_in: [], skipped: [], playlists: 0, tracks: 0, versions, onlyVersions: true };
       importPlan = null;
       window.dispatchEvent(new Event("krate:libraries-changed"));
@@ -169,7 +169,7 @@
       const into = targets.find((t) => t.id === target);
       const versions =
         into?.kind === "opencrate"
-          ? await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, false))
+          ? await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, toImport, false))
           : null;
       imported = {
         ...saved,
@@ -446,9 +446,11 @@
           {#if imported.versions}
             {@const v = imported.versions}
             <p class="small muted">
-              {v.stored
-                ? `Kept ${v.stored} versions of cues, grids and track info from the stick's and this computer's libraries${v.chosen ? `; ${v.chosen} choices made from your defaults (Settings → General)` : ""}.`
-                : "No new cue, grid or track info versions to keep."}
+              Looked at {v.songs} songs.
+              {v.stored ? `Kept ${v.stored} new versions of cues, grids and track info.` : "Nothing new to keep: OpenCrate already had every version."}
+              {v.chosen
+                ? `${v.chosen} choices changed to follow your settings (Settings → General).`
+                : "No choice changed: the songs already use what your settings say."}
               {v.filled ? ` Tempo, key or preview filled in for ${v.filled} songs.` : ""}
             </p>
             {#if v.uncertain}
@@ -609,7 +611,7 @@
         {@const intoOwn = targets.find((t) => t.id === target)?.kind === "opencrate"}
         {#if intoOwn}
           <button class="second" onclick={runVersionsOnly} disabled={busy !== ""}
-            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to all of them, replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to the songs in the ticked playlists (all songs if none are ticked), replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
             Update cues and grids only</button>
         {/if}
         <button class="primary" onclick={runImport} disabled={busy !== "" || !importPlan.edits.length}>
@@ -617,7 +619,7 @@
       {:else}
         {#if targets.find((t) => t.id === target)?.kind === "opencrate"}
           <button class="second" onclick={runVersionsOnly} disabled={!stick || !formats.length || busy !== ""}
-            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to all of them, replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to the songs in the ticked playlists (all songs if none are ticked), replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
             Update cues and grids only</button>
         {/if}
         <button class="primary" onclick={runImportPreview} disabled={!stick || target === null || !toImport.length || busy !== ""}>

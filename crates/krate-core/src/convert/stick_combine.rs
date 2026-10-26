@@ -304,4 +304,34 @@ mod tests {
             _ => panic!("a playlist"),
         }
     }
+
+    #[test]
+    fn only_the_songs_of_chosen_playlists_and_their_folders() {
+        use crate::convert::stick::tracks_in_playlists;
+        let lib = ParsedLibrary {
+            tracks: vec![
+                track("A", "One", 1000, "/c/1.mp3"),
+                track("B", "Two", 2_000_000, "/c/2.mp3"),
+                track("C", "Three", 3_000_000, "/c/3.mp3"),
+            ],
+            playlists: vec![
+                playlist("Solo", &[0]),
+                PlaylistNode::Folder {
+                    name: "Gigs".into(),
+                    children: vec![playlist("Fri", &[1, 0]), playlist("Sat", &[2])],
+                },
+            ],
+        };
+        let titles = |paths: &[&str]| -> Vec<String> {
+            let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+            tracks_in_playlists(&lib, &paths)
+                .into_iter()
+                .map(|t| t.title)
+                .collect()
+        };
+        assert_eq!(titles(&["Solo"]), ["One"]);
+        // A folder covers what is inside it; a song in two lists counts once.
+        assert_eq!(titles(&["Gigs", "Solo"]), ["One", "Two", "Three"]);
+        assert!(titles(&["Nope"]).is_empty());
+    }
 }

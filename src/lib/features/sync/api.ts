@@ -246,6 +246,9 @@ export interface VersionsKept {
   unchanged: number;
   /** Songs whose empty tempo, key or preview were filled from the library. */
   filled: number;
+  /** Songs looked at (matched for certain). */
+  songs: number;
+  /** Choices that changed because of the defaults. */
   chosen: number;
   uncertain: number;
   uncertain_names: string[];
@@ -254,6 +257,6 @@ export interface VersionsKept {
 }
 
 /** After an import into OpenCrate: keep every library's version of the songs' DJ data. */
-/** `replace`: apply the defaults to every matching song, replacing earlier choices (the Update button); else only songs without a choice. */
-export const stickImportVersions = (stick: string, formats: StickFormat[], replace: boolean) =>
-  invoke<VersionsKept>("stick_import_versions", { stick, formats, replace });
+/** `playlists`: only the songs in them (none: all songs). `replace`: apply the defaults to every matching song, replacing earlier choices (the Update button); else only songs without a choice. */
+export const stickImportVersions = (stick: string, formats: StickFormat[], playlists: string[], replace: boolean) =>
+  invoke<VersionsKept>("stick_import_versions", { stick, formats, playlists, replace });

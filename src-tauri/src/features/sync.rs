@@ -616,7 +616,9 @@ pub struct VersionsKept {
     pub unchanged: usize,
     /// Songs whose empty tempo, key or preview were filled from the library.
     pub filled: usize,
-    /// Songs that were chosen versions by the defaults (Settings).
+    /// Songs looked at (matched for certain).
+    pub songs: usize,
+    /// Choices that changed because of the defaults (Settings).
     pub chosen: usize,
     /// Tracks of a library that look like a song of OpenCrate's but not
     /// for certain: nothing was kept for them.
@@ -647,6 +649,7 @@ pub async fn stick_import_versions(
     app: AppHandle,
     stick: String,
     formats: Vec<String>,
+    playlists: Vec<String>,
     replace: bool,
 ) -> CmdResult<VersionsKept> {
     use krate_core::library::versions::VersionOrigin;
@@ -660,6 +663,33 @@ pub async fn stick_import_versions(
             .unwrap_or_else(|| stick.clone());
         let mut kept = VersionsKept::default();
         let mut matched: Vec<i64> = Vec::new();
+        let libs = stick_libraries(&stick, &formats)?;
+        // With playlists ticked, only the songs in them (nothing ticked: all).
+        let only: Option<Vec<krate_core::model::Track>> = (!playlists.is_empty()).then(|| {
+            convert::stick::tracks_in_playlists(
+                &convert::stick_combine::combine(&libs).library,
+                &playlists,
+            )
+        });
+        let restrict = |parsed: &krate_core::model::ParsedLibrary| match &only {
+            None => parsed.clone(),
+            Some(wanted) => {
+                let index = krate_core::songs::SongIndex::new(wanted.iter());
+                krate_core::model::ParsedLibrary {
+                    tracks: parsed
+                        .tracks
+                        .iter()
+                        .filter(|(_, t)| {
+                            index.find(t).is_some_and(|f| {
+                                f.certainty != krate_core::songs::Certainty::Unsure
+                            })
+                        })
+                        .cloned()
+                        .collect(),
+                    playlists: Vec::new(),
+                }
+            }
+        };
         let mut keep = |origin: &VersionOrigin, parsed: &krate_core::model::ParsedLibrary| {
             let report = locked(&state)?.capture_versions(origin, parsed)?;
             kept.stored += report.stored;
@@ -686,7 +716,7 @@ pub async fn stick_import_versions(
             }
             CmdResult::Ok(())
         };
-        for format in &formats {
+        for (format, library) in &libs {
             let kind = match format.as_str() {
                 "engine" => SourceKind::EngineUsb,
                 "rekordbox_legacy" => SourceKind::RekordboxUsbLegacy,
@@ -697,7 +727,7 @@ pub async fn stick_import_versions(
                 key: format!("{name}:{format}"),
                 label: format!("{name} · {}", format_name(format)),
             };
-            keep(&origin, &stick_library(&stick, format)?)?;
+            keep(&origin, &restrict(library))?;
         }
         // The libraries on this computer, so "this computer's version" exists
         // to choose from.
@@ -713,13 +743,14 @@ pub async fn stick_import_versions(
                 label: format!("{} (this computer)", source.name),
             };
             match parsers::parse_source(source.kind, std::path::Path::new(&source.path)) {
-                Ok(parsed) => keep(&origin, &parsed)?,
+                Ok(parsed) => keep(&origin, &restrict(&parsed))?,
                 Err(e) => {
                     log::warn!("versions: couldn't read {}: {e}", source.name);
                     kept.skipped.push(format!("{}: {e}", source.name));
                 }
             }
         }
+        kept.songs = matched.len();
         kept.chosen = locked(&state)?.apply_version_defaults(&matched, replace)?;
         Ok(kept)
     })
