@@ -152,6 +152,9 @@ pub struct CaptureReport {
     pub unchanged: usize,
     /// The songs (track ids) that got a new version.
     pub touched: Vec<i64>,
+    /// Every song (track id) matched for certain, new version or not: the
+    /// ones the defaults are applied to.
+    pub matched: Vec<i64>,
     /// Tracks of the library that aren't songs in OpenCrate.
     pub not_in_library: usize,
     /// Probably the same song, not for certain: nothing was stored for them.
@@ -242,6 +245,9 @@ impl Library {
             }
             for &i in &found.indexes {
                 let song = &songs[i];
+                if !report.matched.contains(&ids[i]) {
+                    report.matched.push(ids[i]);
+                }
                 let shift = if is_engine(origin.kind) {
                     let rate = song.sample_rate_hz.or(t.sample_rate_hz);
                     match engine_shift_ms(&song.location, rate) {
@@ -977,5 +983,38 @@ mod tests {
             lib.version_defaults().unwrap().cues,
             VersionDefaults::default().cues
         );
+    }
+
+    #[test]
+    fn changing_the_defaults_and_importing_again_applies_them_to_songs_already_kept() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000)]);
+        let mut t = song("One", 1000);
+        t.beatgrid = vec![BeatMarker {
+            position_ms: 100.0,
+            bpm: 120.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let rb = origin(SourceKind::RekordboxDb, "rekordbox");
+        // First import with OpenCrate analysing: versions kept, none chosen,
+        // and the song waits for analysis.
+        let first = lib.capture_versions(&rb, &parsed(vec![t.clone()])).unwrap();
+        lib.apply_version_defaults(&first.matched).unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 1);
+        // Settings changed to Rekordbox's grid; the same import again has
+        // nothing new, but the song is matched and gets the choice.
+        lib.set_version_defaults(&VersionDefaults {
+            grid: Prefer::Rekordbox,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
+        let again = lib.capture_versions(&rb, &parsed(vec![t])).unwrap();
+        assert!(again.touched.is_empty());
+        assert_eq!(again.matched, ids);
+        assert_eq!(lib.apply_version_defaults(&again.matched).unwrap(), 1);
+        let played = lib.playback_track(ids[0]).unwrap();
+        assert_eq!(played.beatgrid[0].position_ms, 100.0);
+        // A song that uses Rekordbox's grid isn't analysed.
+        assert_eq!(lib.own_pending_count().unwrap(), 0);
     }
 }

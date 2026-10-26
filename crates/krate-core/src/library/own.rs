@@ -347,12 +347,14 @@ pub struct PendingTrack {
 /// Analysis of the tracks in OpenCrate's own library (`analysis::analyse`
 /// does the listening; this keeps what it found).
 impl Library {
-    /// Tracks in the OpenCrate library not analysed yet (oldest first).
+    /// Tracks in the OpenCrate library not analysed yet (oldest first). A
+    /// track that uses another library's grid (`versions`) needs none.
     pub fn own_pending_analysis(&self, limit: usize) -> Result<Vec<PendingTrack>> {
         let mut stmt = self.conn.prepare(
             "SELECT t.id, t.location, t.title FROM tracks t
              JOIN sources s ON s.id = t.source_id
              WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid')
              ORDER BY t.id LIMIT ?2",
         )?;
         let rows = stmt
@@ -371,7 +373,8 @@ impl Library {
     pub fn own_pending_count(&self) -> Result<usize> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM tracks t JOIN sources s ON s.id = t.source_id
-             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)",
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid')",
             [SourceKind::OpenCrate.as_str()],
             |r| r.get::<_, i64>(0),
         )? as usize)

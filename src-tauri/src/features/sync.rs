@@ -654,16 +654,16 @@ pub async fn stick_import_versions(
             .map(|d| d.name)
             .unwrap_or_else(|| stick.clone());
         let mut kept = VersionsKept::default();
-        let mut touched: Vec<i64> = Vec::new();
+        let mut matched: Vec<i64> = Vec::new();
         let mut keep = |origin: &VersionOrigin, parsed: &krate_core::model::ParsedLibrary| {
             let report = locked(&state)?.capture_versions(origin, parsed)?;
             kept.stored += report.stored;
             kept.unchanged += report.unchanged;
             kept.uncertain += report.uncertain.len();
             kept.unusable.extend(report.unusable);
-            for id in report.touched {
-                if !touched.contains(&id) {
-                    touched.push(id);
+            for id in report.matched {
+                if !matched.contains(&id) {
+                    matched.push(id);
                 }
             }
             CmdResult::Ok(())
@@ -702,7 +702,7 @@ pub async fn stick_import_versions(
                 }
             }
         }
-        kept.chosen = locked(&state)?.apply_version_defaults(&touched)?;
+        kept.chosen = locked(&state)?.apply_version_defaults(&matched)?;
         Ok(kept)
     })
     .await

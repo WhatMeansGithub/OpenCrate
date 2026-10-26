@@ -583,8 +583,10 @@
     {/if}
     {#if direction === "import"}
       {#if importPlan}
-        <button class="primary" onclick={runImport} disabled={busy !== "" || !importPlan.edits.length}>
-          {busy || (importPlan.edits.length ? `Import into ${targetName}` : "Nothing to import")}</button>
+        {@const intoOwn = targets.find((t) => t.id === target)?.kind === "opencrate"}
+        <button class="primary" onclick={runImport} disabled={busy !== "" || (!importPlan.edits.length && !intoOwn)}
+          title={!importPlan.edits.length && intoOwn ? "No new playlists or songs; this keeps the libraries' cues, grids and info for the songs OpenCrate has, using your defaults" : ""}>
+          {busy || (importPlan.edits.length ? `Import into ${targetName}` : intoOwn ? "Update cues and grids" : "Nothing to import")}</button>
       {:else}
         <button class="primary" onclick={runImportPreview} disabled={!stick || target === null || !toImport.length || busy !== ""}>
           {busy || "Preview"}</button>
