@@ -1,0 +1,287 @@
+//! Telling which tracks are the same song, by content and not by file name.
+//!
+//! Stick exports rename and shorten files, Rekordbox and Engine DJ keep their
+//! own copies, and a library can hold one song several times. So a track is
+//! recognised by what's in it: the same file size and length (the same
+//! bytes), else the same artist, title and length. Import, merge and the
+//! stick check all use this one matcher.
+//!
+//! Every answer says how sure it is. Only [`Certainty::Sure`] may be acted
+//! on without asking; the rest is shown to the user.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+
+use crate::Result;
+use crate::model::Track;
+
+/// Lengths of the same song differ a little between apps (MP3 delay, rounding).
+const LENGTH_TOLERANCE_MS: f64 = 2000.0;
+
+/// How sure a match is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Certainty {
+    /// Only the title is alike (and only one track fits): shown, never applied.
+    Unsure,
+    /// The same artist, title and length but a different file size: the same
+    /// recording, re-tagged or encoded again. Confirm before applying.
+    Likely,
+    /// The same file size and length: the same file. Confirm the bytes with
+    /// [`same_audio`] when the files are at hand.
+    Sure,
+}
+
+/// The tracks that are the same song as a given one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub certainty: Certainty,
+    /// Indexes into the indexed list, never empty. More than one means the
+    /// list holds that song several times.
+    pub indexes: Vec<usize>,
+}
+
+/// Lowercase letters and digits only: "Ak-One" and "AK ONE" are alike.
+fn plain(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.nfc()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// Finds songs in a list of tracks.
+pub struct SongIndex<'a> {
+    tracks: Vec<&'a Track>,
+    by_size: HashMap<u64, Vec<usize>>,
+    by_name: HashMap<(String, String), Vec<usize>>,
+    by_title: HashMap<String, Vec<usize>>,
+}
+
+impl<'a> SongIndex<'a> {
+    pub fn new(tracks: impl IntoIterator<Item = &'a Track>) -> Self {
+        let mut index = SongIndex {
+            tracks: tracks.into_iter().collect(),
+            by_size: HashMap::new(),
+            by_name: HashMap::new(),
+            by_title: HashMap::new(),
+        };
+        for (i, t) in index.tracks.iter().enumerate() {
+            if let Some(size) = t.file_size_bytes.filter(|&s| s > 0) {
+                index.by_size.entry(size).or_default().push(i);
+            }
+            let title = plain(&t.title);
+            if !title.is_empty() {
+                index
+                    .by_name
+                    .entry((plain(&t.artist), title.clone()))
+                    .or_default()
+                    .push(i);
+                index.by_title.entry(title).or_default().push(i);
+            }
+        }
+        index
+    }
+
+    fn close(&self, i: usize, t: &Track) -> bool {
+        match (t.duration_ms, self.tracks[i].duration_ms) {
+            (Some(a), Some(b)) => (a - b).abs() <= LENGTH_TOLERANCE_MS,
+            _ => true,
+        }
+    }
+
+    /// The song `t` is, if the list has it: the strongest way it matches.
+    pub fn find(&self, t: &Track) -> Option<Found> {
+        let fits = |c: Option<&Vec<usize>>| -> Vec<usize> {
+            c.map(|v| v.iter().copied().filter(|&i| self.close(i, t)).collect())
+                .unwrap_or_default()
+        };
+        let found = |certainty, indexes: Vec<usize>| {
+            (!indexes.is_empty()).then_some(Found { certainty, indexes })
+        };
+        let title = plain(&t.title);
+        if let Some(size) = t.file_size_bytes.filter(|&s| s > 0)
+            && let Some(f) = found(Certainty::Sure, fits(self.by_size.get(&size)))
+        {
+            return Some(f);
+        }
+        if !title.is_empty() {
+            let name = (plain(&t.artist), title.clone());
+            if let Some(f) = found(Certainty::Likely, fits(self.by_name.get(&name))) {
+                return Some(f);
+            }
+            // A title alone proves little: only when exactly one track has it.
+            let by_title = fits(self.by_title.get(&title));
+            if by_title.len() == 1 {
+                return found(Certainty::Unsure, by_title);
+            }
+        }
+        None
+    }
+
+    /// Songs the list holds more than once: groups of indexes (each of two
+    /// or more, in list order, groups ordered by their first index). Only
+    /// sure and likely matches group; a title alone never does.
+    pub fn duplicates(&self) -> Vec<Vec<usize>> {
+        // Union-find over "this track found that one".
+        let mut parent: Vec<usize> = (0..self.tracks.len()).collect();
+        fn root(parent: &mut [usize], mut i: usize) -> usize {
+            while parent[i] != i {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            i
+        }
+        for (i, t) in self.tracks.iter().enumerate() {
+            let Some(f) = self.find(t) else { continue };
+            if f.certainty == Certainty::Unsure {
+                continue;
+            }
+            for j in f.indexes {
+                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                if a != b {
+                    parent[a.max(b)] = a.min(b);
+                }
+            }
+        }
+        let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for i in 0..self.tracks.len() {
+            let r = root(&mut parent, i);
+            groups.entry(r).or_default().push(i);
+        }
+        groups.into_values().filter(|g| g.len() > 1).collect()
+    }
+}
+
+/// The bytes that are the music: an MP3 without its ID3 tags (so a re-tagged
+/// copy is still the same audio); any other file whole.
+fn audio_range(data: &[u8]) -> &[u8] {
+    let mut start = 0;
+    if data.len() >= 10 && &data[..3] == b"ID3" {
+        let size = (usize::from(data[6] & 0x7f) << 21)
+            | (usize::from(data[7] & 0x7f) << 14)
+            | (usize::from(data[8] & 0x7f) << 7)
+            | usize::from(data[9] & 0x7f);
+        let footer = if data[5] & 0x10 != 0 { 10 } else { 0 };
+        start = (10 + size + footer).min(data.len());
+    }
+    let mut end = data.len();
+    if end >= start + 128 && &data[end - 128..end - 125] == b"TAG" {
+        end -= 128;
+    }
+    &data[start..end]
+}
+
+/// A hash of a file's audio data (see [`audio_range`]).
+pub fn audio_hash(path: &Path) -> Result<[u8; 32]> {
+    let mut data = Vec::new();
+    File::open(path)?.read_to_end(&mut data)?;
+    Ok(Sha256::digest(audio_range(&data)).into())
+}
+
+/// Whether two files hold the same audio, tags aside.
+pub fn same_audio(a: &Path, b: &Path) -> Result<bool> {
+    Ok(audio_hash(a)? == audio_hash(b)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(artist: &str, title: &str, size: u64, secs: f64) -> Track {
+        Track {
+            artist: artist.into(),
+            title: title.into(),
+            file_size_bytes: Some(size),
+            duration_ms: Some(secs * 1000.0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_same_size_and_length_is_the_same_file_whatever_it_is_called() {
+        let lib = [track("A", "Angophora", 9_000_000, 300.0)];
+        let index = SongIndex::new(lib.iter());
+        let mut stick = track("", "ANGOPH~1", 9_000_000, 301.0);
+        stick.location = "/Contents/x/ANGOPH~1.mp3".into();
+        let f = index.find(&stick).unwrap();
+        assert_eq!(f.certainty, Certainty::Sure);
+        assert_eq!(f.indexes, vec![0]);
+    }
+
+    #[test]
+    fn a_retagged_copy_is_likely_not_sure() {
+        let lib = [track("DJ Ak-One", "Empire State", 8_000_000, 200.0)];
+        let index = SongIndex::new(lib.iter());
+        let f = index
+            .find(&track("DJ AK ONE", "Empire State", 8_001_234, 200.5))
+            .unwrap();
+        assert_eq!(f.certainty, Certainty::Likely);
+    }
+
+    #[test]
+    fn a_title_alone_is_only_a_hint_and_only_when_unique() {
+        let lib = [
+            track("A", "Intro", 1_000_000, 60.0),
+            track("B", "Intro", 2_000_000, 61.0),
+        ];
+        let index = SongIndex::new(lib.iter());
+        assert!(index.find(&track("C", "Intro", 3_000_000, 60.0)).is_none());
+        let one = [track("A", "Intro", 1_000_000, 60.0)];
+        let index = SongIndex::new(one.iter());
+        let f = index.find(&track("C", "Intro", 3_000_000, 60.0)).unwrap();
+        assert_eq!(f.certainty, Certainty::Unsure);
+    }
+
+    #[test]
+    fn a_different_length_is_a_different_song() {
+        let lib = [track("A", "Intro", 1_000_000, 60.0)];
+        let index = SongIndex::new(lib.iter());
+        assert!(index.find(&track("A", "Intro", 1_000_000, 90.0)).is_none());
+    }
+
+    #[test]
+    fn copies_of_one_song_group_and_other_songs_stay_out() {
+        let lib = [
+            track("A", "Angophora", 9_000_000, 300.0),
+            track("B", "Other", 5_000_000, 200.0),
+            track("A", "Angophora", 9_000_000, 300.0),
+            track("A", "Angophora", 9_000_000, 300.0),
+            track("C", "Intro", 1_000_000, 60.0),
+            track("D", "Intro", 2_000_000, 61.0),
+        ];
+        let index = SongIndex::new(lib.iter());
+        assert_eq!(index.duplicates(), vec![vec![0, 2, 3]]);
+    }
+
+    #[test]
+    fn tags_are_not_part_of_the_audio() {
+        let audio = [0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4];
+        let mut tagged = b"ID3\x03\x00\x00\x00\x00\x00\x05hello".to_vec();
+        tagged.extend_from_slice(&audio);
+        let mut id3v1 = audio.to_vec();
+        id3v1.extend_from_slice(b"TAG");
+        id3v1.extend_from_slice(&[0; 125]);
+        assert_eq!(audio_range(&tagged), &audio);
+        assert_eq!(audio_range(&id3v1), &audio);
+        assert_eq!(audio_range(&audio), &audio);
+    }
+
+    #[test]
+    fn files_compare_by_their_audio() {
+        let dir = std::env::temp_dir().join(format!("krate-songs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, c) = (dir.join("a.mp3"), dir.join("b.mp3"), dir.join("c.mp3"));
+        std::fs::write(&a, [0xff, 0xfb, 1, 2, 3]).unwrap();
+        let mut tagged = b"ID3\x03\x00\x00\x00\x00\x00\x02hi".to_vec();
+        tagged.extend_from_slice(&[0xff, 0xfb, 1, 2, 3]);
+        std::fs::write(&b, tagged).unwrap();
+        std::fs::write(&c, [0xff, 0xfb, 9, 9, 9]).unwrap();
+        assert!(same_audio(&a, &b).unwrap());
+        assert!(!same_audio(&a, &c).unwrap());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

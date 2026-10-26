@@ -26,6 +26,7 @@ pub mod modules;
 pub mod parsers;
 pub mod power;
 pub mod prefs;
+pub mod songs;
 pub mod sync;
 pub mod usb;
 pub mod util;

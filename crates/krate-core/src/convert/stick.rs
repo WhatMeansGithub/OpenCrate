@@ -854,76 +854,33 @@ pub struct ImportPlan {
     pub edits: Vec<crate::convert::PathEdit>,
 }
 
-/// Letters and digits only, lower case: "Ak-One" and "AK ONE" are alike.
-fn plain(s: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    s.nfc()
-        .flat_map(char::to_lowercase)
-        .filter(|c| c.is_alphanumeric())
-        .collect()
-}
-
-/// Finds the computer's track a stick track is a copy of: the same file
-/// size, else the same artist and title, else the same title; with a
-/// length within 2 s, and only when exactly one track fits (file names
-/// can't be used: Rekordbox shortens them on sticks).
+/// Finds the computer's track a stick track is a copy of, by content
+/// (`songs::SongIndex`; file names can't be used: Rekordbox shortens them
+/// on sticks).
 struct Matcher<'a> {
-    lib: &'a ParsedLibrary,
-    by_size: std::collections::HashMap<u64, Vec<usize>>,
-    by_name: std::collections::HashMap<(String, String), Vec<usize>>,
-    by_title: std::collections::HashMap<String, Vec<usize>>,
+    index: crate::songs::SongIndex<'a>,
 }
 
 impl<'a> Matcher<'a> {
     fn new(lib: &'a ParsedLibrary) -> Self {
-        let mut m = Matcher {
-            lib,
-            by_size: Default::default(),
-            by_name: Default::default(),
-            by_title: Default::default(),
-        };
-        for (i, (_, t)) in lib.tracks.iter().enumerate() {
-            if let Some(size) = t.file_size_bytes.filter(|&s| s > 0) {
-                m.by_size.entry(size).or_default().push(i);
-            }
-            let title = plain(&t.title);
-            if !title.is_empty() {
-                m.by_name
-                    .entry((plain(&t.artist), title.clone()))
-                    .or_default()
-                    .push(i);
-                m.by_title.entry(title).or_default().push(i);
-            }
+        Matcher {
+            index: crate::songs::SongIndex::new(lib.tracks.iter().map(|(_, t)| t)),
         }
-        m
     }
 
     /// `prefer`: tracks to take when several fit (e.g. the ones already
     /// in the playlist); else the first, since a library can hold the same
-    /// song twice. A match on the title alone must be the only one.
+    /// song twice.
     fn find(&self, t: &crate::model::Track, prefer: &BTreeSet<usize>) -> Option<usize> {
-        let close = |i: &usize| match (t.duration_ms, self.lib.tracks[*i].1.duration_ms) {
-            (Some(a), Some(b)) => (a - b).abs() <= 2000.0,
-            _ => true,
-        };
-        let pick = |c: Option<&Vec<usize>>, only: bool| -> Option<usize> {
-            let fits: Vec<usize> = c?.iter().copied().filter(|i| close(i)).collect();
-            match fits.as_slice() {
-                [] => None,
-                [i] => Some(*i),
-                _ if only => None,
-                _ => fits
-                    .iter()
-                    .find(|i| prefer.contains(i))
-                    .or(fits.first())
-                    .copied(),
-            }
-        };
-        let title = plain(&t.title);
-        t.file_size_bytes
-            .and_then(|s| pick(self.by_size.get(&s), false))
-            .or_else(|| pick(self.by_name.get(&(plain(&t.artist), title.clone())), false))
-            .or_else(|| pick(self.by_title.get(&title), true))
+        let found = self.index.find(t)?;
+        match found.indexes.as_slice() {
+            [i] => Some(*i),
+            many => many
+                .iter()
+                .find(|i| prefer.contains(i))
+                .or(many.first())
+                .copied(),
+        }
     }
 }
 

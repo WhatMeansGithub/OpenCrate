@@ -320,8 +320,11 @@ agrees).
    tracks, e.g. Oko Tek – Futuro).
 5. **Track data versions + stick import, step by step** (design: CLAUDE.md
    "Track data versions and stick import", agreed 2026-10-26):
-   1. Songs matched by content (size + audio data, else artist + title +
-      length); shared by import, merge and the stick check.
+   1. [x] Songs matched by content (size + length, else artist + title +
+      length; title alone only as an "unsure" hint), shared by import,
+      merge and the stick check: `krate_core::songs` (`SongIndex::find`
+      says how sure, `duplicates()` groups copies, `same_audio` compares
+      the audio bytes without tags). The stick import already uses it.
    2. Versions in the database: every cue/loop/grid/info version per song
       with where it came from; the chosen one per kind; migration.
    3. Default settings (cues, grids, merge), each with "none / OpenCrate".
