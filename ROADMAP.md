@@ -358,8 +358,11 @@ exposed a bug of ours, **fixed**: `rekordbox_usb::parse` copied only
 there), so OpenCrate saw 821 tracks where Rekordbox showed 824 (and old
 playlists). With the log copied both formats read 824 tracks. Two
 playlists ("Imported Playlists / TrollKauk 3", "Progressive House", 14
-tracks each) are still only in OneLibrary, not in `export.pdb`: to check
-in Rekordbox's Device Library. The `*.sync` files in
+tracks each) are only in OneLibrary, not in `export.pdb`; confirmed in
+Rekordbox's own Device Library vs OneLibrary trees (2026-10-26): Rekordbox 7
+itself left them out of the old format, so older players (CDJ-2000NXS2...)
+won't see them. Not ours to fix; an idea: "Check USB stick" could warn
+when the two formats' playlists differ. The `*.sync` files in
 `PIONEER/rekordbox/` are Rekordbox's Sync Manager settings (XML,
 `AutomaticSync="1"`, `DBID` = the library id as a signed 32-bit number);
 with automatic sync on, deleting a playlist in Rekordbox deletes it on the
