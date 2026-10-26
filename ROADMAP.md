@@ -325,8 +325,15 @@ agrees).
       merge and the stick check: `krate_core::songs` (`SongIndex::find`
       says how sure, `duplicates()` groups copies, `same_audio` compares
       the audio bytes without tags). The stick import already uses it.
-   2. Versions in the database: every cue/loop/grid/info version per song
+   2. [x] Versions in the database: every cue/loop/grid/info version per song
       with where it came from; the chosen one per kind; migration.
+      Built: migration 13 (`track_versions`, `version_choice`),
+      `library::versions` (`capture_versions` matches a library's tracks to
+      OpenCrate's songs, stores only sure matches, keeps older versions;
+      Engine positions are moved onto OpenCrate's (Rekordbox) timeline, MP3s
+      whose start can't be read are refused and reported; `set_version_choice`,
+      `chosen_version`). The player uses a chosen cue/grid version; with no
+      choice nothing changes. Nothing calls `capture_versions` yet (step 4).
    3. Default settings (cues, grids, merge), each with "none / OpenCrate".
    4. Import from stick, reworked: all libraries ticked, combined playlist
       tree with badges, songs summary with duplicate warning, preview.

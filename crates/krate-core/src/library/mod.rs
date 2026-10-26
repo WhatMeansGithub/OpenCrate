@@ -15,6 +15,7 @@ use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
 mod own;
+pub mod versions;
 pub use own::{OwnAdded, PendingTrack};
 
 /// Setting: the primary library's source id, "" for none (see
@@ -962,6 +963,26 @@ impl Library {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        // A song of OpenCrate's own library may use another library's
+        // version of its cues or grid (`versions`; positions are already on
+        // OpenCrate's timeline). No choice: its own data, as before.
+        let (mut cues, mut loops, mut beatgrid) = (cues, loops, beatgrid);
+        if source_kind == SourceKind::OpenCrate {
+            use versions::VersionKind;
+            if let Some(set) = self
+                .chosen_version(id, VersionKind::Cues)?
+                .and_then(|v| v.cue_set())
+            {
+                cues = set.cues;
+                loops = set.loops;
+            }
+            if let Some(grid) = self
+                .chosen_version(id, VersionKind::Grid)?
+                .and_then(|v| v.grid())
+            {
+                beatgrid = grid;
+            }
+        }
         Ok(PlaybackTrack {
             id,
             title,

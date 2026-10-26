@@ -23,7 +23,8 @@ use crate::model::Track;
 const LENGTH_TOLERANCE_MS: f64 = 2000.0;
 
 /// How sure a match is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Certainty {
     /// Only the title is alike (and only one track fits): shown, never applied.
     Unsure,

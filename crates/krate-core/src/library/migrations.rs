@@ -207,6 +207,28 @@ const MIGRATIONS: &[&str] = &[
     // 12: sticks now give list previews too (from their analysis files);
     // re-import the libraries once so the ones already known get them.
     "UPDATE sources SET fingerprint = NULL;",
+    // 13: every version of a song's DJ data (library::versions): what each
+    // library (Rekordbox, Engine DJ, a stick) holds for a song of
+    // OpenCrate's own library, and which origin's version the song uses.
+    // Versions are only ever added; a song's data is not touched here.
+    "CREATE TABLE track_versions (
+        id           INTEGER PRIMARY KEY,
+        track_id     INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        kind         TEXT NOT NULL,
+        origin_kind  TEXT NOT NULL,
+        origin_key   TEXT NOT NULL,
+        origin_label TEXT NOT NULL,
+        data         TEXT NOT NULL,
+        captured_at  TEXT NOT NULL
+    );
+    CREATE INDEX track_versions_track ON track_versions(track_id, kind);
+    CREATE TABLE version_choice (
+        track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        origin_kind TEXT NOT NULL,
+        origin_key  TEXT NOT NULL,
+        PRIMARY KEY (track_id, kind)
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own
