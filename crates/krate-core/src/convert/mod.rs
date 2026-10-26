@@ -16,6 +16,7 @@ pub mod rekordbox_db;
 pub mod rekordbox_playlists;
 pub mod rekordbox_xml;
 pub mod stick;
+pub mod stick_combine;
 
 use serde::{Deserialize, Serialize};
 

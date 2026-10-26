@@ -441,7 +441,8 @@ pub async fn stick_eject(stick: String) -> CmdResult<()> {
 
 // ---- Importing playlists from a stick (by hand) ----
 
-/// The stick's library in one format: "rekordbox" or "engine".
+/// The stick's library in one format: "rekordbox" (OneLibrary),
+/// "rekordbox_legacy" (the older Device Library) or "engine".
 fn stick_library(stick: &str, format: &str) -> CmdResult<krate_core::model::ParsedLibrary> {
     use krate_core::model::SourceKind;
     let root = std::path::Path::new(stick);
@@ -449,28 +450,136 @@ fn stick_library(stick: &str, format: &str) -> CmdResult<krate_core::model::Pars
         "engine" => {
             parsers::parse_source(SourceKind::EngineUsb, &convert::stick::engine_dir(root))?
         }
+        "rekordbox_legacy" => parsers::parse_source(SourceKind::RekordboxUsbLegacy, root)?,
         _ => parsers::parse_source(SourceKind::RekordboxUsb, root)?,
     })
 }
 
-/// A stick's playlists in one format, for choosing what to import.
-#[tauri::command]
-pub async fn stick_import_playlists(
-    stick: String,
-    format: String,
-) -> CmdResult<Vec<PlaylistOutline>> {
-    blocking(move || Ok(parsers::outline_sized(&stick_library(&stick, &format)?))).await
+/// The stick's libraries in the given formats, each read once.
+fn stick_libraries(
+    stick: &str,
+    formats: &[String],
+) -> CmdResult<Vec<(String, krate_core::model::ParsedLibrary)>> {
+    if formats.is_empty() {
+        return Err(CommandError(
+            "choose at least one of the stick's libraries".into(),
+        ));
+    }
+    formats
+        .iter()
+        .map(|f| Ok((f.clone(), stick_library(stick, f)?)))
+        .collect()
 }
 
-/// What importing the stick playlists `playlists` into the library
-/// `target` (OpenCrate's id of Rekordbox's or Engine DJ's library on this
-/// computer) would do. Writes nothing; the edits are then saved with
-/// `edit_playlists`.
+/// One library of the stick in an import.
+#[derive(Debug, Serialize)]
+pub struct ImportLibrary {
+    pub format: String,
+    pub tracks: usize,
+}
+
+/// The stick's songs against OpenCrate's library.
+#[derive(Debug, Default, Serialize)]
+pub struct ImportSongs {
+    pub total: usize,
+    /// Already in OpenCrate (the same audio).
+    pub in_opencrate: usize,
+    /// Not in OpenCrate, but a library on this computer has the file: used
+    /// where it is.
+    pub on_computer: usize,
+    /// Not anywhere on this computer: copied from the stick.
+    pub to_copy: usize,
+    pub to_copy_bytes: u64,
+    /// Only the title is alike to a song in OpenCrate: treated as new.
+    pub maybe_same: usize,
+}
+
+/// What importing from a stick's libraries would bring, before choosing
+/// playlists: the playlist tree of all of them joined (with which library
+/// has each), and a summary of the songs.
+#[derive(Debug, Serialize)]
+pub struct ImportOverview {
+    pub outline: Vec<PlaylistOutline>,
+    pub badges: Vec<convert::stick_combine::PlaylistBadge>,
+    pub libraries: Vec<ImportLibrary>,
+    pub songs: ImportSongs,
+    /// Songs a library of the stick holds more than once.
+    pub duplicates: Vec<convert::stick_combine::DuplicateSong>,
+}
+
+#[tauri::command]
+pub async fn stick_import_overview(
+    app: AppHandle,
+    stick: String,
+    formats: Vec<String>,
+) -> CmdResult<ImportOverview> {
+    use krate_core::songs::{Certainty, SongIndex};
+    blocking(move || {
+        let libs = stick_libraries(&stick, &formats)?;
+        let libraries = libs
+            .iter()
+            .map(|(f, l)| ImportLibrary {
+                format: f.clone(),
+                tracks: l.tracks.len(),
+            })
+            .collect();
+        let combined = convert::stick_combine::combine(&libs);
+        let (own, at_home) = {
+            let state = app.state::<AppState>();
+            let mut lib = locked(&state)?;
+            let own = lib.own_parsed()?;
+            let locations: Vec<String> = combined
+                .library
+                .tracks
+                .iter()
+                .map(|(_, t)| t.location.clone())
+                .collect();
+            (own, lib.local_copies_of(&locations)?)
+        };
+        let index = SongIndex::new(own.tracks.iter().map(|(_, t)| t));
+        let mut songs = ImportSongs {
+            total: combined.library.tracks.len(),
+            ..Default::default()
+        };
+        for (_, t) in &combined.library.tracks {
+            match index.find(t).map(|f| f.certainty) {
+                Some(Certainty::Sure | Certainty::Likely) => songs.in_opencrate += 1,
+                found => {
+                    if found == Some(Certainty::Unsure) {
+                        songs.maybe_same += 1;
+                    }
+                    if at_home.contains_key(&t.location) {
+                        songs.on_computer += 1;
+                    } else {
+                        songs.to_copy += 1;
+                        songs.to_copy_bytes += t.file_size_bytes.unwrap_or(0);
+                    }
+                }
+            }
+        }
+        Ok(ImportOverview {
+            outline: parsers::outline_sized(&combined.library),
+            badges: combined.badges,
+            libraries,
+            songs,
+            duplicates: combined.duplicates,
+        })
+    })
+    .await
+}
+
+/// What importing the stick playlists `playlists` (of the stick's
+/// libraries in `formats`, joined) into the library `target` (OpenCrate's
+/// id of Rekordbox's or Engine DJ's library on this computer, or OpenCrate's
+/// own library) would do. Writes nothing; the edits are then saved with
+/// `edit_playlists`. Into OpenCrate's own library, tracks it lacks are
+/// brought in: saving the edits copies their audio from the stick into the
+/// import folder (unless a library here has the file already).
 #[tauri::command]
 pub async fn stick_import_preview(
     app: AppHandle,
     stick: String,
-    format: String,
+    formats: Vec<String>,
     target: i64,
     playlists: Vec<String>,
 ) -> CmdResult<convert::stick::ImportPlan> {
@@ -481,14 +590,169 @@ pub async fn stick_import_preview(
             .into_iter()
             .find(|s| s.id == target)
             .ok_or_else(|| CommandError("that library isn't in OpenCrate".into()))?;
+        let from = convert::stick_combine::combine(&stick_libraries(&stick, &formats)?).library;
+        if source.kind == SourceKind::OpenCrate {
+            let computer = locked(&app.state::<AppState>())?.own_parsed()?;
+            return Ok(convert::stick::import_plan(&from, &computer, &playlists, true)?);
+        }
         if !matches!(source.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
             return Err(CommandError(
-                "Playlists can be imported into Rekordbox's or Engine DJ's library on this computer".into(),
+                "Playlists can be imported into OpenCrate's, Rekordbox's or Engine DJ's library on this computer".into(),
             ));
         }
         let computer = parsers::parse_source(source.kind, std::path::Path::new(&source.path))?;
-        let from = stick_library(&stick, &format)?;
-        Ok(convert::stick::import_plan(&from, &computer, &playlists)?)
+        Ok(convert::stick::import_plan(&from, &computer, &playlists, false)?)
+    })
+    .await
+}
+
+/// What keeping the stick's (and this computer's) cue, grid and info
+/// versions did.
+#[derive(Debug, Default, Serialize)]
+pub struct VersionsKept {
+    /// Versions added to songs.
+    pub stored: usize,
+    /// Versions OpenCrate already had.
+    pub unchanged: usize,
+    /// Songs whose empty tempo, key or preview were filled from the library.
+    pub filled: usize,
+    /// Songs looked at (matched for certain).
+    pub songs: usize,
+    /// Choices that changed because of the defaults (Settings).
+    pub chosen: usize,
+    /// Tracks of a library that look like a song of OpenCrate's but not
+    /// for certain: nothing was kept for them.
+    pub uncertain: usize,
+    /// Some of those tracks, by name (the first few of each library).
+    pub uncertain_names: Vec<String>,
+    /// Why some songs' data wasn't kept.
+    pub unusable: Vec<String>,
+    /// Libraries that couldn't be read.
+    pub skipped: Vec<String>,
+}
+
+fn format_name(format: &str) -> &'static str {
+    match format {
+        "engine" => "Engine DJ",
+        "rekordbox_legacy" => "Device Library",
+        _ => "OneLibrary",
+    }
+}
+
+/// After an import into OpenCrate: keep what each of the stick's libraries
+/// and the libraries on this computer know about OpenCrate's songs (cues,
+/// loops, grids, info) as versions, and choose per the defaults in Settings
+/// where a song has no choice yet. Only songs matched for certain; nothing
+/// in any DJ library is touched.
+#[tauri::command]
+pub async fn stick_import_versions(
+    app: AppHandle,
+    stick: String,
+    formats: Vec<String>,
+    playlists: Vec<String>,
+    replace: bool,
+) -> CmdResult<VersionsKept> {
+    use krate_core::library::versions::VersionOrigin;
+    use krate_core::model::SourceKind;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let name = krate_core::usb::drives()
+            .into_iter()
+            .find(|d| d.root == std::path::Path::new(&stick))
+            .map(|d| d.name)
+            .unwrap_or_else(|| stick.clone());
+        let mut kept = VersionsKept::default();
+        let mut matched: Vec<i64> = Vec::new();
+        let libs = stick_libraries(&stick, &formats)?;
+        // With playlists ticked, only the songs in them (nothing ticked: all).
+        let only: Option<Vec<krate_core::model::Track>> = (!playlists.is_empty()).then(|| {
+            convert::stick::tracks_in_playlists(
+                &convert::stick_combine::combine(&libs).library,
+                &playlists,
+            )
+        });
+        let restrict = |parsed: &krate_core::model::ParsedLibrary| match &only {
+            None => parsed.clone(),
+            Some(wanted) => {
+                let index = krate_core::songs::SongIndex::new(wanted.iter());
+                krate_core::model::ParsedLibrary {
+                    tracks: parsed
+                        .tracks
+                        .iter()
+                        .filter(|(_, t)| {
+                            index.find(t).is_some_and(|f| {
+                                f.certainty != krate_core::songs::Certainty::Unsure
+                            })
+                        })
+                        .cloned()
+                        .collect(),
+                    playlists: Vec::new(),
+                }
+            }
+        };
+        let mut keep = |origin: &VersionOrigin, parsed: &krate_core::model::ParsedLibrary| {
+            let report = locked(&state)?.capture_versions(origin, parsed)?;
+            kept.stored += report.stored;
+            kept.unchanged += report.unchanged;
+            kept.filled += report.filled;
+            kept.uncertain += report.uncertain.len();
+            kept.uncertain_names
+                .extend(report.uncertain.iter().take(25).map(|u| {
+                    format!(
+                        "{} ({}) · {}",
+                        u.name,
+                        match u.certainty {
+                            krate_core::songs::Certainty::Likely => "same name, different file",
+                            _ => "only the title is alike",
+                        },
+                        origin.label
+                    )
+                }));
+            kept.unusable.extend(report.unusable);
+            for id in report.matched {
+                if !matched.contains(&id) {
+                    matched.push(id);
+                }
+            }
+            CmdResult::Ok(())
+        };
+        for (format, library) in &libs {
+            let kind = match format.as_str() {
+                "engine" => SourceKind::EngineUsb,
+                "rekordbox_legacy" => SourceKind::RekordboxUsbLegacy,
+                _ => SourceKind::RekordboxUsb,
+            };
+            let origin = VersionOrigin {
+                kind,
+                key: format!("{name}:{format}"),
+                label: format!("{name} · {}", format_name(format)),
+            };
+            keep(&origin, &restrict(library))?;
+        }
+        // The libraries on this computer, so "this computer's version" exists
+        // to choose from.
+        let locals: Vec<_> = locked(&state)?
+            .sources()?
+            .into_iter()
+            .filter(|s| matches!(s.kind, SourceKind::RekordboxDb | SourceKind::EngineDj))
+            .collect();
+        for source in locals {
+            let origin = VersionOrigin {
+                kind: source.kind,
+                key: source.path.clone(),
+                label: format!("{} (this computer)", source.name),
+            };
+            match parsers::parse_source(source.kind, std::path::Path::new(&source.path)) {
+                Ok(parsed) => keep(&origin, &restrict(&parsed))?,
+                Err(e) => {
+                    log::warn!("versions: couldn't read {}: {e}", source.name);
+                    kept.skipped.push(format!("{}: {e}", source.name));
+                }
+            }
+        }
+        kept.songs = matched.len();
+        kept.chosen = locked(&state)?.apply_version_defaults(&matched, replace)?;
+        Ok(kept)
     })
     .await
 }

@@ -54,10 +54,8 @@ pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String
     let files: Vec<PathBuf> = match kind {
         SourceKind::RekordboxDb => vec![path.to_path_buf()],
         SourceKind::EngineDj | SourceKind::EngineUsb => vec![engine_dj::database_path(path)],
-        SourceKind::RekordboxUsb => ["exportLibrary.db", "export.pdb"]
-            .iter()
-            .map(|f| path.join("PIONEER/rekordbox").join(f))
-            .collect(),
+        SourceKind::RekordboxUsb => vec![path.join("PIONEER/rekordbox/exportLibrary.db")],
+        SourceKind::RekordboxUsbLegacy => vec![path.join("PIONEER/rekordbox/export.pdb")],
         // XML exports and OpenCrate's own library aren't read from files.
         SourceKind::RekordboxXml | SourceKind::OpenCrate => return None,
     };
@@ -90,10 +88,9 @@ pub fn parse_source(kind: crate::model::SourceKind, path: &Path) -> Result<Parse
         SourceKind::RekordboxDb => rekordbox_db::parse(&rekordbox_db::Location::from_db_path(path)),
         SourceKind::EngineDj | SourceKind::EngineUsb => engine_dj::parse(path),
         SourceKind::RekordboxXml => rekordbox_xml::parse_file(path),
-        // Newer players' database first, else the older one.
-        SourceKind::RekordboxUsb => {
-            rekordbox_usb::parse(path).or_else(|_| rekordbox_pdb::parse(path))
-        }
+        // The two databases of a stick are separate libraries, as in Rekordbox.
+        SourceKind::RekordboxUsb => rekordbox_usb::parse(path),
+        SourceKind::RekordboxUsbLegacy => rekordbox_pdb::parse(path),
         SourceKind::OpenCrate => Err(Error::Unsupported(
             "OpenCrate's own library isn't read from files".into(),
         )),

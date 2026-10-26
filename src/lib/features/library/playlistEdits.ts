@@ -15,6 +15,7 @@ async function save(sourceId: number, edits: PathEdit[], what: string): Promise<
   try {
     const saved = await track("Saving playlists…", editPlaylists(sourceId, edits));
     let text = `${what}: saved in ${saved.saved_in.join(" and ")}`;
+    if (saved.copied) text += `; ${saved.copied} file${saved.copied === 1 ? "" : "s"} copied from the stick into your import folder`;
     if (saved.skipped.length) text += `; not in ${saved.skipped.join(", ")}`;
     flash(text, 8000);
     return true;

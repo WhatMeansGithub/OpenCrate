@@ -10,8 +10,10 @@
     parent?: string[];
     /** True when an ancestor folder is checked. */
     inherited?: boolean;
+    /** Short labels shown after an item's name, by the item's path (joined with `key`). */
+    badges?: Map<string, string[]>;
   }
-  let { nodes, selected = $bindable(), parent = [], inherited = false }: Props = $props();
+  let { nodes, selected = $bindable(), parent = [], inherited = false, badges }: Props = $props();
 
   let open = $state(new Set<string>());
   const key = (p: string[]) => p.join("\u0000");
@@ -53,11 +55,12 @@
         <label>
           <input type="checkbox" {checked} disabled={inherited} onchange={() => toggle(path)} />
           <span class:folder={node.is_folder}>{node.name}</span>
+          {#each badges?.get(key(path)) ?? [] as b (b)}<span class="badge">{b}</span>{/each}
           {#if !node.is_folder}<span class="count">{node.track_count}</span>{/if}
         </label>
       </div>
       {#if node.is_folder && open.has(key(path))}
-        <Self nodes={node.children} bind:selected parent={path} inherited={checked} />
+        <Self nodes={node.children} bind:selected parent={path} inherited={checked} {badges} />
       {/if}
     </li>
   {/each}
@@ -95,10 +98,18 @@
     min-width: 0;
     flex: 1;
   }
-  label span:not(.count) {
+  label span:not(.count):not(.badge) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .badge {
+    flex: none;
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--panel-2, rgba(128, 128, 128, 0.2));
+    color: var(--muted);
   }
   .folder {
     color: var(--muted);

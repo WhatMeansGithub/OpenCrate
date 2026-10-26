@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-25: release **0.1.18-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-10-26: release **0.1.19-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -133,14 +133,38 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-10-25)
+## Status and handoff (2026-10-26)
 
-**Released:** 0.1.18-alpha (2026-10-25; Apple Silicon only, built locally
+**Released:** 0.1.19-alpha (2026-10-26; Apple Silicon only, built locally
 with `scripts/release.sh`). `main` is at the release: version files say
-0.1.18, `CHANGELOG.md` has its section. Nothing is in progress; every
-feature branch is merged (the old merged branches, and the unmerged
-`analysis-module-download` (dropped), can be deleted when the developer
-agrees).
+0.1.19, `CHANGELOG.md` has its section. The developer will test further
+and report issues the next day. Open items:
+
+- Step 7 of "Track data versions" (item 5): Check USB stick cleans up
+  duplicate copies of songs (TEILE STICK has up to four copies of 76
+  songs); check whether OpenCrate's own export creates them.
+- A way to confirm the "not for certain" song matches (listed in the
+  import result, never applied; about 35 per library on the developer's).
+- Choosing track **info** versions (they are kept and listed only).
+- The friend's Rekordbox 7 import crash: still needs their `krate.log`
+  (`~/Library/Logs/app.krate.desktop/krate.log`, the "crash:" line).
+- Import into Rekordbox's / Engine DJ's databases (new track rows;
+  riskiest; copies only, preview first).
+- Parked: player-settings backups visible in Backups (branch
+  `player-settings-backups`); Windows Engine profile path untested.
+
+### Built in 0.1.19 (released)
+
+Stick import and versions, see `CHANGELOG.md` and item 5 / 5a / 5b above:
+audio from sticks copied to the import folder; separate OneLibrary and
+Device Library sources (with the write-ahead log read); songs matched by
+content (`songs`: same place, size give or take 16 KB, artist + title +
+length); a song keeps every library's cues, grid and info (`library::versions`,
+migration 13) with defaults in Settings, a Cues/Grid column (RB / EDJ / OC),
+a per-song and a batch picker, merge duplicate songs (`library::merge`), and
+Import from stick reading all of a stick's libraries at once
+(`convert::stick_combine`), keeping versions and filling empty tempo / key /
+previews.
 
 - **The beat analysis module is bundled inside the app** (installer
   ~22 MB; budget 25 MB; developer 2026-10-25: it stays bundled, the
@@ -318,6 +342,75 @@ agrees).
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
+5. **Track data versions + stick import, step by step** (design: CLAUDE.md
+   "Track data versions and stick import", agreed 2026-10-26):
+   1. [x] Songs matched by content (size + length, else artist + title +
+      length; title alone only as an "unsure" hint), shared by import,
+      merge and the stick check: `krate_core::songs` (`SongIndex::find`
+      says how sure, `duplicates()` groups copies, `same_audio` compares
+      the audio bytes without tags). The stick import already uses it.
+   2. [x] Versions in the database: every cue/loop/grid/info version per song
+      with where it came from; the chosen one per kind; migration.
+      Built: migration 13 (`track_versions`, `version_choice`),
+      `library::versions` (`capture_versions` matches a library's tracks to
+      OpenCrate's songs, stores only sure matches, keeps older versions;
+      Engine positions are moved onto OpenCrate's (Rekordbox) timeline, MP3s
+      whose start can't be read are refused and reported; `set_version_choice`,
+      `chosen_version`). The player uses a chosen cue/grid version; with no
+      choice nothing changes. Nothing calls `capture_versions` yet (step 4).
+   3. [x] Default settings (cues, grids, merge), each with "none / OpenCrate":
+      Settings → General (`versions_cues/grid/place/merge`,
+      `library::versions::VersionDefaults`). Applied after an import only
+      to songs without a choice; the merge default is stored for step 5.
+   4. [x] Import from stick, reworked: all libraries ticked, combined playlist
+      tree with badges, songs summary with duplicate warning, preview.
+      Built: `convert::stick_combine` (libraries joined by content),
+      `stick_import_overview` / `_preview` / `_versions` commands; songs a
+      library here already has are used in place (`local_copies_of`), not
+      copied; title-only matches no longer join a playlist. Stick Rekordbox
+      libraries now read cues, loops and grids from their analysis files.
+      Checked on TEILE STICK (824 + 824 + 811 tracks → 745 songs, 76 held
+      more than once; Engine → Rekordbox timeline: beats agree to 0.0 ms
+      for 95% of 745 songs, `tests/stick_combine_real.rs`). Not yet tried by
+      the developer in the UI.
+   5. [x] Merge-duplicates action: `library::merge` (`own_duplicates`,
+      `merge_own_duplicates`; the kept track takes over playlist places,
+      versions, choices, edits, own cues/grid, tempo/key/previews; files are
+      never touched), dialog from the track right-click menu; the merge
+      default (Settings) says whose cues/grid the merged song uses. The
+      developer's library had no duplicates left when tried (a made one on a
+      copy merged cleanly, integrity ok).
+   6. [x] Per-song version picker: right-click → Cues & grid versions…
+      (`library::versions::song_versions`, `versions_choose`; player edits
+      come first, choosing a library's version asks and forgets them).
+      Track info versions are listed only (choosing info comes later).
+   7. Later: Check USB stick cleans up duplicate copies (TEILE STICK has
+      four identical copies of some songs from repeated exports; check
+      whether OpenCrate's own export makes them).
+5a. **A stick's two Rekordbox databases are separate sources** (branch
+   `stick-import-files`): `SourceKind::RekordboxUsb` = OneLibrary,
+   `RekordboxUsbLegacy` = `export.pdb` ("Device Library"), listed apart in
+   the sidebar and the import picker like Rekordbox does (`usb::Stick`
+   gained `onelibrary` / `legacy`). Old DB rows of kind `rekordbox_usb`
+   re-read themselves (fingerprint) as OneLibrary only.
+5b. **Stick audio is copied** (branch `stick-import-files`, 2026-10-26, not
+   merged): adding tracks from a stick to an OpenCrate playlist copies the
+   files into the import folder (`import_folder` setting, default
+   Music/OpenCrate; `audio::import::copy_into`, `Library::device_only_locations`,
+   `bring_in_from_devices` in `features/library.rs`). Developer's rule: only
+   stick audio is copied; local files stay where they are unless the user
+   asks (an explicit "copy to import folder" action isn't built yet).
+   Sync → Import from stick can target OpenCrate's own library
+   (`import_plan(.., bring_in: true)`, `Library::own_parsed`): playlists +
+   audio copied. Tested on the stick-database fixture
+   (`tests/stick_import_own.rs`, `KRATE_STICK=<root>` to also copy audio);
+   the app flow isn't tried with a real stick yet.
+   **Still to do for the same complaint:** the same import with Rekordbox /
+   Engine DJ as the target needs writing new track rows into their
+   databases (riskiest; to be tried against Rekordbox 7 once installed);
+   the crash report from a friend's Rekordbox 7 import (need their
+   `krate.log`; maybe switch the release build to unwind + per-track catch,
+   and keep an unstripped build per release for symbolication).
 6. Foreign-stick import with tracks (agreed, not started; developer 2026-10-25: an import only ever adds to playlists that already exist on the computer and never removes any); clean up old branches when the developer agrees.
 7. (Low priority, developer 2026-10-25: has no such tracks.) Analysis on tracks whose tempo isn't constant (see the open issue
    below: needs audio evidence, not just the model's beats), and the
@@ -328,6 +421,29 @@ agrees).
    developer's go.
 
 ### Known bugs and open issues
+
+**Rekordbox 7.2.19 findings (developer's machine, 2026-10-26):** its
+`master.db` has only *new* tables (cloud export / shared playlists / song
+requests), the existing ones our writer touches are unchanged, DB version
+still 6000, and our reader parses it (849 tracks). Our write tests refuse
+to run while Rekordbox is open: rerun `tests/rekordbox_write_fixtures.rs`
+(`KRATE_MASTER_DB` = a copy) with it closed. Reading its stick
+exposed a bug of ours, **fixed**: `rekordbox_usb::parse` copied only
+`exportLibrary.db`, not its `-wal` (Rekordbox 7 leaves its newest changes
+there), so OpenCrate saw 821 tracks where Rekordbox showed 824 (and old
+playlists). With the log copied both formats read 824 tracks. Two
+playlists (a 14-track "TrollKauk 3" next to the 16-track "TrollKauk 3 " that
+both formats have, and a root "Progressive House" of 14 tracks) are only in
+OneLibrary; the developer made them on another laptop, so they are
+stick-only playlists (the case Import from stick is for), not in `export.pdb`; confirmed in
+Rekordbox's own Device Library vs OneLibrary trees (2026-10-26): Rekordbox 7
+itself left them out of the old format, so older players (CDJ-2000NXS2...)
+won't see them. Not ours to fix; an idea: "Check USB stick" could warn
+when the two formats' playlists differ. The `*.sync` files in
+`PIONEER/rekordbox/` are Rekordbox's Sync Manager settings (XML,
+`AutomaticSync="1"`, `DBID` = the library id as a signed 32-bit number);
+with automatic sync on, deleting a playlist in Rekordbox deletes it on the
+stick too.
 
 Keep this list current: add what the developer reports, move fixes to
 "To test", and drop them once confirmed (the release is in `CHANGELOG.md`).

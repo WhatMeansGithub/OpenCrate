@@ -23,7 +23,12 @@ use crate::{Error, Result};
 pub struct Stick {
     pub root: PathBuf,
     pub name: String,
+    /// Has a Rekordbox export (either database).
     pub rekordbox: bool,
+    /// Has the newer players' database (`exportLibrary.db`, OneLibrary).
+    pub onelibrary: bool,
+    /// Has the older database (`export.pdb`, Rekordbox's Device Library).
+    pub legacy: bool,
     pub engine: bool,
     /// The drive's size and free space in bytes, if known.
     pub total_bytes: Option<u64>,
@@ -53,6 +58,8 @@ fn drive_at(root: &Path) -> Stick {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| root.to_string_lossy().into_owned()),
         rekordbox: false,
+        onelibrary: false,
+        legacy: false,
         engine: false,
         total_bytes: None,
         free_bytes: None,
@@ -65,8 +72,9 @@ fn drive_at(root: &Path) -> Stick {
 }
 
 fn stick_at(root: &Path) -> Option<Stick> {
-    let rekordbox = rekordbox_usb::database_path(root).is_file()
-        || rekordbox_pdb::database_path(root).is_file();
+    let onelibrary = rekordbox_usb::database_path(root).is_file();
+    let legacy = rekordbox_pdb::database_path(root).is_file();
+    let rekordbox = onelibrary || legacy;
     let engine = engine_dir(root).join("Database2/m.db").is_file();
     (rekordbox || engine).then(|| Stick {
         root: root.to_path_buf(),
@@ -75,6 +83,8 @@ fn stick_at(root: &Path) -> Option<Stick> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| root.to_string_lossy().into_owned()),
         rekordbox,
+        onelibrary,
+        legacy,
         engine,
         total_bytes: None,
         free_bytes: None,

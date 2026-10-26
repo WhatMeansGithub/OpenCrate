@@ -18,13 +18,17 @@
     stickEject,
     stickExportApply,
     stickExportPreview,
-    stickImportPlaylists,
+    stickImportOverview,
     stickImportPreview,
+    stickImportVersions,
     syncSourcePlaylists,
+    type ImportOverview,
     type ImportPlan,
+    type VersionsKept,
     type Drive,
     type PlaylistOutline,
     type StickContents,
+    type StickFormat,
     type StickOutcome,
     type StickPreview,
     type StickProgress,
@@ -53,39 +57,71 @@
 
   // ---- Import from the stick ----
   let direction: "export" | "import" = $state("export");
-  let format: "rekordbox" | "engine" = $state("rekordbox");
+  /** The stick's libraries that are ticked for the import (all of them to begin with). */
+  let formats: StickFormat[] = $state([]);
+  let overview: ImportOverview | null = $state(null);
+  const SHORT_NAMES: Record<StickFormat, string> = { rekordbox: "OneLibrary", rekordbox_legacy: "Device Library", engine: "Engine DJ" };
+  const FORMAT_NAMES: Record<StickFormat, string> = {
+    rekordbox: "Rekordbox OneLibrary",
+    rekordbox_legacy: "Rekordbox Device Library",
+    engine: "Engine DJ",
+  };
+  /** The libraries the stick has, in the order Rekordbox lists them. */
+  const formatsOf = (d: typeof drive): StickFormat[] =>
+    d ? ([d.onelibrary && "rekordbox", d.legacy && "rekordbox_legacy", d.engine && "engine"].filter(Boolean) as StickFormat[]) : [];
   let stickOutline: PlaylistOutline[] = $state([]);
   let stickSelected: string[][] = $state([]);
   let targets: Source[] = $state([]);
   let target: number | null = $state(null);
   let importPlan: ImportPlan | null = $state(null);
-  let imported: { saved_in: string[]; skipped: string[]; playlists: number; tracks: number } | null = $state(null);
+  let imported: { copied: number; saved_in: string[]; skipped: string[]; playlists: number; tracks: number; versions: VersionsKept | null; onlyVersions?: boolean } | null = $state(null);
+  /** Which libraries have each playlist, shown next to it. */
+  const badges = $derived.by(() => {
+    const out = new Map<string, string[]>();
+    const o: ImportOverview | null = overview;
+    // Only playlists some libraries lack are labelled.
+    for (const b of o?.badges ?? []) {
+      if (b.formats.length !== o?.libraries.length) out.set(b.path.join("\u0000"), b.formats.map((f) => SHORT_NAMES[f]));
+    }
+    return out;
+  });
 
-  // The stick's playlists in the chosen format.
+  // Tick all of a stick's libraries when it is picked, then read them joined.
+  let ticked = "";
   $effect(() => {
     if (direction !== "import" || !drive) return;
-    if (format === "rekordbox" && !drive.rekordbox && drive.engine) format = "engine";
-    if (format === "engine" && !drive.engine && drive.rekordbox) format = "rekordbox";
-    const [root, f] = [drive.root, format];
+    if (ticked !== drive.root) {
+      ticked = drive.root;
+      formats = formatsOf(drive);
+    }
+  });
+  $effect(() => {
+    if (direction !== "import" || !drive) return;
+    const [root, fs] = [drive.root, formats.filter((f) => formatsOf(drive).includes(f))];
     stickOutline = [];
     stickSelected = [];
-    if (!(f === "rekordbox" ? drive.rekordbox : drive.engine)) return;
-    stickImportPlaylists(root, f)
-      .then((o) => stick === root && format === f && (stickOutline = o))
+    overview = null;
+    if (!fs.length) return;
+    stickImportOverview(root, fs)
+      .then((o) => {
+        if (stick !== root || fs.join() !== formats.join()) return;
+        overview = o;
+        stickOutline = o.outline;
+      })
       .catch((e) => (error = String(e)));
   });
   $effect(() => {
     if (direction !== "import" || targets.length) return;
     listSources()
       .then((all) => {
-        targets = all.filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
+        targets = all.filter((s) => s.kind === "opencrate" || s.kind === "rekordbox_db" || s.kind === "engine_dj");
         target ??= targets[0]?.id ?? null;
       })
       .catch(() => {});
   });
   const toImport = $derived(paths(stickOutline, stickSelected).paths);
   $effect(() => {
-    void [stick, format, target, toImport, direction];
+    void [stick, formats, target, toImport, direction];
     importPlan = null;
   });
 
@@ -95,7 +131,24 @@
     error = "";
     imported = null;
     try {
-      importPlan = await track("Matching the stick's tracks…", stickImportPreview(stick, format, target, toImport));
+      importPlan = await track("Matching the stick's tracks…", stickImportPreview(stick, formats, target, toImport));
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+
+  /** Keep the libraries' cues, grids and info for the songs OpenCrate has, and apply the defaults; nothing else is imported. */
+  async function runVersionsOnly() {
+    busy = "Updating…";
+    error = "";
+    imported = null;
+    try {
+      const versions = await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, toImport, true));
+      imported = { copied: 0, saved_in: [], skipped: [], playlists: 0, tracks: 0, versions, onlyVersions: true };
+      importPlan = null;
+      window.dispatchEvent(new Event("krate:libraries-changed"));
     } catch (e) {
       error = String(e);
     } finally {
@@ -111,11 +164,18 @@
     try {
       const saved = plan.edits.length
         ? await track("Importing playlists…", editPlaylists(target, plan.edits))
-        : { saved_in: [], skipped: [] };
+        : { copied: 0, saved_in: [], skipped: [] };
+      // Into OpenCrate: keep every library's cues, grids and info for its songs.
+      const into = targets.find((t) => t.id === target);
+      const versions =
+        into?.kind === "opencrate"
+          ? await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, toImport, false))
+          : null;
       imported = {
         ...saved,
         playlists: plan.playlists.filter((p) => !p.exists).length,
         tracks: plan.playlists.reduce((n, p) => n + p.added, 0),
+        versions,
       };
       importPlan = null;
       window.dispatchEvent(new Event("krate:libraries-changed"));
@@ -297,13 +357,18 @@
     {:else}
       <header>
         <h2>Playlists on {drive?.name ?? "the stick"}</h2>
-        {#if drive?.rekordbox && drive?.engine}
-          <span class="subnav pick">
-            <button class:on={format === "rekordbox"} onclick={() => (format = "rekordbox")}>Rekordbox</button>
-            <button class:on={format === "engine"} onclick={() => (format = "engine")}>Engine DJ</button>
+        {#if formatsOf(drive).length > 1}
+          <span class="libs">
+            {#each formatsOf(drive) as f (f)}
+              <label class="chip" class:on={formats.includes(f)}>
+                <input type="checkbox" checked={formats.includes(f)}
+                  onchange={(e) => (formats = e.currentTarget.checked ? [...formats, f] : formats.filter((x) => x !== f))} />
+                {FORMAT_NAMES[f]}
+              </label>
+            {/each}
           </span>
         {:else if drive}
-          <span class="muted">{drive.engine ? "Engine DJ" : "Rekordbox"}</span>
+          <span class="muted">{formatsOf(drive).map((f) => FORMAT_NAMES[f]).join(", ") || "no library"}</span>
         {/if}
         <label class="all">
           <input type="checkbox" checked={isAll(stickOutline, stickSelected)} disabled={!stickOutline.length}
@@ -314,7 +379,7 @@
         {#if !drive || !(drive.rekordbox || drive.engine)}
           <p class="muted">Choose a stick with a Rekordbox export or an Engine DJ library.</p>
         {:else if stickOutline.length}
-          <PlaylistPicker nodes={stickOutline} bind:selected={stickSelected} />
+          <PlaylistPicker nodes={stickOutline} bind:selected={stickSelected} {badges} />
         {:else}
           <p class="muted">{error || "Reading the stick…"}</p>
         {/if}
@@ -375,20 +440,44 @@
       {#if error}<p class="banner error">{error}</p>{/if}
       {#if direction === "import"}
         {#if imported}
-          <h3>Imported into {targetName}</h3>
-          <p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>
+          <h3>{imported.onlyVersions ? `Updated ${targetName}` : `Imported into ${targetName}`}</h3>
+          {#if !imported.onlyVersions}<p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.copied ? ` (${imported.copied} copied from the stick into your import folder)` : ""}{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>{/if}
           {#each imported.skipped as s}<p class="small warn-text">{s}</p>{/each}
+          {#if imported.versions}
+            {@const v = imported.versions}
+            <p class="small muted">
+              Looked at {v.songs} songs.
+              {v.stored ? `Kept ${v.stored} new versions of cues, grids and track info.` : "Nothing new to keep: OpenCrate already had every version."}
+              {v.chosen
+                ? `${v.chosen} choices changed to follow your settings (Settings → General).`
+                : "No choice changed: the songs already use what your settings say."}
+              {v.filled ? ` Tempo, key or preview filled in for ${v.filled} songs.` : ""}
+            </p>
+            {#if v.uncertain}
+              <details class="small">
+                <summary>{v.uncertain} tracks look like songs OpenCrate has, but not for certain: nothing was kept for them</summary>
+                <ul>{#each v.uncertain_names as n}<li>{n}</li>{/each}</ul>
+              </details>
+            {/if}
+            {#each v.unusable as u}<p class="small warn-text">{u}</p>{/each}
+            {#each v.skipped as u}<p class="small warn-text">Couldn't read {u}</p>{/each}
+          {/if}
         {:else if importPlan}
           {@const plan = importPlan}
           {@const missing = plan.playlists.reduce((n, p) => n + p.missing.length, 0)}
+          {@const brought = new Set(plan.playlists.flatMap((p) => p.brought)).size}
           <h3>Preview · into {targetName}</h3>
-          <p class="small muted">Only adds: nothing is removed or copied from the stick. A backup is made first.</p>
+          {#if brought}
+            <p class="small muted">Only adds: nothing is removed from the stick or from {targetName}. {brought} track{brought === 1 ? "" : "s"} only the stick has will be copied into your import folder (Settings → General).</p>
+          {:else}
+            <p class="small muted">Only adds: nothing is removed or copied from the stick. A backup is made first.</p>
+          {/if}
           <table class="plan small">
             <tbody>
               {#each plan.playlists as p (p.stick_path)}
                 <tr>
                   <td title={p.stick_path}>{p.path}</td>
-                  <td>{p.exists ? (p.added ? `+${p.added} tracks` : "up to date") : `new · ${p.matched} tracks`}</td>
+                  <td>{p.exists ? (p.added ? `+${p.added} tracks` : "up to date") : `new · ${p.matched + p.brought.length} tracks`}{p.brought.length ? ` (${p.brought.length} to copy)` : ""}</td>
                   <td class="warn-text">{p.missing.length ? `${p.missing.length} not on this computer` : ""}</td>
                 </tr>
               {/each}
@@ -401,6 +490,31 @@
                 {#each plan.playlists.filter((p) => p.missing.length) as p}
                   <li><b>{p.path}:</b> {p.missing.join(", ")}</li>
                 {/each}
+              </ul>
+            </details>
+          {/if}
+        {:else if overview}
+          {@const o = overview}
+          <h3>Songs on {drive?.name ?? "the stick"}</h3>
+          <p class="small muted">
+            {o.libraries.map((l) => `${SHORT_NAMES[l.format]}: ${l.tracks} tracks`).join(" · ")}. The same song in several libraries counts once; songs are
+            recognised by their audio, not their file names.
+          </p>
+          <ul class="songs small">
+            <li><b>{o.songs.total}</b> songs in all</li>
+            <li><b>{o.songs.in_opencrate}</b> already in OpenCrate</li>
+            {#if o.songs.on_computer}<li><b>{o.songs.on_computer}</b> new to OpenCrate, but their files are already on this computer and stay where they are</li>{/if}
+            <li><b>{o.songs.to_copy}</b> new{o.songs.to_copy ? `, ${mb(o.songs.to_copy_bytes)} to copy into your import folder` : ""}</li>
+          </ul>
+          {#if o.songs.maybe_same}
+            <p class="small muted">{o.songs.maybe_same} songs only share a title with one in OpenCrate; they are treated as new.</p>
+          {/if}
+          {#if o.duplicates.length}
+            <details class="warn" open>
+              <summary>{o.duplicates.length} songs are on the stick more than once ({mb(o.duplicates.reduce((n, d) => n + d.extra_bytes, 0))} of extra copies)</summary>
+              <p class="small">Each is imported once. The copies stay on the stick for now; a later Check USB stick can clean them up.</p>
+              <ul class="small">
+                {#each o.duplicates as d}<li>{d.name} · {d.copies} copies</li>{/each}
               </ul>
             </details>
           {/if}
@@ -494,9 +608,20 @@
     {/if}
     {#if direction === "import"}
       {#if importPlan}
+        {@const intoOwn = targets.find((t) => t.id === target)?.kind === "opencrate"}
+        {#if intoOwn}
+          <button class="second" onclick={runVersionsOnly} disabled={busy !== ""}
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to the songs in the ticked playlists (all songs if none are ticked), replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
+            Update cues and grids only</button>
+        {/if}
         <button class="primary" onclick={runImport} disabled={busy !== "" || !importPlan.edits.length}>
           {busy || (importPlan.edits.length ? `Import into ${targetName}` : "Nothing to import")}</button>
       {:else}
+        {#if targets.find((t) => t.id === target)?.kind === "opencrate"}
+          <button class="second" onclick={runVersionsOnly} disabled={!stick || !formats.length || busy !== ""}
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to the songs in the ticked playlists (all songs if none are ticked), replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
+            Update cues and grids only</button>
+        {/if}
         <button class="primary" onclick={runImportPreview} disabled={!stick || target === null || !toImport.length || busy !== ""}>
           {busy || "Preview"}</button>
       {/if}
@@ -546,10 +671,6 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px;
-  }
-  .pick button {
-    padding: 3px 10px;
-    font-size: 12px;
   }
   .all {
     margin-left: auto;
@@ -616,6 +737,15 @@
   }
   .name {
     font-weight: 600;
+  }
+  .libs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .songs {
+    margin: 4px 0 8px;
+    padding-left: 18px;
   }
   .badge {
     font-size: 11px;
@@ -748,6 +878,30 @@
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
+  }
+  /* The other action beside it: outlined, same height, left of the main one. */
+  .bar button.second {
+    margin-left: auto;
+    align-self: stretch;
+    padding: 0 20px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .bar button.second:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .bar button.second:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .bar button.second + button.primary {
+    margin-left: 0;
   }
   .bar button.primary:hover:not(:disabled) {
     filter: brightness(1.1);

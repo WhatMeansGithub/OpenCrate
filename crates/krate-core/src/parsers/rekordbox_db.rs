@@ -377,7 +377,7 @@ pub(crate) fn previews(
 /// as long as the beats after it lie on a straight line (within
 /// [`ON_LINE_MS`], their times being whole milliseconds), with the tempo of
 /// that line, and the next marker starts on its last beat.
-fn beats_to_markers(beats: impl Iterator<Item = (f64, f64, u16)>) -> Vec<BeatMarker> {
+pub(crate) fn beats_to_markers(beats: impl Iterator<Item = (f64, f64, u16)>) -> Vec<BeatMarker> {
     let beats: Vec<(f64, f64, u16)> = beats.collect();
     let marker = |(position_ms, bpm, beat_number): (f64, f64, u16)| BeatMarker {
         position_ms,

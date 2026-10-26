@@ -536,9 +536,11 @@ pub struct Device {
     pub name: String,
     pub total_bytes: Option<u64>,
     pub free_bytes: Option<u64>,
-    /// OpenCrate's library ids for the stick's Rekordbox export and Engine DJ
-    /// library.
+    /// OpenCrate's library ids for the stick's Rekordbox export (OneLibrary,
+    /// and the older Device Library listed separately, as Rekordbox does)
+    /// and Engine DJ library.
     pub rekordbox: Option<i64>,
+    pub rekordbox_legacy: Option<i64>,
     pub engine: Option<i64>,
     /// A library on it that couldn't be read.
     pub error: Option<String>,
@@ -556,7 +558,7 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
         let sticks = krate_core::usb::detect();
         let sources = locked(&state)?.sources()?;
         let wanted = |kind: SourceKind, root: &Path| match kind {
-            SourceKind::RekordboxUsb => root.to_path_buf(),
+            SourceKind::RekordboxUsb | SourceKind::RekordboxUsbLegacy => root.to_path_buf(),
             _ => krate_core::convert::stick::engine_dir(root),
         };
         // Forget libraries of sticks that were unplugged (or lost the export).
@@ -564,7 +566,8 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
             let present = sticks.iter().any(|st| {
                 Path::new(&s.path) == wanted(s.kind, &st.root)
                     && match s.kind {
-                        SourceKind::RekordboxUsb => st.rekordbox,
+                        SourceKind::RekordboxUsb => st.onelibrary,
+                        SourceKind::RekordboxUsbLegacy => st.legacy,
                         _ => st.engine,
                     }
             });
@@ -581,12 +584,14 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
                 total_bytes: st.total_bytes,
                 free_bytes: st.free_bytes,
                 rekordbox: None,
+                rekordbox_legacy: None,
                 engine: None,
                 error: None,
                 changed: false,
             };
             for (kind, has) in [
-                (SourceKind::RekordboxUsb, st.rekordbox),
+                (SourceKind::RekordboxUsb, st.onelibrary),
+                (SourceKind::RekordboxUsbLegacy, st.legacy),
                 (SourceKind::EngineUsb, st.engine),
             ] {
                 if !has {
@@ -619,6 +624,7 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
                 };
                 match kind {
                     SourceKind::RekordboxUsb => device.rekordbox = id,
+                    SourceKind::RekordboxUsbLegacy => device.rekordbox_legacy = id,
                     _ => device.engine = id,
                 }
             }
@@ -874,7 +880,9 @@ pub async fn set_ratings(
                 SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
                 SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
                 SourceKind::RekordboxXml | SourceKind::OpenCrate => None,
-                SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
+                SourceKind::RekordboxUsb
+                | SourceKind::RekordboxUsbLegacy
+                | SourceKind::EngineUsb => {
                     return Err(CommandError(STICK_READ_ONLY.into()));
                 }
             };
@@ -907,6 +915,7 @@ pub async fn set_ratings(
                 )),
                 SourceKind::RekordboxXml
                 | SourceKind::RekordboxUsb
+                | SourceKind::RekordboxUsbLegacy
                 | SourceKind::EngineUsb
                 | SourceKind::OpenCrate => {}
             }
@@ -946,9 +955,67 @@ pub async fn set_ratings(
     .await
 }
 
+/// Tracks added to OpenCrate's own playlists from a USB stick: their files
+/// go away with the stick, so each is copied into the import folder first
+/// and added to the library from there. Files already on this computer are
+/// left where they are, and so are songs a library here already has (found
+/// by content). Returns the edits with the stick locations swapped
+/// for the copies, and how many files were copied.
+fn bring_in_from_devices(
+    app: &AppHandle,
+    edits: Vec<krate_core::convert::PathEdit>,
+) -> CmdResult<(Vec<krate_core::convert::PathEdit>, usize)> {
+    use krate_core::audio::import;
+    use krate_core::convert::PathEdit;
+    let mut copied = 0;
+    let mut out = Vec::with_capacity(edits.len());
+    for edit in edits {
+        let PathEdit::AddTracks { path, locations } = edit else {
+            out.push(edit);
+            continue;
+        };
+        let on_devices = locked(&app.state::<AppState>())?.device_only_locations(&locations)?;
+        if on_devices.is_empty() {
+            out.push(PathEdit::AddTracks { path, locations });
+            continue;
+        }
+        let dir = crate::features::settings::import_dir(app)?;
+        let mut tracks = Vec::new();
+        let mut moved = std::collections::HashMap::new();
+        // A song a library on this computer already has stays where it is.
+        let at_home = locked(&app.state::<AppState>())?.local_copies_of(&on_devices)?;
+        for from in &on_devices {
+            if let Some(local) = at_home.get(from) {
+                let track = import::read_track(std::path::Path::new(local));
+                moved.insert(from.clone(), track.location.clone());
+                tracks.push(track);
+                continue;
+            }
+            let to = import::copy_into(std::path::Path::new(from), &dir).map_err(|e| {
+                CommandError(format!("couldn't copy {from} into {}: {e}", dir.display()))
+            })?;
+            let track = import::read_track(&to);
+            moved.insert(from.clone(), track.location.clone());
+            tracks.push(track);
+            copied += 1;
+        }
+        locked(&app.state::<AppState>())?.own_add(&tracks, None)?;
+        // Whoever analyses new tracks listens for this.
+        let _ = app.emit("library-music-added", ());
+        let locations = locations
+            .into_iter()
+            .map(|l| moved.get(&l).cloned().unwrap_or(l))
+            .collect();
+        out.push(PathEdit::AddTracks { path, locations });
+    }
+    Ok((out, copied))
+}
+
 /// Where a playlist edit went.
 #[derive(Debug, Serialize)]
 pub struct PlaylistsSaved {
+    /// Files copied from a USB stick into the import folder.
+    pub copied: usize,
     pub saved_in: Vec<String>,
     /// Other libraries skipped: their app is open, or the edit doesn't fit
     /// them (e.g. they don't have that playlist).
@@ -981,8 +1048,10 @@ pub async fn edit_playlists(
         if own.kind == SourceKind::OpenCrate {
             // OpenCrate's own database: no backup needed (one transaction,
             // all or nothing). Reaching the DJ apps is Sync's / export's job.
+            let (edits, copied) = bring_in_from_devices(&app, edits)?;
             locked(&state)?.own_apply_path_edits(&edits)?;
             return Ok(PlaylistsSaved {
+                copied,
                 saved_in: vec!["OpenCrate".to_string()],
                 skipped: Vec::new(),
             });
@@ -1011,7 +1080,9 @@ pub async fn edit_playlists(
                         "OpenCrate's own library isn't a target of other libraries' edits".into(),
                     ));
                 }
-                SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
+                SourceKind::RekordboxUsb
+                | SourceKind::RekordboxUsbLegacy
+                | SourceKind::EngineUsb => {
                     return Err(CommandError(STICK_READ_ONLY.into()));
                 }
             };
@@ -1066,7 +1137,11 @@ pub async fn edit_playlists(
             edits.len(),
             saved_in.join(", ")
         );
-        Ok(PlaylistsSaved { saved_in, skipped })
+        Ok(PlaylistsSaved {
+            copied: 0,
+            saved_in,
+            skipped,
+        })
     })
     .await
 }

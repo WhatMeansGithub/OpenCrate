@@ -95,6 +95,40 @@ only adds.
 Out of scope for v1: other DJ apps (Serato, Traktor, VirtualDJ), streaming
 services, cloud sync, mobile.
 
+## Track data versions and stick import (agreed 2026-10-26)
+
+Goal: OpenCrate can replace Rekordbox and Engine DJ entirely (the
+developer's aim), but other users keep using them, so every use case
+stays open. Safety first: only data that is matched for certain is ever
+applied; nothing is overwritten without being kept.
+
+- **A song and its DJ data are separate.** A song is one audio file in
+  OpenCrate's library. Each song keeps **every version** of its DJ data it
+  has met: cues/loops, beatgrid and track info from Rekordbox's library,
+  Engine DJ's, each stick library (OneLibrary, Device Library, Engine DJ
+  on a stick, remembered with the stick's name) and OpenCrate's own
+  analysis/edits. Nothing is thrown away; the user picks which version
+  OpenCrate uses, per song, and can switch later.
+- **Defaults are settings**, each with "none / OpenCrate's own":
+  - Cues: Rekordbox / Engine DJ / none (make your own in OpenCrate), and
+    whether a stick's version or the computer's library wins.
+  - Beatgrids: "use Rekordbox/Engine grids when there are any" or
+    "OpenCrate analyses"; every grid is kept either way.
+  - Duplicates: what a merge keeps (Rekordbox / Engine / OpenCrate data).
+- **Songs are matched by content**, not file name: the same audio
+  (size + audio data, else artist + title + length) across all of a
+  stick's libraries and OpenCrate's library. Uncertain matches are shown
+  for the user to confirm, never applied silently.
+- **Import from stick:** tick the stick's libraries (all present ones on
+  by default) → one playlist tree with badges for which library has each
+  → songs summary (already in OpenCrate / new, size to copy / duplicate
+  copies on the stick) → preview → import. Audio only the stick has is
+  copied to the import folder; local files stay where they are.
+- **Duplicate copies on a stick** are reported as a warning; cleaning
+  them up belongs to Check USB stick (later).
+- **Duplicate songs in OpenCrate:** a merge action, with a default
+  (setting) for whose data the merged song uses; every version is kept.
+
 ## Layout
 
 ```

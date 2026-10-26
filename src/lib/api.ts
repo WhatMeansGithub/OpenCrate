@@ -4,10 +4,10 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb" | "opencrate";
+export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "rekordbox_usb_legacy" | "engine_usb" | "opencrate";
 
 /** A library on a USB stick (read-only, shown while plugged in). */
-export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
+export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "rekordbox_usb_legacy" || s.kind === "engine_usb";
 /** Libraries whose playlists OpenCrate can edit (not XML snapshots or sticks). */
 export const canEditPlaylists = (s: { kind: SourceKind }) => s.kind === "rekordbox_db" || s.kind === "engine_dj" || s.kind === "opencrate";
 
@@ -32,7 +32,10 @@ export interface Device {
   name: string;
   total_bytes: number | null;
   free_bytes: number | null;
+  /** The stick's Rekordbox OneLibrary (newer players). */
   rekordbox: number | null;
+  /** Its older Rekordbox database (Device Library), listed separately as Rekordbox does. */
+  rekordbox_legacy: number | null;
   engine: number | null;
   error: string | null;
   /** Its libraries were read again just now (they changed on the stick). */
@@ -86,6 +89,13 @@ export interface TrackRow {
   waveform: number[] | null;
   /** The same in three bands, one after the other (low, mid, high), if known. */
   waveform_bands: number[] | null;
+  /** Whose cues and loops the track uses: "RB" (Rekordbox), "EDJ" (Engine DJ) or "OC" (OpenCrate's own). */
+  cues_from: string | null;
+  /** That library in full, e.g. "TEILE STICK · OneLibrary". */
+  cues_label: string | null;
+  /** The same for the beatgrid. */
+  grid_from: string | null;
+  grid_label: string | null;
 }
 
 export type SortColumn =
@@ -182,6 +192,8 @@ export type PathEdit =
   | { kind: "move_tracks"; path: string; locations: string[]; before?: string };
 
 export interface PlaylistsSaved {
+  /** Files copied from a USB stick into the import folder. */
+  copied: number;
   saved_in: string[];
   skipped: string[];
 }
@@ -305,6 +317,9 @@ export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
 
 export type EngineProfileStyle = "own" | "engine";
 
+/** Whose DJ data OpenCrate uses for a song. */
+export type VersionPrefer = "rekordbox" | "engine" | "own";
+
 export interface Settings {
   file_backup_mode: FileBackupMode;
   theme: Theme;
@@ -324,6 +339,16 @@ export interface Settings {
   list_wave_style: WaveformStyle;
   /** Track list preview: full or half. */
   list_wave_shape: ListWaveShape;
+  /** Where music from a USB stick is copied to ("" = Music/OpenCrate). */
+  import_folder: string;
+  /** Whose cues and loops a song uses: a library's, or "own" (none imported). */
+  versions_cues: VersionPrefer;
+  /** Whose beatgrid: a library's, or "own" (OpenCrate analyses; all grids are kept). */
+  versions_grid: VersionPrefer;
+  /** Whose copy wins when a song has both. */
+  versions_place: "stick" | "computer";
+  /** What merging duplicate songs keeps. */
+  versions_merge: VersionPrefer;
   /** Engine DJ profile editor in OpenCrate's own look or copying Engine DJ's. */
   engine_profile_style: EngineProfileStyle;
   /** Simple player, one deck, or two decks. */

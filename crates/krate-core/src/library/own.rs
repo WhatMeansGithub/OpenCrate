@@ -49,6 +49,176 @@ impl Library {
         read_source(&self.conn, id)
     }
 
+    /// OpenCrate's own library read back as a parsed library (track details
+    /// used for matching, and the playlist tree), so a stick's playlists can
+    /// be planned against it like against Rekordbox's or Engine DJ's.
+    pub fn own_parsed(&mut self) -> Result<crate::model::ParsedLibrary> {
+        use crate::model::{ParsedLibrary, PlaylistNode, Track};
+        use std::collections::HashMap;
+        let source = self.own_source()?;
+        let mut tracks = Vec::new();
+        let mut index: HashMap<i64, usize> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, title, artist, location, duration_ms, file_size_bytes
+                 FROM tracks WHERE source_id = ?1 ORDER BY id",
+            )?;
+            let rows = stmt.query_map([source.id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    Track {
+                        title: r.get(1)?,
+                        artist: r.get(2)?,
+                        location: r.get(3)?,
+                        duration_ms: r.get(4)?,
+                        file_size_bytes: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+                        ..Default::default()
+                    },
+                ))
+            })?;
+            for row in rows {
+                let (id, track) = row?;
+                index.insert(id, tracks.len());
+                tracks.push((track.location.clone(), track));
+            }
+        }
+        let rows = self.playlists(source.id)?;
+        let mut members: HashMap<i64, Vec<usize>> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT pt.playlist_id, pt.track_id FROM playlist_tracks pt
+                 JOIN playlists p ON p.id = pt.playlist_id
+                 WHERE p.source_id = ?1 ORDER BY pt.playlist_id, pt.position",
+            )?;
+            let rows = stmt.query_map([source.id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (list, track) = row?;
+                if let Some(&i) = index.get(&track) {
+                    members.entry(list).or_default().push(i);
+                }
+            }
+        }
+        fn build(
+            rows: &[crate::library::PlaylistRow],
+            parent: Option<i64>,
+            members: &HashMap<i64, Vec<usize>>,
+        ) -> Vec<PlaylistNode> {
+            rows.iter()
+                .filter(|p| p.parent_id == parent)
+                .map(|p| {
+                    if p.is_folder {
+                        PlaylistNode::Folder {
+                            name: p.name.clone(),
+                            children: build(rows, Some(p.id), members),
+                        }
+                    } else {
+                        PlaylistNode::Playlist {
+                            name: p.name.clone(),
+                            tracks: members.get(&p.id).cloned().unwrap_or_default(),
+                        }
+                    }
+                })
+                .collect()
+        }
+        Ok(ParsedLibrary {
+            tracks,
+            playlists: build(&rows, None, &members),
+        })
+    }
+
+    /// Of `locations`, the files only known from a device library (a USB
+    /// stick): no library on this computer has a track at that path. Those
+    /// are the files that go away with the stick, so bringing them into
+    /// OpenCrate means copying them; everything else stays where it is.
+    pub fn device_only_locations(&self, locations: &[String]) -> Result<Vec<String>> {
+        let devices: Vec<&str> = crate::model::SourceKind::DEVICES
+            .iter()
+            .map(|k| k.as_str())
+            .collect();
+        let known_in = |kinds_in: bool, l: &str| -> Result<bool> {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT s.kind FROM tracks t JOIN sources s ON s.id = t.source_id
+                 WHERE t.location = ?1",
+            )?;
+            let kinds = stmt.query_map([l], |r| r.get::<_, String>(0))?;
+            for kind in kinds {
+                if devices.contains(&kind?.as_str()) == kinds_in {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        let mut out = Vec::new();
+        for l in locations {
+            if known_in(true, l)? && !known_in(false, l)? && !out.contains(l) {
+                out.push(l.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// For files only a stick has (`device_only_locations`), the same song
+    /// when a library on this computer already has it: the stick location
+    /// mapped to that library's file. Found by content (`songs`), sure
+    /// matches only, and only a file that is really there; such a song is
+    /// used where it is, not copied from the stick.
+    pub fn local_copies_of(
+        &self,
+        locations: &[String],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let devices: Vec<&str> = SourceKind::DEVICES.iter().map(|k| k.as_str()).collect();
+        let read = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Result<Vec<Track>> {
+            let mut stmt = self.conn.prepare(sql)?;
+            let rows = stmt.query_map(params, |r| {
+                Ok(Track {
+                    title: r.get(0)?,
+                    artist: r.get(1)?,
+                    location: r.get(2)?,
+                    duration_ms: r.get(3)?,
+                    file_size_bytes: r.get::<_, Option<i64>>(4)?.map(|n| n as u64),
+                    ..Default::default()
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        };
+        let local: Vec<Track> = read(
+            "SELECT t.title, t.artist, t.location, t.duration_ms, t.file_size_bytes
+             FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind NOT IN (?1, ?2, ?3)",
+            &[&devices[0], &devices[1], &devices[2]],
+        )?;
+        let index = crate::songs::SongIndex::new(local.iter());
+        let mut out = std::collections::HashMap::new();
+        for location in locations {
+            let on_stick = read(
+                "SELECT title, artist, location, duration_ms, file_size_bytes
+                 FROM tracks WHERE location = ?1 LIMIT 1",
+                &[location],
+            )?;
+            let Some(stick) = on_stick.first() else {
+                continue;
+            };
+            let Some(found) = index.find(stick) else {
+                continue;
+            };
+            if found.certainty != crate::songs::Certainty::Sure {
+                continue;
+            }
+            // Several local files for one song: take the first that exists.
+            if let Some(file) = found
+                .indexes
+                .iter()
+                .map(|&i| &local[i].location)
+                .find(|l| std::path::Path::new(l).is_file())
+            {
+                out.insert(location.clone(), file.clone());
+            }
+        }
+        Ok(out)
+    }
+
     /// Add `tracks` (by file: one already in the library isn't added
     /// again). With `playlist`, all of them, new or not, go into the
     /// top-level playlist of that name (made if needed; ones it already has
@@ -177,12 +347,15 @@ pub struct PendingTrack {
 /// Analysis of the tracks in OpenCrate's own library (`analysis::analyse`
 /// does the listening; this keeps what it found).
 impl Library {
-    /// Tracks in the OpenCrate library not analysed yet (oldest first).
+    /// Tracks in the OpenCrate library not analysed yet (oldest first). A
+    /// track that uses another library's grid (`versions`) needs none.
     pub fn own_pending_analysis(&self, limit: usize) -> Result<Vec<PendingTrack>> {
         let mut stmt = self.conn.prepare(
             "SELECT t.id, t.location, t.title FROM tracks t
              JOIN sources s ON s.id = t.source_id
              WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid'
+                               AND c.origin_kind <> 'opencrate')
              ORDER BY t.id LIMIT ?2",
         )?;
         let rows = stmt
@@ -201,7 +374,9 @@ impl Library {
     pub fn own_pending_count(&self) -> Result<usize> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM tracks t JOIN sources s ON s.id = t.source_id
-             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)",
+             WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid'
+                               AND c.origin_kind <> 'opencrate')",
             [SourceKind::OpenCrate.as_str()],
             |r| r.get::<_, i64>(0),
         )? as usize)
@@ -290,7 +465,9 @@ impl Library {
 
     /// Analyse these tracks (again): the ones in the OpenCrate library go
     /// back in the queue; their current grid stays until a new one is found.
-    /// Returns how many were queued.
+    /// Asking for OpenCrate's analysis means its own grid is used, so a
+    /// chosen version of another library's grid is dropped (that version is
+    /// kept and can be chosen again). Returns how many were queued.
     pub fn own_queue_analysis(&mut self, track_ids: &[i64]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut queued = 0;
@@ -303,6 +480,14 @@ impl Library {
             )?;
             if own {
                 tx.execute("DELETE FROM own_analysis WHERE track_id = ?1", [id])?;
+                // OpenCrate's own grid, as a decision the defaults leave alone.
+                tx.execute(
+                    "INSERT INTO version_choice (track_id, kind, origin_kind, origin_key)
+                     VALUES (?1, 'grid', 'opencrate', 'own')
+                     ON CONFLICT(track_id, kind) DO UPDATE SET
+                       origin_kind = 'opencrate', origin_key = 'own'",
+                    [id],
+                )?;
                 queued += 1;
             }
         }
@@ -509,7 +694,7 @@ fn adopt(tx: &Transaction, source: i64, locations: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
+pub(super) fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
     let mut stmt = tx
         .prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position")?;
     let ids = stmt
@@ -518,7 +703,7 @@ fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
     Ok(ids)
 }
 
-fn set_entries(tx: &Transaction, list: i64, tracks: &[i64]) -> Result<()> {
+pub(super) fn set_entries(tx: &Transaction, list: i64, tracks: &[i64]) -> Result<()> {
     tx.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?1", [list])?;
     for (i, t) in tracks.iter().enumerate() {
         tx.execute(
@@ -715,6 +900,136 @@ mod tests {
         assert_eq!(lib.playlists(source.id).unwrap().len(), 1);
         // The library is one source, however often it's asked for.
         assert_eq!(lib.sources().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_own_library_reads_back_with_its_playlists() {
+        use crate::model::PlaylistNode;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(
+            &[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")],
+            Some("Set"),
+        )
+        .unwrap();
+        let parsed = lib.own_parsed().unwrap();
+        assert_eq!(parsed.tracks.len(), 2);
+        assert_eq!(parsed.tracks[0].1.location, "/m/a.mp3");
+        assert_eq!(
+            parsed.playlists,
+            vec![PlaylistNode::Playlist {
+                name: "Set".into(),
+                tracks: vec![0, 1]
+            }]
+        );
+    }
+
+    #[test]
+    fn only_device_files_need_copying() {
+        use crate::model::{ParsedLibrary, SourceKind};
+        let mut lib = Library::open_in_memory().unwrap();
+        let on = |loc: &str| ParsedLibrary {
+            tracks: vec![(loc.to_string(), track(loc, "T"))],
+            playlists: vec![],
+        };
+        lib.import(
+            SourceKind::RekordboxUsb,
+            "/Volumes/STICK",
+            "STICK",
+            &ParsedLibrary {
+                tracks: vec![
+                    ("1".into(), track("/Volumes/STICK/Contents/a.mp3", "A")),
+                    ("2".into(), track("/Users/me/Music/b.mp3", "B")),
+                ],
+                playlists: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        lib.import(
+            SourceKind::RekordboxDb,
+            "/lib/master.db",
+            "Rekordbox",
+            &on("/Users/me/Music/b.mp3"),
+            None,
+        )
+        .unwrap();
+        let ask: Vec<String> = [
+            "/Volumes/STICK/Contents/a.mp3",
+            "/Users/me/Music/b.mp3",
+            "/nowhere/c.mp3",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            lib.device_only_locations(&ask).unwrap(),
+            ["/Volumes/STICK/Contents/a.mp3"]
+        );
+    }
+
+    #[test]
+    fn a_song_the_computer_already_has_is_used_where_it_is() {
+        use crate::model::{ParsedLibrary, SourceKind};
+        let dir = std::env::temp_dir().join(format!("krate-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let local_file = dir.join("Angophora (Original Mix).mp3");
+        std::fs::write(&local_file, b"x").unwrap();
+        let sized = |loc: &str, title: &str, size: u64| {
+            let mut t = track(loc, title);
+            t.file_size_bytes = Some(size);
+            t.duration_ms = Some(200_000.0);
+            t
+        };
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.import(
+            SourceKind::RekordboxUsb,
+            "/Volumes/STICK",
+            "STICK",
+            &ParsedLibrary {
+                tracks: vec![
+                    (
+                        "1".into(),
+                        sized("/Volumes/STICK/Contents/ANGO~1.mp3", "Angophora", 9000),
+                    ),
+                    (
+                        "2".into(),
+                        sized("/Volumes/STICK/Contents/NEW.mp3", "Brand new", 4000),
+                    ),
+                ],
+                playlists: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        lib.import(
+            SourceKind::RekordboxDb,
+            "/lib/master.db",
+            "Rekordbox",
+            &ParsedLibrary {
+                tracks: vec![(
+                    "9".into(),
+                    sized(&local_file.to_string_lossy(), "Angophora", 9000),
+                )],
+                playlists: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        let ask: Vec<String> = [
+            "/Volumes/STICK/Contents/ANGO~1.mp3",
+            "/Volumes/STICK/Contents/NEW.mp3",
+        ]
+        .map(String::from)
+        .to_vec();
+        let found = lib.local_copies_of(&ask).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found["/Volumes/STICK/Contents/ANGO~1.mp3"],
+            local_file.to_string_lossy()
+        );
+        // A local library file that's gone is not offered.
+        std::fs::remove_file(&local_file).unwrap();
+        assert!(lib.local_copies_of(&ask).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     fn names(lib: &Library, parent: Option<i64>) -> Vec<String> {

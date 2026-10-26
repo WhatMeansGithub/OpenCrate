@@ -53,12 +53,12 @@
     if (!next) return;
     devices = next;
     // Reload the page's libraries when the stick libraries differ from them.
-    const ids = next.flatMap((d) => [d.rekordbox, d.engine]).filter((i): i is number => i !== null);
+    const ids = next.flatMap((d) => [d.rekordbox, d.rekordbox_legacy, d.engine]).filter((i): i is number => i !== null);
     const known = sources.filter(isDevice);
     const stale =
       ids.length !== known.length ||
       ids.some((id) => !known.some((s) => s.id === id)) ||
-      next.some((d) => d.rekordbox !== null && !byId(d.rekordbox));
+      next.some((d) => (d.rekordbox !== null && !byId(d.rekordbox)) || (d.rekordbox_legacy !== null && !byId(d.rekordbox_legacy)));
     if (stale || next.some((d) => d.changed)) ondevices?.();
   }
 
@@ -396,7 +396,8 @@
     rekordbox_xml: "Rekordbox XML",
     rekordbox_db: "Rekordbox",
     engine_dj: "Engine DJ",
-    rekordbox_usb: "Rekordbox",
+    rekordbox_usb: "Rekordbox OneLibrary",
+    rekordbox_usb_legacy: "Rekordbox Device Library",
     engine_usb: "Engine DJ",
     opencrate: "OpenCrate",
   } as const;
@@ -425,11 +426,11 @@
         <button class="eject" title="Eject {d.name}" aria-label="Eject {d.name}" disabled={ejecting !== ""}
           onclick={() => eject(d)}>⏏</button>
       </div>
-      {#each [byId(d.rekordbox), byId(d.engine)] as source}
+      {#each [byId(d.rekordbox), byId(d.rekordbox_legacy), byId(d.engine)] as source}
         {#if source}{@render sourceRow(source)}{/if}
       {/each}
       {#if d.error}<p class="empty small" title={d.error}>Couldn't read part of this stick</p>{/if}
-      {#if !d.rekordbox && !d.engine && !d.error}<p class="empty small">Reading…</p>{/if}
+      {#if !d.rekordbox && !d.rekordbox_legacy && !d.engine && !d.error}<p class="empty small">Reading…</p>{/if}
     {/each}
   {/if}
 </nav>
