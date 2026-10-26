@@ -92,7 +92,7 @@
           <span class="path">{path}</span>
         </div>
         <div class="links">
-          <button type="button" class="link" onclick={locate}>Change…</button>
+          {#if info.id !== "opencrate"}<button type="button" class="link" onclick={locate}>Change…</button>{/if}
           {#if manual && info.detected}
             <button type="button" class="link" onclick={useDefault}>Use default location</button>
           {/if}

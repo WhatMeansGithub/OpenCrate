@@ -526,6 +526,28 @@ the stick are left alone. Exporting is never done automatically. For now
 it works from Rekordbox's own library (not Engine DJ or an XML export). Exporting **All playlists** checks every playlist and track on the stick
 again and takes a while; to update a few playlists, tick just those.
 
+### Importing a library on this computer into OpenCrate
+
+**Sync → Libraries**: choose **Rekordbox** or **Engine DJ** under *From* and
+**OpenCrate** under *To*. Pick the full library or some playlists, then
+**Preview changes** and **Import into OpenCrate**. This is a one-time import
+by hand, and it only adds: songs OpenCrate doesn't have yet, and playlists
+(playlists OpenCrate already has get only the songs they lack). Nothing in
+OpenCrate is removed, the other library is only read, and no backup is needed.
+
+**Audio files are never copied or moved** by this import: the songs point at
+the files where they already are. (Only music from USB sticks is copied, into
+the import folder, because it would vanish with the stick.)
+
+Under *What the songs take over*, three boxes say what OpenCrate uses from that
+library: its **cues and loops**, its **beatgrid**, and its **tempo, key and
+rating** (filled in only where OpenCrate has none, never replaced). Whatever you
+tick or not, every cue, loop, grid and info of the library is kept for each
+song as a version, so you can switch later (see *Choosing a song's cues and
+grid*). Ticking a box makes the songs use that library's version, replacing an
+earlier choice; songs you edited in OpenCrate's player keep their edits. Songs
+that use another library's grid aren't analysed by OpenCrate.
+
 ### Importing from a USB stick
 
 **Sync → USB stick → Import from stick** brings a stick's playlists (for

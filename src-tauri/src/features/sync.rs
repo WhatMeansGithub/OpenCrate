@@ -889,3 +889,67 @@ pub async fn stick_export_apply(
     })
     .await
 }
+
+// ---- Importing a library on this computer into OpenCrate (by hand) ----
+
+use krate_core::library::{OwnImportOptions, OwnImportPreview, OwnImported};
+
+/// What importing a library on this computer (Rekordbox, Engine DJ) into
+/// OpenCrate would do. Writes nothing.
+#[tauri::command]
+pub async fn own_import_preview(
+    app: AppHandle,
+    source: SourceSpec,
+    options: OwnImportOptions,
+) -> CmdResult<OwnImportPreview> {
+    blocking(move || {
+        let parsed = parsers::load(&source)?;
+        Ok(locked(&app.state::<AppState>())?.own_import_preview(&parsed, &options)?)
+    })
+    .await
+}
+
+/// Import songs (added where their files are: never copied or moved) and
+/// playlists into OpenCrate's own library, keep the library's cues, grids
+/// and info as versions, and make songs use them as the options say. Only
+/// adds: nothing is removed from OpenCrate, and the source library is only
+/// read.
+#[tauri::command]
+pub async fn own_import_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    options: OwnImportOptions,
+) -> CmdResult<OwnImported> {
+    use krate_core::library::versions::VersionOrigin;
+    use krate_core::model::SourceKind;
+    use tauri::Emitter;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let parsed = parsers::load(&source)?;
+        let reference = LibraryRef::from_source(&source)?;
+        let kind = SourceKind::parse(&reference.kind)
+            .ok_or_else(|| CommandError("unknown library kind".into()))?;
+        // The same origin as the one kept when importing from a stick, so a
+        // library never has two sets of versions.
+        let name = locked(&state)?
+            .sources()?
+            .into_iter()
+            .find(|s| s.kind == kind && s.path == reference.path)
+            .map(|s| s.name)
+            .unwrap_or_else(|| match kind {
+                SourceKind::EngineDj => "Engine DJ".into(),
+                _ => "Rekordbox".into(),
+            });
+        let origin = VersionOrigin {
+            kind,
+            key: reference.path.clone(),
+            label: format!("{name} (this computer)"),
+        };
+        let out = locked(&state)?.import_into_own(&parsed, &origin, &options)?;
+        // Whoever analyses new tracks listens for this (after the choices,
+        // so songs that use this library's grid aren't analysed).
+        let _ = app.emit("library-music-added", ());
+        Ok(out)
+    })
+    .await
+}

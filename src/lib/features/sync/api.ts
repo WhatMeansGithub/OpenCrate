@@ -260,3 +260,48 @@ export interface VersionsKept {
 /** `playlists`: only the songs in them (none: all songs). `replace`: apply the defaults to every matching song, replacing earlier choices (the Update button); else only songs without a choice. */
 export const stickImportVersions = (stick: string, formats: StickFormat[], playlists: string[], replace: boolean) =>
   invoke<VersionsKept>("stick_import_versions", { stick, formats, playlists, replace });
+
+// ---- Importing a library on this computer into OpenCrate (by hand) ----
+
+/** What to import into OpenCrate from Rekordbox's or Engine DJ's library. */
+export interface OwnImportOptions {
+  /** Leaf playlist paths ("Folder / Name"); empty = the whole library. */
+  playlists: string[];
+  /** Make songs use this library's cues and loops. */
+  cues: boolean;
+  /** Make songs use this library's beatgrid. */
+  grid: boolean;
+  /** Fill the empty tempo, key, rating and preview of songs. */
+  info: boolean;
+}
+
+export interface OwnImportPreview {
+  songs: number;
+  already: number;
+  /** New to OpenCrate: added where their files are (nothing is copied). */
+  new: number;
+  /** New songs whose file isn't there: left out. */
+  missing_files: string[];
+  with_cues: number;
+  with_grid: number;
+  with_info: number;
+  plan: ImportPlan;
+}
+
+export interface OwnImported {
+  added: number;
+  missing_files: number;
+  playlists_created: number;
+  playlist_entries: number;
+  versions: number;
+  cues_used: number;
+  grid_used: number;
+  filled: number;
+  no_version: number;
+  kept_edits: number;
+}
+
+export const ownImportPreview = (source: SourceSpec, options: OwnImportOptions) =>
+  invoke<OwnImportPreview>("own_import_preview", { source, options });
+export const ownImportApply = (source: SourceSpec, options: OwnImportOptions) =>
+  invoke<OwnImported>("own_import_apply", { source, options });

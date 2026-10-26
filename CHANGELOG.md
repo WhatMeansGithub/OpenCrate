@@ -1,5 +1,15 @@
 # What's new in OpenCrate
 
+## 0.1.20
+
+### New
+- **Import a Rekordbox or Engine DJ library into OpenCrate.** Sync → Libraries:
+  *From* Rekordbox or Engine DJ, *To* OpenCrate. Adds the songs and playlists
+  OpenCrate doesn't have (where their files are: nothing is copied or moved),
+  keeps every cue, loop, grid and info of that library as a version, and lets
+  you choose which of them the songs use (cues, grid, and tempo / key / rating
+  where empty). Only adds; the other library isn't changed.
+
 ## 0.1.19
 
 ### New

@@ -153,6 +153,19 @@ and report issues the next day. Open items:
 - Parked: player-settings backups visible in Backups (branch
   `player-settings-backups`); Windows Engine profile path untested.
 
+### In progress: manual import from local libraries (branch `local-import`)
+
+Agreed 2026-10-27: Rekordbox / Engine DJ on this computer → OpenCrate, by
+hand, add-only, in the same Sync → Libraries menu (OpenCrate as a *To*),
+with boxes for what songs use (cues, grid, tempo / key / rating). Songs are
+referenced where their files are (never copied). Built:
+`library::own_import` (`own_import_preview`, `import_into_own`),
+`capture_versions_with(Fill)`, `choose_origin_for`, commands
+`own_import_preview/apply`, SyncView. Checked on copies of the developer's
+libraries (Rekordbox: 849 songs, 54 new; Engine: all already there). Two-way
+sync with OpenCrate comes later. Notes: Rekordbox's Sampler presets are in
+its collection, so a full import brings them in as songs (maybe exclude).
+
 ### Built in 0.1.19 (released)
 
 Stick import and versions, see `CHANGELOG.md` and item 5 / 5a / 5b above:

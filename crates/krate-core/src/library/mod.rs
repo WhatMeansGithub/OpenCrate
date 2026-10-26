@@ -16,9 +16,11 @@ use crate::{Error, Result};
 
 mod merge;
 mod own;
+mod own_import;
 pub mod versions;
 pub use merge::{DuplicateGroup, DuplicateTrack, Merge, MergeReport};
 pub use own::{OwnAdded, PendingTrack};
+pub use own_import::{OwnImportOptions, OwnImportPreview, OwnImported};
 
 /// Setting: the primary library's source id, "" for none (see
 /// [`Library::primary_library`]).
