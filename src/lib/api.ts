@@ -310,6 +310,9 @@ export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
 
 export type EngineProfileStyle = "own" | "engine";
 
+/** Whose DJ data OpenCrate uses for a song. */
+export type VersionPrefer = "rekordbox" | "engine" | "own";
+
 export interface Settings {
   file_backup_mode: FileBackupMode;
   theme: Theme;
@@ -331,6 +334,14 @@ export interface Settings {
   list_wave_shape: ListWaveShape;
   /** Where music from a USB stick is copied to ("" = Music/OpenCrate). */
   import_folder: string;
+  /** Whose cues and loops a song uses: a library's, or "own" (none imported). */
+  versions_cues: VersionPrefer;
+  /** Whose beatgrid: a library's, or "own" (OpenCrate analyses; all grids are kept). */
+  versions_grid: VersionPrefer;
+  /** Whose copy wins when a song has both. */
+  versions_place: "stick" | "computer";
+  /** What merging duplicate songs keeps. */
+  versions_merge: VersionPrefer;
   /** Engine DJ profile editor in OpenCrate's own look or copying Engine DJ's. */
   engine_profile_style: EngineProfileStyle;
   /** Simple player, one deck, or two decks. */

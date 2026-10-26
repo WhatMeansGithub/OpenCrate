@@ -3,7 +3,7 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type WaveformStyle } from "$lib/api";
+  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type VersionPrefer, type WaveformStyle } from "$lib/api";
   import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
@@ -320,6 +320,43 @@
           {#if settings.import_folder}<button class="secondary" onclick={() => setImportFolder("")}>Use the default folder</button>{/if}
         </div>
       </section>
+      <h3>Cues, grids and track info</h3>
+      <section>
+        <p class="desc first">
+          Rekordbox, Engine DJ and every stick can each hold their own cues, loops and beatgrid for the same song. OpenCrate keeps all of
+          them (nothing is thrown away) and uses the one you choose here. Only data that belongs to the very same song is ever used; if
+          the library you prefer has nothing for a song, OpenCrate's own is used. You can change this per song later.
+        </p>
+        <div class="choices">
+          <label>Cues and loops
+            <select value={settings.versions_cues} onchange={(e) => save({ ...settings!, versions_cues: e.currentTarget.value as VersionPrefer })}>
+              <option value="rekordbox">Use Rekordbox's</option>
+              <option value="engine">Use Engine DJ's</option>
+              <option value="own">None: I make my own in OpenCrate</option>
+            </select>
+          </label>
+          <label>Beatgrids
+            <select value={settings.versions_grid} onchange={(e) => save({ ...settings!, versions_grid: e.currentTarget.value as VersionPrefer })}>
+              <option value="rekordbox">Use Rekordbox's when there is one</option>
+              <option value="engine">Use Engine DJ's when there is one</option>
+              <option value="own">OpenCrate analyses the grid</option>
+            </select>
+          </label>
+          <label>When a song has both
+            <select value={settings.versions_place} onchange={(e) => save({ ...settings!, versions_place: e.currentTarget.value as "stick" | "computer" })}>
+              <option value="stick">Use the version from the stick</option>
+              <option value="computer">Use the version on this computer</option>
+            </select>
+          </label>
+          <label>Merging duplicate songs keeps
+            <select value={settings.versions_merge} onchange={(e) => save({ ...settings!, versions_merge: e.currentTarget.value as VersionPrefer })}>
+              <option value="rekordbox">Rekordbox's data</option>
+              <option value="engine">Engine DJ's data</option>
+              <option value="own">OpenCrate's data</option>
+            </select>
+          </label>
+        </div>
+      </section>
       <h3>DJ libraries</h3>
       <section>
         <p class="desc first">
@@ -488,6 +525,16 @@
 </div>
 
 <style>
+  .choices {
+    display: grid;
+    gap: 10px;
+    max-width: 460px;
+  }
+  .choices label {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+  }
   .row {
     display: flex;
     align-items: center;

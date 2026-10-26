@@ -958,7 +958,8 @@ pub async fn set_ratings(
 /// Tracks added to OpenCrate's own playlists from a USB stick: their files
 /// go away with the stick, so each is copied into the import folder first
 /// and added to the library from there. Files already on this computer are
-/// left where they are. Returns the edits with the stick locations swapped
+/// left where they are, and so are songs a library here already has (found
+/// by content). Returns the edits with the stick locations swapped
 /// for the copies, and how many files were copied.
 fn bring_in_from_devices(
     app: &AppHandle,
@@ -981,7 +982,15 @@ fn bring_in_from_devices(
         let dir = crate::features::settings::import_dir(app)?;
         let mut tracks = Vec::new();
         let mut moved = std::collections::HashMap::new();
+        // A song a library on this computer already has stays where it is.
+        let at_home = locked(&app.state::<AppState>())?.local_copies_of(&on_devices)?;
         for from in &on_devices {
+            if let Some(local) = at_home.get(from) {
+                let track = import::read_track(std::path::Path::new(local));
+                moved.insert(from.clone(), track.location.clone());
+                tracks.push(track);
+                continue;
+            }
             let to = import::copy_into(std::path::Path::new(from), &dir).map_err(|e| {
                 CommandError(format!("couldn't copy {from} into {}: {e}", dir.display()))
             })?;

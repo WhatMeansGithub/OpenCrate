@@ -873,6 +873,10 @@ impl<'a> Matcher<'a> {
     /// song twice.
     fn find(&self, t: &crate::model::Track, prefer: &BTreeSet<usize>) -> Option<usize> {
         let found = self.index.find(t)?;
+        // A title alone is no proof: that song is treated as not there.
+        if found.certainty == crate::songs::Certainty::Unsure {
+            return None;
+        }
         match found.indexes.as_slice() {
             [i] => Some(*i),
             many => many

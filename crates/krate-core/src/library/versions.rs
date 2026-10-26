@@ -150,6 +150,8 @@ pub struct CaptureReport {
     pub stored: usize,
     /// Versions already held (the origin's last one is the same).
     pub unchanged: usize,
+    /// The songs (track ids) that got a new version.
+    pub touched: Vec<i64>,
     /// Tracks of the library that aren't songs in OpenCrate.
     pub not_in_library: usize,
     /// Probably the same song, not for certain: nothing was stored for them.
@@ -419,6 +421,192 @@ impl Library {
     }
 }
 
+/// Whose data a default prefers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Prefer {
+    Rekordbox,
+    Engine,
+    /// OpenCrate's own: no other library's version is chosen.
+    Own,
+}
+
+impl Prefer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Prefer::Rekordbox => "rekordbox",
+            Prefer::Engine => "engine",
+            Prefer::Own => "own",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "rekordbox" => Some(Prefer::Rekordbox),
+            "engine" => Some(Prefer::Engine),
+            "own" => Some(Prefer::Own),
+            _ => None,
+        }
+    }
+}
+
+/// Which copy of a library's version wins when both exist: the one imported
+/// from a stick, or the one in the library on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Stick,
+    Computer,
+}
+
+impl Place {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Place::Stick => "stick",
+            Place::Computer => "computer",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "stick" => Some(Place::Stick),
+            "computer" => Some(Place::Computer),
+            _ => None,
+        }
+    }
+}
+
+/// The user's defaults for which version a song uses (Settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionDefaults {
+    /// Cues and loops: Rekordbox's, Engine DJ's or none (OpenCrate's own).
+    pub cues: Prefer,
+    /// Beatgrid: Rekordbox's, Engine DJ's or OpenCrate's own analysis. Every
+    /// grid is kept either way.
+    pub grid: Prefer,
+    /// Whose copy wins for cues and grids.
+    pub place: Place,
+    /// What a merge of duplicate songs keeps.
+    pub merge: Prefer,
+}
+
+impl Default for VersionDefaults {
+    fn default() -> Self {
+        VersionDefaults {
+            cues: Prefer::Rekordbox,
+            grid: Prefer::Own,
+            place: Place::Stick,
+            merge: Prefer::Own,
+        }
+    }
+}
+
+const KEY_CUES: &str = "versions_cues";
+const KEY_GRID: &str = "versions_grid";
+const KEY_PLACE: &str = "versions_place";
+const KEY_MERGE: &str = "versions_merge";
+
+fn app_of(kind: SourceKind) -> Prefer {
+    if is_engine(kind) {
+        Prefer::Engine
+    } else {
+        Prefer::Rekordbox
+    }
+}
+
+fn place_of(kind: SourceKind) -> Place {
+    if kind.is_device() {
+        Place::Stick
+    } else {
+        Place::Computer
+    }
+}
+
+/// The origin whose version to use for one kind: of the versions made by
+/// the preferred app, the one in the preferred place, else the app's other
+/// place. Another app's version is never used instead (locked down: no
+/// match, no change), and `Prefer::Own` picks none.
+pub fn pick_origin(versions: &[Version], prefer: Prefer, place: Place) -> Option<VersionOrigin> {
+    if prefer == Prefer::Own {
+        return None;
+    }
+    let of_app: Vec<&Version> = versions
+        .iter()
+        .filter(|v| app_of(v.origin.kind) == prefer)
+        .collect();
+    of_app
+        .iter()
+        .find(|v| place_of(v.origin.kind) == place)
+        .or(of_app.first())
+        .map(|v| v.origin.clone())
+}
+
+impl Library {
+    /// The saved defaults (the built-in ones where nothing is saved).
+    pub fn version_defaults(&self) -> Result<VersionDefaults> {
+        let d = VersionDefaults::default();
+        Ok(VersionDefaults {
+            cues: self
+                .setting(KEY_CUES)?
+                .and_then(|s| Prefer::parse(&s))
+                .unwrap_or(d.cues),
+            grid: self
+                .setting(KEY_GRID)?
+                .and_then(|s| Prefer::parse(&s))
+                .unwrap_or(d.grid),
+            place: self
+                .setting(KEY_PLACE)?
+                .and_then(|s| Place::parse(&s))
+                .unwrap_or(d.place),
+            merge: self
+                .setting(KEY_MERGE)?
+                .and_then(|s| Prefer::parse(&s))
+                .unwrap_or(d.merge),
+        })
+    }
+
+    pub fn set_version_defaults(&mut self, d: &VersionDefaults) -> Result<()> {
+        self.set_setting(KEY_CUES, d.cues.as_str())?;
+        self.set_setting(KEY_GRID, d.grid.as_str())?;
+        self.set_setting(KEY_PLACE, d.place.as_str())?;
+        self.set_setting(KEY_MERGE, d.merge.as_str())
+    }
+
+    /// Choose, for these songs, the versions the defaults say, where the
+    /// song has no choice yet (a choice made by hand is never replaced).
+    /// Returns how many choices were set.
+    pub fn apply_version_defaults(&mut self, track_ids: &[i64]) -> Result<usize> {
+        let defaults = self.version_defaults()?;
+        let mut set = 0;
+        for &id in track_ids {
+            let versions = self.track_versions(id)?;
+            for (kind, prefer) in [
+                (VersionKind::Cues, defaults.cues),
+                (VersionKind::Grid, defaults.grid),
+            ] {
+                let chosen: bool = self.conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM version_choice WHERE track_id = ?1 AND kind = ?2)",
+                    params![id, kind.as_str()],
+                    |r| r.get(0),
+                )?;
+                if chosen {
+                    continue;
+                }
+                let of_kind: Vec<Version> = versions
+                    .iter()
+                    .filter(|v| v.kind == kind)
+                    .cloned()
+                    .collect();
+                if let Some(origin) = pick_origin(&of_kind, prefer, defaults.place) {
+                    self.set_version_choice(id, kind, Some(&origin))?;
+                    set += 1;
+                }
+            }
+        }
+        Ok(set)
+    }
+}
+
 type VersionRow = rusqlite::Result<Option<Version>>;
 
 fn read_version(r: &rusqlite::Row) -> VersionRow {
@@ -482,6 +670,9 @@ fn store<T: Serialize>(
         ],
     )?;
     report.stored += 1;
+    if !report.touched.contains(&track_id) {
+        report.touched.push(track_id);
+    }
     Ok(())
 }
 
@@ -689,6 +880,102 @@ mod tests {
             lib.chosen_version(ids[0], VersionKind::Cues)
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn defaults_pick_the_preferred_app_and_place_and_never_another_app() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000)]);
+        let mut t = song("One", 1000);
+        t.cues = vec![cue(1000.0)];
+        let rb_pc = origin(SourceKind::RekordboxDb, "rekordbox");
+        let rb_stick = origin(SourceKind::RekordboxUsb, "STICK");
+        let mut t2 = t.clone();
+        t2.cues = vec![cue(2000.0)];
+        lib.capture_versions(&rb_pc, &parsed(vec![t])).unwrap();
+        lib.capture_versions(&rb_stick, &parsed(vec![t2])).unwrap();
+
+        // Rekordbox cues, the stick's copy wins.
+        lib.set_version_defaults(&VersionDefaults {
+            cues: Prefer::Rekordbox,
+            grid: Prefer::Own,
+            place: Place::Stick,
+            merge: Prefer::Own,
+        })
+        .unwrap();
+        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 1);
+        let v = lib
+            .chosen_version(ids[0], VersionKind::Cues)
+            .unwrap()
+            .unwrap();
+        assert_eq!(v.cue_set().unwrap().cues[0].position_ms, 2000.0);
+        // Own grid: nothing chosen.
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Grid)
+                .unwrap()
+                .is_none()
+        );
+
+        // A choice already made isn't replaced by a later default.
+        lib.set_version_defaults(&VersionDefaults {
+            place: Place::Computer,
+            ..lib.version_defaults().unwrap()
+        })
+        .unwrap();
+        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 0);
+        let v = lib
+            .chosen_version(ids[0], VersionKind::Cues)
+            .unwrap()
+            .unwrap();
+        assert_eq!(v.cue_set().unwrap().cues[0].position_ms, 2000.0);
+    }
+
+    #[test]
+    fn a_default_for_an_app_without_a_version_chooses_nothing() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000)]);
+        let mut t = song("One", 1000);
+        t.cues = vec![cue(1000.0)];
+        lib.capture_versions(
+            &origin(SourceKind::RekordboxDb, "rekordbox"),
+            &parsed(vec![t]),
+        )
+        .unwrap();
+        lib.set_version_defaults(&VersionDefaults {
+            cues: Prefer::Engine,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
+        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 0);
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Cues)
+                .unwrap()
+                .is_none()
+        );
+        // And "none" never chooses, even with versions to pick from.
+        lib.set_version_defaults(&VersionDefaults {
+            cues: Prefer::Own,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
+        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 0);
+    }
+
+    #[test]
+    fn saved_defaults_read_back_and_unknown_values_fall_back() {
+        let mut lib = Library::open_in_memory().unwrap();
+        assert_eq!(lib.version_defaults().unwrap(), VersionDefaults::default());
+        let d = VersionDefaults {
+            cues: Prefer::Engine,
+            grid: Prefer::Rekordbox,
+            place: Place::Computer,
+            merge: Prefer::Engine,
+        };
+        lib.set_version_defaults(&d).unwrap();
+        assert_eq!(lib.version_defaults().unwrap(), d);
+        lib.set_setting("versions_cues", "bogus").unwrap();
+        assert_eq!(
+            lib.version_defaults().unwrap().cues,
+            VersionDefaults::default().cues
         );
     }
 }

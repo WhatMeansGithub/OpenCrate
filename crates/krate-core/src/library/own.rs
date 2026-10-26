@@ -159,6 +159,66 @@ impl Library {
         Ok(out)
     }
 
+    /// For files only a stick has (`device_only_locations`), the same song
+    /// when a library on this computer already has it: the stick location
+    /// mapped to that library's file. Found by content (`songs`), sure
+    /// matches only, and only a file that is really there; such a song is
+    /// used where it is, not copied from the stick.
+    pub fn local_copies_of(
+        &self,
+        locations: &[String],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let devices: Vec<&str> = SourceKind::DEVICES.iter().map(|k| k.as_str()).collect();
+        let read = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Result<Vec<Track>> {
+            let mut stmt = self.conn.prepare(sql)?;
+            let rows = stmt.query_map(params, |r| {
+                Ok(Track {
+                    title: r.get(0)?,
+                    artist: r.get(1)?,
+                    location: r.get(2)?,
+                    duration_ms: r.get(3)?,
+                    file_size_bytes: r.get::<_, Option<i64>>(4)?.map(|n| n as u64),
+                    ..Default::default()
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        };
+        let local: Vec<Track> = read(
+            "SELECT t.title, t.artist, t.location, t.duration_ms, t.file_size_bytes
+             FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind NOT IN (?1, ?2, ?3)",
+            &[&devices[0], &devices[1], &devices[2]],
+        )?;
+        let index = crate::songs::SongIndex::new(local.iter());
+        let mut out = std::collections::HashMap::new();
+        for location in locations {
+            let on_stick = read(
+                "SELECT title, artist, location, duration_ms, file_size_bytes
+                 FROM tracks WHERE location = ?1 LIMIT 1",
+                &[location],
+            )?;
+            let Some(stick) = on_stick.first() else {
+                continue;
+            };
+            let Some(found) = index.find(stick) else {
+                continue;
+            };
+            if found.certainty != crate::songs::Certainty::Sure {
+                continue;
+            }
+            // Several local files for one song: take the first that exists.
+            if let Some(file) = found
+                .indexes
+                .iter()
+                .map(|&i| &local[i].location)
+                .find(|l| std::path::Path::new(l).is_file())
+            {
+                out.insert(location.clone(), file.clone());
+            }
+        }
+        Ok(out)
+    }
+
     /// Add `tracks` (by file: one already in the library isn't added
     /// again). With `playlist`, all of them, new or not, go into the
     /// top-level playlist of that name (made if needed; ones it already has
@@ -889,6 +949,72 @@ mod tests {
             lib.device_only_locations(&ask).unwrap(),
             ["/Volumes/STICK/Contents/a.mp3"]
         );
+    }
+
+    #[test]
+    fn a_song_the_computer_already_has_is_used_where_it_is() {
+        use crate::model::{ParsedLibrary, SourceKind};
+        let dir = std::env::temp_dir().join(format!("krate-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let local_file = dir.join("Angophora (Original Mix).mp3");
+        std::fs::write(&local_file, b"x").unwrap();
+        let sized = |loc: &str, title: &str, size: u64| {
+            let mut t = track(loc, title);
+            t.file_size_bytes = Some(size);
+            t.duration_ms = Some(200_000.0);
+            t
+        };
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.import(
+            SourceKind::RekordboxUsb,
+            "/Volumes/STICK",
+            "STICK",
+            &ParsedLibrary {
+                tracks: vec![
+                    (
+                        "1".into(),
+                        sized("/Volumes/STICK/Contents/ANGO~1.mp3", "Angophora", 9000),
+                    ),
+                    (
+                        "2".into(),
+                        sized("/Volumes/STICK/Contents/NEW.mp3", "Brand new", 4000),
+                    ),
+                ],
+                playlists: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        lib.import(
+            SourceKind::RekordboxDb,
+            "/lib/master.db",
+            "Rekordbox",
+            &ParsedLibrary {
+                tracks: vec![(
+                    "9".into(),
+                    sized(&local_file.to_string_lossy(), "Angophora", 9000),
+                )],
+                playlists: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        let ask: Vec<String> = [
+            "/Volumes/STICK/Contents/ANGO~1.mp3",
+            "/Volumes/STICK/Contents/NEW.mp3",
+        ]
+        .map(String::from)
+        .to_vec();
+        let found = lib.local_copies_of(&ask).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found["/Volumes/STICK/Contents/ANGO~1.mp3"],
+            local_file.to_string_lossy()
+        );
+        // A local library file that's gone is not offered.
+        std::fs::remove_file(&local_file).unwrap();
+        assert!(lib.local_copies_of(&ask).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     fn names(lib: &Library, parent: Option<i64>) -> Vec<String> {

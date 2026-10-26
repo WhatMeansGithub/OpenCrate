@@ -123,10 +123,11 @@ impl<'a> SongIndex<'a> {
         None
     }
 
-    /// Songs the list holds more than once: groups of indexes (each of two
-    /// or more, in list order, groups ordered by their first index). Only
-    /// sure and likely matches group; a title alone never does.
-    pub fn duplicates(&self) -> Vec<Vec<usize>> {
+    /// For each track, the number of its song: tracks that are the same song
+    /// (sure or likely matches; a title alone never joins) share a number,
+    /// which is the lowest index of the song. Numbers are indexes into the
+    /// indexed list.
+    pub fn song_ids(&self) -> Vec<usize> {
         // Union-find over "this track found that one".
         let mut parent: Vec<usize> = (0..self.tracks.len()).collect();
         fn root(parent: &mut [usize], mut i: usize) -> usize {
@@ -148,9 +149,17 @@ impl<'a> SongIndex<'a> {
                 }
             }
         }
+        (0..self.tracks.len())
+            .map(|i| root(&mut parent, i))
+            .collect()
+    }
+
+    /// Songs the list holds more than once: groups of indexes (each of two
+    /// or more, in list order, groups ordered by their first index). Only
+    /// sure and likely matches group; a title alone never does.
+    pub fn duplicates(&self) -> Vec<Vec<usize>> {
         let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
-        for i in 0..self.tracks.len() {
-            let r = root(&mut parent, i);
+        for (i, r) in self.song_ids().into_iter().enumerate() {
             groups.entry(r).or_default().push(i);
         }
         groups.into_values().filter(|g| g.len() > 1).collect()
