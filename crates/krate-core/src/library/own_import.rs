@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::Library;
-use super::versions::{Fill, VersionKind, VersionOrigin};
+use super::versions::{Fill, VersionOrigin};
 use crate::Result;
 use crate::audio::import;
 use crate::convert::stick::{ImportPlan, import_plan, tracks_in_playlists};
@@ -23,12 +23,19 @@ pub struct OwnImportOptions {
     /// The playlists to import (paths like "Folder / Name"); empty = the
     /// whole library: every song and every playlist.
     pub playlists: Vec<String>,
-    /// Make songs use this library's cues and loops.
-    pub cues: bool,
-    /// Make songs use this library's beatgrid.
-    pub grid: bool,
     /// Fill the empty tempo, key, rating and preview of songs.
     pub info: bool,
+    /// Include Rekordbox's own sampler files (its `Sampler` folder): they are
+    /// in its collection but aren't music from the user's library.
+    pub sampler: bool,
+}
+
+/// Rekordbox's sampler presets and sounds live in its own `Sampler` folder.
+pub fn is_sampler_file(location: &str) -> bool {
+    location
+        .replace('\\', "/")
+        .to_lowercase()
+        .contains("/rekordbox/sampler/")
 }
 
 /// What an import would do.
@@ -46,6 +53,8 @@ pub struct OwnImportPreview {
     pub with_cues: usize,
     pub with_grid: usize,
     pub with_info: usize,
+    /// Rekordbox sampler files in the library (included or not, as asked).
+    pub sampler_files: usize,
     pub plan: ImportPlan,
 }
 
@@ -58,18 +67,24 @@ pub struct OwnImported {
     pub playlist_entries: usize,
     /// Versions of cues, grids and info kept.
     pub versions: usize,
-    pub cues_used: usize,
-    pub grid_used: usize,
     /// Songs whose empty tempo, key, rating or preview were filled.
     pub filled: usize,
-    /// Songs left alone because the library has no such version.
-    pub no_version: usize,
-    /// Songs left alone because their cues or grid were edited in OpenCrate's player.
-    pub kept_edits: usize,
+    /// The songs of OpenCrate this library's tracks are (for choosing which
+    /// version they use, once every library is in).
+    #[serde(skip)]
+    pub matched: Vec<i64>,
 }
 
 /// The songs and playlists an import covers.
 fn scope(parsed: &ParsedLibrary, options: &OwnImportOptions) -> (Vec<Track>, Vec<String>) {
+    let (mut songs, playlists) = scope_all(parsed, options);
+    if !options.sampler {
+        songs.retain(|t| !is_sampler_file(&t.location));
+    }
+    (songs, playlists)
+}
+
+fn scope_all(parsed: &ParsedLibrary, options: &OwnImportOptions) -> (Vec<Track>, Vec<String>) {
     if options.playlists.is_empty() {
         let playlists = snapshot(parsed)
             .into_iter()
@@ -138,6 +153,11 @@ impl Library {
                 .iter()
                 .filter(|t| t.bpm.is_some() || t.musical_key.is_some() || t.rating.is_some())
                 .count(),
+            sampler_files: parsed
+                .tracks
+                .iter()
+                .filter(|(_, t)| is_sampler_file(&t.location))
+                .count(),
             plan: import_plan(parsed, &own, &playlists, true)?,
         };
         for t in &songs {
@@ -150,7 +170,10 @@ impl Library {
         Ok(out)
     }
 
-    /// Import `parsed` (a library of `origin`) into OpenCrate's own library.
+    /// Import `parsed` (a library of `origin`) into OpenCrate's own library:
+    /// songs, playlists, and the library's cues, grids and info as versions.
+    /// Which version a song *uses* is chosen afterwards, once every library
+    /// is in (`apply_version_defaults` with the returned `matched` songs).
     pub fn import_into_own(
         &mut self,
         parsed: &ParsedLibrary,
@@ -201,23 +224,7 @@ impl Library {
         out.versions = report.stored;
         out.filled = report.filled;
 
-        // 4. Songs use them, as asked (an explicit choice: it replaces an
-        // earlier one).
-        for (on, kind) in [
-            (options.cues, VersionKind::Cues),
-            (options.grid, VersionKind::Grid),
-        ] {
-            if !on {
-                continue;
-            }
-            let r = self.choose_origin_for(&report.matched, kind, origin)?;
-            match kind {
-                VersionKind::Cues => out.cues_used = r.changed,
-                _ => out.grid_used = r.changed,
-            }
-            out.no_version += r.no_version;
-            out.kept_edits += r.kept_edits;
-        }
+        out.matched = report.matched;
         log::info!(
             "imported from {}: {} songs added, {} playlists, {} versions",
             origin.label,
@@ -246,7 +253,7 @@ mod tests {
     /// playlist; "Gone" has no file.
     fn rekordbox(dir: &Path) -> ParsedLibrary {
         let mk = |title: &str, size: u64, there: bool| {
-            let path = dir.join(format!("{title}.mp3"));
+            let path = dir.join(format!("{title}.flac"));
             if there {
                 std::fs::write(&path, vec![0u8; size as usize]).unwrap();
             }
@@ -296,10 +303,19 @@ mod tests {
     fn all() -> OwnImportOptions {
         OwnImportOptions {
             playlists: Vec::new(),
-            cues: true,
-            grid: true,
             info: true,
+            sampler: true,
         }
+    }
+
+    fn prefer_rekordbox(lib: &mut Library) {
+        use super::super::versions::{Prefer, VersionDefaults};
+        lib.set_version_defaults(&VersionDefaults {
+            cues: Prefer::Rekordbox,
+            grid: Prefer::Rekordbox,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
     }
 
     #[test]
@@ -308,6 +324,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let parsed = rekordbox(&dir);
         let mut lib = Library::open_in_memory().unwrap();
+        prefer_rekordbox(&mut lib);
 
         let preview = lib.own_import_preview(&parsed, &all()).unwrap();
         assert_eq!((preview.songs, preview.new, preview.already), (3, 2, 0));
@@ -317,6 +334,7 @@ mod tests {
         let out = lib.import_into_own(&parsed, &origin(), &all()).unwrap();
         assert_eq!((out.added, out.missing_files), (2, 1));
         assert_eq!(out.playlists_created, 2);
+        assert_eq!(out.matched.len(), 2);
         // Files stayed where they were: the songs point at them.
         let own = lib.own_parsed().unwrap();
         assert_eq!(own.tracks.len(), 2);
@@ -325,8 +343,8 @@ mod tests {
                 .iter()
                 .all(|(_, t)| t.location.starts_with(dir.to_str().unwrap()))
         );
-        // Cues and grid used, tempo and rating filled.
-        assert_eq!((out.cues_used, out.grid_used), (2, 2));
+        // The user's defaults choose what the songs use; tempo is filled.
+        assert_eq!(lib.apply_version_defaults(&out.matched, false).unwrap(), 4);
         assert_eq!(out.filled, 2);
         let id = lib
             .track_ids_for_locations(&[own.tracks[0].1.location.clone()])
@@ -339,40 +357,117 @@ mod tests {
         // Importing again changes nothing.
         let again = lib.import_into_own(&parsed, &origin(), &all()).unwrap();
         assert_eq!(
-            (
-                again.added,
-                again.playlists_created,
-                again.versions,
-                again.cues_used
-            ),
-            (0, 0, 0, 0)
+            (again.added, again.playlists_created, again.versions),
+            (0, 0, 0)
+        );
+        assert_eq!(
+            lib.apply_version_defaults(&again.matched, false).unwrap(),
+            0
         );
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn only_the_chosen_playlists_and_without_the_unticked_data() {
+    fn only_the_chosen_playlists_and_without_filling_when_not_asked() {
         let dir = std::env::temp_dir().join(format!("krate-ownimport2-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let parsed = rekordbox(&dir);
         let mut lib = Library::open_in_memory().unwrap();
         let options = OwnImportOptions {
             playlists: vec!["Mix".into()],
-            cues: false,
-            grid: false,
             info: false,
+            sampler: true,
         };
         let out = lib.import_into_own(&parsed, &origin(), &options).unwrap();
         assert_eq!((out.added, out.playlists_created), (2, 1));
-        // Versions are kept, but none is used and nothing is filled.
+        // Versions are kept, but nothing is filled and nothing is chosen yet.
         assert!(out.versions > 0);
-        assert_eq!((out.cues_used, out.grid_used, out.filled), (0, 0, 0));
+        assert_eq!(out.filled, 0);
         let own = lib.own_parsed().unwrap();
         let id = lib
             .track_ids_for_locations(&[own.tracks[0].1.location.clone()])
             .unwrap()[0];
         assert!(lib.playback_track(id).unwrap().cues.is_empty());
         assert_eq!(lib.playback_track(id).unwrap().bpm, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn sampler_files_come_in_only_when_asked() {
+        assert!(is_sampler_file(
+            "/Users/me/Music/rekordbox/Sampler/Kit/House1.wav"
+        ));
+        assert!(is_sampler_file(
+            r"C:\Users\me\Music\rekordbox\Sampler\a.wav"
+        ));
+        assert!(!is_sampler_file("/Users/me/Music/Sampler/mine.wav"));
+        let dir = std::env::temp_dir().join(format!("krate-ownimport3-{}", std::process::id()));
+        let sampler = dir.join("rekordbox/Sampler");
+        std::fs::create_dir_all(&sampler).unwrap();
+        let mut parsed = rekordbox(&dir);
+        let mut kit = parsed.tracks[0].1.clone();
+        kit.title = "Kit".into();
+        kit.location = sampler.join("Kit.wav").to_string_lossy().into_owned();
+        std::fs::write(&kit.location, b"x").unwrap();
+        parsed.tracks.push(("9".into(), kit));
+        let mut lib = Library::open_in_memory().unwrap();
+        let with = lib.own_import_preview(&parsed, &all()).unwrap();
+        assert_eq!((with.new, with.sampler_files), (3, 1));
+        let without = lib
+            .own_import_preview(
+                &parsed,
+                &OwnImportOptions {
+                    sampler: false,
+                    ..all()
+                },
+            )
+            .unwrap();
+        assert_eq!((without.new, without.sampler_files), (2, 1));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn two_libraries_both_keep_their_versions_and_the_settings_choose() {
+        use super::super::versions::{Prefer, VersionDefaults, VersionKind};
+        let dir = std::env::temp_dir().join(format!("krate-ownimport4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rb = rekordbox(&dir);
+        // Engine DJ's copy of the same library: another grid.
+        let mut en = rekordbox(&dir);
+        for (_, t) in &mut en.tracks {
+            t.beatgrid[0].position_ms = 500.0;
+        }
+        let engine = VersionOrigin {
+            kind: SourceKind::EngineDj,
+            key: "/engine".into(),
+            label: "Engine DJ (this computer)".into(),
+        };
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.set_version_defaults(&VersionDefaults {
+            grid: Prefer::Engine,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
+        let a = lib.import_into_own(&rb, &origin(), &all()).unwrap();
+        let b = lib.import_into_own(&en, &engine, &all()).unwrap();
+        let mut matched = a.matched.clone();
+        matched.extend(b.matched.iter().filter(|m| !a.matched.contains(m)));
+        lib.apply_version_defaults(&matched, false).unwrap();
+        // Both libraries' grids are kept for each song; the setting picked Engine's.
+        let id = matched[0];
+        let v = lib.song_versions(id).unwrap();
+        assert_eq!(v.grid.len(), 3);
+        assert_eq!(
+            lib.playback_track(id).unwrap().beatgrid[0].position_ms,
+            500.0
+        );
+        // And switching to Rekordbox's later is possible.
+        lib.set_version_choice(id, VersionKind::Grid, Some(&origin()))
+            .unwrap();
+        assert_eq!(
+            lib.playback_track(id).unwrap().beatgrid[0].position_ms,
+            240.0
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

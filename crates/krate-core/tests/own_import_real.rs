@@ -18,6 +18,7 @@ fn local_libraries_import_into_a_copy_of_the_own_library() {
     };
     let mut lib = Library::open(&db).unwrap();
     let own_before = lib.own_parsed().unwrap().tracks.len();
+    let mut matched: Vec<i64> = Vec::new();
     for (kind, spec) in [
         (
             SourceKind::RekordboxDb,
@@ -34,9 +35,8 @@ fn local_libraries_import_into_a_copy_of_the_own_library() {
         };
         let options = OwnImportOptions {
             playlists: Vec::new(),
-            cues: true,
-            grid: true,
             info: true,
+            sampler: false,
         };
         let preview = lib.own_import_preview(&parsed, &options).unwrap();
         eprintln!(
@@ -53,8 +53,19 @@ fn local_libraries_import_into_a_copy_of_the_own_library() {
             label: format!("{kind:?} (test)"),
         };
         let out = lib.import_into_own(&parsed, &origin, &options).unwrap();
-        eprintln!("  imported: {out:?}");
+        eprintln!(
+            "  imported: added {}, playlists {}, versions {}, filled {}",
+            out.added, out.playlists_created, out.versions, out.filled
+        );
+        matched.extend(out.matched.iter().copied());
     }
+    matched.sort();
+    matched.dedup();
+    let chosen = lib.apply_version_defaults(&matched, false).unwrap();
+    eprintln!(
+        "{} songs matched, {chosen} choices made from the defaults",
+        matched.len()
+    );
     let own_after = lib.own_parsed().unwrap().tracks.len();
     eprintln!("own library {own_before} -> {own_after} songs");
     let check: String = rusqlite::Connection::open(&db)

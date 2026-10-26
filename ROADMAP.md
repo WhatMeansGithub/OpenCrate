@@ -157,7 +157,9 @@ and report issues the next day. Open items:
 
 Agreed 2026-10-27: Rekordbox / Engine DJ on this computer → OpenCrate, by
 hand, add-only, in the same Sync → Libraries menu (OpenCrate as a *To*),
-with boxes for what songs use (cues, grid, tempo / key / rating). Songs are
+with several libraries at once (every one's data kept as versions; which
+one songs use follows the Settings defaults, like the stick import) and an
+option for Rekordbox's own sampler files (on by default). Songs are
 referenced where their files are (never copied). Built:
 `library::own_import` (`own_import_preview`, `import_into_own`),
 `capture_versions_with(Fill)`, `choose_origin_for`, commands

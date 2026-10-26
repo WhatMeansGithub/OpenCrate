@@ -526,27 +526,37 @@ the stick are left alone. Exporting is never done automatically. For now
 it works from Rekordbox's own library (not Engine DJ or an XML export). Exporting **All playlists** checks every playlist and track on the stick
 again and takes a while; to update a few playlists, tick just those.
 
-### Importing a library on this computer into OpenCrate
+### Importing libraries on this computer into OpenCrate
 
-**Sync → Libraries**: choose **Rekordbox** or **Engine DJ** under *From* and
-**OpenCrate** under *To*. Pick the full library or some playlists, then
-**Preview changes** and **Import into OpenCrate**. This is a one-time import
-by hand, and it only adds: songs OpenCrate doesn't have yet, and playlists
-(playlists OpenCrate already has get only the songs they lack). Nothing in
-OpenCrate is removed, the other library is only read, and no backup is needed.
+**Sync → Libraries**: choose **OpenCrate** under *To*. *From* then lists the
+libraries found on this computer (Rekordbox, Engine DJ); tick one or both. With
+one library you can import the full library or just some playlists; with
+several, the whole of each comes in. **Preview changes**, then **Import into
+OpenCrate**. This is a one-time import by hand, and it only adds: songs
+OpenCrate doesn't have yet, and playlists (playlists OpenCrate already has get
+only the songs they lack). Nothing in OpenCrate is removed and the other
+libraries are only read.
 
 **Audio files are never copied or moved** by this import: the songs point at
 the files where they already are. (Only music from USB sticks is copied, into
 the import folder, because it would vanish with the stick.)
 
-Under *What the songs take over*, three boxes say what OpenCrate uses from that
-library: its **cues and loops**, its **beatgrid**, and its **tempo, key and
-rating** (filled in only where OpenCrate has none, never replaced). Whatever you
-tick or not, every cue, loop, grid and info of the library is kept for each
-song as a version, so you can switch later (see *Choosing a song's cues and
-grid*). Ticking a box makes the songs use that library's version, replacing an
-earlier choice; songs you edited in OpenCrate's player keep their edits. Songs
-that use another library's grid aren't analysed by OpenCrate.
+Every cue, loop, grid and info of each library you import is **kept for each
+song as a version**, whatever you tick, so you can switch between Rekordbox's
+and Engine DJ's later (see *Choosing a song's cues and grid*). Options:
+
+- **Choose what songs use by my Settings** (on): songs use the versions your
+  Settings → General → Cues, grids and track info say, as with an import from a
+  stick. Only songs without a choice yet follow them, unless you also tick
+  **Also replace choices already made**. Songs you edited in OpenCrate's player
+  keep their edits.
+- **Fill in the tempo, key, rating and preview OpenCrate lacks** (on): only
+  where empty, never replacing a value. The first library you tick fills first.
+- **Include Rekordbox's sampler files** (on; Rekordbox only): Rekordbox keeps its
+  own sampler sounds in its collection (its *Sampler* folder); untick to leave
+  them out.
+
+Songs that use another library's grid aren't analysed by OpenCrate.
 
 ### Importing from a USB stick
 
