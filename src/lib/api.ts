@@ -4,10 +4,10 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "engine_usb" | "opencrate";
+export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "rekordbox_usb_legacy" | "engine_usb" | "opencrate";
 
 /** A library on a USB stick (read-only, shown while plugged in). */
-export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "engine_usb";
+export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "rekordbox_usb_legacy" || s.kind === "engine_usb";
 /** Libraries whose playlists OpenCrate can edit (not XML snapshots or sticks). */
 export const canEditPlaylists = (s: { kind: SourceKind }) => s.kind === "rekordbox_db" || s.kind === "engine_dj" || s.kind === "opencrate";
 
@@ -32,7 +32,10 @@ export interface Device {
   name: string;
   total_bytes: number | null;
   free_bytes: number | null;
+  /** The stick's Rekordbox OneLibrary (newer players). */
   rekordbox: number | null;
+  /** Its older Rekordbox database (Device Library), listed separately as Rekordbox does. */
+  rekordbox_legacy: number | null;
   engine: number | null;
   error: string | null;
   /** Its libraries were read again just now (they changed on the stick). */

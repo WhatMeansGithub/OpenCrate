@@ -25,6 +25,7 @@
     type Drive,
     type PlaylistOutline,
     type StickContents,
+    type StickFormat,
     type StickOutcome,
     type StickPreview,
     type StickProgress,
@@ -53,7 +54,15 @@
 
   // ---- Import from the stick ----
   let direction: "export" | "import" = $state("export");
-  let format: "rekordbox" | "engine" = $state("rekordbox");
+  let format: StickFormat = $state("rekordbox");
+  const FORMAT_NAMES: Record<StickFormat, string> = {
+    rekordbox: "Rekordbox OneLibrary",
+    rekordbox_legacy: "Rekordbox Device Library",
+    engine: "Engine DJ",
+  };
+  /** The libraries the stick has, in the order Rekordbox lists them. */
+  const formatsOf = (d: typeof drive): StickFormat[] =>
+    d ? ([d.onelibrary && "rekordbox", d.legacy && "rekordbox_legacy", d.engine && "engine"].filter(Boolean) as StickFormat[]) : [];
   let stickOutline: PlaylistOutline[] = $state([]);
   let stickSelected: string[][] = $state([]);
   let targets: Source[] = $state([]);
@@ -64,12 +73,12 @@
   // The stick's playlists in the chosen format.
   $effect(() => {
     if (direction !== "import" || !drive) return;
-    if (format === "rekordbox" && !drive.rekordbox && drive.engine) format = "engine";
-    if (format === "engine" && !drive.engine && drive.rekordbox) format = "rekordbox";
+    const have = formatsOf(drive);
+    if (have.length && !have.includes(format)) format = have[0];
     const [root, f] = [drive.root, format];
     stickOutline = [];
     stickSelected = [];
-    if (!(f === "rekordbox" ? drive.rekordbox : drive.engine)) return;
+    if (!formatsOf(drive).includes(f)) return;
     stickImportPlaylists(root, f)
       .then((o) => stick === root && format === f && (stickOutline = o))
       .catch((e) => (error = String(e)));
@@ -297,13 +306,14 @@
     {:else}
       <header>
         <h2>Playlists on {drive?.name ?? "the stick"}</h2>
-        {#if drive?.rekordbox && drive?.engine}
+        {#if formatsOf(drive).length > 1}
           <span class="subnav pick">
-            <button class:on={format === "rekordbox"} onclick={() => (format = "rekordbox")}>Rekordbox</button>
-            <button class:on={format === "engine"} onclick={() => (format = "engine")}>Engine DJ</button>
+            {#each formatsOf(drive) as f (f)}
+              <button class:on={format === f} onclick={() => (format = f)}>{FORMAT_NAMES[f]}</button>
+            {/each}
           </span>
         {:else if drive}
-          <span class="muted">{drive.engine ? "Engine DJ" : "Rekordbox"}</span>
+          <span class="muted">{formatsOf(drive).map((f) => FORMAT_NAMES[f]).join(", ") || "no library"}</span>
         {/if}
         <label class="all">
           <input type="checkbox" checked={isAll(stickOutline, stickSelected)} disabled={!stickOutline.length}

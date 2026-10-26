@@ -170,8 +170,13 @@ that in Settings → General.
   stick comes next.
 - **Devices:** a plugged-in USB stick with a Rekordbox export or an Engine
   DJ library shows under **Devices** in the sidebar, with its free space
-  and an **⏏** button to eject it. Browse its Rekordbox and Engine DJ
-  playlists and tracks like a library. Sticks are read-only here (change
+  and an **⏏** button to eject it. Browse its libraries like any other.
+  As in Rekordbox, a stick's two Rekordbox databases are listed
+  separately: **Rekordbox OneLibrary** (read by newer players) and
+  **Rekordbox Device Library** (the older format, read by CDJ-2000 style
+  players), next to its **Engine DJ** library. They can differ (Rekordbox 7
+  sometimes leaves playlists out of the older one), so you can see what
+  each player will find. Sticks are read-only here (change
   your library on the computer, then export); to bring a stick's playlists
   into your library, see [Importing from a USB stick](#importing-from-a-usb-stick).
   A stick leaves the sidebar when it's ejected or unplugged.
@@ -527,8 +532,9 @@ again and takes a while; to update a few playlists, tick just those.
 example ones made on another computer or on the players) into Rekordbox's
 or Engine DJ's library on this computer.
 
-1. Choose the stick in **Drives**. If it has both a Rekordbox export and
-   an Engine DJ library, pick which one to read.
+1. Choose the stick in **Drives**. If it has more than one library
+   (Rekordbox OneLibrary, Rekordbox Device Library, Engine DJ), pick which
+   one to read.
 2. Tick the playlists to import (or **All playlists**), and choose the library to **Import
    into**.
 3. **Preview** lists each playlist: **new** (with how many tracks), **+N

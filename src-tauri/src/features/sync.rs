@@ -441,7 +441,8 @@ pub async fn stick_eject(stick: String) -> CmdResult<()> {
 
 // ---- Importing playlists from a stick (by hand) ----
 
-/// The stick's library in one format: "rekordbox" or "engine".
+/// The stick's library in one format: "rekordbox" (OneLibrary),
+/// "rekordbox_legacy" (the older Device Library) or "engine".
 fn stick_library(stick: &str, format: &str) -> CmdResult<krate_core::model::ParsedLibrary> {
     use krate_core::model::SourceKind;
     let root = std::path::Path::new(stick);
@@ -449,6 +450,7 @@ fn stick_library(stick: &str, format: &str) -> CmdResult<krate_core::model::Pars
         "engine" => {
             parsers::parse_source(SourceKind::EngineUsb, &convert::stick::engine_dir(root))?
         }
+        "rekordbox_legacy" => parsers::parse_source(SourceKind::RekordboxUsbLegacy, root)?,
         _ => parsers::parse_source(SourceKind::RekordboxUsb, root)?,
     })
 }

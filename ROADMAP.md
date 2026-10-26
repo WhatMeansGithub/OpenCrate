@@ -318,6 +318,12 @@ agrees).
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
+5a. **A stick's two Rekordbox databases are separate sources** (branch
+   `stick-import-files`): `SourceKind::RekordboxUsb` = OneLibrary,
+   `RekordboxUsbLegacy` = `export.pdb` ("Device Library"), listed apart in
+   the sidebar and the import picker like Rekordbox does (`usb::Stick`
+   gained `onelibrary` / `legacy`). Old DB rows of kind `rekordbox_usb`
+   re-read themselves (fingerprint) as OneLibrary only.
 5b. **Stick audio is copied** (branch `stick-import-files`, 2026-10-26, not
    merged): adding tracks from a stick to an OpenCrate playlist copies the
    files into the import folder (`import_folder` setting, default

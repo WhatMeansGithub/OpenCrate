@@ -21,9 +21,14 @@ pub enum SourceKind {
     RekordboxXml,
     RekordboxDb,
     EngineDj,
-    /// A Rekordbox export on a USB stick (OneLibrary or `export.pdb`),
-    /// path = the stick's root. Read-only in OpenCrate; shown while plugged in.
+    /// A Rekordbox export on a USB stick, the newer players' database
+    /// (OneLibrary, `exportLibrary.db`), path = the stick's root. Read-only
+    /// in OpenCrate; shown while plugged in.
     RekordboxUsb,
+    /// The same stick's older database (`export.pdb`, Rekordbox's "Device
+    /// Library", read by CDJ-2000 style players), path = the stick's root.
+    /// Listed separately, as Rekordbox does, since the two can differ.
+    RekordboxUsbLegacy,
     /// An Engine DJ library on a USB stick, path = its `Engine Library`
     /// folder. Read-only in OpenCrate; shown while plugged in.
     EngineUsb,
@@ -41,17 +46,25 @@ impl SourceKind {
             SourceKind::RekordboxDb => "rekordbox_db",
             SourceKind::EngineDj => "engine_dj",
             SourceKind::RekordboxUsb => "rekordbox_usb",
+            SourceKind::RekordboxUsbLegacy => "rekordbox_usb_legacy",
             SourceKind::EngineUsb => "engine_usb",
             SourceKind::OpenCrate => "opencrate",
         }
     }
 
     /// The kinds that live on a device (a USB stick).
-    pub const DEVICES: [SourceKind; 2] = [SourceKind::RekordboxUsb, SourceKind::EngineUsb];
+    pub const DEVICES: [SourceKind; 3] = [
+        SourceKind::RekordboxUsb,
+        SourceKind::RekordboxUsbLegacy,
+        SourceKind::EngineUsb,
+    ];
 
     /// A library on a USB stick or other device (not on this computer).
     pub fn is_device(self) -> bool {
-        matches!(self, SourceKind::RekordboxUsb | SourceKind::EngineUsb)
+        matches!(
+            self,
+            SourceKind::RekordboxUsb | SourceKind::RekordboxUsbLegacy | SourceKind::EngineUsb
+        )
     }
 
     pub fn parse(s: &str) -> Option<Self> {
@@ -60,6 +73,7 @@ impl SourceKind {
             "rekordbox_db" => Some(SourceKind::RekordboxDb),
             "engine_dj" => Some(SourceKind::EngineDj),
             "rekordbox_usb" => Some(SourceKind::RekordboxUsb),
+            "rekordbox_usb_legacy" => Some(SourceKind::RekordboxUsbLegacy),
             "engine_usb" => Some(SourceKind::EngineUsb),
             "opencrate" => Some(SourceKind::OpenCrate),
             _ => None,
@@ -246,6 +260,7 @@ mod tests {
             SourceKind::RekordboxDb,
             SourceKind::EngineDj,
             SourceKind::RekordboxUsb,
+            SourceKind::RekordboxUsbLegacy,
             SourceKind::EngineUsb,
             SourceKind::OpenCrate,
         ] {

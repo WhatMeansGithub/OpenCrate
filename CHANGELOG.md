@@ -13,6 +13,13 @@
   stick can now import into OpenCrate's own library, bringing the
   playlists and copying the audio of tracks only the stick has into your
   import folder.
+- **A stick's two Rekordbox databases are listed separately,** as in
+  Rekordbox: *OneLibrary* (newer players) and *Device Library* (older
+  players), so you can tell what each will show. Import from stick lets you
+  pick either.
+- **Fixed:** a stick synced by Rekordbox 7 could show fewer tracks and
+  older playlists in OpenCrate, because its newest changes sit in a side
+  file OpenCrate didn't read.
 
 ## 0.1.18
 

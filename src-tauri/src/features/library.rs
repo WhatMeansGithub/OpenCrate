@@ -536,9 +536,11 @@ pub struct Device {
     pub name: String,
     pub total_bytes: Option<u64>,
     pub free_bytes: Option<u64>,
-    /// OpenCrate's library ids for the stick's Rekordbox export and Engine DJ
-    /// library.
+    /// OpenCrate's library ids for the stick's Rekordbox export (OneLibrary,
+    /// and the older Device Library listed separately, as Rekordbox does)
+    /// and Engine DJ library.
     pub rekordbox: Option<i64>,
+    pub rekordbox_legacy: Option<i64>,
     pub engine: Option<i64>,
     /// A library on it that couldn't be read.
     pub error: Option<String>,
@@ -556,7 +558,7 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
         let sticks = krate_core::usb::detect();
         let sources = locked(&state)?.sources()?;
         let wanted = |kind: SourceKind, root: &Path| match kind {
-            SourceKind::RekordboxUsb => root.to_path_buf(),
+            SourceKind::RekordboxUsb | SourceKind::RekordboxUsbLegacy => root.to_path_buf(),
             _ => krate_core::convert::stick::engine_dir(root),
         };
         // Forget libraries of sticks that were unplugged (or lost the export).
@@ -564,7 +566,8 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
             let present = sticks.iter().any(|st| {
                 Path::new(&s.path) == wanted(s.kind, &st.root)
                     && match s.kind {
-                        SourceKind::RekordboxUsb => st.rekordbox,
+                        SourceKind::RekordboxUsb => st.onelibrary,
+                        SourceKind::RekordboxUsbLegacy => st.legacy,
                         _ => st.engine,
                     }
             });
@@ -581,12 +584,14 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
                 total_bytes: st.total_bytes,
                 free_bytes: st.free_bytes,
                 rekordbox: None,
+                rekordbox_legacy: None,
                 engine: None,
                 error: None,
                 changed: false,
             };
             for (kind, has) in [
-                (SourceKind::RekordboxUsb, st.rekordbox),
+                (SourceKind::RekordboxUsb, st.onelibrary),
+                (SourceKind::RekordboxUsbLegacy, st.legacy),
                 (SourceKind::EngineUsb, st.engine),
             ] {
                 if !has {
@@ -619,6 +624,7 @@ pub async fn devices(app: AppHandle) -> CmdResult<Vec<Device>> {
                 };
                 match kind {
                     SourceKind::RekordboxUsb => device.rekordbox = id,
+                    SourceKind::RekordboxUsbLegacy => device.rekordbox_legacy = id,
                     _ => device.engine = id,
                 }
             }
@@ -874,7 +880,9 @@ pub async fn set_ratings(
                 SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
                 SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
                 SourceKind::RekordboxXml | SourceKind::OpenCrate => None,
-                SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
+                SourceKind::RekordboxUsb
+                | SourceKind::RekordboxUsbLegacy
+                | SourceKind::EngineUsb => {
                     return Err(CommandError(STICK_READ_ONLY.into()));
                 }
             };
@@ -907,6 +915,7 @@ pub async fn set_ratings(
                 )),
                 SourceKind::RekordboxXml
                 | SourceKind::RekordboxUsb
+                | SourceKind::RekordboxUsbLegacy
                 | SourceKind::EngineUsb
                 | SourceKind::OpenCrate => {}
             }
@@ -1062,7 +1071,9 @@ pub async fn edit_playlists(
                         "OpenCrate's own library isn't a target of other libraries' edits".into(),
                     ));
                 }
-                SourceKind::RekordboxUsb | SourceKind::EngineUsb => {
+                SourceKind::RekordboxUsb
+                | SourceKind::RekordboxUsbLegacy
+                | SourceKind::EngineUsb => {
                     return Err(CommandError(STICK_READ_ONLY.into()));
                 }
             };

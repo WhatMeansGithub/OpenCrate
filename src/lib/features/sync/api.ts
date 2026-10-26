@@ -96,6 +96,9 @@ export interface Drive {
   name: string;
   /** Holds a Rekordbox export / an Engine DJ library already. */
   rekordbox: boolean;
+  /** Has the newer players' database (OneLibrary) / the older one (Device Library). */
+  onelibrary: boolean;
+  legacy: boolean;
   engine: boolean;
   total_bytes: number | null;
   free_bytes: number | null;
@@ -185,10 +188,13 @@ export interface ImportPlan {
   edits: PathEdit[];
 }
 
-/** A stick's playlists in one format ("rekordbox" or "engine"). */
-export const stickImportPlaylists = (stick: string, format: "rekordbox" | "engine") =>
+/** A stick's libraries: Rekordbox's OneLibrary, its older Device Library, Engine DJ's. */
+export type StickFormat = "rekordbox" | "rekordbox_legacy" | "engine";
+
+/** A stick's playlists in one format. */
+export const stickImportPlaylists = (stick: string, format: StickFormat) =>
   invoke<PlaylistOutline[]>("stick_import_playlists", { stick, format });
 
 /** What importing stick playlists into a library on this computer would do. */
-export const stickImportPreview = (stick: string, format: "rekordbox" | "engine", target: number, playlists: string[]) =>
+export const stickImportPreview = (stick: string, format: StickFormat, target: number, playlists: string[]) =>
   invoke<ImportPlan>("stick_import_preview", { stick, format, target, playlists });
