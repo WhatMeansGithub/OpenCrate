@@ -318,6 +318,21 @@ agrees).
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
+5. **Track data versions + stick import, step by step** (design: CLAUDE.md
+   "Track data versions and stick import", agreed 2026-10-26):
+   1. Songs matched by content (size + audio data, else artist + title +
+      length); shared by import, merge and the stick check.
+   2. Versions in the database: every cue/loop/grid/info version per song
+      with where it came from; the chosen one per kind; migration.
+   3. Default settings (cues, grids, merge), each with "none / OpenCrate".
+   4. Import from stick, reworked: all libraries ticked, combined playlist
+      tree with badges, songs summary with duplicate warning, preview.
+   5. Merge-duplicates action (and for the two "Angophora" / "Empire State"
+      pairs already in the developer's OpenCrate library).
+   6. Per-song version picker in the track's details.
+   7. Later: Check USB stick cleans up duplicate copies (TEILE STICK has
+      four identical copies of some songs from repeated exports; check
+      whether OpenCrate's own export makes them).
 5a. **A stick's two Rekordbox databases are separate sources** (branch
    `stick-import-files`): `SourceKind::RekordboxUsb` = OneLibrary,
    `RekordboxUsbLegacy` = `export.pdb` ("Device Library"), listed apart in
