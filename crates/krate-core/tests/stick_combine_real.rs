@@ -132,7 +132,7 @@ fn a_real_sticks_versions_are_kept_and_chosen() {
     }
     touched.sort();
     touched.dedup();
-    let chosen = lib.apply_version_defaults(&touched).unwrap();
+    let chosen = lib.apply_version_defaults(&touched, false).unwrap();
     eprintln!("{} songs touched, {chosen} choices made", touched.len());
     let with_cues = touched
         .iter()

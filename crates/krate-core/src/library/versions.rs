@@ -594,10 +594,14 @@ impl Library {
         self.set_setting(KEY_MERGE, d.merge.as_str())
     }
 
-    /// Choose, for these songs, the versions the defaults say, where the
-    /// song has no choice yet (a choice made by hand is never replaced).
-    /// Returns how many choices were set.
-    pub fn apply_version_defaults(&mut self, track_ids: &[i64]) -> Result<usize> {
+    /// Choose, for these songs, the versions the defaults say. With
+    /// `replace` false, only where the song has no choice yet (a choice made
+    /// by hand, or by asking for analysis, is never replaced); with `replace`
+    /// true (the user asked to update from the defaults) every song follows
+    /// them again: where the default is OpenCrate's own, its own is chosen,
+    /// and where the preferred library has no version the song is left as it
+    /// is. Returns how many choices were set.
+    pub fn apply_version_defaults(&mut self, track_ids: &[i64], replace: bool) -> Result<usize> {
         let defaults = self.version_defaults()?;
         let mut set = 0;
         for &id in track_ids {
@@ -611,7 +615,7 @@ impl Library {
                     params![id, kind.as_str()],
                     |r| r.get(0),
                 )?;
-                if chosen {
+                if chosen && !replace {
                     continue;
                 }
                 let of_kind: Vec<Version> = versions
@@ -619,9 +623,18 @@ impl Library {
                     .filter(|v| v.kind == kind)
                     .cloned()
                     .collect();
-                if let Some(origin) = pick_origin(&of_kind, prefer, defaults.place) {
-                    self.set_version_choice(id, kind, Some(&origin))?;
-                    set += 1;
+                match pick_origin(&of_kind, prefer, defaults.place) {
+                    Some(origin) => {
+                        self.set_version_choice(id, kind, Some(&origin))?;
+                        set += 1;
+                    }
+                    // The default is OpenCrate's own: when replacing, say so
+                    // (its analysis then applies and may run).
+                    None if replace && prefer == Prefer::Own => {
+                        self.set_version_choice(id, kind, None)?;
+                        set += 1;
+                    }
+                    None => {}
                 }
             }
         }
@@ -949,7 +962,7 @@ mod tests {
             merge: Prefer::Own,
         })
         .unwrap();
-        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 1);
+        assert_eq!(lib.apply_version_defaults(&ids, false).unwrap(), 1);
         let v = lib
             .chosen_version(ids[0], VersionKind::Cues)
             .unwrap()
@@ -968,7 +981,7 @@ mod tests {
             ..lib.version_defaults().unwrap()
         })
         .unwrap();
-        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 0);
+        assert_eq!(lib.apply_version_defaults(&ids, false).unwrap(), 0);
         let v = lib
             .chosen_version(ids[0], VersionKind::Cues)
             .unwrap()
@@ -991,7 +1004,7 @@ mod tests {
             ..VersionDefaults::default()
         })
         .unwrap();
-        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 0);
+        assert_eq!(lib.apply_version_defaults(&ids, false).unwrap(), 0);
         assert!(
             lib.chosen_version(ids[0], VersionKind::Cues)
                 .unwrap()
@@ -1003,7 +1016,7 @@ mod tests {
             ..VersionDefaults::default()
         })
         .unwrap();
-        assert_eq!(lib.apply_version_defaults(&ids).unwrap(), 0);
+        assert_eq!(lib.apply_version_defaults(&ids, false).unwrap(), 0);
     }
 
     #[test]
@@ -1039,7 +1052,7 @@ mod tests {
         // First import with OpenCrate analysing: versions kept, none chosen,
         // and the song waits for analysis.
         let first = lib.capture_versions(&rb, &parsed(vec![t.clone()])).unwrap();
-        lib.apply_version_defaults(&first.matched).unwrap();
+        lib.apply_version_defaults(&first.matched, false).unwrap();
         assert_eq!(lib.own_pending_count().unwrap(), 1);
         // Settings changed to Rekordbox's grid; the same import again has
         // nothing new, but the song is matched and gets the choice.
@@ -1051,7 +1064,10 @@ mod tests {
         let again = lib.capture_versions(&rb, &parsed(vec![t])).unwrap();
         assert!(again.touched.is_empty());
         assert_eq!(again.matched, ids);
-        assert_eq!(lib.apply_version_defaults(&again.matched).unwrap(), 1);
+        assert_eq!(
+            lib.apply_version_defaults(&again.matched, false).unwrap(),
+            1
+        );
         let played = lib.playback_track(ids[0]).unwrap();
         assert_eq!(played.beatgrid[0].position_ms, 100.0);
         // A song that uses Rekordbox's grid isn't analysed.
@@ -1135,7 +1151,7 @@ mod tests {
         })
         .unwrap();
         let r = lib.capture_versions(&rb, &parsed(vec![t])).unwrap();
-        lib.apply_version_defaults(&r.matched).unwrap();
+        lib.apply_version_defaults(&r.matched, false).unwrap();
         assert_eq!(lib.own_pending_count().unwrap(), 0);
         // "Analyse" on the song: it is queued and uses its own grid again.
         assert_eq!(lib.own_queue_analysis(&ids).unwrap(), 1);
@@ -1145,6 +1161,34 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        // An import doesn't take that decision back...
+        assert_eq!(lib.apply_version_defaults(&ids, false).unwrap(), 0);
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Grid)
+                .unwrap()
+                .is_none()
+        );
+        // ...but asking to update from the defaults does.
+        assert_eq!(lib.apply_version_defaults(&ids, true).unwrap(), 1);
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Grid)
+                .unwrap()
+                .is_some()
+        );
+        // With "OpenCrate analyses" as the default, updating goes back to its
+        // own grid, which may then be analysed.
+        lib.set_version_defaults(&VersionDefaults {
+            grid: Prefer::Own,
+            ..lib.version_defaults().unwrap()
+        })
+        .unwrap();
+        assert_eq!(lib.apply_version_defaults(&ids, true).unwrap(), 1);
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Grid)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(lib.own_pending_count().unwrap(), 1);
         // Rekordbox's grid is still kept, to choose again.
         assert!(
             lib.track_versions(ids[0])

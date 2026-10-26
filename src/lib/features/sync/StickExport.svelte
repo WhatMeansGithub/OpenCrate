@@ -145,7 +145,7 @@
     error = "";
     imported = null;
     try {
-      const versions = await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats));
+      const versions = await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, true));
       imported = { copied: 0, saved_in: [], skipped: [], playlists: 0, tracks: 0, versions, onlyVersions: true };
       importPlan = null;
       window.dispatchEvent(new Event("krate:libraries-changed"));
@@ -169,7 +169,7 @@
       const into = targets.find((t) => t.id === target);
       const versions =
         into?.kind === "opencrate"
-          ? await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats))
+          ? await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats, false))
           : null;
       imported = {
         ...saved,
@@ -609,7 +609,7 @@
         {@const intoOwn = targets.find((t) => t.id === target)?.kind === "opencrate"}
         {#if intoOwn}
           <button class="second" onclick={runVersionsOnly} disabled={busy !== ""}
-            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults. Imports no playlists and copies no files.">
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to all of them, replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
             Update cues and grids only</button>
         {/if}
         <button class="primary" onclick={runImport} disabled={busy !== "" || !importPlan.edits.length}>
@@ -617,7 +617,7 @@
       {:else}
         {#if targets.find((t) => t.id === target)?.kind === "opencrate"}
           <button class="second" onclick={runVersionsOnly} disabled={!stick || !formats.length || busy !== ""}
-            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults. Imports no playlists and copies no files.">
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults to all of them, replacing earlier choices (also ones analysed by OpenCrate). Imports no playlists and copies no files.">
             Update cues and grids only</button>
         {/if}
         <button class="primary" onclick={runImportPreview} disabled={!stick || target === null || !toImport.length || busy !== ""}>

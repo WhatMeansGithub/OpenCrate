@@ -254,5 +254,6 @@ export interface VersionsKept {
 }
 
 /** After an import into OpenCrate: keep every library's version of the songs' DJ data. */
-export const stickImportVersions = (stick: string, formats: StickFormat[]) =>
-  invoke<VersionsKept>("stick_import_versions", { stick, formats });
+/** `replace`: apply the defaults to every matching song, replacing earlier choices (the Update button); else only songs without a choice. */
+export const stickImportVersions = (stick: string, formats: StickFormat[], replace: boolean) =>
+  invoke<VersionsKept>("stick_import_versions", { stick, formats, replace });

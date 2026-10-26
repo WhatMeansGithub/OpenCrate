@@ -647,6 +647,7 @@ pub async fn stick_import_versions(
     app: AppHandle,
     stick: String,
     formats: Vec<String>,
+    replace: bool,
 ) -> CmdResult<VersionsKept> {
     use krate_core::library::versions::VersionOrigin;
     use krate_core::model::SourceKind;
@@ -719,7 +720,7 @@ pub async fn stick_import_versions(
                 }
             }
         }
-        kept.chosen = locked(&state)?.apply_version_defaults(&matched)?;
+        kept.chosen = locked(&state)?.apply_version_defaults(&matched, replace)?;
         Ok(kept)
     })
     .await
