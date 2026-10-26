@@ -352,12 +352,14 @@ agrees).
 requests), the existing ones our writer touches are unchanged, DB version
 still 6000, and our reader parses it (849 tracks). Our write tests refuse
 to run while Rekordbox is open: rerun `tests/rekordbox_write_fixtures.rs`
-(`KRATE_MASTER_DB` = a copy) with it closed. A stick it had just synced
-held **different content in its two formats**: `exportLibrary.db`
-(OneLibrary) had 2 playlists the `export.pdb` lacked, and one playlist with
-1 track where the pdb had 4 (821 vs 824 tracks). OpenCrate reads OneLibrary
-first, so an import from such a stick can miss tracks: detect the
-difference and warn / offer the other format. The `*.sync` files in
+(`KRATE_MASTER_DB` = a copy) with it closed. Reading its stick
+exposed a bug of ours, **fixed**: `rekordbox_usb::parse` copied only
+`exportLibrary.db`, not its `-wal` (Rekordbox 7 leaves its newest changes
+there), so OpenCrate saw 821 tracks where Rekordbox showed 824 (and old
+playlists). With the log copied both formats read 824 tracks. Two
+playlists ("Imported Playlists / TrollKauk 3", "Progressive House", 14
+tracks each) are still only in OneLibrary, not in `export.pdb`: to check
+in Rekordbox's Device Library. The `*.sync` files in
 `PIONEER/rekordbox/` are Rekordbox's Sync Manager settings (XML,
 `AutomaticSync="1"`, `DBID` = the library id as a signed 32-bit number);
 with automatic sync on, deleting a playlist in Rekordbox deletes it on the

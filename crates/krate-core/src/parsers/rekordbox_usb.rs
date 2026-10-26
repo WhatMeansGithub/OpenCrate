@@ -29,14 +29,27 @@ pub fn parse(stick_root: &Path) -> Result<ParsedLibrary> {
     let snapshot_dir = tempfile::Builder::new()
         .prefix("krate-rekordbox-usb-")
         .tempdir()?;
-    let snapshot = snapshot_dir.path().join("exportLibrary.db");
-    std::fs::copy(&db_path, &snapshot)?;
+    let snapshot = copy_snapshot(&db_path, snapshot_dir.path())?;
     let db = OneLibrary::new(&snapshot)?;
     let parsed = read_library(&db, stick_root);
     // Close the database before the snapshot folder is deleted.
     drop(db);
     drop(snapshot_dir);
     parsed
+}
+
+/// Copy the database and its write-ahead log into `dir`: Rekordbox 7 keeps
+/// its newest changes in the log beside the database (a sync can leave
+/// megabytes there), so without it a read sees a stale library (found
+/// 2026-10-26: 821 tracks instead of 824). The `-shm` index is rebuilt.
+fn copy_snapshot(db_path: &Path, dir: &Path) -> Result<PathBuf> {
+    let snapshot = dir.join("exportLibrary.db");
+    std::fs::copy(db_path, &snapshot)?;
+    let wal = db_path.with_file_name("exportLibrary.db-wal");
+    if wal.is_file() {
+        std::fs::copy(&wal, dir.join("exportLibrary.db-wal"))?;
+    }
+    Ok(snapshot)
 }
 
 /// The track's list preview from its analysis files on the stick
@@ -152,4 +165,29 @@ fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
     }
     let playlists = build(db, &top, &children, &index_by_id)?;
     Ok(ParsedLibrary { tracks, playlists })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_snapshot_includes_the_write_ahead_log() {
+        let stick = tempfile::tempdir().unwrap();
+        let db = stick.path().join("exportLibrary.db");
+        std::fs::write(&db, b"main").unwrap();
+        std::fs::write(stick.path().join("exportLibrary.db-wal"), b"newest").unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let snap = copy_snapshot(&db, out.path()).unwrap();
+        assert_eq!(std::fs::read(&snap).unwrap(), b"main");
+        assert_eq!(
+            std::fs::read(out.path().join("exportLibrary.db-wal")).unwrap(),
+            b"newest"
+        );
+        // No log: just the database.
+        std::fs::remove_file(stick.path().join("exportLibrary.db-wal")).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        copy_snapshot(&db, out.path()).unwrap();
+        assert!(!out.path().join("exportLibrary.db-wal").exists());
+    }
 }
