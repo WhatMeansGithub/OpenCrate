@@ -29,6 +29,10 @@ pub struct Settings {
     pub list_wave_style: String,
     /// Track list preview: "full" (mirrored) or "half".
     pub list_wave_shape: String,
+    /// Where music brought in from a USB stick is copied ("" = the default,
+    /// an `OpenCrate` folder in the system's Music folder). Files that are
+    /// already on this computer are never copied there.
+    pub import_folder: String,
     /// Engine DJ profile editor: "own" (OpenCrate's look) or "engine"
     /// (copies Engine DJ's window).
     pub engine_profile_style: String,
@@ -92,6 +96,8 @@ pub(crate) const LIST_WAVE_STYLE: &str = "list_wave_style";
 pub(crate) const LIST_WAVE_SHAPE: &str = "list_wave_shape";
 
 pub(crate) const LIST_WAVE_SHAPES: &[&str] = &["full", "half"];
+
+pub(crate) const IMPORT_FOLDER: &str = "import_folder";
 
 pub(crate) const ENGINE_PROFILE_STYLE: &str = "engine_profile_style";
 
@@ -178,6 +184,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(LIST_WAVE_SHAPE)?
         .filter(|s| LIST_WAVE_SHAPES.contains(&s.as_str()))
         .unwrap_or_else(|| "full".to_string());
+    let import_folder = lib.setting(IMPORT_FOLDER)?.unwrap_or_default();
     let engine_profile_style = lib
         .setting(ENGINE_PROFILE_STYLE)?
         .filter(|s| ENGINE_PROFILE_STYLES.contains(&s.as_str()))
@@ -237,6 +244,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         list_wave_place,
         list_wave_style,
         list_wave_shape,
+        import_folder,
         engine_profile_style,
         player_layout,
         eq_controls,
@@ -276,6 +284,14 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
         || !LIST_WAVE_SHAPES.contains(&settings.list_wave_shape.as_str())
     {
         return Err(CommandError("unknown track list waveform option".into()));
+    }
+    if !settings.import_folder.is_empty()
+        && (settings.import_folder.len() > 1024
+            || !std::path::Path::new(&settings.import_folder).is_absolute())
+    {
+        return Err(CommandError(
+            "the import folder must be a full folder path".into(),
+        ));
     }
     if !ENGINE_PROFILE_STYLES.contains(&settings.engine_profile_style.as_str()) {
         return Err(CommandError("unknown Engine DJ settings style".into()));
@@ -321,6 +337,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(LIST_WAVE_PLACE, &settings.list_wave_place)?;
     lib.set_setting(LIST_WAVE_STYLE, &settings.list_wave_style)?;
     lib.set_setting(LIST_WAVE_SHAPE, &settings.list_wave_shape)?;
+    lib.set_setting(IMPORT_FOLDER, &settings.import_folder)?;
     lib.set_setting(ENGINE_PROFILE_STYLE, &settings.engine_profile_style)?;
     lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
     lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
@@ -348,4 +365,20 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     drop(lib);
     crate::features::player::settings_saved(&state, &mixer_model, output_changed)?;
     Ok(())
+}
+
+/// The folder music from a USB stick is copied into: the one chosen in
+/// Settings, else `OpenCrate` inside the system's Music folder.
+pub(crate) fn import_dir(app: &tauri::AppHandle) -> CmdResult<std::path::PathBuf> {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let chosen = locked(&state)?.setting(IMPORT_FOLDER)?.unwrap_or_default();
+    if !chosen.is_empty() {
+        return Ok(chosen.into());
+    }
+    let music = app
+        .path()
+        .audio_dir()
+        .map_err(|e| CommandError(format!("can't find the Music folder: {e}")))?;
+    Ok(music.join("OpenCrate"))
 }

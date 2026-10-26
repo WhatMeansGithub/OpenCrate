@@ -36,6 +36,13 @@
     });
     return () => void stop.then((f) => f());
   });
+  function setImportFolder(folder: string) {
+    if (settings) save({ ...settings, import_folder: folder });
+  }
+  async function changeImportFolder() {
+    const picked = await pickFolder({ title: "Choose where music from USB sticks is copied", directory: true });
+    if (typeof picked === "string") setImportFolder(picked);
+  }
   async function changeDataFolder() {
     const picked = await pickFolder({ title: "Choose an empty folder for OpenCrate's data", directory: true });
     if (typeof picked !== "string") return;
@@ -299,6 +306,18 @@
           {#if moving}<span>{moving}</span>{/if}
           {#if movedNote}<span>{movedNote}</span>{/if}
           {#if needsRestart}<button class="secondary" onclick={() => relaunch()}>Restart OpenCrate now</button>{/if}
+        </div>
+      </section>
+      <h3>Music from USB sticks</h3>
+      <section>
+        <p class="desc first">
+          When you add tracks from a USB stick to one of OpenCrate's playlists, the audio files are copied into this folder, so they
+          stay with you when the stick is unplugged. Music that is already on this computer is never copied or moved: it stays where it is.
+        </p>
+        <p class="desc"><b>{settings.import_folder ? "Your folder" : "Default folder"}:</b> <span class="muted small">{settings.import_folder || "OpenCrate, inside your Music folder"}</span></p>
+        <div class="update-row">
+          <button class="secondary" onclick={changeImportFolder}>Change folder…</button>
+          {#if settings.import_folder}<button class="secondary" onclick={() => setImportFolder("")}>Use the default folder</button>{/if}
         </div>
       </section>
       <h3>DJ libraries</h3>

@@ -46,6 +46,9 @@ impl SourceKind {
         }
     }
 
+    /// The kinds that live on a device (a USB stick).
+    pub const DEVICES: [SourceKind; 2] = [SourceKind::RekordboxUsb, SourceKind::EngineUsb];
+
     /// A library on a USB stick or other device (not on this computer).
     pub fn is_device(self) -> bool {
         matches!(self, SourceKind::RekordboxUsb | SourceKind::EngineUsb)

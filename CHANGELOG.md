@@ -1,5 +1,15 @@
 # What's new in OpenCrate
 
+## 0.1.19
+
+### New
+- **Tracks added from a USB stick are copied to your computer.** Adding a
+  stick's tracks to one of OpenCrate's own playlists now copies their audio
+  into an import folder (Settings → General → Music from USB sticks; by
+  default `OpenCrate` inside your Music folder) instead of pointing at the
+  stick, which stopped working once it was unplugged. Music already on your
+  computer is never copied or moved.
+
 ## 0.1.18
 
 ### New

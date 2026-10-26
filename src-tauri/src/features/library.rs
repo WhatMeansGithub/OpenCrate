@@ -946,9 +946,58 @@ pub async fn set_ratings(
     .await
 }
 
+/// Tracks added to OpenCrate's own playlists from a USB stick: their files
+/// go away with the stick, so each is copied into the import folder first
+/// and added to the library from there. Files already on this computer are
+/// left where they are. Returns the edits with the stick locations swapped
+/// for the copies, and how many files were copied.
+fn bring_in_from_devices(
+    app: &AppHandle,
+    edits: Vec<krate_core::convert::PathEdit>,
+) -> CmdResult<(Vec<krate_core::convert::PathEdit>, usize)> {
+    use krate_core::audio::import;
+    use krate_core::convert::PathEdit;
+    let mut copied = 0;
+    let mut out = Vec::with_capacity(edits.len());
+    for edit in edits {
+        let PathEdit::AddTracks { path, locations } = edit else {
+            out.push(edit);
+            continue;
+        };
+        let on_devices = locked(&app.state::<AppState>())?.device_only_locations(&locations)?;
+        if on_devices.is_empty() {
+            out.push(PathEdit::AddTracks { path, locations });
+            continue;
+        }
+        let dir = crate::features::settings::import_dir(app)?;
+        let mut tracks = Vec::new();
+        let mut moved = std::collections::HashMap::new();
+        for from in &on_devices {
+            let to = import::copy_into(std::path::Path::new(from), &dir).map_err(|e| {
+                CommandError(format!("couldn't copy {from} into {}: {e}", dir.display()))
+            })?;
+            let track = import::read_track(&to);
+            moved.insert(from.clone(), track.location.clone());
+            tracks.push(track);
+            copied += 1;
+        }
+        locked(&app.state::<AppState>())?.own_add(&tracks, None)?;
+        // Whoever analyses new tracks listens for this.
+        let _ = app.emit("library-music-added", ());
+        let locations = locations
+            .into_iter()
+            .map(|l| moved.get(&l).cloned().unwrap_or(l))
+            .collect();
+        out.push(PathEdit::AddTracks { path, locations });
+    }
+    Ok((out, copied))
+}
+
 /// Where a playlist edit went.
 #[derive(Debug, Serialize)]
 pub struct PlaylistsSaved {
+    /// Files copied from a USB stick into the import folder.
+    pub copied: usize,
     pub saved_in: Vec<String>,
     /// Other libraries skipped: their app is open, or the edit doesn't fit
     /// them (e.g. they don't have that playlist).
@@ -981,8 +1030,10 @@ pub async fn edit_playlists(
         if own.kind == SourceKind::OpenCrate {
             // OpenCrate's own database: no backup needed (one transaction,
             // all or nothing). Reaching the DJ apps is Sync's / export's job.
+            let (edits, copied) = bring_in_from_devices(&app, edits)?;
             locked(&state)?.own_apply_path_edits(&edits)?;
             return Ok(PlaylistsSaved {
+                copied,
                 saved_in: vec!["OpenCrate".to_string()],
                 skipped: Vec::new(),
             });
@@ -1066,7 +1117,11 @@ pub async fn edit_playlists(
             edits.len(),
             saved_in.join(", ")
         );
-        Ok(PlaylistsSaved { saved_in, skipped })
+        Ok(PlaylistsSaved {
+            copied: 0,
+            saved_in,
+            skipped,
+        })
     })
     .await
 }

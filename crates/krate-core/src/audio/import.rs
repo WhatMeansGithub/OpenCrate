@@ -122,6 +122,57 @@ fn kind_name(path: &Path) -> String {
     .to_string()
 }
 
+/// Copy `from` into `dir` (made if needed) and return the copy's path:
+/// music brought in from somewhere that won't stay (a USB stick). The copy
+/// keeps the file's name; a file already there with the same name and size
+/// is the same song and is reused, a different one keeps both (" (2)").
+/// Nothing is ever overwritten, and `from` is only read. The copy is made
+/// under a temporary name, synced and checked for its size before it gets
+/// its real name.
+pub fn copy_into(from: &Path, dir: &Path) -> crate::Result<PathBuf> {
+    use std::io::Write;
+    let size = std::fs::metadata(from)?.len();
+    std::fs::create_dir_all(dir)?;
+    let name = from
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "track".into());
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.clone(), String::new()),
+    };
+    let mut n = 1;
+    let to = loop {
+        let candidate = if n == 1 {
+            dir.join(&name)
+        } else {
+            dir.join(format!("{stem} ({n}){ext}"))
+        };
+        match std::fs::metadata(&candidate) {
+            Err(_) => break candidate,
+            Ok(m) if m.len() == size => return Ok(candidate),
+            Ok(_) => n += 1,
+        }
+    };
+    let tmp = to.with_extension("opencrate-copy");
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::File::create(&tmp)?;
+    let copied = std::io::copy(&mut src, &mut dst)?;
+    dst.flush()?;
+    dst.sync_all()?;
+    drop(dst);
+    if copied != size || std::fs::metadata(&tmp)?.len() != size {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(crate::Error::Unsupported(format!(
+            "{} didn't copy completely",
+            from.display()
+        )));
+    }
+    std::fs::rename(&tmp, &to)?;
+    log::info!("imported {} into {}", from.display(), to.display());
+    Ok(to)
+}
+
 /// The track for a music file. Never fails: see the module notes.
 pub fn read_track(path: &Path) -> Track {
     let mut track = Track {
@@ -279,6 +330,30 @@ mod tests {
         assert!(t.file_size_bytes.unwrap() > 32_000);
         assert!(t.bpm.is_none() && t.beatgrid.is_empty());
         assert_eq!(t.date_added.as_deref().map(str::len), Some(10));
+    }
+
+    #[test]
+    fn copies_never_overwrite_and_reuse_the_same_file() {
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        let a = from.path().join("Song.mp3");
+        std::fs::write(&a, b"first version").unwrap();
+        let one = copy_into(&a, to.path()).unwrap();
+        assert_eq!(one, to.path().join("Song.mp3"));
+        assert_eq!(std::fs::read(&one).unwrap(), b"first version");
+        // The same file again: reused, not copied twice.
+        assert_eq!(copy_into(&a, to.path()).unwrap(), one);
+        // Another file with the same name: both stay.
+        let other = from.path().join("sub");
+        std::fs::create_dir(&other).unwrap();
+        let b = other.join("Song.mp3");
+        std::fs::write(&b, b"a different, longer one").unwrap();
+        let two = copy_into(&b, to.path()).unwrap();
+        assert_eq!(two, to.path().join("Song (2).mp3"));
+        assert_eq!(std::fs::read(&one).unwrap(), b"first version");
+        assert_eq!(std::fs::read(&b).unwrap(), b"a different, longer one");
+        // No temporary files are left.
+        assert_eq!(std::fs::read_dir(to.path()).unwrap().count(), 2);
     }
 
     #[test]

@@ -182,6 +182,8 @@ export type PathEdit =
   | { kind: "move_tracks"; path: string; locations: string[]; before?: string };
 
 export interface PlaylistsSaved {
+  /** Files copied from a USB stick into the import folder. */
+  copied: number;
   saved_in: string[];
   skipped: string[];
 }
@@ -324,6 +326,8 @@ export interface Settings {
   list_wave_style: WaveformStyle;
   /** Track list preview: full or half. */
   list_wave_shape: ListWaveShape;
+  /** Where music from a USB stick is copied to ("" = Music/OpenCrate). */
+  import_folder: string;
   /** Engine DJ profile editor in OpenCrate's own look or copying Engine DJ's. */
   engine_profile_style: EngineProfileStyle;
   /** Simple player, one deck, or two decks. */

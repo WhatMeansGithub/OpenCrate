@@ -49,6 +49,37 @@ impl Library {
         read_source(&self.conn, id)
     }
 
+    /// Of `locations`, the files only known from a device library (a USB
+    /// stick): no library on this computer has a track at that path. Those
+    /// are the files that go away with the stick, so bringing them into
+    /// OpenCrate means copying them; everything else stays where it is.
+    pub fn device_only_locations(&self, locations: &[String]) -> Result<Vec<String>> {
+        let devices: Vec<&str> = crate::model::SourceKind::DEVICES
+            .iter()
+            .map(|k| k.as_str())
+            .collect();
+        let known_in = |kinds_in: bool, l: &str| -> Result<bool> {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT s.kind FROM tracks t JOIN sources s ON s.id = t.source_id
+                 WHERE t.location = ?1",
+            )?;
+            let kinds = stmt.query_map([l], |r| r.get::<_, String>(0))?;
+            for kind in kinds {
+                if devices.contains(&kind?.as_str()) == kinds_in {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        let mut out = Vec::new();
+        for l in locations {
+            if known_in(true, l)? && !known_in(false, l)? && !out.contains(l) {
+                out.push(l.clone());
+            }
+        }
+        Ok(out)
+    }
+
     /// Add `tracks` (by file: one already in the library isn't added
     /// again). With `playlist`, all of them, new or not, go into the
     /// top-level playlist of that name (made if needed; ones it already has
@@ -715,6 +746,49 @@ mod tests {
         assert_eq!(lib.playlists(source.id).unwrap().len(), 1);
         // The library is one source, however often it's asked for.
         assert_eq!(lib.sources().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_device_files_need_copying() {
+        use crate::model::{ParsedLibrary, SourceKind};
+        let mut lib = Library::open_in_memory().unwrap();
+        let on = |loc: &str| ParsedLibrary {
+            tracks: vec![(loc.to_string(), track(loc, "T"))],
+            playlists: vec![],
+        };
+        lib.import(
+            SourceKind::RekordboxUsb,
+            "/Volumes/STICK",
+            "STICK",
+            &ParsedLibrary {
+                tracks: vec![
+                    ("1".into(), track("/Volumes/STICK/Contents/a.mp3", "A")),
+                    ("2".into(), track("/Users/me/Music/b.mp3", "B")),
+                ],
+                playlists: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        lib.import(
+            SourceKind::RekordboxDb,
+            "/lib/master.db",
+            "Rekordbox",
+            &on("/Users/me/Music/b.mp3"),
+            None,
+        )
+        .unwrap();
+        let ask: Vec<String> = [
+            "/Volumes/STICK/Contents/a.mp3",
+            "/Users/me/Music/b.mp3",
+            "/nowhere/c.mp3",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            lib.device_only_locations(&ask).unwrap(),
+            ["/Volumes/STICK/Contents/a.mp3"]
+        );
     }
 
     fn names(lib: &Library, parent: Option<i64>) -> Vec<String> {

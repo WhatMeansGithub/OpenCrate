@@ -175,6 +175,14 @@ that in Settings → General.
   your library on the computer, then export); to bring a stick's playlists
   into your library, see [Importing from a USB stick](#importing-from-a-usb-stick).
   A stick leaves the sidebar when it's ejected or unplugged.
+  **Adding a stick's tracks to one of OpenCrate's own playlists** (drag
+  them there, or Add to playlist) **copies their audio files** into your
+  import folder (Settings → General → Music from USB sticks; by default an
+  `OpenCrate` folder inside your Music folder), so they're still yours when
+  the stick is unplugged. A file with the same name and size is reused, a
+  different file with the same name is kept next to it, and nothing is
+  overwritten. Tracks that are already on your computer are never copied or
+  moved: they stay where they are.
 - **Selecting tracks:** click a track to select it, **⌘-click** (Ctrl-click
   on Windows) to add or remove one, **Shift-click** to select everything
   between it and the last one you clicked, **⌘A** (Ctrl+A) to select
