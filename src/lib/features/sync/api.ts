@@ -248,6 +248,7 @@ export interface VersionsKept {
   filled: number;
   chosen: number;
   uncertain: number;
+  uncertain_names: string[];
   unusable: string[];
   skipped: string[];
 }

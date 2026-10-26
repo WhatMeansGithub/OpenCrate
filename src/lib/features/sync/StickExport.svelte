@@ -451,7 +451,12 @@
                 : "No new cue, grid or track info versions to keep."}
               {v.filled ? ` Tempo, key or preview filled in for ${v.filled} songs.` : ""}
             </p>
-            {#if v.uncertain}<p class="small muted">{v.uncertain} tracks looked like songs OpenCrate has but not for certain: nothing was kept for them.</p>{/if}
+            {#if v.uncertain}
+              <details class="small">
+                <summary>{v.uncertain} tracks look like songs OpenCrate has, but not for certain: nothing was kept for them</summary>
+                <ul>{#each v.uncertain_names as n}<li>{n}</li>{/each}</ul>
+              </details>
+            {/if}
             {#each v.unusable as u}<p class="small warn-text">{u}</p>{/each}
             {#each v.skipped as u}<p class="small warn-text">Couldn't read {u}</p>{/each}
           {/if}
@@ -603,7 +608,7 @@
       {#if importPlan}
         {@const intoOwn = targets.find((t) => t.id === target)?.kind === "opencrate"}
         {#if intoOwn}
-          <button class="secondary" onclick={runVersionsOnly} disabled={busy !== ""}
+          <button class="second" onclick={runVersionsOnly} disabled={busy !== ""}
             title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults. Imports no playlists and copies no files.">
             Update cues and grids only</button>
         {/if}
@@ -611,7 +616,7 @@
           {busy || (importPlan.edits.length ? `Import into ${targetName}` : "Nothing to import")}</button>
       {:else}
         {#if targets.find((t) => t.id === target)?.kind === "opencrate"}
-          <button class="secondary" onclick={runVersionsOnly} disabled={!stick || !formats.length || busy !== ""}
+          <button class="second" onclick={runVersionsOnly} disabled={!stick || !formats.length || busy !== ""}
             title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults. Imports no playlists and copies no files.">
             Update cues and grids only</button>
         {/if}
@@ -871,6 +876,30 @@
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
+  }
+  /* The other action beside it: outlined, same height, left of the main one. */
+  .bar button.second {
+    margin-left: auto;
+    align-self: stretch;
+    padding: 0 20px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .bar button.second:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .bar button.second:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .bar button.second + button.primary {
+    margin-left: 0;
   }
   .bar button.primary:hover:not(:disabled) {
     filter: brightness(1.1);

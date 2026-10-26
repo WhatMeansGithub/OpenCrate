@@ -836,7 +836,8 @@ mod tests {
     #[test]
     fn only_certain_matches_are_stored() {
         let (mut lib, ids) = lib_with(&[song("One", 1000)]);
-        let mut likely = song("One", 1234); // re-tagged: other size
+        let mut likely = song("One", 1_500_000); // re-tagged: other size
+        likely.location = "/stick/One.flac".into();
         likely.cues = vec![cue(1.0)];
         let mut stranger = song("Other", 77);
         stranger.cues = vec![cue(1.0)];

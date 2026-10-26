@@ -621,6 +621,8 @@ pub struct VersionsKept {
     /// Tracks of a library that look like a song of OpenCrate's but not
     /// for certain: nothing was kept for them.
     pub uncertain: usize,
+    /// Some of those tracks, by name (the first few of each library).
+    pub uncertain_names: Vec<String>,
     /// Why some songs' data wasn't kept.
     pub unusable: Vec<String>,
     /// Libraries that couldn't be read.
@@ -663,6 +665,18 @@ pub async fn stick_import_versions(
             kept.unchanged += report.unchanged;
             kept.filled += report.filled;
             kept.uncertain += report.uncertain.len();
+            kept.uncertain_names
+                .extend(report.uncertain.iter().take(25).map(|u| {
+                    format!(
+                        "{} ({}) · {}",
+                        u.name,
+                        match u.certainty {
+                            krate_core::songs::Certainty::Likely => "same name, different file",
+                            _ => "only the title is alike",
+                        },
+                        origin.label
+                    )
+                }));
             kept.unusable.extend(report.unusable);
             for id in report.matched {
                 if !matched.contains(&id) {

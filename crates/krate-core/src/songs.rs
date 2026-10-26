@@ -6,6 +6,11 @@
 //! bytes), else the same artist, title and length. Import, merge and the
 //! stick check all use this one matcher.
 //!
+//! File sizes are not exact: Rekordbox records a size that is often a few
+//! hundred bytes off the file's real one (found 2026-10-26: 632 of 745
+//! tracks), so a size within [`SIZE_TOLERANCE`] counts as the same file when
+//! the artist, title and length agree too.
+//!
 //! Every answer says how sure it is. Only [`Certainty::Sure`] may be acted
 //! on without asking; the rest is shown to the user.
 
@@ -19,6 +24,9 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 use crate::model::Track;
 
+/// How far two sizes of the same file may be apart (bytes).
+const SIZE_TOLERANCE: u64 = 16 * 1024;
+
 /// Lengths of the same song differ a little between apps (MP3 delay, rounding).
 const LENGTH_TOLERANCE_MS: f64 = 2000.0;
 
@@ -28,11 +36,12 @@ const LENGTH_TOLERANCE_MS: f64 = 2000.0;
 pub enum Certainty {
     /// Only the title is alike (and only one track fits): shown, never applied.
     Unsure,
-    /// The same artist, title and length but a different file size: the same
-    /// recording, re-tagged or encoded again. Confirm before applying.
+    /// The same artist, title and length but a clearly different file size:
+    /// the same recording, re-tagged or encoded again. Confirm before applying.
     Likely,
-    /// The same file size and length: the same file. Confirm the bytes with
-    /// [`same_audio`] when the files are at hand.
+    /// The same file: at the same place, or the same size (give or take
+    /// [`SIZE_TOLERANCE`], see above) and length with the same artist and
+    /// title. Confirm the bytes with [`same_audio`] when the files are at hand.
     Sure,
 }
 
@@ -58,6 +67,7 @@ fn plain(s: &str) -> String {
 pub struct SongIndex<'a> {
     tracks: Vec<&'a Track>,
     by_size: HashMap<u64, Vec<usize>>,
+    by_place: HashMap<String, Vec<usize>>,
     by_name: HashMap<(String, String), Vec<usize>>,
     by_title: HashMap<String, Vec<usize>>,
 }
@@ -67,12 +77,20 @@ impl<'a> SongIndex<'a> {
         let mut index = SongIndex {
             tracks: tracks.into_iter().collect(),
             by_size: HashMap::new(),
+            by_place: HashMap::new(),
             by_name: HashMap::new(),
             by_title: HashMap::new(),
         };
         for (i, t) in index.tracks.iter().enumerate() {
             if let Some(size) = t.file_size_bytes.filter(|&s| s > 0) {
                 index.by_size.entry(size).or_default().push(i);
+            }
+            if !t.location.is_empty() {
+                index
+                    .by_place
+                    .entry(crate::sync::identity::path_key(&t.location))
+                    .or_default()
+                    .push(i);
             }
             let title = plain(&t.title);
             if !title.is_empty() {
@@ -95,7 +113,36 @@ impl<'a> SongIndex<'a> {
     }
 
     /// The song `t` is, if the list has it: the strongest way it matches.
+    /// The very same file (same place) is always the song, whatever else a
+    /// library says about it.
     pub fn find(&self, t: &Track) -> Option<Found> {
+        let same_place = (!t.location.is_empty())
+            .then(|| {
+                self.by_place
+                    .get(&crate::sync::identity::path_key(&t.location))
+            })
+            .flatten();
+        let Some(same) = same_place else {
+            return self.find_by_content(t);
+        };
+        let mut indexes = same.clone();
+        if let Some(f) = self.find_by_content(t)
+            && f.certainty == Certainty::Sure
+        {
+            for i in f.indexes {
+                if !indexes.contains(&i) {
+                    indexes.push(i);
+                }
+            }
+        }
+        indexes.sort_unstable();
+        Some(Found {
+            certainty: Certainty::Sure,
+            indexes,
+        })
+    }
+
+    fn find_by_content(&self, t: &Track) -> Option<Found> {
         let fits = |c: Option<&Vec<usize>>| -> Vec<usize> {
             c.map(|v| v.iter().copied().filter(|&i| self.close(i, t)).collect())
                 .unwrap_or_default()
@@ -111,7 +158,17 @@ impl<'a> SongIndex<'a> {
         }
         if !title.is_empty() {
             let name = (plain(&t.artist), title.clone());
-            if let Some(f) = found(Certainty::Likely, fits(self.by_name.get(&name))) {
+            let named = fits(self.by_name.get(&name));
+            // The same recording; with a size that agrees it is the same file.
+            let near = |i: &usize| match (t.file_size_bytes, self.tracks[*i].file_size_bytes) {
+                (Some(a), Some(b)) => a.abs_diff(b) <= SIZE_TOLERANCE,
+                _ => false,
+            };
+            let close: Vec<usize> = named.iter().copied().filter(near).collect();
+            if let Some(f) = found(Certainty::Sure, close) {
+                return Some(f);
+            }
+            if let Some(f) = found(Certainty::Likely, named) {
                 return Some(f);
             }
             // A title alone proves little: only when exactly one track has it.
@@ -227,7 +284,7 @@ mod tests {
         let lib = [track("DJ Ak-One", "Empire State", 8_000_000, 200.0)];
         let index = SongIndex::new(lib.iter());
         let f = index
-            .find(&track("DJ AK ONE", "Empire State", 8_001_234, 200.5))
+            .find(&track("DJ AK ONE", "Empire State", 8_500_000, 200.5))
             .unwrap();
         assert_eq!(f.certainty, Certainty::Likely);
     }
@@ -244,6 +301,36 @@ mod tests {
         let index = SongIndex::new(one.iter());
         let f = index.find(&track("C", "Intro", 3_000_000, 60.0)).unwrap();
         assert_eq!(f.certainty, Certainty::Unsure);
+    }
+
+    #[test]
+    fn a_size_a_few_hundred_bytes_off_is_still_the_same_file() {
+        // Rekordbox records sizes slightly off the real ones.
+        let lib = [track("A", "Crayons", 105_672_158, 599.0)];
+        let index = SongIndex::new(lib.iter());
+        let f = index
+            .find(&track("A", "Crayons", 105_672_900, 599.0))
+            .unwrap();
+        assert_eq!(f.certainty, Certainty::Sure);
+        // A far bigger file is the same recording, not for certain.
+        let f = index
+            .find(&track("A", "Crayons", 105_672_158 + 5_000_000, 599.0))
+            .unwrap();
+        assert_eq!(f.certainty, Certainty::Likely);
+    }
+
+    #[test]
+    fn the_same_place_is_the_same_file() {
+        let mut a = track("A", "Intro", 1000, 60.0);
+        a.location = "/Users/me/Music/Intro.mp3".into();
+        let lib = [a];
+        let index = SongIndex::new(lib.iter());
+        // Other size, other tags, other length: the file is the same.
+        let mut b = track("", "intro (rekordbox)", 1234, 61.5);
+        b.location = "/users/me/music/intro.mp3".into();
+        let f = index.find(&b).unwrap();
+        assert_eq!(f.certainty, Certainty::Sure);
+        assert_eq!(f.indexes, vec![0]);
     }
 
     #[test]

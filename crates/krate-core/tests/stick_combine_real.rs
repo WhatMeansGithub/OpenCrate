@@ -175,3 +175,45 @@ fn a_real_sticks_versions_are_kept_and_chosen() {
     }
     assert!(!touched.is_empty());
 }
+
+/// A copy of a real OpenCrate library (`KRATE_DB`) with a real stick
+/// (`KRATE_STICK`): what keeping the stick's versions would do. The copy is
+/// opened in a scratch folder; nothing real is written.
+#[test]
+#[ignore]
+fn a_copy_of_a_real_library_keeps_the_sticks_versions() {
+    use krate_core::library::Library;
+    use krate_core::library::versions::VersionOrigin;
+    let (Some(db), Some(root)) = (
+        std::env::var_os("KRATE_DB").map(PathBuf::from),
+        std::env::var_os("KRATE_STICK").map(PathBuf::from),
+    ) else {
+        return;
+    };
+    let mut lib = Library::open(&db).unwrap();
+    for (format, kind, path) in [
+        ("rekordbox", SourceKind::RekordboxUsb, root.clone()),
+        (
+            "rekordbox_legacy",
+            SourceKind::RekordboxUsbLegacy,
+            root.clone(),
+        ),
+        ("engine", SourceKind::EngineUsb, stick::engine_dir(&root)),
+    ] {
+        let parsed = parsers::parse_source(kind, &path).unwrap();
+        let origin = VersionOrigin {
+            kind,
+            key: format!("test:{format}"),
+            label: format.into(),
+        };
+        let r = lib.capture_versions(&origin, &parsed).unwrap();
+        eprintln!(
+            "{format}: {} matched, stored {}, uncertain {}, not in library {}, filled {}",
+            r.matched.len(),
+            r.stored,
+            r.uncertain.len(),
+            r.not_in_library,
+            r.filled
+        );
+    }
+}
