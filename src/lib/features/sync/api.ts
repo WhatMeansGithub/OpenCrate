@@ -244,6 +244,8 @@ export const stickImportPreview = (stick: string, formats: StickFormat[], target
 export interface VersionsKept {
   stored: number;
   unchanged: number;
+  /** Songs whose empty tempo, key or preview were filled from the library. */
+  filled: number;
   chosen: number;
   uncertain: number;
   unusable: string[];

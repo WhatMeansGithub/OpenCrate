@@ -614,6 +614,8 @@ pub struct VersionsKept {
     pub stored: usize,
     /// Versions OpenCrate already had.
     pub unchanged: usize,
+    /// Songs whose empty tempo, key or preview were filled from the library.
+    pub filled: usize,
     /// Songs that were chosen versions by the defaults (Settings).
     pub chosen: usize,
     /// Tracks of a library that look like a song of OpenCrate's but not
@@ -659,6 +661,7 @@ pub async fn stick_import_versions(
             let report = locked(&state)?.capture_versions(origin, parsed)?;
             kept.stored += report.stored;
             kept.unchanged += report.unchanged;
+            kept.filled += report.filled;
             kept.uncertain += report.uncertain.len();
             kept.unusable.extend(report.unusable);
             for id in report.matched {

@@ -155,6 +155,9 @@ pub struct CaptureReport {
     /// Every song (track id) matched for certain, new version or not: the
     /// ones the defaults are applied to.
     pub matched: Vec<i64>,
+    /// Songs whose empty tempo, key or list preview were filled from the
+    /// library (never replacing one that was there).
+    pub filled: usize,
     /// Tracks of the library that aren't songs in OpenCrate.
     pub not_in_library: usize,
     /// Probably the same song, not for certain: nothing was stored for them.
@@ -230,6 +233,11 @@ impl Library {
         }
         let index = SongIndex::new(songs.iter());
         let mut report = CaptureReport::default();
+        // The library list (tempo, key, preview) reads the song's own
+        // columns. When the user prefers this library's analysis, its values
+        // fill the gaps there, as the song's own analysis would.
+        let defaults = self.version_defaults()?;
+        let fills = defaults.grid != Prefer::Own && app_of(origin.kind) == defaults.grid;
         let tx = self.conn.transaction()?;
         for (_, t) in &parsed.tracks {
             let Some(found) = index.find(t) else {
@@ -247,6 +255,9 @@ impl Library {
                 let song = &songs[i];
                 if !report.matched.contains(&ids[i]) {
                     report.matched.push(ids[i]);
+                    if fills && fill_gaps(&tx, ids[i], t)? {
+                        report.filled += 1;
+                    }
                 }
                 let shift = if is_engine(origin.kind) {
                     let rate = song.sample_rate_hz.or(t.sample_rate_hz);
@@ -639,6 +650,29 @@ fn read_version(r: &rusqlite::Row) -> VersionRow {
     }))
 }
 
+/// Fill a song's empty tempo, key and list preview from `t` (never
+/// replacing a value). Whether anything changed.
+fn fill_gaps(tx: &rusqlite::Transaction, track_id: i64, t: &Track) -> Result<bool> {
+    let bpm = t.bpm.or_else(|| t.beatgrid.first().map(|m| m.bpm));
+    let key = t.musical_key.as_deref().filter(|k| !k.is_empty());
+    let n = tx.execute(
+        "UPDATE tracks SET
+           bpm = COALESCE(bpm, ?2),
+           musical_key = CASE WHEN musical_key IS NULL OR musical_key = '' THEN ?3 ELSE musical_key END,
+           waveform = CASE WHEN (waveform IS NULL OR length(waveform) = 0) AND length(?4) > 0
+                           THEN ?4 ELSE waveform END,
+           waveform_bands = CASE WHEN (waveform_bands IS NULL OR length(waveform_bands) = 0)
+                                      AND length(?5) > 0 THEN ?5 ELSE waveform_bands END
+         WHERE id = ?1
+           AND ((bpm IS NULL AND ?2 IS NOT NULL)
+             OR ((musical_key IS NULL OR musical_key = '') AND ?3 IS NOT NULL)
+             OR ((waveform IS NULL OR length(waveform) = 0) AND length(?4) > 0)
+             OR ((waveform_bands IS NULL OR length(waveform_bands) = 0) AND length(?5) > 0))",
+        params![track_id, bpm, key, t.waveform, t.waveform_bands],
+    )?;
+    Ok(n > 0)
+}
+
 /// Add a version unless the origin's last one of this kind is the same.
 fn store<T: Serialize>(
     tx: &rusqlite::Transaction,
@@ -1016,5 +1050,65 @@ mod tests {
         assert_eq!(played.beatgrid[0].position_ms, 100.0);
         // A song that uses Rekordbox's grid isn't analysed.
         assert_eq!(lib.own_pending_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_preferred_library_fills_empty_tempo_key_and_preview_but_never_replaces() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000), song("Two", 2000)]);
+        lib.conn
+            .execute("UPDATE tracks SET bpm = 99.0 WHERE id = ?1", [ids[1]])
+            .unwrap();
+        lib.set_version_defaults(&VersionDefaults {
+            grid: Prefer::Rekordbox,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
+        let mut one = song("One", 1000);
+        one.bpm = Some(128.0);
+        one.musical_key = Some("8A".into());
+        one.waveform = vec![1, 2, 3];
+        let mut two = song("Two", 2000);
+        two.bpm = Some(140.0);
+        let r = lib
+            .capture_versions(
+                &origin(SourceKind::RekordboxDb, "rekordbox"),
+                &parsed(vec![one, two]),
+            )
+            .unwrap();
+        // Song two has a tempo and nothing else to give.
+        assert_eq!(r.filled, 1);
+        let read = |id: i64| -> (Option<f64>, Option<String>, Option<Vec<u8>>) {
+            lib.conn
+                .query_row(
+                    "SELECT bpm, musical_key, waveform FROM tracks WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap()
+        };
+        assert_eq!(
+            read(ids[0]),
+            (Some(128.0), Some("8A".into()), Some(vec![1, 2, 3]))
+        );
+        // An existing tempo stays.
+        assert_eq!(read(ids[1]).0, Some(99.0));
+        // With "OpenCrate analyses" nothing is filled.
+        let (mut lib2, ids2) = lib_with(&[song("One", 1000)]);
+        let mut one = song("One", 1000);
+        one.bpm = Some(128.0);
+        let r = lib2
+            .capture_versions(
+                &origin(SourceKind::RekordboxDb, "rekordbox"),
+                &parsed(vec![one]),
+            )
+            .unwrap();
+        assert_eq!(r.filled, 0);
+        let bpm: Option<f64> = lib2
+            .conn
+            .query_row("SELECT bpm FROM tracks WHERE id = ?1", [ids2[0]], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(bpm, None);
     }
 }

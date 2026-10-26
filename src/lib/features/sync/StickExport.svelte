@@ -432,6 +432,7 @@
               {v.stored
                 ? `Kept ${v.stored} versions of cues, grids and track info from the stick's and this computer's libraries${v.chosen ? `; ${v.chosen} choices made from your defaults (Settings → General)` : ""}.`
                 : "No new cue, grid or track info versions to keep."}
+              {v.filled ? ` Tempo, key or preview filled in for ${v.filled} songs.` : ""}
             </p>
             {#if v.uncertain}<p class="small muted">{v.uncertain} tracks looked like songs OpenCrate has but not for certain: nothing was kept for them.</p>{/if}
             {#each v.unusable as u}<p class="small warn-text">{u}</p>{/each}
