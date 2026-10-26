@@ -74,7 +74,7 @@
   let targets: Source[] = $state([]);
   let target: number | null = $state(null);
   let importPlan: ImportPlan | null = $state(null);
-  let imported: { copied: number; saved_in: string[]; skipped: string[]; playlists: number; tracks: number; versions: VersionsKept | null } | null = $state(null);
+  let imported: { copied: number; saved_in: string[]; skipped: string[]; playlists: number; tracks: number; versions: VersionsKept | null; onlyVersions?: boolean } | null = $state(null);
   /** Which libraries have each playlist, shown next to it. */
   const badges = $derived.by(() => {
     const out = new Map<string, string[]>();
@@ -132,6 +132,23 @@
     imported = null;
     try {
       importPlan = await track("Matching the stick's tracks…", stickImportPreview(stick, formats, target, toImport));
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+
+  /** Keep the libraries' cues, grids and info for the songs OpenCrate has, and apply the defaults; nothing else is imported. */
+  async function runVersionsOnly() {
+    busy = "Updating…";
+    error = "";
+    imported = null;
+    try {
+      const versions = await track("Keeping the cues and grids of every library…", stickImportVersions(stick, formats));
+      imported = { copied: 0, saved_in: [], skipped: [], playlists: 0, tracks: 0, versions, onlyVersions: true };
+      importPlan = null;
+      window.dispatchEvent(new Event("krate:libraries-changed"));
     } catch (e) {
       error = String(e);
     } finally {
@@ -423,8 +440,8 @@
       {#if error}<p class="banner error">{error}</p>{/if}
       {#if direction === "import"}
         {#if imported}
-          <h3>Imported into {targetName}</h3>
-          <p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.copied ? ` (${imported.copied} copied from the stick into your import folder)` : ""}{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>
+          <h3>{imported.onlyVersions ? `Updated ${targetName}` : `Imported into ${targetName}`}</h3>
+          {#if !imported.onlyVersions}<p>{imported.playlists} new playlists, {imported.tracks} tracks added{imported.copied ? ` (${imported.copied} copied from the stick into your import folder)` : ""}{imported.saved_in.length ? ` · saved in ${imported.saved_in.join(", ")}` : ""}</p>{/if}
           {#each imported.skipped as s}<p class="small warn-text">{s}</p>{/each}
           {#if imported.versions}
             {@const v = imported.versions}
@@ -585,10 +602,19 @@
     {#if direction === "import"}
       {#if importPlan}
         {@const intoOwn = targets.find((t) => t.id === target)?.kind === "opencrate"}
-        <button class="primary" onclick={runImport} disabled={busy !== "" || (!importPlan.edits.length && !intoOwn)}
-          title={!importPlan.edits.length && intoOwn ? "No new playlists or songs; this keeps the libraries' cues, grids and info for the songs OpenCrate has, using your defaults" : ""}>
-          {busy || (importPlan.edits.length ? `Import into ${targetName}` : intoOwn ? "Update cues and grids" : "Nothing to import")}</button>
+        {#if intoOwn}
+          <button class="secondary" onclick={runVersionsOnly} disabled={busy !== ""}
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults. Imports no playlists and copies no files.">
+            Update cues and grids only</button>
+        {/if}
+        <button class="primary" onclick={runImport} disabled={busy !== "" || !importPlan.edits.length}>
+          {busy || (importPlan.edits.length ? `Import into ${targetName}` : "Nothing to import")}</button>
       {:else}
+        {#if targets.find((t) => t.id === target)?.kind === "opencrate"}
+          <button class="secondary" onclick={runVersionsOnly} disabled={!stick || !formats.length || busy !== ""}
+            title="Keeps the libraries' cues, grids and info for the songs OpenCrate has and applies your defaults. Imports no playlists and copies no files.">
+            Update cues and grids only</button>
+        {/if}
         <button class="primary" onclick={runImportPreview} disabled={!stick || target === null || !toImport.length || busy !== ""}>
           {busy || "Preview"}</button>
       {/if}

@@ -575,7 +575,7 @@ General → Cues, grids and track info**: Rekordbox's, Engine DJ's or none for
 cues and loops; Rekordbox's, Engine DJ's or OpenCrate's own analysis for the
 beatgrid; and whether the stick's version or the one on this computer wins
 when a song has both. The choice is made only for songs that don't have one
-yet, so it never overrides one you made. After changing those settings, run the import again (tick any playlist, **Preview**, then **Update cues and grids**) to apply them to songs OpenCrate already has. A song that uses Rekordbox's or Engine DJ's grid isn't analysed by OpenCrate. Only data that belongs to the very
+yet, so it never overrides one you made. After changing those settings, press **Update cues and grids only** (next to Preview, when importing into OpenCrate) to apply them to songs OpenCrate already has; it imports no playlists and copies no files. A song that uses Rekordbox's or Engine DJ's grid isn't analysed by OpenCrate. Only data that belongs to the very
 same song is kept; Engine DJ's positions are shifted to match Rekordbox's
 timeline, and an MP3 that can't be measured is left out and reported.
 
