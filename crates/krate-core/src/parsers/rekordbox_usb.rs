@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rbox::enums::PlaylistType;
 use rbox::one_library::{OneLibrary, Playlist};
 
-use crate::model::{ParsedLibrary, PlaylistNode, Track};
+use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
 use crate::{Error, Result};
 
 /// Where a stick keeps its Rekordbox export database.
@@ -52,9 +52,33 @@ fn copy_snapshot(db_path: &Path, dir: &Path) -> Result<PathBuf> {
     Ok(snapshot)
 }
 
-/// The track's list preview from its analysis files on the stick
-/// (`analysis_data_file_path` is the `.DAT`; the `.EXT` sits beside it).
-pub(crate) fn stick_previews(stick_root: &Path, dat: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+/// What a track's analysis files on the stick hold: the list previews, the
+/// cues and loops, and the beatgrid.
+#[derive(Default)]
+pub(crate) struct StickAnalysis {
+    pub waveform: Vec<u8>,
+    pub waveform_bands: Vec<u8>,
+    pub cues: Vec<Cue>,
+    pub loops: Vec<Loop>,
+    pub beatgrid: Vec<BeatMarker>,
+}
+
+impl StickAnalysis {
+    /// Put it on a track.
+    pub(crate) fn apply(self, track: &mut Track) {
+        track.waveform = self.waveform;
+        track.waveform_bands = self.waveform_bands;
+        track.cues = self.cues;
+        track.loops = self.loops;
+        track.beatgrid = self.beatgrid;
+    }
+}
+
+/// The track's previews, cues, loops and beatgrid from its analysis files on
+/// the stick (`analysis_data_file_path` is the `.DAT`; the `.EXT` sits
+/// beside it). Positions are on Rekordbox's timeline, as in `master.db`.
+/// Missing or unreadable files give an empty analysis, not an error.
+pub(crate) fn stick_analysis(stick_root: &Path, dat: Option<&str>) -> StickAnalysis {
     let Some(dat) = dat.filter(|d| !d.is_empty()) else {
         return Default::default();
     };
@@ -63,7 +87,62 @@ pub(crate) fn stick_previews(stick_root: &Path, dat: Option<&str>) -> (Vec<u8>, 
         return Default::default();
     };
     let mut ext_file = rbox::anlz::Anlz::load(dat.with_extension("EXT")).ok();
-    super::rekordbox_db::previews(&mut dat_file, ext_file.as_mut())
+    let (waveform, waveform_bands) =
+        super::rekordbox_db::previews(&mut dat_file, ext_file.as_mut());
+    let beatgrid = match dat_file.get_beat_grid() {
+        Ok(Some(grid)) => super::rekordbox_db::beats_to_markers(
+            grid.beats
+                .iter()
+                .map(|b| (b.time as f64, b.tempo as f64 / 100.0, b.beat_number)),
+        ),
+        _ => Vec::new(),
+    };
+    let (mut cues, mut loops) = (Vec::new(), Vec::new());
+    if let Some(ext) = ext_file.as_mut() {
+        // The extended lists (PCO2) carry names, colours and loops.
+        let mut entries: Vec<(bool, rbox::anlz::ExtendedCue)> = Vec::new();
+        if let Ok(Some(list)) = ext.get_extended_memory_cues() {
+            entries.extend(list.cues.iter().map(|c| (false, c.clone())));
+        }
+        if let Ok(Some(list)) = ext.get_extended_hot_cues() {
+            entries.extend(list.cues.iter().map(|c| (true, c.clone())));
+        }
+        for (hot, c) in entries {
+            let slot = (hot && c.hot_cue > 0)
+                .then(|| u8::try_from(c.hot_cue - 1).ok())
+                .flatten();
+            let name = c.comment.to_string();
+            let color = match c.hot_cue_color_rgb {
+                (0, 0, 0) => None,
+                (r, g, b) => Some(Rgb { r, g, b }),
+            };
+            if c.cue_type == rbox::anlz::CueType::Loop {
+                loops.push(Loop {
+                    slot,
+                    start_ms: f64::from(c.time),
+                    end_ms: f64::from(c.loop_time),
+                    name,
+                    color,
+                });
+            } else {
+                cues.push(Cue {
+                    slot,
+                    position_ms: f64::from(c.time),
+                    name,
+                    color,
+                });
+            }
+        }
+        cues.sort_by(|a, b| a.position_ms.total_cmp(&b.position_ms));
+        loops.sort_by(|a, b| a.start_ms.total_cmp(&b.start_ms));
+    }
+    StickAnalysis {
+        waveform,
+        waveform_bands,
+        cues,
+        loops,
+        beatgrid,
+    }
 }
 
 fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
@@ -75,11 +154,8 @@ fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
     for view in &contents {
         let c = &view.content;
         let name = |n: Option<&String>| n.cloned().unwrap_or_default();
-        let (waveform, waveform_bands) =
-            stick_previews(stick_root, c.analysis_data_file_path.as_deref());
-        let track = Track {
-            waveform,
-            waveform_bands,
+        let analysis = stick_analysis(stick_root, c.analysis_data_file_path.as_deref());
+        let mut track = Track {
             title: c.title.clone().unwrap_or_default(),
             artist: name(view.artist.as_ref().map(|a| &a.name)),
             album: name(view.album.as_ref().map(|a| &a.name)),
@@ -108,6 +184,7 @@ fn read_library(db: &OneLibrary, stick_root: &Path) -> Result<ParsedLibrary> {
                 .filter(|s| *s > 0),
             ..Track::default()
         };
+        analysis.apply(&mut track);
         index_by_id.insert(c.id, tracks.len());
         tracks.push((c.id.to_string(), track));
     }

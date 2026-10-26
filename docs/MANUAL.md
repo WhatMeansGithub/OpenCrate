@@ -532,28 +532,52 @@ again and takes a while; to update a few playlists, tick just those.
 example ones made on another computer or on the players) into Rekordbox's
 or Engine DJ's library on this computer.
 
-1. Choose the stick in **Drives**. If it has more than one library
-   (Rekordbox OneLibrary, Rekordbox Device Library, Engine DJ), pick which
-   one to read.
-2. Tick the playlists to import (or **All playlists**), and choose the library to **Import
+1. Choose the stick in **Drives**. All of its libraries (Rekordbox
+   OneLibrary, Rekordbox Device Library, Engine DJ) are ticked at the top
+   of the playlist list; untick one to leave it out. They are read
+   together: the same song in two libraries counts once, and a playlist
+   that only some libraries have is marked with their names.
+2. Under the list, **Songs on the stick** says how many songs there are,
+   how many OpenCrate has already, how many are new but already on this
+   computer (they stay where they are) and how many have to be copied (and
+   how much space that takes). Songs are recognised by their audio (the
+   same file size and length, else the same artist, title and length), not
+   by file names, which players shorten. If the stick holds some songs more
+   than once (repeated exports can leave copies), a warning lists them;
+   each is imported once and the copies are left on the stick.
+3. Tick the playlists to import (or **All playlists**), and choose the library to **Import
    into**.
-3. **Preview** lists each playlist: **new** (with how many tracks), **+N
+4. **Preview** lists each playlist: **new** (with how many tracks), **+N
    tracks** for one your library has already, or **up to date**, and
    tracks your library doesn't have.
-4. **Import into *library*** (that app must be closed).
+5. **Import into *library*** (that app must be closed).
 
-The stick's tracks are matched to the files already in your library (by
-file size, else artist, title and length). **Into OpenCrate's own
+Playlists from the stick's libraries are matched to the songs already in
+your library, by the same rules. **Into OpenCrate's own
 library**, tracks only the stick has are **copied from the stick into your
 import folder** (Settings → General → Music from USB sticks) and added, so
-you get the playlists *and* the audio; the preview says how many will be
-copied. Into Rekordbox's or Engine DJ's library nothing is copied from
+you get the playlists *and* the audio; a song a library on this computer
+already has is used where it is and not copied. Into Rekordbox's or Engine DJ's library nothing is copied from
 the stick, and tracks that library doesn't have are left out. A playlist your
 library has already (also in another folder, e.g. "Imported Playlists")
 gets only the tracks it lacks; new ones are created in the folder of the
 same name, or at the same place as on the stick. Nothing is removed. The
 library is backed up first, and if it's your primary library, your other
 libraries get the playlists too. Importing is never done automatically.
+
+**Cues, loops, beatgrids and track info.** Rekordbox, Engine DJ and every
+stick library can each hold their own cues, loops and beatgrid for the same
+song. When you import into OpenCrate, it **keeps every one of them** next to
+the song, remembered with where it came from (for example "TEILE STICK ·
+OneLibrary" or "Engine DJ (this computer)"); nothing is replaced or thrown
+away. Which one OpenCrate uses comes from your choices in **Settings →
+General → Cues, grids and track info**: Rekordbox's, Engine DJ's or none for
+cues and loops; Rekordbox's, Engine DJ's or OpenCrate's own analysis for the
+beatgrid; and whether the stick's version or the one on this computer wins
+when a song has both. The choice is made only for songs that don't have one
+yet, so it never overrides one you made. Only data that belongs to the very
+same song is kept; Engine DJ's positions are shifted to match Rekordbox's
+timeline, and an MP3 that can't be measured is left out and reported.
 
 ### Saving cue and grid edits
 

@@ -13,6 +13,20 @@
   stick can now import into OpenCrate's own library, bringing the
   playlists and copying the audio of tracks only the stick has into your
   import folder.
+- **Import from stick reads all of a stick's libraries at once.** OneLibrary,
+  Device Library and Engine DJ are ticked together; the same song in several
+  libraries counts once (songs are recognised by their audio, not their file
+  names), playlists show which libraries have them, and a summary says how
+  many songs are new, already in OpenCrate or already on your computer (those
+  are used where they are, never copied). Songs that are on the stick more
+  than once are listed as a warning.
+- **OpenCrate keeps every library's cues, loops, beatgrids and track info
+  for a song,** from Rekordbox, Engine DJ and each stick, and remembers where
+  each came from. Choose which to use in Settings → General → Cues, grids and
+  track info (Rekordbox's, Engine DJ's, or OpenCrate's own; the stick's or
+  this computer's version). Nothing is ever thrown away or overwritten.
+- **Stick libraries now show their cues, loops and beatgrids** (read from the
+  stick's analysis files), not only their playlists.
 - **A stick's two Rekordbox databases are listed separately,** as in
   Rekordbox: *OneLibrary* (newer players) and *Device Library* (older
   players), so you can tell what each will show. Import from stick lets you

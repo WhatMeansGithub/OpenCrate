@@ -26,10 +26,12 @@ pub struct PlaylistBadge {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DuplicateSong {
     pub name: String,
-    /// How many copies the library holds.
+    /// The most copies any one library holds.
     pub copies: usize,
-    pub format: String,
-    /// Bytes the extra copies take on the stick.
+    /// The libraries that hold it more than once.
+    pub formats: Vec<String>,
+    /// Bytes the extra copies take on the stick (counted in the library with
+    /// the most copies).
     pub extra_bytes: u64,
 }
 
@@ -76,26 +78,33 @@ pub fn combine(libs: &[(String, ParsedLibrary)]) -> Combined {
     let map = |lib: usize, track: usize| combined_of[&song_of[offset[lib] + track]];
 
     // Copies of one song inside one library.
-    let mut duplicates = Vec::new();
     let mut seen: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
     for (i, &root) in song_of.iter().enumerate() {
         seen.entry((root, flat[i].0)).or_default().push(i);
     }
-    for ((_, l), members) in seen {
-        if members.len() > 1 {
-            let first = flat[members[0]].1;
-            duplicates.push(DuplicateSong {
-                name: name_of(first),
-                copies: members.len(),
-                format: libs[l].0.clone(),
-                extra_bytes: members[1..]
-                    .iter()
-                    .filter_map(|&m| flat[m].1.file_size_bytes)
-                    .sum(),
-            });
+    let mut by_song: BTreeMap<usize, DuplicateSong> = BTreeMap::new();
+    for ((root, l), members) in seen {
+        if members.len() < 2 {
+            continue;
+        }
+        let extra_bytes = members[1..]
+            .iter()
+            .filter_map(|&m| flat[m].1.file_size_bytes)
+            .sum();
+        let d = by_song.entry(root).or_insert_with(|| DuplicateSong {
+            name: name_of(flat[members[0]].1),
+            copies: 0,
+            formats: Vec::new(),
+            extra_bytes: 0,
+        });
+        d.formats.push(libs[l].0.clone());
+        if members.len() > d.copies {
+            d.copies = members.len();
+            d.extra_bytes = extra_bytes;
         }
     }
-    duplicates.sort_by(|a, b| a.name.cmp(&b.name).then(a.format.cmp(&b.format)));
+    let mut duplicates: Vec<DuplicateSong> = by_song.into_values().collect();
+    duplicates.sort_by(|a, b| a.name.cmp(&b.name));
 
     // Playlists merged by name.
     fn merge(
@@ -288,6 +297,7 @@ mod tests {
         assert_eq!(c.library.tracks.len(), 2);
         assert_eq!(c.duplicates.len(), 1);
         assert_eq!(c.duplicates[0].copies, 3);
+        assert_eq!(c.duplicates[0].formats, ["engine"]);
         assert_eq!(c.duplicates[0].extra_bytes, 18000);
         match &c.library.playlists[0] {
             PlaylistNode::Playlist { tracks, .. } => assert_eq!(tracks, &vec![0, 1]),

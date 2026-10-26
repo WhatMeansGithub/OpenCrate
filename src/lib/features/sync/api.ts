@@ -191,10 +191,65 @@ export interface ImportPlan {
 /** A stick's libraries: Rekordbox's OneLibrary, its older Device Library, Engine DJ's. */
 export type StickFormat = "rekordbox" | "rekordbox_legacy" | "engine";
 
-/** A stick's playlists in one format. */
-export const stickImportPlaylists = (stick: string, format: StickFormat) =>
-  invoke<PlaylistOutline[]>("stick_import_playlists", { stick, format });
+/** One of the stick's libraries in an import. */
+export interface ImportLibrary {
+  format: StickFormat;
+  tracks: number;
+}
+
+/** The stick's songs against OpenCrate's library. */
+export interface ImportSongs {
+  total: number;
+  in_opencrate: number;
+  /** Not in OpenCrate, but a library on this computer has the file: used where it is. */
+  on_computer: number;
+  to_copy: number;
+  to_copy_bytes: number;
+  /** Only the title is alike to a song in OpenCrate: treated as new. */
+  maybe_same: number;
+}
+
+export interface PlaylistBadge {
+  path: string[];
+  /** Which of the stick's libraries have it. */
+  formats: StickFormat[];
+}
+
+/** A song a library of the stick holds more than once. */
+export interface DuplicateSong {
+  name: string;
+  /** The most copies any one library holds. */
+  copies: number;
+  formats: StickFormat[];
+  extra_bytes: number;
+}
+
+/** The stick's chosen libraries joined: playlists, which library has each, and the songs. */
+export interface ImportOverview {
+  outline: PlaylistOutline[];
+  badges: PlaylistBadge[];
+  libraries: ImportLibrary[];
+  songs: ImportSongs;
+  duplicates: DuplicateSong[];
+}
+
+export const stickImportOverview = (stick: string, formats: StickFormat[]) =>
+  invoke<ImportOverview>("stick_import_overview", { stick, formats });
 
 /** What importing stick playlists into a library on this computer would do. */
-export const stickImportPreview = (stick: string, format: StickFormat, target: number, playlists: string[]) =>
-  invoke<ImportPlan>("stick_import_preview", { stick, format, target, playlists });
+export const stickImportPreview = (stick: string, formats: StickFormat[], target: number, playlists: string[]) =>
+  invoke<ImportPlan>("stick_import_preview", { stick, formats, target, playlists });
+
+/** What keeping the stick's and this computer's cue, grid and info versions did. */
+export interface VersionsKept {
+  stored: number;
+  unchanged: number;
+  chosen: number;
+  uncertain: number;
+  unusable: string[];
+  skipped: string[];
+}
+
+/** After an import into OpenCrate: keep every library's version of the songs' DJ data. */
+export const stickImportVersions = (stick: string, formats: StickFormat[]) =>
+  invoke<VersionsKept>("stick_import_versions", { stick, formats });

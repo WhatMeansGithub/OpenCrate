@@ -334,9 +334,21 @@ agrees).
       whose start can't be read are refused and reported; `set_version_choice`,
       `chosen_version`). The player uses a chosen cue/grid version; with no
       choice nothing changes. Nothing calls `capture_versions` yet (step 4).
-   3. Default settings (cues, grids, merge), each with "none / OpenCrate".
-   4. Import from stick, reworked: all libraries ticked, combined playlist
+   3. [x] Default settings (cues, grids, merge), each with "none / OpenCrate":
+      Settings → General (`versions_cues/grid/place/merge`,
+      `library::versions::VersionDefaults`). Applied after an import only
+      to songs without a choice; the merge default is stored for step 5.
+   4. [x] Import from stick, reworked: all libraries ticked, combined playlist
       tree with badges, songs summary with duplicate warning, preview.
+      Built: `convert::stick_combine` (libraries joined by content),
+      `stick_import_overview` / `_preview` / `_versions` commands; songs a
+      library here already has are used in place (`local_copies_of`), not
+      copied; title-only matches no longer join a playlist. Stick Rekordbox
+      libraries now read cues, loops and grids from their analysis files.
+      Checked on TEILE STICK (824 + 824 + 811 tracks → 745 songs, 76 held
+      more than once; Engine → Rekordbox timeline: beats agree to 0.0 ms
+      for 95% of 745 songs, `tests/stick_combine_real.rs`). Not yet tried by
+      the developer in the UI.
    5. Merge-duplicates action (and for the two "Angophora" / "Empire State"
       pairs already in the developer's OpenCrate library).
    6. Per-song version picker in the track's details.
