@@ -15,3 +15,4 @@ pub mod settings;
 pub mod sync;
 pub mod tidy;
 pub mod usb;
+pub mod versions;

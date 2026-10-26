@@ -594,6 +594,40 @@ impl Library {
         self.set_setting(KEY_MERGE, d.merge.as_str())
     }
 
+    /// After a merge: the merged song's cues and grid follow the merge
+    /// default (Settings): Rekordbox's or Engine DJ's version when it has
+    /// one (the song is left as it is when not); OpenCrate's own when the
+    /// song has its own cues or grid.
+    pub fn apply_merge_default(&mut self, track_id: i64) -> Result<()> {
+        let defaults = self.version_defaults()?;
+        let versions = self.track_versions(track_id)?;
+        for kind in [VersionKind::Cues, VersionKind::Grid] {
+            let of_kind: Vec<Version> = versions
+                .iter()
+                .filter(|v| v.kind == kind)
+                .cloned()
+                .collect();
+            if defaults.merge == Prefer::Own {
+                let table = if kind == VersionKind::Cues {
+                    "cues"
+                } else {
+                    "beatgrid"
+                };
+                let has: bool = self.conn.query_row(
+                    &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE track_id = ?1)"),
+                    [track_id],
+                    |r| r.get(0),
+                )?;
+                if has {
+                    self.set_version_choice(track_id, kind, None)?;
+                }
+            } else if let Some(o) = pick_origin(&of_kind, defaults.merge, defaults.place) {
+                self.set_version_choice(track_id, kind, Some(&o))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Choose, for these songs, the versions the defaults say. With
     /// `replace` false, only where the song has no choice yet (a choice made
     /// by hand, or by asking for analysis, is never replaced); with `replace`
@@ -647,6 +681,222 @@ impl Library {
             }
         }
         Ok(changed)
+    }
+}
+
+/// One way a song's cues, grid or info can be: a library's version, or
+/// OpenCrate's own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VersionItem {
+    /// Where it comes from; `None` = OpenCrate's own.
+    pub origin: Option<VersionOrigin>,
+    /// "Rekordbox (this computer)", "OpenCrate's own".
+    pub label: String,
+    /// What it holds, in a line ("3 hot cues · 1 loop").
+    pub summary: String,
+    pub captured_at: Option<String>,
+    /// The one the song uses.
+    pub chosen: bool,
+}
+
+/// Everything the picker shows for one song.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SongVersions {
+    pub track_id: i64,
+    pub title: String,
+    pub artist: String,
+    pub cues: Vec<VersionItem>,
+    pub grid: Vec<VersionItem>,
+    /// Track info versions, to look at (info isn't chosen yet).
+    pub info: Vec<VersionItem>,
+    /// Cues / grid were edited in OpenCrate's player: those edits apply
+    /// before any version, and choosing a library's version discards them.
+    pub edited_cues: bool,
+    pub edited_grid: bool,
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn cues_summary(set: &CueSet) -> String {
+    let hot = set.cues.iter().filter(|c| c.slot.is_some()).count();
+    counts_summary(hot, set.cues.len() - hot, set.loops.len())
+}
+
+fn counts_summary(hot: usize, memory: usize, loops: usize) -> String {
+    let mut parts = Vec::new();
+    if hot > 0 {
+        parts.push(plural(hot, "hot cue", "hot cues"));
+    }
+    if memory > 0 {
+        parts.push(plural(memory, "memory cue", "memory cues"));
+    }
+    if loops > 0 {
+        parts.push(plural(loops, "loop", "loops"));
+    }
+    if parts.is_empty() {
+        "no cues".into()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+fn grid_summary(grid: &[BeatMarker]) -> String {
+    match grid.first() {
+        None => "no grid".into(),
+        Some(m) => {
+            let tempo = format!("{:.2} BPM", m.bpm);
+            let first = format!("first beat at {:.3} s", m.position_ms / 1000.0);
+            if grid.len() > 1 {
+                format!("{tempo} · {} tempo changes · {first}", grid.len() - 1)
+            } else {
+                format!("{tempo} · {first}")
+            }
+        }
+    }
+}
+
+fn info_summary(i: &InfoSet) -> String {
+    let mut parts = Vec::new();
+    if let Some(b) = i.bpm {
+        parts.push(format!("{b:.2} BPM"));
+    }
+    if let Some(k) = i.musical_key.as_deref().filter(|k| !k.is_empty()) {
+        parts.push(format!("key {k}"));
+    }
+    if let Some(r) = i.rating.filter(|&r| r > 0) {
+        parts.push(format!("{r}★"));
+    }
+    if !i.genre.is_empty() {
+        parts.push(i.genre.clone());
+    }
+    if parts.is_empty() {
+        "no tempo, key or rating".into()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+impl Library {
+    /// Whether the track is a song of OpenCrate's own library (only those
+    /// have versions to choose from).
+    pub fn is_own_track(&self, track_id: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tracks t JOIN sources s ON s.id = t.source_id
+                            WHERE t.id = ?1 AND s.kind = ?2)",
+            params![track_id, SourceKind::OpenCrate.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// What the picker shows for one song of OpenCrate's own library.
+    pub fn song_versions(&self, track_id: i64) -> Result<SongVersions> {
+        if !self.is_own_track(track_id)? {
+            return Err(Error::Unsupported(
+                "only songs in OpenCrate's own library have versions to choose from".into(),
+            ));
+        }
+        let (title, artist, location): (String, String, String) = self.conn.query_row(
+            "SELECT title, artist, location FROM tracks WHERE id = ?1",
+            [track_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let versions = self.track_versions(track_id)?;
+        let edits = self.track_edits(&location)?;
+        let chosen_of =
+            |kind: VersionKind| -> Result<Option<Version>> { self.chosen_version(track_id, kind) };
+        let item = |v: &Version, chosen: Option<&Version>| -> VersionItem {
+            let summary = match v.kind {
+                VersionKind::Cues => v.cue_set().map(|s| cues_summary(&s)),
+                VersionKind::Grid => v.grid().map(|g| grid_summary(&g)),
+                VersionKind::Info => v.info().map(|i| info_summary(&i)),
+            }
+            .unwrap_or_default();
+            VersionItem {
+                origin: Some(v.origin.clone()),
+                label: v.origin.label.clone(),
+                summary,
+                captured_at: Some(v.captured_at.clone()),
+                chosen: chosen.is_some_and(|c| c.origin == v.origin),
+            }
+        };
+        // OpenCrate's own: what its tables hold (its analysis; edits made in
+        // the player are on top of these).
+        let own_rows = |sql: &str| -> Result<usize> {
+            Ok(self
+                .conn
+                .query_row(sql, [track_id], |r| r.get::<_, i64>(0))? as usize)
+        };
+        let own_cues_summary = if edits.cues.is_some() || edits.loops.is_some() {
+            let set = CueSet {
+                cues: edits.cues.clone().unwrap_or_default(),
+                loops: edits.loops.clone().unwrap_or_default(),
+            };
+            format!("{} (edited in OpenCrate)", cues_summary(&set))
+        } else {
+            counts_summary(
+                own_rows("SELECT COUNT(*) FROM cues WHERE track_id = ?1 AND slot IS NOT NULL")?,
+                own_rows("SELECT COUNT(*) FROM cues WHERE track_id = ?1 AND slot IS NULL")?,
+                own_rows("SELECT COUNT(*) FROM loops WHERE track_id = ?1")?,
+            )
+        };
+        let own_grid: Vec<BeatMarker> = match edits.beatgrid.clone() {
+            Some(g) => g,
+            None => {
+                let mut stmt = self.conn.prepare(
+                    "SELECT position_ms, bpm, beats_per_bar, beat_number FROM beatgrid
+                     WHERE track_id = ?1 ORDER BY position_ms",
+                )?;
+                stmt.query_map([track_id], |r| {
+                    Ok(BeatMarker {
+                        position_ms: r.get(0)?,
+                        bpm: r.get(1)?,
+                        beats_per_bar: r.get(2)?,
+                        beat_number: r.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?
+            }
+        };
+        let own_item = |summary: String, chosen: bool| VersionItem {
+            origin: None,
+            label: "OpenCrate's own".into(),
+            summary,
+            captured_at: None,
+            chosen,
+        };
+        let cues_chosen = chosen_of(VersionKind::Cues)?;
+        let grid_chosen = chosen_of(VersionKind::Grid)?;
+        let mut cues = vec![own_item(own_cues_summary, cues_chosen.is_none())];
+        cues.extend(
+            versions
+                .iter()
+                .filter(|v| v.kind == VersionKind::Cues)
+                .map(|v| item(v, cues_chosen.as_ref())),
+        );
+        let mut grid = vec![own_item(grid_summary(&own_grid), grid_chosen.is_none())];
+        grid.extend(
+            versions
+                .iter()
+                .filter(|v| v.kind == VersionKind::Grid)
+                .map(|v| item(v, grid_chosen.as_ref())),
+        );
+        let info = versions
+            .iter()
+            .filter(|v| v.kind == VersionKind::Info)
+            .map(|v| item(v, None))
+            .collect();
+        Ok(SongVersions {
+            track_id,
+            title,
+            artist,
+            cues,
+            grid,
+            info,
+            edited_cues: edits.cues.is_some() || edits.loops.is_some(),
+            edited_grid: edits.beatgrid.is_some(),
+        })
     }
 }
 
@@ -1204,5 +1454,38 @@ mod tests {
                 .iter()
                 .any(|v| v.kind == VersionKind::Grid)
         );
+    }
+
+    #[test]
+    fn the_picker_lists_own_and_every_library_with_the_chosen_one_marked() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000)]);
+        let mut t = song("One", 1000);
+        t.cues = vec![cue(1000.0), cue(2000.0)];
+        t.beatgrid = vec![BeatMarker {
+            position_ms: 240.0,
+            bpm: 128.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        t.bpm = Some(128.0);
+        let rb = origin(SourceKind::RekordboxDb, "rekordbox");
+        let stick = origin(SourceKind::RekordboxUsb, "STICK");
+        lib.capture_versions(&rb, &parsed(vec![t.clone()])).unwrap();
+        lib.capture_versions(&stick, &parsed(vec![t])).unwrap();
+        lib.set_version_choice(ids[0], VersionKind::Grid, Some(&stick))
+            .unwrap();
+        let v = lib.song_versions(ids[0]).unwrap();
+        // Own first (chosen for cues: nothing else is), then each library.
+        assert_eq!(v.cues.len(), 3);
+        assert!(v.cues[0].origin.is_none() && v.cues[0].chosen);
+        assert_eq!(v.cues[1].summary, "2 hot cues");
+        assert_eq!(v.grid.len(), 3);
+        assert!(v.grid[0].origin.is_none() && !v.grid[0].chosen);
+        let chosen: Vec<_> = v.grid.iter().filter(|g| g.chosen).collect();
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen[0].origin.as_ref().unwrap().key, "STICK");
+        assert_eq!(chosen[0].summary, "128.00 BPM · first beat at 0.240 s");
+        assert_eq!(v.info.len(), 2);
+        assert!(!v.edited_cues && !v.edited_grid);
     }
 }

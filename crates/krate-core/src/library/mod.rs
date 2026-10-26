@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
+mod merge;
 mod own;
 pub mod versions;
+pub use merge::{DuplicateGroup, DuplicateTrack, Merge, MergeReport};
 pub use own::{OwnAdded, PendingTrack};
 
 /// Setting: the primary library's source id, "" for none (see

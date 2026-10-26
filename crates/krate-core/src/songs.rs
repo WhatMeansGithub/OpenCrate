@@ -123,10 +123,10 @@ impl<'a> SongIndex<'a> {
             })
             .flatten();
         let Some(same) = same_place else {
-            return self.find_by_content(t);
+            return self.find_content(t);
         };
         let mut indexes = same.clone();
-        if let Some(f) = self.find_by_content(t)
+        if let Some(f) = self.find_content(t)
             && f.certainty == Certainty::Sure
         {
             for i in f.indexes {
@@ -142,7 +142,9 @@ impl<'a> SongIndex<'a> {
         })
     }
 
-    fn find_by_content(&self, t: &Track) -> Option<Found> {
+    /// The song `t` is by what's in it only (size, artist, title, length),
+    /// not by where its file is.
+    pub fn find_content(&self, t: &Track) -> Option<Found> {
         let fits = |c: Option<&Vec<usize>>| -> Vec<usize> {
             c.map(|v| v.iter().copied().filter(|&i| self.close(i, t)).collect())
                 .unwrap_or_default()
@@ -195,11 +197,20 @@ impl<'a> SongIndex<'a> {
             i
         }
         for (i, t) in self.tracks.iter().enumerate() {
-            let Some(f) = self.find(t) else { continue };
-            if f.certainty == Certainty::Unsure {
-                continue;
+            // The same place, and the same song by content (a title alone
+            // never joins).
+            let mut related: Vec<usize> = self
+                .by_place
+                .get(&crate::sync::identity::path_key(&t.location))
+                .filter(|_| !t.location.is_empty())
+                .cloned()
+                .unwrap_or_default();
+            if let Some(f) = self.find_content(t)
+                && f.certainty != Certainty::Unsure
+            {
+                related.extend(f.indexes);
             }
-            for j in f.indexes {
+            for j in related {
                 let (a, b) = (root(&mut parent, i), root(&mut parent, j));
                 if a != b {
                     parent[a.max(b)] = a.min(b);

@@ -142,6 +142,10 @@ pub fn run() {
             features::prefs::prefs_engine_use,
             features::prefs::prefs_engine_save_as,
             // analysis
+            features::versions::versions_song,
+            features::versions::versions_choose,
+            features::versions::versions_duplicates,
+            features::versions::versions_merge,
             features::analysis::analysis_queue,
             features::analysis::analysis_stop,
             features::analysis::analysis_get_settings,

@@ -25,6 +25,12 @@
   each came from. Choose which to use in Settings → General → Cues, grids and
   track info (Rekordbox's, Engine DJ's, or OpenCrate's own; the stick's or
   this computer's version). Nothing is ever thrown away or overwritten.
+- **Choose which library's cues and grid a song uses.** Right-click a song
+  in OpenCrate's own library → Cues & grid versions…: pick OpenCrate's own,
+  Rekordbox's, Engine DJ's or a stick's version. Nothing is deleted.
+- **Merge duplicate songs.** Right-click → Merge duplicate songs… finds songs
+  OpenCrate holds more than once and merges them into one: playlists and all
+  versions are kept, audio files are never touched.
 - **Stick libraries now show their cues, loops and beatgrids** (read from the
   stick's analysis files), not only their playlists.
 - **A stick's two Rekordbox databases are listed separately,** as in

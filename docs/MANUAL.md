@@ -579,6 +579,31 @@ yet, so it never overrides one you made. After changing those settings, press **
 same song is kept; Engine DJ's positions are shifted to match Rekordbox's
 timeline, and an MP3 that can't be measured is left out and reported.
 
+### Choosing a song's cues and grid
+
+For a song in OpenCrate's own library, right-click → **Cues & grid versions…**
+shows every version OpenCrate holds: OpenCrate's own, Rekordbox's, Engine
+DJ's, and each stick's (with a summary such as "3 hot cues · 1 loop" or "128.00
+BPM · first beat at 0.240 s"). Pick one for the cues and loops and one for the
+beatgrid; it applies at once and you can switch back any time. Nothing is
+deleted. If you edited the song's cues or grid in OpenCrate's player, those
+edits come before any library's version; choosing a library's version asks
+first and forgets those edits. The track info (tempo, key, rating) of each
+library is listed to look at.
+
+### Merging duplicate songs
+
+Right-click → **Merge duplicate songs…** lists songs OpenCrate's own library
+holds more than once (for example the same song added from two sticks).
+Songs that are the very same file are ticked; ones with the same artist and
+title but clearly different files are not, so you can look first. For each,
+the radio button marks the copy to keep (by default one whose file is there,
+then the one in most playlists). Merging puts the kept song in every playlist
+the copies were in, keeps every version of their cues and grids, and removes
+the other tracks from OpenCrate's library. **Audio files are never deleted or
+moved.** Settings → General → Cues, grids and track info says whose cues and
+grid a merged song uses.
+
 ### Saving cue and grid edits
 
 Hot cues, memory cues, saved loops and beatgrids you change in OpenCrate's

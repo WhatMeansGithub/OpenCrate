@@ -694,7 +694,7 @@ fn adopt(tx: &Transaction, source: i64, locations: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
+pub(super) fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
     let mut stmt = tx
         .prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position")?;
     let ids = stmt
@@ -703,7 +703,7 @@ fn entries(tx: &Transaction, list: i64) -> Result<Vec<i64>> {
     Ok(ids)
 }
 
-fn set_entries(tx: &Transaction, list: i64, tracks: &[i64]) -> Result<()> {
+pub(super) fn set_entries(tx: &Transaction, list: i64, tracks: &[i64]) -> Result<()> {
     tx.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?1", [list])?;
     for (i, t) in tracks.iter().enumerate() {
         tx.execute(

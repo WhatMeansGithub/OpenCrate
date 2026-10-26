@@ -349,9 +349,17 @@ agrees).
       more than once; Engine → Rekordbox timeline: beats agree to 0.0 ms
       for 95% of 745 songs, `tests/stick_combine_real.rs`). Not yet tried by
       the developer in the UI.
-   5. Merge-duplicates action (and for the two "Angophora" / "Empire State"
-      pairs already in the developer's OpenCrate library).
-   6. Per-song version picker in the track's details.
+   5. [x] Merge-duplicates action: `library::merge` (`own_duplicates`,
+      `merge_own_duplicates`; the kept track takes over playlist places,
+      versions, choices, edits, own cues/grid, tempo/key/previews; files are
+      never touched), dialog from the track right-click menu; the merge
+      default (Settings) says whose cues/grid the merged song uses. The
+      developer's library had no duplicates left when tried (a made one on a
+      copy merged cleanly, integrity ok).
+   6. [x] Per-song version picker: right-click → Cues & grid versions…
+      (`library::versions::song_versions`, `versions_choose`; player edits
+      come first, choosing a library's version asks and forgets them).
+      Track info versions are listed only (choosing info comes later).
    7. Later: Check USB stick cleans up duplicate copies (TEILE STICK has
       four identical copies of some songs from repeated exports; check
       whether OpenCrate's own export makes them).
