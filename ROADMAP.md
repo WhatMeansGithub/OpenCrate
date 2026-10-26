@@ -318,6 +318,19 @@ agrees).
    the developer verified (the benchmark only measures agreement with
    Rekordbox, which is itself off the audio's onsets by tens of ms on some
    tracks, e.g. Oko Tek – Futuro).
+5b. **Stick audio is copied** (branch `stick-import-files`, 2026-10-26, not
+   merged): adding tracks from a stick to an OpenCrate playlist copies the
+   files into the import folder (`import_folder` setting, default
+   Music/OpenCrate; `audio::import::copy_into`, `Library::device_only_locations`,
+   `bring_in_from_devices` in `features/library.rs`). Developer's rule: only
+   stick audio is copied; local files stay where they are unless the user
+   asks (an explicit "copy to import folder" action isn't built yet).
+   **Still to do for the same complaint:** Sync → Import from stick should
+   also bring in the tracks the computer lacks (Rekordbox / Engine DJ as the
+   target means writing new track rows into their databases: riskiest);
+   the crash report from a friend's Rekordbox 7 import (need their
+   `krate.log`; maybe switch the release build to unwind + per-track catch,
+   and keep an unstripped build per release for symbolication).
 6. Foreign-stick import with tracks (agreed, not started; developer 2026-10-25: an import only ever adds to playlists that already exist on the computer and never removes any); clean up old branches when the developer agrees.
 7. (Low priority, developer 2026-10-25: has no such tracks.) Analysis on tracks whose tempo isn't constant (see the open issue
    below: needs audio evidence, not just the model's beats), and the
