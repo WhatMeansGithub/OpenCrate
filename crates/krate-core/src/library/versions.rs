@@ -388,8 +388,13 @@ impl Library {
         origin: Option<&VersionOrigin>,
     ) -> Result<()> {
         let Some(origin) = origin else {
+            // OpenCrate's own data, as a decision: the defaults don't choose
+            // for this song again.
             self.conn.execute(
-                "DELETE FROM version_choice WHERE track_id = ?1 AND kind = ?2",
+                "INSERT INTO version_choice (track_id, kind, origin_kind, origin_key)
+                 VALUES (?1, ?2, 'opencrate', 'own')
+                 ON CONFLICT(track_id, kind) DO UPDATE SET
+                   origin_kind = 'opencrate', origin_key = 'own'",
                 params![track_id, kind.as_str()],
             )?;
             return Ok(());
@@ -1111,5 +1116,41 @@ mod tests {
             })
             .unwrap();
         assert_eq!(bpm, None);
+    }
+
+    #[test]
+    fn asking_for_analysis_goes_back_to_the_own_grid_and_keeps_the_version() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000)]);
+        let mut t = song("One", 1000);
+        t.beatgrid = vec![BeatMarker {
+            position_ms: 100.0,
+            bpm: 120.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let rb = origin(SourceKind::RekordboxDb, "rekordbox");
+        lib.set_version_defaults(&VersionDefaults {
+            grid: Prefer::Rekordbox,
+            ..VersionDefaults::default()
+        })
+        .unwrap();
+        let r = lib.capture_versions(&rb, &parsed(vec![t])).unwrap();
+        lib.apply_version_defaults(&r.matched).unwrap();
+        assert_eq!(lib.own_pending_count().unwrap(), 0);
+        // "Analyse" on the song: it is queued and uses its own grid again.
+        assert_eq!(lib.own_queue_analysis(&ids).unwrap(), 1);
+        assert_eq!(lib.own_pending_count().unwrap(), 1);
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Grid)
+                .unwrap()
+                .is_none()
+        );
+        // Rekordbox's grid is still kept, to choose again.
+        assert!(
+            lib.track_versions(ids[0])
+                .unwrap()
+                .iter()
+                .any(|v| v.kind == VersionKind::Grid)
+        );
     }
 }

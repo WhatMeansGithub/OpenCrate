@@ -354,7 +354,8 @@ impl Library {
             "SELECT t.id, t.location, t.title FROM tracks t
              JOIN sources s ON s.id = t.source_id
              WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
-               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid')
+               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid'
+                               AND c.origin_kind <> 'opencrate')
              ORDER BY t.id LIMIT ?2",
         )?;
         let rows = stmt
@@ -374,7 +375,8 @@ impl Library {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM tracks t JOIN sources s ON s.id = t.source_id
              WHERE s.kind = ?1 AND NOT EXISTS (SELECT 1 FROM own_analysis a WHERE a.track_id = t.id)
-               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid')",
+               AND NOT EXISTS (SELECT 1 FROM version_choice c WHERE c.track_id = t.id AND c.kind = 'grid'
+                               AND c.origin_kind <> 'opencrate')",
             [SourceKind::OpenCrate.as_str()],
             |r| r.get::<_, i64>(0),
         )? as usize)
@@ -463,7 +465,9 @@ impl Library {
 
     /// Analyse these tracks (again): the ones in the OpenCrate library go
     /// back in the queue; their current grid stays until a new one is found.
-    /// Returns how many were queued.
+    /// Asking for OpenCrate's analysis means its own grid is used, so a
+    /// chosen version of another library's grid is dropped (that version is
+    /// kept and can be chosen again). Returns how many were queued.
     pub fn own_queue_analysis(&mut self, track_ids: &[i64]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut queued = 0;
@@ -476,6 +480,14 @@ impl Library {
             )?;
             if own {
                 tx.execute("DELETE FROM own_analysis WHERE track_id = ?1", [id])?;
+                // OpenCrate's own grid, as a decision the defaults leave alone.
+                tx.execute(
+                    "INSERT INTO version_choice (track_id, kind, origin_kind, origin_key)
+                     VALUES (?1, 'grid', 'opencrate', 'own')
+                     ON CONFLICT(track_id, kind) DO UPDATE SET
+                       origin_kind = 'opencrate', origin_key = 'own'",
+                    [id],
+                )?;
                 queued += 1;
             }
         }
