@@ -12,8 +12,11 @@ const versions: FeatureUI = {
     addTrackActions(
       {
         label: () => "Cues & grid versions…",
-        hint: () => "Choose which library's cues and beatgrid this song uses (songs in OpenCrate's own library)",
-        run: (trackId) => window.dispatchEvent(new CustomEvent("krate:versions-open", { detail: { trackId } })),
+        hint: () => "Choose which library's cues and beatgrid the song(s) use (songs in OpenCrate's own library; select several to choose for all of them)",
+        run: (trackId, trackIds) =>
+          window.dispatchEvent(
+            new CustomEvent("krate:versions-open", { detail: { trackId, trackIds: trackIds.length > 1 ? trackIds : [] } }),
+          ),
       },
       {
         label: () => "Merge duplicate songs…",

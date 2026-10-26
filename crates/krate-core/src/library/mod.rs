@@ -64,6 +64,44 @@ pub struct TrackRow {
     pub waveform: Option<Vec<u8>>,
     /// The same in three bands, one after the other (low, mid, high).
     pub waveform_bands: Option<Vec<u8>>,
+    /// Whose cues and loops the track uses, as a short tag: "RB"
+    /// (Rekordbox), "EDJ" (Engine DJ) or "OC" (OpenCrate's own). A track of
+    /// a DJ library has that library's; a song of OpenCrate's own library
+    /// the version chosen for it (`versions`).
+    pub cues_from: Option<String>,
+    /// Which library that is, in full ("TEILE STICK · OneLibrary").
+    pub cues_label: Option<String>,
+    /// The same for the beatgrid.
+    pub grid_from: Option<String>,
+    pub grid_label: Option<String>,
+}
+
+/// SQL for the tag and the full name of whose `kind` ("cues" / "grid") data
+/// a track (`t`) uses; see [`TrackRow::cues_from`].
+fn data_from_sql(kind: &str) -> String {
+    let tag = format!(
+        "CASE (SELECT s2.kind FROM sources s2 WHERE s2.id = t.source_id)
+           WHEN 'opencrate' THEN COALESCE(
+             (SELECT CASE WHEN c.origin_kind LIKE 'rekordbox%' THEN 'RB'
+                          WHEN c.origin_kind LIKE 'engine%' THEN 'EDJ' ELSE 'OC' END
+              FROM version_choice c WHERE c.track_id = t.id AND c.kind = '{kind}'), 'OC')
+           ELSE CASE WHEN (SELECT s2.kind FROM sources s2 WHERE s2.id = t.source_id) LIKE 'rekordbox%' THEN 'RB'
+                     WHEN (SELECT s2.kind FROM sources s2 WHERE s2.id = t.source_id) LIKE 'engine%' THEN 'EDJ'
+                END
+         END"
+    );
+    let label = format!(
+        "CASE (SELECT s2.kind FROM sources s2 WHERE s2.id = t.source_id)
+           WHEN 'opencrate' THEN COALESCE(
+             (SELECT v.origin_label FROM version_choice c
+              JOIN track_versions v ON v.track_id = c.track_id AND v.kind = c.kind
+               AND v.origin_kind = c.origin_kind AND v.origin_key = c.origin_key
+              WHERE c.track_id = t.id AND c.kind = '{kind}' ORDER BY v.id DESC LIMIT 1),
+             'OpenCrate''s own')
+           ELSE (SELECT s2.name FROM sources s2 WHERE s2.id = t.source_id)
+         END"
+    );
+    format!("{tag}, {label}")
 }
 
 /// A playlist or folder, flattened; the frontend rebuilds the tree from
@@ -539,11 +577,13 @@ impl Library {
             q.sort
         };
         let dir = if q.descending { "DESC" } else { "ASC" };
+        let (cues_from, grid_from) = (data_from_sql("cues"), data_from_sql("grid"));
         let sql = format!(
             "SELECT t.id, t.source_id, t.title, t.artist, t.album, t.genre, t.label, t.location,
                     t.file_kind, t.duration_ms, t.bpm, t.musical_key, t.year, t.rating,
                     t.bitrate_kbps, t.date_added,
-                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id), t.waveform, t.waveform_bands
+                    (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id), t.waveform, t.waveform_bands,
+                    {cues_from}, {grid_from}
              {from} {where_sql}
              ORDER BY {} {dir} NULLS LAST, t.id
              LIMIT {} OFFSET {}",
@@ -573,6 +613,10 @@ impl Library {
                 cue_count: r.get(16)?,
                 waveform: r.get(17)?,
                 waveform_bands: r.get(18)?,
+                cues_from: r.get(19)?,
+                cues_label: r.get(20)?,
+                grid_from: r.get(21)?,
+                grid_label: r.get(22)?,
             })
         })?;
         Ok(TrackPage {

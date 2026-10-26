@@ -14,7 +14,7 @@
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::Library;
+use super::{Library, TrackEdits};
 use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, SourceKind, Track};
 use crate::songs::{Certainty, SongIndex};
 use crate::{Error, Result};
@@ -900,6 +900,151 @@ impl Library {
     }
 }
 
+/// What a batch choice can do for some songs, per kind.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BatchKind {
+    /// Songs that have a Rekordbox version.
+    pub rekordbox: usize,
+    /// Songs that have an Engine DJ version.
+    pub engine: usize,
+    /// Songs edited in OpenCrate's player (those edits come first).
+    pub edited: usize,
+}
+
+/// The songs among some tracks, and what a batch could do.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BatchOverview {
+    /// Songs of OpenCrate's own library among the tracks (others are left out).
+    pub songs: usize,
+    pub cues: BatchKind,
+    pub grid: BatchKind,
+}
+
+/// What a batch choice did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BatchReport {
+    /// Songs whose choice changed.
+    pub changed: usize,
+    /// Songs left as they were: the library asked for has no version of them.
+    pub no_version: usize,
+    /// Songs left as they were: edited in OpenCrate's player.
+    pub kept_edits: usize,
+}
+
+impl Library {
+    /// What a batch choice could do for these tracks.
+    pub fn batch_overview(&self, track_ids: &[i64]) -> Result<BatchOverview> {
+        let mut out = BatchOverview::default();
+        for &id in track_ids {
+            if !self.is_own_track(id)? {
+                continue;
+            }
+            out.songs += 1;
+            let versions = self.track_versions(id)?;
+            let location = self.track_location(id)?.unwrap_or_default();
+            let edits = self.track_edits(&location)?;
+            for (kind, stat, edited) in [
+                (
+                    VersionKind::Cues,
+                    &mut out.cues,
+                    edits.cues.is_some() || edits.loops.is_some(),
+                ),
+                (VersionKind::Grid, &mut out.grid, edits.beatgrid.is_some()),
+            ] {
+                let has = |p: Prefer| {
+                    versions
+                        .iter()
+                        .any(|v| v.kind == kind && app_of(v.origin.kind) == p)
+                };
+                stat.rekordbox += usize::from(has(Prefer::Rekordbox));
+                stat.engine += usize::from(has(Prefer::Engine));
+                stat.edited += usize::from(edited);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Make each of these songs use `prefer`'s version of `kind` (`place`
+    /// says whose copy when both a stick's and this computer's exist);
+    /// `Prefer::Own` goes back to OpenCrate's own. Songs the library has no
+    /// version of are left as they are, and so are songs edited in the
+    /// player unless `discard_edits` (then that part of the edits is
+    /// forgotten when a library's version is chosen). Only songs of
+    /// OpenCrate's own library; nothing is deleted.
+    pub fn batch_choose(
+        &mut self,
+        track_ids: &[i64],
+        kind: VersionKind,
+        prefer: Prefer,
+        place: Place,
+        discard_edits: bool,
+    ) -> Result<BatchReport> {
+        if kind == VersionKind::Info {
+            return Err(Error::Unsupported(
+                "track info versions can't be chosen yet".into(),
+            ));
+        }
+        let mut report = BatchReport::default();
+        for &id in track_ids {
+            if !self.is_own_track(id)? {
+                continue;
+            }
+            let location = self.track_location(id)?.unwrap_or_default();
+            let edits = self.track_edits(&location)?;
+            let edited = match kind {
+                VersionKind::Cues => edits.cues.is_some() || edits.loops.is_some(),
+                _ => edits.beatgrid.is_some(),
+            };
+            let of_kind: Vec<Version> = self
+                .track_versions(id)?
+                .into_iter()
+                .filter(|v| v.kind == kind)
+                .collect();
+            let wanted = pick_origin(&of_kind, prefer, place);
+            if prefer != Prefer::Own && wanted.is_none() {
+                report.no_version += 1;
+                continue;
+            }
+            if wanted.is_some() && edited {
+                if !discard_edits {
+                    report.kept_edits += 1;
+                    continue;
+                }
+                let kept = match kind {
+                    VersionKind::Cues => TrackEdits {
+                        cues: None,
+                        loops: None,
+                        beatgrid: edits.beatgrid,
+                    },
+                    _ => TrackEdits {
+                        beatgrid: None,
+                        ..edits
+                    },
+                };
+                self.save_track_edits(&location, &kept)?;
+            }
+            let before: Option<(String, String)> = self
+                .conn
+                .query_row(
+                    "SELECT origin_kind, origin_key FROM version_choice
+                     WHERE track_id = ?1 AND kind = ?2",
+                    params![id, kind.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let after = match &wanted {
+                Some(o) => (o.kind.as_str().to_string(), o.key.clone()),
+                None => ("opencrate".to_string(), "own".to_string()),
+            };
+            if before.as_ref() != Some(&after) {
+                self.set_version_choice(id, kind, wanted.as_ref())?;
+                report.changed += 1;
+            }
+        }
+        Ok(report)
+    }
+}
+
 type VersionRow = rusqlite::Result<Option<Version>>;
 
 fn read_version(r: &rusqlite::Row) -> VersionRow {
@@ -1487,5 +1632,132 @@ mod tests {
         assert_eq!(chosen[0].summary, "128.00 BPM · first beat at 0.240 s");
         assert_eq!(v.info.len(), 2);
         assert!(!v.edited_cues && !v.edited_grid);
+    }
+
+    #[test]
+    fn the_list_says_whose_cues_and_grid_a_song_uses() {
+        use crate::library::{SortColumn, TrackQuery};
+        let (mut lib, ids) = lib_with(&[song("One", 1000)]);
+        let own = lib.own_source().unwrap().id;
+        let tags = |lib: &Library| {
+            let page = lib
+                .query_tracks(&TrackQuery {
+                    source_id: Some(own),
+                    playlist_id: None,
+                    search: String::new(),
+                    sort: SortColumn::Title,
+                    descending: false,
+                    offset: 0,
+                    limit: 10,
+                })
+                .unwrap();
+            let r = &page.rows[0];
+            (
+                r.cues_from.clone(),
+                r.grid_from.clone(),
+                r.grid_label.clone(),
+            )
+        };
+        // Nothing chosen: OpenCrate's own.
+        assert_eq!(
+            tags(&lib),
+            (
+                Some("OC".into()),
+                Some("OC".into()),
+                Some("OpenCrate's own".into())
+            )
+        );
+        let mut t = song("One", 1000);
+        t.beatgrid = vec![BeatMarker {
+            position_ms: 100.0,
+            bpm: 120.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let stick = VersionOrigin {
+            kind: SourceKind::EngineUsb,
+            key: "STICK:engine".into(),
+            label: "TEILE STICK · Engine DJ".into(),
+        };
+        lib.capture_versions(&stick, &parsed(vec![t])).unwrap();
+        lib.set_version_choice(ids[0], VersionKind::Grid, Some(&stick))
+            .unwrap();
+        assert_eq!(
+            tags(&lib),
+            (
+                Some("OC".into()),
+                Some("EDJ".into()),
+                Some("TEILE STICK · Engine DJ".into())
+            )
+        );
+    }
+
+    #[test]
+    fn a_batch_choice_changes_songs_with_the_version_and_leaves_the_rest() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000), song("Two", 2000), song("Three", 3000)]);
+        let grid = vec![BeatMarker {
+            position_ms: 100.0,
+            bpm: 120.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let mut one = song("One", 1000);
+        one.beatgrid = grid.clone();
+        let mut two = song("Two", 2000);
+        two.beatgrid = grid;
+        // "Three" has nothing from Rekordbox.
+        lib.capture_versions(
+            &origin(SourceKind::RekordboxDb, "rekordbox"),
+            &parsed(vec![one, two]),
+        )
+        .unwrap();
+        // "Two" was edited in the player.
+        lib.save_track_edits(
+            "/music/Two.flac",
+            &TrackEdits {
+                cues: None,
+                loops: None,
+                beatgrid: Some(vec![]),
+            },
+        )
+        .unwrap();
+        let ov = lib.batch_overview(&ids).unwrap();
+        assert_eq!((ov.songs, ov.grid.rekordbox, ov.grid.engine), (3, 2, 0));
+        assert_eq!(ov.grid.edited, 1);
+
+        // Rekordbox's grid for all: "One" changes, "Two" is edited (kept),
+        // "Three" has none.
+        let rb = |lib: &mut Library, discard: bool| {
+            lib.batch_choose(
+                &ids,
+                VersionKind::Grid,
+                Prefer::Rekordbox,
+                Place::Stick,
+                discard,
+            )
+            .unwrap()
+        };
+        let r = rb(&mut lib, false);
+        assert_eq!((r.changed, r.kept_edits, r.no_version), (1, 1, 1));
+        // Again: nothing more changes. Allowing edits to be forgotten takes "Two".
+        assert_eq!(rb(&mut lib, false).changed, 0);
+        let forced = rb(&mut lib, true);
+        assert_eq!((forced.changed, forced.kept_edits), (1, 0));
+        assert!(
+            lib.track_edits("/music/Two.flac")
+                .unwrap()
+                .beatgrid
+                .is_none()
+        );
+        // Back to OpenCrate's own for all three.
+        let own = lib
+            .batch_choose(&ids, VersionKind::Grid, Prefer::Own, Place::Stick, false)
+            .unwrap();
+        assert_eq!(own.changed, 3);
+        assert!(
+            lib.chosen_version(ids[0], VersionKind::Grid)
+                .unwrap()
+                .is_none()
+        );
     }
 }

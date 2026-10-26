@@ -591,6 +591,20 @@ edits come before any library's version; choosing a library's version asks
 first and forgets those edits. The track info (tempo, key, rating) of each
 library is listed to look at.
 
+**Several songs at once.** Select tracks (for example everything in a
+playlist: click the list, then ⌘A / Ctrl+A) and right-click → **Cues & grid
+versions…**. Choose, separately for cues and loops and for the beatgrid, to use
+Rekordbox's, Engine DJ's or OpenCrate's own, and whose copy wins when a song has
+both a stick's and this computer's. Each choice shows how many of the songs have
+that version; songs without it stay as they are. Songs you edited in the player
+are left alone unless you tick the box that lets their edits be forgotten.
+
+**Which one is in use** shows in the **Cues/Grid** column of the track list
+(right-click the column headers to show or hide it): **RB** for Rekordbox's,
+**EDJ** for Engine DJ's, **OC** for OpenCrate's own. One tag means the cues and
+the grid come from the same place, two ("RB/OC") mean cues/grid. Hover a cell
+for the full name, such as the stick it comes from.
+
 ### Merging duplicate songs
 
 Right-click → **Merge duplicate songs…** lists songs OpenCrate's own library

@@ -89,6 +89,13 @@ export interface TrackRow {
   waveform: number[] | null;
   /** The same in three bands, one after the other (low, mid, high), if known. */
   waveform_bands: number[] | null;
+  /** Whose cues and loops the track uses: "RB" (Rekordbox), "EDJ" (Engine DJ) or "OC" (OpenCrate's own). */
+  cues_from: string | null;
+  /** That library in full, e.g. "TEILE STICK · OneLibrary". */
+  cues_label: string | null;
+  /** The same for the beatgrid. */
+  grid_from: string | null;
+  grid_label: string | null;
 }
 
 export type SortColumn =

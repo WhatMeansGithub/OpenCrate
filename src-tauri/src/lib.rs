@@ -144,6 +144,8 @@ pub fn run() {
             // analysis
             features::versions::versions_song,
             features::versions::versions_choose,
+            features::versions::versions_batch_overview,
+            features::versions::versions_batch_choose,
             features::versions::versions_duplicates,
             features::versions::versions_merge,
             features::analysis::analysis_queue,

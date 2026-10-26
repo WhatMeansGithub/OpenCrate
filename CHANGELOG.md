@@ -28,6 +28,10 @@
 - **Choose which library's cues and grid a song uses.** Right-click a song
   in OpenCrate's own library → Cues & grid versions…: pick OpenCrate's own,
   Rekordbox's, Engine DJ's or a stick's version. Nothing is deleted.
+- **See and batch-change which library's cues and grid are used.** A new
+  Cues/Grid column in the track list shows RB, EDJ or OC for each song, and
+  right-clicking several selected tracks (such as a whole playlist) → Cues &
+  grid versions… lets you switch them all at once.
 - **Merge duplicate songs.** Right-click → Merge duplicate songs… finds songs
   OpenCrate holds more than once and merges them into one: playlists and all
   versions are kept, audio files are never touched.

@@ -36,11 +36,14 @@
   const OVERSCAN = 10;
 
   interface Column {
-    /** "waveform" is the preview column (Settings → Appearance); not sortable. */
-    key: SortColumn | "waveform";
+    /** "waveform" is the preview column (Settings → Appearance); "data" says whose
+     * cues and grid the track uses; neither is sortable. */
+    key: SortColumn | "waveform" | "data";
     label: string;
     width: string;
     cell: (t: TrackRow) => string;
+    /** Shown when hovering the cell. */
+    hint?: (t: TrackRow) => string;
     align?: "right";
   }
 
@@ -52,6 +55,14 @@
     { key: "genre", label: "Genre", width: "minmax(80px, 1fr)", cell: (t) => t.genre },
     { key: "bpm", label: "BPM", width: "64px", align: "right", cell: (t) => (t.bpm ? t.bpm.toFixed(1) : "") },
     { key: "key", label: "Key", width: "52px", cell: (t) => t.musical_key ?? "" },
+    {
+      key: "data",
+      label: "Cues/Grid",
+      width: "84px",
+      // One tag when the cues and the grid come from the same place, else both ("RB/OC").
+      cell: (t) => (t.cues_from === t.grid_from ? (t.cues_from ?? "") : `${t.cues_from ?? "–"}/${t.grid_from ?? "–"}`),
+      hint: (t) => `Cues and loops: ${t.cues_label ?? "none"}\nBeatgrid: ${t.grid_label ?? "none"}\n(RB = Rekordbox, EDJ = Engine DJ, OC = OpenCrate's own)`,
+    },
     { key: "duration", label: "Time", width: "60px", align: "right", cell: (t) => formatTime(t.duration_ms) },
     { key: "rating", label: "Rating", width: "92px", cell: (t) => (t.rating ? "★".repeat(t.rating) : "") },
     { key: "year", label: "Year", width: "52px", align: "right", cell: (t) => (t.year ? String(t.year) : "") },
@@ -586,7 +597,7 @@
         class:active={sort === col.key}
         class:drop-before={dropAt?.key === col.key && !dropAt.after}
         class:drop-after={dropAt?.key === col.key && dropAt.after}
-        onclick={() => !swallowClick && col.key !== "waveform" && toggleSort(col.key)}
+        onclick={() => !swallowClick && col.key !== "waveform" && col.key !== "data" && toggleSort(col.key)}
         use:dragSource={{
           payload: () => (resizingCol === null ? { kind: "column", key: col.key as string, label: col.label } : null),
           ignore: ".grip",
@@ -736,7 +747,7 @@
                   {/each}
                 </span>
               {:else}
-                <span class="cell" class:right={col.align === "right"}>{col.cell(track)}</span>
+                <span class="cell" class:right={col.align === "right"} title={col.hint?.(track)}>{col.cell(track)}</span>
               {/if}
             {/each}
           {/if}

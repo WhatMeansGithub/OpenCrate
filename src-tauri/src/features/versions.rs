@@ -3,7 +3,9 @@
 //! (`versions`, `merge`); everything here only touches OpenCrate's own
 //! database, never a DJ library or an audio file.
 
-use krate_core::library::versions::{SongVersions, VersionKind, VersionOrigin};
+use krate_core::library::versions::{
+    BatchOverview, BatchReport, Place, Prefer, SongVersions, VersionKind, VersionOrigin,
+};
 use krate_core::library::{DuplicateGroup, Merge, MergeReport, TrackEdits};
 use tauri::State;
 
@@ -94,4 +96,40 @@ pub async fn versions_duplicates(app: tauri::AppHandle) -> CmdResult<Vec<Duplica
 pub async fn versions_merge(app: tauri::AppHandle, merges: Vec<Merge>) -> CmdResult<MergeReport> {
     use tauri::Manager;
     blocking(move || Ok(locked(&app.state::<AppState>())?.merge_own_duplicates(&merges)?)).await
+}
+
+/// What a batch choice could do for these tracks (the songs of OpenCrate's
+/// own library among them).
+#[tauri::command]
+pub fn versions_batch_overview(
+    state: State<'_, AppState>,
+    track_ids: Vec<i64>,
+) -> CmdResult<BatchOverview> {
+    Ok(locked(&state)?.batch_overview(&track_ids)?)
+}
+
+/// Make these songs use a library's version of their cues or grid, or
+/// OpenCrate's own (`prefer`: "rekordbox", "engine" or "own"). `place`: when
+/// a song has both a stick's and this computer's version, which ("stick" or
+/// "computer"). Songs the library has no version of, and songs edited in
+/// OpenCrate's player (unless `discard_edits`), are left as they are.
+#[tauri::command]
+pub fn versions_batch_choose(
+    state: State<'_, AppState>,
+    track_ids: Vec<i64>,
+    kind: VersionKind,
+    prefer: Prefer,
+    place: Place,
+    discard_edits: bool,
+) -> CmdResult<BatchReport> {
+    let report = locked(&state)?.batch_choose(&track_ids, kind, prefer, place, discard_edits)?;
+    log::info!(
+        "batch: {} songs now use {:?}'s {:?} ({} without that version, {} kept for their edits)",
+        report.changed,
+        prefer,
+        kind,
+        report.no_version,
+        report.kept_edits
+    );
+    Ok(report)
 }
