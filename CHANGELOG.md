@@ -3,10 +3,9 @@
 ## 0.1.21
 
 ### Fixed
-- Exporting to a USB stick no longer empties playlists that are on the stick.
-  If a playlist on the stick has songs that aren't in this computer's library,
-  the export now stops and names the playlists, instead of rewriting them
-  without those songs. Import them from the stick first, then export again.
+- Exporting to a USB stick now stops, instead of removing songs, when a playlist
+  already on the stick has songs that aren't in this computer's library. It
+  names those playlists; import them from the stick first, then export again.
 
 ## 0.1.20
 
