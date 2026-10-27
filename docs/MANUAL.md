@@ -210,7 +210,9 @@ that in Settings → General.
   ratings you set quickly one after another are saved together), and
   that app must be closed. Your other libraries get it when you sync, or
   straight away if the library you're viewing is the **primary library**
-  (Settings → Sync).
+  (Settings → Sync). In OpenCrate's own library the rating is kept in
+  OpenCrate (no DJ app is involved, so nothing needs to be closed); it isn't
+  passed on to Rekordbox or Engine DJ yet.
 - **Playlists** (Rekordbox's own library and Engine DJ): hover over a
   library, folder or playlist in the sidebar and click **+** for **New
   playlist…** or **New folder…** (in a library or folder it goes inside;

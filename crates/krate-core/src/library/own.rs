@@ -865,6 +865,28 @@ mod tests {
     }
 
     #[test]
+    fn ratings_are_saved_in_the_own_library_and_cleared() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")], None)
+            .unwrap();
+        let own = lib.own_source().unwrap().id;
+        let rating = |lib: &mut Library, path: &str| -> Option<i64> {
+            lib.conn_mut()
+                .query_row(
+                    "SELECT rating FROM tracks WHERE location = ?1 AND source_id = ?2",
+                    rusqlite::params![path, own],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        lib.set_ratings(&[own], &[("/m/a.mp3".into(), 4)]).unwrap();
+        assert_eq!(rating(&mut lib, "/m/a.mp3"), Some(4));
+        assert_eq!(rating(&mut lib, "/m/b.mp3"), None);
+        lib.set_ratings(&[own], &[("/m/a.mp3".into(), 0)]).unwrap();
+        assert_eq!(rating(&mut lib, "/m/a.mp3"), None);
+    }
+
+    #[test]
     fn the_library_is_never_refreshed_from_files() {
         // The app re-imports a source whose fingerprint changed, which
         // would empty this one: it has none, and can't be parsed.
