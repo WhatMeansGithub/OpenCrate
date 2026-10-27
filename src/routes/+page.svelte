@@ -218,7 +218,16 @@
   }
 
   /** What feature screens can ask of the app. */
-  const ctx: AppContext = { refreshLibraries: () => refreshChanged(), show };
+  const ctx: AppContext = {
+    refreshLibraries: async () => {
+      await refreshChanged();
+      // OpenCrate's own library isn't a DJ file, so refreshChanged doesn't
+      // see changes made to it (e.g. an import): reload counts and tracks.
+      await loadSources();
+      revision += 1;
+    },
+    show,
+  };
 
   onMount(() => {
     loadUi();

@@ -1,5 +1,11 @@
 # What's new in OpenCrate
 
+## 0.1.21
+
+### Fixed
+- The song count and track list for OpenCrate's own library now update right
+  after an import or sync, not only after a restart.
+
 ## 0.1.20
 
 ### New
