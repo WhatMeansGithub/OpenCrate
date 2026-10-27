@@ -119,6 +119,76 @@ libraries in step. Then no app's own cloud sync is needed.
 > working with Rekordbox, Engine DJ and the players.
 > [Cancel] [Use OpenCrate as main library]
 
+## Step 2: keeping the libraries in step (draft)
+
+Step 1 (built, 2026-10-27) only *knows* which song is which. Step 2 makes
+changes travel. The question that decides the design: **what does
+OpenCrate treat as "unchanged" the first time, so it can tell a real
+change from a difference that was always there?**
+
+### How a change is told from a difference
+
+OpenCrate remembers, per library, per song and per kind of data (info,
+rating, cues, loops, grid, playlists), what that library held right after
+the last time they were in step: its **baseline**. A change is a library
+that no longer matches its baseline. Rekordbox and Engine DJ already have
+baselines from the Rekordbox → Engine syncs; they are **kept as they are**.
+Songs that were never synced have none.
+
+### Options for the first run
+
+- **A. Take today's state as "unchanged".** Fast and simple, but anything
+  Rekordbox changed since its last sync to Engine would be seen as "not a
+  change" and never reach Engine. Hides real differences. Not chosen.
+- **B. Compare, show, then decide (recommended).** No baseline is recorded
+  until something has been written or confirmed. The first run compares
+  every library with what OpenCrate holds (each song's chosen version, as
+  Settings → cues / grids / info say) and shows a summary, e.g. "Rekordbox
+  differs from OpenCrate on 312 songs: cues 40, grid 12, rating 3, tags
+  257; Engine DJ on 205 songs...". You choose per kind of data: take
+  OpenCrate's, take the library's, or ask song by song. Then it writes (with
+  backups) and records baselines from a read-back. Nothing is silent.
+- **C. Everything from OpenCrate, always.** Overwrites any difference with
+  OpenCrate's version. Simplest, but it's the mirror mode, not "in step":
+  an edit made in Rekordbox would be lost. Possible later as an opt-in.
+
+**Recommendation: B.** It never guesses, and Settings already holds your
+preferences (which cues, which grid) that decide OpenCrate's version.
+
+### What each library can take (first version)
+
+| | Rekordbox | Engine DJ |
+|---|---|---|
+| Track info, rating | yes (`rekordbox_db` writers, tested on a real library) | yes |
+| Cues (hot) | yes, as in the Engine → Rekordbox direction | yes |
+| Grid | yes | yes |
+| Loops | **not yet** | yes |
+| Playlists: rename, reorder, add tracks | yes (`rekordbox_playlists`) | yes |
+| Songs the library doesn't have | **not yet** (new tracks + analysis files: the riskiest write) | yes |
+
+A song only OpenCrate has is listed as "not in Rekordbox yet", never
+skipped silently. Rekordbox's writes need Rekordbox closed (as today), and
+a cloud-synced Rekordbox is read-only for OpenCrate (see above).
+
+### What it is, to use
+
+A **Keep in step** button (Sync tab) with a preview and an **Undo** (the
+sync-run undo that already exists). Automatic comes later with M6b. Reads
+from Rekordbox are always live, as now (a change made in Rekordbox appears
+in OpenCrate on its own).
+
+### Questions for the developer
+
+1. **B as the first run?** (Recommended.)
+2. **Which version wins by default on the first run:** OpenCrate's chosen
+   version (recommended), or "ask me" for every kind of data?
+3. **Songs OpenCrate has that Rekordbox lacks:** list them only (first
+   version), or is adding them to Rekordbox needed before this is useful?
+4. **Playlists:** OpenCrate's playlists go to both libraries (new ones are
+   created), and playlists made in Rekordbox or Engine come into OpenCrate.
+   Deleting a playlist in one place is never passed on (as today's Merge).
+   OK?
+
 ## Decisions (developer, 2026-10-27)
 
 1. The takeover covers every library on the computer, Rekordbox and Engine
