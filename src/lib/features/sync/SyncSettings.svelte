@@ -116,6 +116,12 @@
         <button class="primary" onclick={runTakeover}>Use OpenCrate as main library</button>
       </div>
     {/if}
+    {#if takenOver && !asking && !running}
+      <p class="desc">
+        <button onclick={runTakeover}>Run again</button>
+        Adds songs and links that are new since last time; nothing is removed.
+      </p>
+    {/if}
     {#if running}<p class="desc">Taking over… this can take a minute for a big library.</p>{/if}
     {#if takeoverDone}
       {#each takeoverDone as d (d.name)}

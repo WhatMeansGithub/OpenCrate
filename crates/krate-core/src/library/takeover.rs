@@ -85,17 +85,35 @@ impl Library {
         };
         let index = SongIndex::new(own.tracks.iter().map(|(_, t)| t));
 
-        // The song each track is, only when it is certain and only one.
+        // The very same file is the song, even if OpenCrate holds the same
+        // recording again elsewhere (e.g. a stick's copy): that copy is
+        // another song. Only when no song has this file is the content used,
+        // and then only when it is certain and only one.
+        let mut by_place: std::collections::HashMap<String, Vec<i64>> =
+            std::collections::HashMap::new();
+        for ((_, t), id) in own.tracks.iter().zip(&ids) {
+            by_place
+                .entry(identity::path_key(&t.location))
+                .or_default()
+                .push(*id);
+        }
         let mut song_of: Vec<Option<i64>> = Vec::with_capacity(parsed.tracks.len());
         let mut unlinked = Vec::new();
         for (_, t) in &parsed.tracks {
-            let song = index
-                .find(t)
-                .filter(|f| f.certainty == Certainty::Sure)
-                .and_then(|f| match f.indexes.as_slice() {
-                    [i] => ids.get(*i).copied(),
-                    _ => None,
-                });
+            let song = match by_place
+                .get(&identity::path_key(&t.location))
+                .map(Vec::as_slice)
+            {
+                Some([id]) => Some(*id),
+                Some(_) => None,
+                None => index
+                    .find_content(t)
+                    .filter(|f| f.certainty == Certainty::Sure)
+                    .and_then(|f| match f.indexes.as_slice() {
+                        [i] => ids.get(*i).copied(),
+                        _ => None,
+                    }),
+            };
             if song.is_none() {
                 unlinked.push(if t.artist.is_empty() {
                     t.title.clone()
@@ -238,6 +256,29 @@ mod tests {
         assert_eq!(again.linked, 2);
         let (identity, _) = lib.taken_over(&me).unwrap().unwrap();
         assert_eq!(identity.as_deref(), Some("1234"), "identity isn't lost");
+    }
+
+    #[test]
+    fn the_same_file_is_the_song_even_with_a_copy_elsewhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open_in_memory().unwrap();
+        let rb = rekordbox(dir.path());
+        let me = LibraryRef::new("rekordbox_db", "/rb/master.db");
+        lib.take_over(&rb, &me, None, &origin(), &options())
+            .unwrap();
+
+        // The same recording again, as a copy elsewhere (a stick's, say).
+        let copy_dir = tempfile::tempdir().unwrap();
+        let copy = rekordbox(copy_dir.path());
+        let tracks: Vec<_> = copy.tracks.iter().map(|(_, t)| t.clone()).collect();
+        lib.own_add(&tracks, None).unwrap();
+
+        // Taking over again still links each track to its own file.
+        let again = lib
+            .take_over(&rb, &me, None, &origin(), &options())
+            .unwrap();
+        assert_eq!(again.linked, 2);
+        assert!(again.unlinked.is_empty());
     }
 
     #[test]
