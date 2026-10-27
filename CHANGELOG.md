@@ -5,6 +5,9 @@
 ### Fixed
 - The song count and track list for OpenCrate's own library now update right
   after an import or sync, not only after a restart.
+- Exporting to a USB stick now stops, instead of removing songs, when a playlist
+  already on the stick has songs that aren't in this computer's library. It
+  names those playlists; import them from the stick first, then export again.
 
 ## 0.1.20
 

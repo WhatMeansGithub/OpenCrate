@@ -200,6 +200,62 @@ pub struct StickPlan {
     _work: tempfile::TempDir,
 }
 
+/// The export rebuilds the stick's Rekordbox database from the computer's
+/// library, so a playlist already on the stick that isn't being exported is
+/// rewritten from the computer's copy. A song only the stick has (e.g. a
+/// playlist made on the stick or imported from it, whose songs aren't in the
+/// computer's Rekordbox) would silently vanish from it, even leaving it empty
+/// (found 2026-10-27). Refuse instead, naming the playlists.
+fn refuse_if_stick_songs_would_go(
+    stick: &Path,
+    targets: &std::collections::BTreeMap<String, String>,
+    chosen: &[String],
+    on_computer: &std::collections::BTreeMap<String, Vec<usize>>,
+    computer: &ParsedLibrary,
+) -> Result<()> {
+    let Ok(on_stick_lib) = rekordbox_usb::parse(stick).or_else(|_| rekordbox_pdb::parse(stick))
+    else {
+        return Ok(());
+    };
+    let on_stick = playlist_tracks(&on_stick_lib);
+    let norm = |p: &str| p.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP);
+    let matcher = Matcher::new(computer);
+    let mut at_risk = Vec::new();
+    for (target, c) in targets {
+        // A chosen playlist is meant to become the computer's version.
+        if chosen.contains(c) {
+            continue;
+        }
+        let Some(stick_tracks) = on_stick
+            .iter()
+            .find(|(p, _)| norm(p) == norm(target))
+            .map(|(_, t)| t)
+        else {
+            continue;
+        };
+        let kept: BTreeSet<usize> = on_computer[c].iter().copied().collect();
+        let lost = stick_tracks
+            .iter()
+            .filter(|&&i| {
+                !matcher
+                    .find(&on_stick_lib.tracks[i].1, &kept)
+                    .is_some_and(|m| kept.contains(&m))
+            })
+            .count();
+        if lost > 0 {
+            at_risk.push(format!("{target} ({lost})"));
+        }
+    }
+    if at_risk.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Unsupported(format!(
+        "exporting would remove songs from playlists on the stick, because they aren't in this computer's library: {}. \
+         Import those playlists from the stick into your library first (bringing the songs in), then export again",
+        at_risk.join(", ")
+    )))
+}
+
 /// Plan exporting `chosen` playlists (paths) of `lib` (a Rekordbox
 /// library whose analysis files are under `analysis_root`, its `share`
 /// folder) to the stick mounted at `stick`. `lib` must have been read with
@@ -253,6 +309,7 @@ pub fn plan(
         .keys()
         .map(|t| t.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP))
         .collect();
+    let staged_source = lib;
     // The library as the stick will hold it: its tracks, in the stick's
     // playlist tree.
     let staged = ParsedLibrary {
@@ -280,6 +337,7 @@ pub fn plan(
         }
     }
     let lib = &staged;
+    refuse_if_stick_songs_would_go(stick, &targets, chosen, &on_computer, staged_source)?;
 
     let work = tempfile::Builder::new().prefix("krate-stick-").tempdir()?;
     let xml = work.path().join("collection.xml");
