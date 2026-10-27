@@ -541,20 +541,20 @@ libraries are only read.
 the files where they already are. (Only music from USB sticks is copied, into
 the import folder, because it would vanish with the stick.)
 
-Every cue, loop, grid and info of each library you import is **kept for each
-song as a version**, whatever you tick, so you can switch between Rekordbox's
-and Engine DJ's later (see *Choosing a song's cues and grid*). Options:
+OpenCrate **always keeps every library's cues, loops, grids and info for each
+song**, so you can switch between Rekordbox's and Engine DJ's later (see
+*Choosing a song's cues and grid*). The import screen asks three things:
 
-- **Choose what songs use by my Settings** (on): songs use the versions your
-  Settings → General → Cues, grids and track info say, as with an import from a
-  stick. Only songs without a choice yet follow them, unless you also tick
-  **Also replace choices already made**. Songs you edited in OpenCrate's player
-  keep their edits.
-- **Fill in the tempo, key, rating and preview OpenCrate lacks** (on): only
-  where empty, never replacing a value. The first library you tick fills first.
-- **Include Rekordbox's sampler files** (on; Rekordbox only): Rekordbox keeps its
-  own sampler sounds in its collection (its *Sampler* folder); untick to leave
-  them out.
+- **Which cues, loops and beatgrids does a song play with?** *The ones I prefer
+  in Settings* (the default) uses your Settings → General → Cues, grids and track
+  info; *Don't pick any* leaves songs with OpenCrate's own until you choose. Songs
+  that already have a pick keep it, unless you tick *Also change songs that
+  already have a pick*. Songs you edited in OpenCrate's player keep their edits.
+- **Fill in blank tempo, key and ratings** (on): only empty ones, never
+  overwritten. The first library you tick fills first.
+- **Also import Rekordbox's built-in sampler sounds** (on; Rekordbox only):
+  Rekordbox keeps its own sampler sounds in its collection (its *Sampler*
+  folder); untick to skip them.
 
 Songs that use another library's grid aren't analysed by OpenCrate.
 
