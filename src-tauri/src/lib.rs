@@ -198,6 +198,8 @@ pub fn run() {
             features::sync::stick_eject,
             features::sync::own_import_preview,
             features::sync::own_import_apply,
+            features::sync::takeover_status,
+            features::sync::takeover_apply,
             features::sync::stick_import_overview,
             features::sync::stick_import_versions,
             features::sync::stick_import_preview,

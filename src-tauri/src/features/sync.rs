@@ -1006,3 +1006,116 @@ pub async fn own_import_apply(
     })
     .await
 }
+
+// ---- OpenCrate as the main library (docs/design/takeover.md) ----
+
+/// A library on this computer that can be taken over, and whether it has been.
+#[derive(Debug, Serialize)]
+pub struct TakeoverLibrary {
+    pub name: String,
+    pub kind: String,
+    pub path: String,
+    /// The library's own id, once taken over (Rekordbox's DBID, Engine DJ's uuid).
+    pub identity: Option<String>,
+    pub taken_over_at: Option<String>,
+}
+
+/// The libraries on this computer OpenCrate can take over: the ones it finds.
+fn takeover_candidates() -> Vec<(String, SourceSpec)> {
+    let mut out = Vec::new();
+    if rekordbox_db::detect().is_some() {
+        out.push(("Rekordbox".into(), SourceSpec::RekordboxDb { path: None }));
+    }
+    if engine_dj::detect().is_some() {
+        out.push(("Engine DJ".into(), SourceSpec::EngineDj { path: None }));
+    }
+    out
+}
+
+/// Which libraries on this computer are there to take over, and which have
+/// been. Reads nothing from them.
+#[tauri::command]
+pub async fn takeover_status(app: AppHandle) -> CmdResult<Vec<TakeoverLibrary>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut out = Vec::new();
+        for (name, source) in takeover_candidates() {
+            let reference = LibraryRef::from_source(&source)?;
+            let done = locked(&state)?.taken_over(&reference)?;
+            out.push(TakeoverLibrary {
+                name,
+                kind: reference.kind,
+                path: reference.path,
+                identity: done.as_ref().and_then(|(i, _)| i.clone()),
+                taken_over_at: done.map(|(_, at)| at),
+            });
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// One library's part of a takeover.
+#[derive(Debug, Serialize)]
+pub struct TakeoverLibraryDone {
+    pub name: String,
+    pub report: krate_core::library::TakeoverReport,
+}
+
+/// Take every library on this computer over into OpenCrate's own library:
+/// import it whole (songs where their files are, playlists, every cues /
+/// grid / info version), link its tracks to OpenCrate's songs and keep its
+/// identity. The libraries are only read. Songs then use the versions the
+/// Settings defaults say, where they have no choice yet.
+#[tauri::command]
+pub async fn takeover_apply(app: AppHandle) -> CmdResult<Vec<TakeoverLibraryDone>> {
+    use tauri::Emitter;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let options = OwnImportOptions {
+            playlists: Vec::new(),
+            info: true,
+            // Rekordbox's sampler files aren't the user's music.
+            sampler: false,
+        };
+        let mut done = Vec::new();
+        let mut matched: Vec<i64> = Vec::new();
+        for (_, source) in takeover_candidates() {
+            let (name, origin) = own_import_origin(&state, &source)?;
+            let reference = LibraryRef::from_source(&source)?;
+            let identity = match &source {
+                SourceSpec::RekordboxDb { .. } => rekordbox_db::detect()
+                    .and_then(|l| rekordbox_db::library_id(&l).transpose())
+                    .transpose()?
+                    .map(|id| id.to_string()),
+                SourceSpec::EngineDj { path } => {
+                    let dir = path
+                        .as_ref()
+                        .map(PathBuf::from)
+                        .or_else(engine_dj::detect)
+                        .ok_or_else(|| CommandError("Engine Library not found".into()))?;
+                    Some(engine_dj::library_uuid(&dir)?)
+                }
+                _ => None,
+            };
+            let parsed = parsers::load(&source)?;
+            let report = locked(&state)?.take_over(
+                &parsed,
+                &reference,
+                identity.as_deref(),
+                &origin,
+                &options,
+            )?;
+            for id in &report.imported.matched {
+                if !matched.contains(id) {
+                    matched.push(*id);
+                }
+            }
+            done.push(TakeoverLibraryDone { name, report });
+        }
+        locked(&state)?.apply_version_defaults(&matched, false)?;
+        let _ = app.emit("library-music-added", ());
+        Ok(done)
+    })
+    .await
+}

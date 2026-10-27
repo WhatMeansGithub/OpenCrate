@@ -229,6 +229,14 @@ const MIGRATIONS: &[&str] = &[
         origin_key  TEXT NOT NULL,
         PRIMARY KEY (track_id, kind)
     );",
+    // 14: OpenCrate as the main library (docs/design/takeover.md): which
+    // song of OpenCrate's own library each linked track is, and each
+    // library's own identity (Rekordbox's DBID, Engine DJ's uuid) and when
+    // it was taken over. Nothing here is written to any other library.
+    "ALTER TABLE sync_libraries ADD COLUMN identity TEXT;
+    ALTER TABLE sync_libraries ADD COLUMN taken_over_at TEXT;
+    ALTER TABLE linked_tracks ADD COLUMN own_track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL;
+    CREATE INDEX linked_tracks_own ON linked_tracks(own_track_id);",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

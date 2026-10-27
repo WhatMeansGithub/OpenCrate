@@ -36,6 +36,22 @@ pub fn database_path(library_dir: &Path) -> PathBuf {
     library_dir.join("Database2").join("m.db")
 }
 
+/// The library's own id (`Information.uuid`), which Engine DJ writes on
+/// every entry it makes, so it can tell its own from other databases'.
+/// Read-only.
+pub fn library_uuid(library_dir: &Path) -> Result<String> {
+    let db_path = database_path(library_dir);
+    if !db_path.is_file() {
+        return Err(Error::NotFound(db_path));
+    }
+    let conn = Connection::open_with_flags(
+        &db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(3))?;
+    Ok(conn.query_row("SELECT uuid FROM Information", [], |r| r.get(0))?)
+}
+
 /// Read an Engine Library folder.
 pub fn parse(library_dir: &Path) -> Result<ParsedLibrary> {
     parse_database(&database_path(library_dir), library_dir)

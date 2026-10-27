@@ -2,6 +2,13 @@
 
 ## 0.1.21
 
+### New
+- **Use OpenCrate as your main library** (Settings → Sync → Main library).
+  OpenCrate copies your whole Rekordbox and Engine DJ libraries into its own
+  library and remembers which song is which in each, as the first step towards
+  keeping all your libraries in step from OpenCrate. Your libraries aren't
+  changed.
+
 ### Fixed
 - Star ratings now save in OpenCrate's own library (they weren't kept
   before, and the rating reverted).
