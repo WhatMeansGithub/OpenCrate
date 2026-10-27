@@ -143,6 +143,15 @@ pub struct Uncertain {
     pub certainty: Certainty,
 }
 
+/// Whether capturing fills the songs' empty tempo, key, rating and previews.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fill {
+    /// When the user prefers this library's analysis (Settings).
+    Defaults,
+    Always,
+    Never,
+}
+
 /// What capturing a library's versions did.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct CaptureReport {
@@ -197,11 +206,25 @@ fn engine_shift_ms(path: &str, sample_rate: Option<u32>) -> Option<f64> {
 impl Library {
     /// Remember what `parsed` (a library of `origin`) holds for the songs
     /// OpenCrate's own library has. Only songs matched for certain
-    /// ([`Certainty::Sure`]) get versions; the rest is reported.
+    /// ([`Certainty::Sure`]) get versions; the rest is reported. Empty
+    /// tempo, key and previews are filled when the user's default prefers
+    /// this library's analysis.
     pub fn capture_versions(
         &mut self,
         origin: &VersionOrigin,
         parsed: &ParsedLibrary,
+    ) -> Result<CaptureReport> {
+        self.capture_versions_with(origin, parsed, Fill::Defaults)
+    }
+
+    /// [`Self::capture_versions`], with the choice of whether empty tempo,
+    /// key, rating and previews of the songs are filled from the library
+    /// (never replacing a value that is there).
+    pub fn capture_versions_with(
+        &mut self,
+        origin: &VersionOrigin,
+        parsed: &ParsedLibrary,
+        fill: Fill,
     ) -> Result<CaptureReport> {
         let own = self.own_source()?;
         let mut ids = Vec::new();
@@ -237,7 +260,11 @@ impl Library {
         // columns. When the user prefers this library's analysis, its values
         // fill the gaps there, as the song's own analysis would.
         let defaults = self.version_defaults()?;
-        let fills = defaults.grid != Prefer::Own && app_of(origin.kind) == defaults.grid;
+        let fills = match fill {
+            Fill::Always => true,
+            Fill::Never => false,
+            Fill::Defaults => defaults.grid != Prefer::Own && app_of(origin.kind) == defaults.grid,
+        };
         let tx = self.conn.transaction()?;
         for (_, t) in &parsed.tracks {
             let Some(found) = index.find(t) else {
@@ -1045,6 +1072,65 @@ impl Library {
     }
 }
 
+impl Library {
+    /// Make these songs use `origin`'s version of `kind` (cues or grid): an
+    /// explicit choice, so it replaces an earlier one. Songs `origin` has no
+    /// version of stay as they are, and so do songs edited in OpenCrate's
+    /// player (those edits come first; nothing is forgotten here).
+    pub fn choose_origin_for(
+        &mut self,
+        track_ids: &[i64],
+        kind: VersionKind,
+        origin: &VersionOrigin,
+    ) -> Result<BatchReport> {
+        if kind == VersionKind::Info {
+            return Err(Error::Unsupported(
+                "track info versions can't be chosen yet".into(),
+            ));
+        }
+        let mut report = BatchReport::default();
+        for &id in track_ids {
+            if !self.is_own_track(id)? {
+                continue;
+            }
+            let has: bool = self.conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM track_versions WHERE track_id = ?1 AND kind = ?2
+                                AND origin_kind = ?3 AND origin_key = ?4)",
+                params![id, kind.as_str(), origin.kind.as_str(), origin.key],
+                |r| r.get(0),
+            )?;
+            if !has {
+                report.no_version += 1;
+                continue;
+            }
+            let location = self.track_location(id)?.unwrap_or_default();
+            let edits = self.track_edits(&location)?;
+            let edited = match kind {
+                VersionKind::Cues => edits.cues.is_some() || edits.loops.is_some(),
+                _ => edits.beatgrid.is_some(),
+            };
+            if edited {
+                report.kept_edits += 1;
+                continue;
+            }
+            let before: Option<(String, String)> = self
+                .conn
+                .query_row(
+                    "SELECT origin_kind, origin_key FROM version_choice
+                     WHERE track_id = ?1 AND kind = ?2",
+                    params![id, kind.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if before.as_ref() != Some(&(origin.kind.as_str().to_string(), origin.key.clone())) {
+                self.set_version_choice(id, kind, Some(origin))?;
+                report.changed += 1;
+            }
+        }
+        Ok(report)
+    }
+}
+
 type VersionRow = rusqlite::Result<Option<Version>>;
 
 fn read_version(r: &rusqlite::Row) -> VersionRow {
@@ -1071,7 +1157,7 @@ fn read_version(r: &rusqlite::Row) -> VersionRow {
     }))
 }
 
-/// Fill a song's empty tempo, key and list preview from `t` (never
+/// Fill a song's empty tempo, key, rating and list preview from `t` (never
 /// replacing a value). Whether anything changed.
 fn fill_gaps(tx: &rusqlite::Transaction, track_id: i64, t: &Track) -> Result<bool> {
     let bpm = t.bpm.or_else(|| t.beatgrid.first().map(|m| m.bpm));
@@ -1079,6 +1165,7 @@ fn fill_gaps(tx: &rusqlite::Transaction, track_id: i64, t: &Track) -> Result<boo
     let n = tx.execute(
         "UPDATE tracks SET
            bpm = COALESCE(bpm, ?2),
+           rating = CASE WHEN rating IS NULL OR rating = 0 THEN ?6 ELSE rating END,
            musical_key = CASE WHEN musical_key IS NULL OR musical_key = '' THEN ?3 ELSE musical_key END,
            waveform = CASE WHEN (waveform IS NULL OR length(waveform) = 0) AND length(?4) > 0
                            THEN ?4 ELSE waveform END,
@@ -1086,10 +1173,11 @@ fn fill_gaps(tx: &rusqlite::Transaction, track_id: i64, t: &Track) -> Result<boo
                                       AND length(?5) > 0 THEN ?5 ELSE waveform_bands END
          WHERE id = ?1
            AND ((bpm IS NULL AND ?2 IS NOT NULL)
+             OR ((rating IS NULL OR rating = 0) AND ?6 IS NOT NULL AND ?6 > 0)
              OR ((musical_key IS NULL OR musical_key = '') AND ?3 IS NOT NULL)
              OR ((waveform IS NULL OR length(waveform) = 0) AND length(?4) > 0)
              OR ((waveform_bands IS NULL OR length(waveform_bands) = 0) AND length(?5) > 0))",
-        params![track_id, bpm, key, t.waveform, t.waveform_bands],
+        params![track_id, bpm, key, t.waveform, t.waveform_bands, t.rating],
     )?;
     Ok(n > 0)
 }
@@ -1759,5 +1847,52 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_chosen_library_is_used_for_songs_that_have_its_version() {
+        let (mut lib, ids) = lib_with(&[song("One", 1000), song("Two", 2000)]);
+        let mut one = song("One", 1000);
+        one.cues = vec![cue(1000.0)];
+        one.rating = Some(4);
+        let rb = origin(SourceKind::RekordboxDb, "rekordbox");
+        // Rating is filled even though the default prefers OpenCrate's grid.
+        let r = lib
+            .capture_versions_with(&rb, &parsed(vec![one]), Fill::Always)
+            .unwrap();
+        assert_eq!(r.filled, 1);
+        let rating: Option<i64> = lib
+            .conn
+            .query_row("SELECT rating FROM tracks WHERE id = ?1", [ids[0]], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rating, Some(4));
+        // "Two" has no Rekordbox version: left as it is.
+        let report = lib.choose_origin_for(&ids, VersionKind::Cues, &rb).unwrap();
+        assert_eq!((report.changed, report.no_version), (1, 1));
+        assert_eq!(lib.playback_track(ids[0]).unwrap().cues.len(), 1);
+        // Again: nothing changes.
+        assert_eq!(
+            lib.choose_origin_for(&ids, VersionKind::Cues, &rb)
+                .unwrap()
+                .changed,
+            0
+        );
+        // With Fill::Never nothing is filled.
+        let (mut lib2, ids2) = lib_with(&[song("One", 1000)]);
+        let mut again = song("One", 1000);
+        again.rating = Some(5);
+        let r = lib2
+            .capture_versions_with(&rb, &parsed(vec![again]), Fill::Never)
+            .unwrap();
+        assert_eq!(r.filled, 0);
+        let rating: Option<i64> = lib2
+            .conn
+            .query_row("SELECT rating FROM tracks WHERE id = ?1", [ids2[0]], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rating, None);
     }
 }

@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-26: release **0.1.19-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-10-27: release **0.1.20-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -133,12 +133,11 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-10-26)
+## Status and handoff (2026-10-27)
 
-**Released:** 0.1.19-alpha (2026-10-26; Apple Silicon only, built locally
+**Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
 with `scripts/release.sh`). `main` is at the release: version files say
-0.1.19, `CHANGELOG.md` has its section. The developer will test further
-and report issues the next day. Open items:
+0.1.20, `CHANGELOG.md` has its section. Open items:
 
 - Step 7 of "Track data versions" (item 5): Check USB stick cleans up
   duplicate copies of songs (TEILE STICK has up to four copies of 76
@@ -152,6 +151,21 @@ and report issues the next day. Open items:
   riskiest; copies only, preview first).
 - Parked: player-settings backups visible in Backups (branch
   `player-settings-backups`); Windows Engine profile path untested.
+
+### Built in 0.1.20 (released): manual import from local libraries
+
+Agreed and built 2026-10-27: Rekordbox / Engine DJ on this computer → OpenCrate, by
+hand, add-only, in the same Sync → Libraries menu (OpenCrate as a *To*),
+with several libraries at once (every one's data kept as versions; which
+one songs use follows the Settings defaults, like the stick import) and an
+option for Rekordbox's own sampler files (on by default). Songs are
+referenced where their files are (never copied). Built:
+`library::own_import` (`own_import_preview`, `import_into_own`),
+`capture_versions_with(Fill)`, `choose_origin_for`, commands
+`own_import_preview/apply`, SyncView. Checked on copies of the developer's
+libraries (Rekordbox: 849 songs, 54 new; Engine: all already there). Two-way
+sync with OpenCrate comes later. Notes: Rekordbox's Sampler presets are in
+its collection, so a full import brings them in as songs (maybe exclude).
 
 ### Built in 0.1.19 (released)
 

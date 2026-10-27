@@ -260,3 +260,57 @@ export interface VersionsKept {
 /** `playlists`: only the songs in them (none: all songs). `replace`: apply the defaults to every matching song, replacing earlier choices (the Update button); else only songs without a choice. */
 export const stickImportVersions = (stick: string, formats: StickFormat[], playlists: string[], replace: boolean) =>
   invoke<VersionsKept>("stick_import_versions", { stick, formats, playlists, replace });
+
+// ---- Importing a library on this computer into OpenCrate (by hand) ----
+
+/** What to import into OpenCrate from Rekordbox's and Engine DJ's libraries. */
+export interface OwnImportOptions {
+  /** Leaf playlist paths ("Folder / Name"); empty = the whole library. */
+  playlists: string[];
+  /** Fill the empty tempo, key, rating and preview of songs. */
+  info: boolean;
+  /** Include Rekordbox's own sampler files. */
+  sampler: boolean;
+}
+
+export interface OwnImportPreview {
+  songs: number;
+  already: number;
+  /** New to OpenCrate: added where their files are (nothing is copied). */
+  new: number;
+  /** New songs whose file isn't there: left out. */
+  missing_files: string[];
+  with_cues: number;
+  with_grid: number;
+  with_info: number;
+  /** Rekordbox sampler files in the library. */
+  sampler_files: number;
+  plan: ImportPlan;
+}
+
+export interface OwnImportLibraryPreview {
+  name: string;
+  preview: OwnImportPreview;
+}
+
+export interface OwnImported {
+  added: number;
+  missing_files: number;
+  playlists_created: number;
+  playlist_entries: number;
+  /** Versions of cues, grids and info kept. */
+  versions: number;
+  filled: number;
+}
+
+export interface OwnImportDone {
+  libraries: { name: string; imported: OwnImported }[];
+  /** Choices that changed because of the defaults in Settings. */
+  chosen: number;
+}
+
+export const ownImportPreview = (sources: SourceSpec[], options: OwnImportOptions) =>
+  invoke<OwnImportLibraryPreview[]>("own_import_preview", { sources, options });
+/** `choose`: songs then use the versions the user's defaults say; `replace`: also songs that already have a choice. */
+export const ownImportApply = (sources: SourceSpec[], options: OwnImportOptions, choose: boolean, replace: boolean) =>
+  invoke<OwnImportDone>("own_import_apply", { sources, options, choose, replace });

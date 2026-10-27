@@ -889,3 +889,120 @@ pub async fn stick_export_apply(
     })
     .await
 }
+
+// ---- Importing a library on this computer into OpenCrate (by hand) ----
+
+use krate_core::library::versions::VersionOrigin;
+use krate_core::library::{OwnImportOptions, OwnImportPreview, OwnImported};
+
+/// A library's name and the origin its versions are kept under: the same
+/// one as when importing from a stick, so a library never has two sets.
+fn own_import_origin(state: &AppState, source: &SourceSpec) -> CmdResult<(String, VersionOrigin)> {
+    use krate_core::model::SourceKind;
+    let reference = LibraryRef::from_source(source)?;
+    let kind = SourceKind::parse(&reference.kind)
+        .ok_or_else(|| CommandError("unknown library kind".into()))?;
+    let name = locked(state)?
+        .sources()?
+        .into_iter()
+        .find(|s| s.kind == kind && s.path == reference.path)
+        .map(|s| s.name)
+        .unwrap_or_else(|| match kind {
+            SourceKind::EngineDj => "Engine DJ".into(),
+            _ => "Rekordbox".into(),
+        });
+    let origin = VersionOrigin {
+        kind,
+        key: reference.path,
+        label: format!("{name} (this computer)"),
+    };
+    Ok((name, origin))
+}
+
+/// One library of an import.
+#[derive(Debug, Serialize)]
+pub struct OwnImportLibraryPreview {
+    pub name: String,
+    pub preview: OwnImportPreview,
+}
+
+/// What importing libraries on this computer (Rekordbox, Engine DJ) into
+/// OpenCrate would do, per library. Writes nothing.
+#[tauri::command]
+pub async fn own_import_preview(
+    app: AppHandle,
+    sources: Vec<SourceSpec>,
+    options: OwnImportOptions,
+) -> CmdResult<Vec<OwnImportLibraryPreview>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut out = Vec::new();
+        for source in &sources {
+            let (name, _) = own_import_origin(&state, source)?;
+            let parsed = parsers::load(source)?;
+            let preview = locked(&state)?.own_import_preview(&parsed, &options)?;
+            out.push(OwnImportLibraryPreview { name, preview });
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// One library's part of an import.
+#[derive(Debug, Serialize)]
+pub struct OwnImportLibraryDone {
+    pub name: String,
+    pub imported: OwnImported,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OwnImportDone {
+    pub libraries: Vec<OwnImportLibraryDone>,
+    /// Choices that changed because of the defaults in Settings.
+    pub chosen: usize,
+}
+
+/// Import songs (added where their files are: never copied or moved) and
+/// playlists into OpenCrate's own library from each library, keeping every
+/// library's cues, grids and info as versions. With `choose`, songs then use
+/// the versions the user's defaults say (Settings → Cues, grids and track
+/// info), where they have no choice yet, or for all of them with `replace`.
+/// Only adds: nothing is removed from OpenCrate, and the libraries are only
+/// read.
+#[tauri::command]
+pub async fn own_import_apply(
+    app: AppHandle,
+    sources: Vec<SourceSpec>,
+    options: OwnImportOptions,
+    choose: bool,
+    replace: bool,
+) -> CmdResult<OwnImportDone> {
+    use tauri::Emitter;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut libraries = Vec::new();
+        let mut matched: Vec<i64> = Vec::new();
+        for source in &sources {
+            let (name, origin) = own_import_origin(&state, source)?;
+            let parsed = parsers::load(source)?;
+            let imported = locked(&state)?.import_into_own(&parsed, &origin, &options)?;
+            for id in &imported.matched {
+                if !matched.contains(id) {
+                    matched.push(*id);
+                }
+            }
+            libraries.push(OwnImportLibraryDone { name, imported });
+        }
+        // Every library is in: now the defaults say what songs use.
+        let chosen = if choose {
+            locked(&state)?.apply_version_defaults(&matched, replace)?
+        } else {
+            0
+        };
+        // Whoever analyses new tracks listens for this (after the choices,
+        // so songs that use another library's grid aren't analysed).
+        let _ = app.emit("library-music-added", ());
+        Ok(OwnImportDone { libraries, chosen })
+    })
+    .await
+}

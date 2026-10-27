@@ -5,8 +5,8 @@
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { djApps, type AppId, type AppInfo, type SourceSpec, type SyncSummary } from "$lib/api";
-import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylists, syncUndo, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
+  import { djApps, getSettings, type AppId, type AppInfo, type Settings, type SourceSpec, type SyncSummary } from "$lib/api";
+import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview, syncRunsList, syncSourcePlaylists, syncUndo, type OwnImportDone, type OwnImportLibraryPreview, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
   import type { SyncConflict, SyncSide } from "$lib/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import PlaylistPicker from "$lib/features/sync/PlaylistPicker.svelte";
@@ -35,6 +35,18 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
   // library only, not an XML export).
   let twoWay = $state(true);
 
+  // Importing into OpenCrate's own library (by hand, only adds). Several
+  // libraries can come in at once: every one's data is kept as versions, and
+  // the user's defaults (Settings) say which songs use.
+  let ownPicked: Record<string, boolean> = $state({});
+  let ownChoose = $state(true);
+  let ownReplace = $state(false);
+  let ownInfo = $state(true);
+  let ownSampler = $state(true);
+  let ownPreview: OwnImportLibraryPreview[] | null = $state(null);
+  let ownResult: OwnImportDone | null = $state(null);
+  let settings: Settings | null = $state(null);
+
   // ---- State ----
   let outline: PlaylistOutline[] = $state([]);
   let outlineError = $state("");
@@ -45,6 +57,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
   let running = $state(false);
 
   onMount(() => void loadRuns());
+  onMount(() => void getSettings().then((x) => (settings = x)).catch(() => {}));
   onMount(async () => {
     try {
       apps = await djApps();
@@ -53,10 +66,41 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       const readable = apps.filter((a) => a.can_read);
       fromApp = (readable.find((a) => a.detected && a.id !== "engine_dj") ?? readable[0])?.id ?? null;
       toApp = apps.find((a) => a.can_write && a.id !== fromApp)?.id ?? null;
+      // Libraries found on this computer are ticked for an import into OpenCrate.
+      ownPicked = Object.fromEntries(apps.filter((a) => ownCandidate(a) && libraryPath(a)).map((a) => [a.id, true]));
     } catch (e) {
       error = String(e);
     }
   });
+
+  // OpenCrate's own library is a target too, in the same menu.
+  const OPENCRATE: AppInfo = {
+    id: "opencrate",
+    name: "OpenCrate",
+    can_read: false,
+    can_write: true,
+    detected: "OpenCrate's own library",
+    pick: { kind: "folder" },
+    locate_hint: "",
+  };
+  const toApps = $derived([...apps, OPENCRATE]);
+  const toOwn = $derived(toApp === "opencrate");
+  /** Libraries that can be imported into OpenCrate (Rekordbox's database, Engine DJ's). */
+  const ownCandidate = (a: AppInfo) => a.can_read && a.id !== "rekordbox_xml" && a.id !== "opencrate";
+  function libraryPath(a: AppInfo): string | null {
+    try {
+      return localStorage.getItem(`krate.library.${a.id}`) ?? a.detected;
+    } catch {
+      return a.detected;
+    }
+  }
+  const ownSources: SourceSpec[] = $derived(
+    apps
+      .filter((a) => ownCandidate(a) && ownPicked[a.id] && libraryPath(a))
+      .map((a) => ({ kind: a.id, path: libraryPath(a) }) as SourceSpec),
+  );
+  /** One library: its playlists can be chosen; several: everything comes in. */
+  const ownSingle = $derived(ownSources.length === 1);
 
   // Which apps each dropdown can offer, and why not.
   const sameFamily = (a: AppId | null, b: AppId) => a !== null && a.split("_")[0] === b.split("_")[0];
@@ -64,6 +108,7 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
     return a.can_read ? null : "not supported yet";
   }
   function toUnavailable(a: AppInfo): string | null {
+    if (a.id === "opencrate") return null;
     if (sameFamily(fromApp, a.id)) return "same as source";
     if (!a.can_write) return "syncing into it is coming later";
     return null;
@@ -142,20 +187,48 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
     void runPreview();
   }
   const canPreview = $derived(
-    source !== null && targetLabel !== "" && (scope === "full" || selected.length > 0) && busy === "",
+    (toOwn ? ownSources.length > 0 : source !== null && targetLabel !== "") &&
+      (scope === "full" || selected.length > 0) &&
+      busy === "",
   );
+  /** The leaf playlists ticked in the picker, as "Folder / Name" paths. */
+  function leafPaths(tree: PlaylistOutline[], ticked: string[][]): string[] {
+    const out: string[] = [];
+    const walk = (nodes: PlaylistOutline[], path: string[], all: boolean) => {
+      for (const n of nodes) {
+        const p = [...path, n.name];
+        const on = all || ticked.some((t) => t.join("\u0000") === p.join("\u0000"));
+        if (n.is_folder) walk(n.children, p, on);
+        else if (on) out.push(p.join(" / "));
+      }
+    };
+    walk(tree, [], false);
+    return out;
+  }
+  const ownOptions = $derived({
+    playlists: scope === "full" || !ownSingle ? [] : leafPaths(outline, selected),
+    info: ownInfo,
+    sampler: ownSampler,
+  });
+  const ownCanChoose = $derived.by(() => {
+    const x: Settings | null = settings;
+    return x !== null && (x.versions_cues !== "own" || x.versions_grid !== "own");
+  });
+  const prefName = (p: string) => (p === "rekordbox" ? "Rekordbox's" : p === "engine" ? "Engine DJ's" : "none (OpenCrate's own)");
 
   // Any change to the choices invalidates the preview.
   $effect(() => {
-    void [source, toPath, baseOptions];
+    void [source, toPath, toApp, baseOptions, ownPicked, ownChoose, ownReplace, ownInfo, ownSampler];
     preview = null;
+    ownPreview = null;
+    ownResult = null;
     error = "";
     resolutions = [];
   });
 
   // Load the source's playlists when choosing playlists to sync.
   $effect(() => {
-    const s = source;
+    const s = toOwn ? (ownSingle ? ownSources[0] : null) : source;
     if (scope !== "playlists" || !s) return;
     outline = [];
     outlineError = "";
@@ -165,13 +238,35 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
   });
 
   async function runPreview() {
-    if (!source) return;
+    if (!source && !toOwn) return;
     busy = "Comparing libraries…";
     error = "";
     result = null;
+    ownResult = null;
     try {
+      if (toOwn) {
+        ownPreview = await track("Preparing the import preview…", ownImportPreview(ownSources, ownOptions));
+        return;
+      }
+      if (!source) return;
       preview = await track("Preparing sync preview…", syncPreview(source, toPath, options));
       running = await engineRunning();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+
+  /** Import into OpenCrate's own library (nothing outside OpenCrate is written). */
+  async function runOwnImport() {
+    if (!ownPreview) return;
+    busy = "Importing…";
+    error = "";
+    try {
+      ownResult = await track("Importing into OpenCrate…", ownImportApply(ownSources, ownOptions, ownChoose, ownReplace));
+      ownPreview = null;
+      onsynced();
     } catch (e) {
       error = String(e);
     } finally {
@@ -216,8 +311,24 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
   <form class="options" onsubmit={(e) => (e.preventDefault(), runPreview())}>
     <h2>Sync</h2>
 
-    <LibraryPicker label="From" {apps} unavailable={fromUnavailable} bind:app={fromApp} bind:path={fromPath} />
-    <LibraryPicker label="To" {apps} unavailable={toUnavailable} bind:app={toApp} bind:path={toPath} />
+    {#if toOwn}
+      <div class="picker">
+        <div class="row"><span>From</span><span class="muted">Tick the libraries to import</span></div>
+        {#each apps.filter(ownCandidate) as a (a.id)}
+          {@const where = libraryPath(a)}
+          <label class="check" title={where ?? ""}>
+            <input type="checkbox" bind:checked={ownPicked[a.id]} disabled={!where} />
+            {a.name}{where ? "" : " (not found)"}
+          </label>
+        {/each}
+        {#if ownSources.length > 1}
+          <p class="hint">With more than one library, each one comes in whole. Each library's cues and grids are saved, so you can switch between them later.</p>
+        {/if}
+      </div>
+    {:else}
+      <LibraryPicker label="From" {apps} unavailable={fromUnavailable} bind:app={fromApp} bind:path={fromPath} />
+    {/if}
+    <LibraryPicker label="To" apps={toApps} unavailable={toUnavailable} bind:app={toApp} bind:path={toPath} />
     {#if apps.length && fromApp && !apps.some((a) => toUnavailable(a) === null)}
       <p class="hint warn">Syncing from {apps.find((a) => a.id === fromApp)?.name} into another app is coming later.</p>
     {/if}
@@ -226,10 +337,10 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       <span>What</span>
       <div class="subnav">
         <button type="button" class:on={scope === "full"} onclick={() => (scope = "full")}>Full library</button>
-        <button type="button" class:on={scope === "playlists"} onclick={() => (scope = "playlists")}>Playlists</button>
+        <button type="button" class:on={scope === "playlists"} disabled={toOwn && !ownSingle} onclick={() => (scope = "playlists")}>Playlists</button>
       </div>
     </div>
-    {#if scope === "playlists"}
+    {#if scope === "playlists" && !(toOwn && !ownSingle)}
       <div class="picker">
         {#if outlineError}
           <p class="error">{outlineError}</p>
@@ -241,6 +352,46 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       </div>
     {/if}
 
+    {#if toOwn}
+      <h3>Songs and playlists</h3>
+      <p class="hint">
+        Missing songs and playlists are added to OpenCrate. Your music files stay where they are (nothing is copied or moved), nothing in
+        OpenCrate is removed, and the libraries you pick are only read.
+      </p>
+      <h3>Cues, loops and beatgrids</h3>
+      <p class="hint">OpenCrate always keeps every library's cues, loops and beatgrid for each song, so you can switch between them later. Which one does a song play with?</p>
+      <label class="check">
+        <input type="radio" name="own-choose" checked={ownChoose} onchange={() => (ownChoose = true)} disabled={!ownCanChoose} />
+        <span>
+          The ones I prefer in Settings
+          {#if settings}
+            <span class="muted">
+              (cues: {prefName(settings.versions_cues)} · grid: {prefName(settings.versions_grid)})
+            </span>
+          {/if}
+        </span>
+      </label>
+      <label class="check">
+        <input type="radio" name="own-choose" checked={!ownChoose} onchange={() => (ownChoose = false)} />
+        <span>Don't pick any: songs use OpenCrate's own until I choose</span>
+      </label>
+      <label class="check sub">
+        <input type="checkbox" bind:checked={ownReplace} disabled={!ownChoose} />
+        <span>Also change songs that already have a pick (otherwise they keep it)</span>
+      </label>
+      <p class="hint">Songs you edited in OpenCrate's player always keep their edits. Preferences: Settings → General → Cues, grids and track info.</p>
+      <h3>Other details</h3>
+      <label class="check">
+        <input type="checkbox" bind:checked={ownInfo} />
+        <span>Fill in blank tempo, key and ratings <span class="muted">(only empty ones; nothing is overwritten)</span></span>
+      </label>
+      {#if apps.some((a) => a.id === "rekordbox_db" && ownPicked[a.id])}
+        <label class="check">
+          <input type="checkbox" bind:checked={ownSampler} />
+          <span>Also import Rekordbox's built-in sampler sounds</span>
+        </label>
+      {/if}
+    {:else}
     <div class="row">
       <span>Mode</span>
       <div class="subnav">
@@ -290,10 +441,16 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       Lock beatgrids so Engine doesn't re-analyse them
     </label>
 
+    {/if}
+
     <div class="actions">
       <button type="submit" class="primary" disabled={!canPreview}>{busy && !preview ? busy : "Preview changes"}</button>
     </div>
-    <p class="hint">A verified backup of the Engine library is always made before syncing.</p>
+    {#if toOwn}
+      <p class="hint">Only OpenCrate's own library changes; nothing in {fromName} is written.</p>
+    {:else}
+      <p class="hint">A verified backup of the Engine library is always made before syncing.</p>
+    {/if}
   </form>
 
   <section class="results">
@@ -301,7 +458,45 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
       <p class="banner error">{error}</p>
     {/if}
 
-    {#if result}
+    {#if ownResult}
+      {@const r = ownResult}
+      <div class="done">
+        <h2>Imported into OpenCrate</h2>
+        {#each r.libraries as l (l.name)}
+          <h3>{l.name}</h3>
+          <ul class="stats">
+            <li><b>{l.imported.added}</b> new songs added{l.imported.missing_files ? ` (${l.imported.missing_files} left out: file not found)` : ""}</li>
+            <li><b>{l.imported.playlists_created}</b> playlists created, <b>{l.imported.playlist_entries}</b> playlist entries added</li>
+            <li><b>{l.imported.versions}</b> sets of cues, grids and info saved for switching later</li>
+            {#if ownInfo}<li><b>{l.imported.filled}</b> songs got a blank tempo, key, rating or preview filled in</li>{/if}
+          </ul>
+        {/each}
+        {#if ownChoose}<p class="hint"><b>{r.chosen}</b> songs now play with the cues or grid your Settings prefer.</p>{/if}
+        <p class="hint">Right-click a song (or a selection) → Cues &amp; grid versions… to switch.</p>
+      </div>
+    {:else if ownPreview}
+      <h2>Preview · into OpenCrate</h2>
+      {#each ownPreview as l (l.name)}
+        {@const o = l.preview}
+        <h3>{l.name}</h3>
+        <ul class="stats">
+          <li><b>{o.songs}</b> songs: <b>{o.already}</b> already in OpenCrate, <b>{o.new}</b> new (added where their files are)</li>
+          <li><b>{o.plan.playlists.filter((p) => !p.exists).length}</b> new playlists, <b>{o.plan.playlists.reduce((n, p) => n + p.added, 0)}</b> playlist entries to add</li>
+          <li>Found in this library: <b>{o.with_cues}</b> songs with cues or loops, <b>{o.with_grid}</b> with a beatgrid, <b>{o.with_info}</b> with a tempo, key or rating</li>
+          {#if o.sampler_files}<li>{o.sampler_files} Rekordbox sampler sounds {ownSampler ? "will be imported" : "are skipped"}</li>{/if}
+        </ul>
+        {#if o.missing_files.length}
+          <details>
+            <summary class="warn">{o.missing_files.length} new songs have no file and are left out</summary>
+            <ul>{#each o.missing_files as m}<li>{m}</li>{/each}</ul>
+          </details>
+        {/if}
+      {/each}
+      <p class="hint">Only adds. Nothing is removed from OpenCrate, and the libraries you picked aren't changed.</p>
+      <div class="actions">
+        <button class="primary" onclick={runOwnImport} disabled={busy !== ""}>{busy || "Import into OpenCrate"}</button>
+      </div>
+    {:else if result}
       <div class="done">
         <h2>Sync complete</h2>
         {@render summaryView(result.summary)}
@@ -473,6 +668,9 @@ import { engineRunning, syncApply, syncPreview, syncRunsList, syncSourcePlaylist
 {/snippet}
 
 <style>
+  .check.sub {
+    margin-left: 22px;
+  }
   .runs {
     list-style: none;
     padding: 0;
