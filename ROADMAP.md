@@ -137,20 +137,65 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 **Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
 with `scripts/release.sh`). `main` is at the release: version files say
-0.1.20, `CHANGELOG.md` has its section. Open items:
+0.1.20, `CHANGELOG.md` has its section. The developer is testing; expect
+issue reports.
 
-- Step 7 of "Track data versions" (item 5): Check USB stick cleans up
-  duplicate copies of songs (TEILE STICK has up to four copies of 76
-  songs); check whether OpenCrate's own export creates them.
-- A way to confirm the "not for certain" song matches (listed in the
-  import result, never applied; about 35 per library on the developer's).
-- Choosing track **info** versions (they are kept and listed only).
-- The friend's Rekordbox 7 import crash: still needs their `krate.log`
-  (`~/Library/Logs/app.krate.desktop/krate.log`, the "crash:" line).
-- Import into Rekordbox's / Engine DJ's databases (new track rows;
-  riskiest; copies only, preview first).
-- Parked: player-settings backups visible in Backups (branch
-  `player-settings-backups`); Windows Engine profile path untested.
+**Start of the next session: read this, then `git status`, `git branch -a`.**
+Next steps, in the order the developer is likely to want them:
+
+1. **Stick won't eject (reported 2026-10-27, not fixed).** Checked with
+   `lsof`: OpenCrate had no files open on TEILE STICK; the holders were
+   macOS's own `StorageManagementService` / `TrashStorageExtension`, working
+   in the stick's `.Trashes/501/PIONEER/Artwork` (they restart when killed).
+   To look at: whether something OpenCrate does (the stick export / Check USB
+   stick replacing `PIONEER/Artwork`, or the delete of `._` junk) leaves a
+   folder in `.Trashes`, so macOS keeps scanning it; whether the Eject button
+   (`usb::eject`) should say *which program* holds the stick (run `lsof`) and
+   offer a retry or force eject instead of a bare error.
+2. **Step 7 of "Track data versions" (item 5):** Check USB stick cleans up
+   duplicate copies of songs (TEILE STICK has duplicates of 76 songs, up to
+   four copies); check whether OpenCrate's own export creates them.
+   `convert::stick_combine::combine` already finds them (`duplicates`).
+3. **Confirm "not for certain" song matches** (listed in the import result,
+   never applied; about 35 per library on the developer's): a place to look
+   at each and say "same song" so its versions are kept.
+4. **Choosing track info versions** (kept and listed only; `versions_choose`
+   refuses `info`).
+5. **Two-way sync with OpenCrate** (developer 2026-10-27: manual import
+   first, two-way later "since that has to keep so many factors in mind").
+   Also: Sync → Libraries can't sync *Engine DJ → Rekordbox* directly (the
+   Rekordbox writer only does tags, cues, playlists; `AppInfo.can_write` is
+   false for Rekordbox); two-way copies Engine's changes back for some data.
+6. **Import into Rekordbox's / Engine DJ's databases** (new track rows;
+   riskiest; copies only, preview first).
+7. **The friend's Rekordbox 7 import crash:** still needs their `krate.log`
+   (`~/Library/Logs/app.krate.desktop/krate.log`, the "crash:" line).
+8. Parked: player-settings backups visible in Backups (branch
+   `player-settings-backups`); Windows Engine profile path untested; Engine
+   profile items (console deck colour keys, Track End Warning range).
+
+**Working notes (learned 2026-10-26/27):**
+- Rekordbox records file sizes a few hundred bytes off the real files (632 of
+  745 tracks), so songs are matched by *same place*, else *size within 16 KB
+  + artist + title + length* (`songs`); never by size alone or title alone.
+- The library list (tempo, key, preview, Cues/Grid column) reads the song's
+  own columns, so a chosen version also *fills empty* columns
+  (`versions::fill_gaps`); the player reads the chosen version.
+- Analysis skips songs that use another library's grid; right-click Analyze
+  makes a song use OpenCrate's own grid again (recorded as a decision the
+  defaults leave alone); "Update cues and grids only" replaces choices.
+- Real-data checks are `#[ignore]` tests that take a *copy* of the dev
+  library: `tests/stick_combine_real.rs`, `merge_real.rs`,
+  `own_import_real.rs` (`KRATE_STICK`, `KRATE_DB`; copy with
+  `sqlite3 .../dev/krate.db ".backup <copy>"`). Never run them on the live
+  database.
+- Dev app: `npm run tauri dev`. After stopping it, a leftover `vite dev`
+  can keep port 1420 and make the next start fail: `lsof -i :1420`, kill it.
+- On 2026-10-27 the developer's dev library was emptied of OpenCrate songs
+  (backup: `~/Library/Application Support/app.krate.desktop/backups/
+  own-library-before-clear/`) and the 766 stick copies in `~/Music/OpenCrate`
+  were deleted at their request, to test a fresh import from the desktop
+  libraries.
 
 ### Built in 0.1.20 (released): manual import from local libraries
 
@@ -163,9 +208,10 @@ referenced where their files are (never copied). Built:
 `library::own_import` (`own_import_preview`, `import_into_own`),
 `capture_versions_with(Fill)`, `choose_origin_for`, commands
 `own_import_preview/apply`, SyncView. Checked on copies of the developer's
-libraries (Rekordbox: 849 songs, 54 new; Engine: all already there). Two-way
-sync with OpenCrate comes later. Notes: Rekordbox's Sampler presets are in
-its collection, so a full import brings them in as songs (maybe exclude).
+libraries (Rekordbox: 849 songs, 54 new; Engine: all already there). Rekordbox's
+Sampler presets are in its collection, so there is a tick box to import them
+(on by default). The import options were reworded after the first test
+(radio: "the ones I prefer in Settings" / "don't pick any").
 
 ### Built in 0.1.19 (released)
 
