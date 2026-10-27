@@ -133,15 +133,56 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-10-27)
+## Status and handoff (2026-10-28)
 
 **Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
-with `scripts/release.sh`). `main` is at the release: version files say
-0.1.20, `CHANGELOG.md` has its section. Open items:
+with `scripts/release.sh`). **`main` is ahead of the release** with
+`CHANGELOG.md` `## 0.1.21` (not tagged or released: needs the developer's
+go): the takeover (step 1), ratings saved in OpenCrate's own library, the
+sidebar count refresh, and the stick export guard. Version files still say
+0.1.20.
 
+**Next: step 2 of "OpenCrate as master": keep the libraries in step**
+(`docs/design/takeover.md`, section "Step 2"). The takeover (Settings →
+Sync → Main library; `library::takeover`, migration 14) is built and was
+checked on the developer's real Rekordbox + Engine libraries: 849 tracks
+linked in each, each library's id kept (Rekordbox `DBID`, Engine `uuid`),
+nothing written to any other library. Decided: the first run **compares,
+shows and lets the user decide** (option B), everything in step 2 only
+after the user opted in to the takeover; manual import and the Rekordbox →
+Engine sync stay as they are. **Still open** (design questions 2-4): which
+version wins by default on the first run (suggested: OpenCrate's chosen
+version), whether to only list songs Rekordbox lacks in the first version
+(suggested) and playlist rules (OpenCrate's go to both libraries, new ones
+created, deletions never passed on). No baseline is recorded by the
+takeover on purpose (the existing pairwise sync would miss changes it
+hasn't passed on); step 2 records them from a read-back after writing.
+Build order (design): compare + preview → write into Engine (loops, new
+songs fine) → write into Rekordbox (info, rating, hot cues, grids,
+playlists; not loops or new songs yet) → undo through sync runs.
+Not working until then (by design): anything added or changed in
+OpenCrate's own library (playlists, songs, ratings) doesn't reach
+Rekordbox or Engine.
+
+Found 2026-10-27, for context:
+- Syncing a stick from a computer whose Rekordbox lacks some of the stick's
+  songs empties those playlists (Rekordbox's own export does it too;
+  OpenCrate's export refuses since 0.1.21). Rekordbox's own export also
+  corrupted the developer's stick once (fixed by re-exporting from
+  Rekordbox; no OpenCrate involvement found).
+- A dev database that ran migration 14 can't be opened by a branch cut from
+  an older `main` ("Please update OpenCrate" screen): test branches must
+  contain `main`.
+- Rekordbox Cloud Library Sync and Engine's Dropbox (design doc): a
+  cloud-synced Rekordbox stays read-only for OpenCrate until tested; how to
+  detect it is unknown.
+
+Other open items:
 - Step 7 of "Track data versions" (item 5): Check USB stick cleans up
-  duplicate copies of songs (TEILE STICK has up to four copies of 76
-  songs); check whether OpenCrate's own export creates them.
+  duplicate copies of songs (TEILE STICK had up to four copies of 76
+  songs); check whether OpenCrate's own export creates them. OpenCrate's
+  library holds 98 songs twice (computer copy + stick copy): the merge
+  action exists.
 - A way to confirm the "not for certain" song matches (listed in the
   import result, never applied; about 35 per library on the developer's).
 - Choosing track **info** versions (they are kept and listed only).
@@ -149,8 +190,6 @@ with `scripts/release.sh`). `main` is at the release: version files say
   (`~/Library/Logs/app.krate.desktop/krate.log`, the "crash:" line).
 - Import into Rekordbox's / Engine DJ's databases (new track rows;
   riskiest; copies only, preview first).
-- **Next big job (agreed 2026-10-27): OpenCrate as master, kept in step
-  with Rekordbox** (M3b). First step: the takeover.
 - Parked: player-settings backups visible in Backups (branch
   `player-settings-backups`); Windows Engine profile path untested.
 
