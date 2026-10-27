@@ -314,3 +314,22 @@ export const ownImportPreview = (sources: SourceSpec[], options: OwnImportOption
 /** `choose`: songs then use the versions the user's defaults say; `replace`: also songs that already have a choice. */
 export const ownImportApply = (sources: SourceSpec[], options: OwnImportOptions, choose: boolean, replace: boolean) =>
   invoke<OwnImportDone>("own_import_apply", { sources, options, choose, replace });
+
+export interface TakeoverLibrary {
+  name: string;
+  kind: string;
+  path: string;
+  /** The library's own id, once taken over (Rekordbox's DBID, Engine DJ's uuid). */
+  identity: string | null;
+  taken_over_at: string | null;
+}
+
+export interface TakeoverLibraryDone {
+  name: string;
+  report: { imported: OwnImported; linked: number; unlinked: string[] };
+}
+
+/** The libraries on this computer that can be taken over into OpenCrate, and which were. */
+export const takeoverStatus = () => invoke<TakeoverLibrary[]>("takeover_status");
+/** Takes every library on this computer over: imports it whole and remembers which song is which. Only reads the libraries. */
+export const takeoverApply = () => invoke<TakeoverLibraryDone[]>("takeover_apply");

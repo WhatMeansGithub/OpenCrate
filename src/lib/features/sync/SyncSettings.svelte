@@ -2,6 +2,7 @@
   // Settings → Sync: how a change made in both libraries since the last
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
+  import { takeoverApply, takeoverStatus, type TakeoverLibrary, type TakeoverLibraryDone } from "$lib/features/sync/api";
   import { syncAutoGet, syncAutoSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
   import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
@@ -15,6 +16,28 @@
   let libraries: Source[] = $state([]);
   const primaryIsRekordbox = $derived(libraries.some((l) => l.id === primary && l.kind === "rekordbox_db"));
   let error = $state("");
+
+  // OpenCrate as the main library (the takeover).
+  let takeover: TakeoverLibrary[] = $state([]);
+  let asking = $state(false);
+  let running = $state(false);
+  let takeoverDone: TakeoverLibraryDone[] | null = $state(null);
+  const takenOver = $derived(takeover.length > 0 && takeover.every((l) => l.taken_over_at));
+
+  async function runTakeover() {
+    running = true;
+    error = "";
+    try {
+      takeoverDone = await takeoverApply();
+      takeover = await takeoverStatus();
+      window.dispatchEvent(new Event("krate:libraries-changed"));
+    } catch (e) {
+      error = String(e);
+    } finally {
+      running = false;
+      asking = false;
+    }
+  }
 
   const groups: { id: SyncGroup; name: string }[] = [
     { id: "tags", name: "Track info (title, artist, album, …)" },
@@ -36,6 +59,7 @@
       rules = await syncRulesGet();
       primary = await syncPrimaryGet();
       auto = await syncAutoGet();
+      takeover = await takeoverStatus();
       libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
     } catch (e) {
       error = String(e);
@@ -53,6 +77,57 @@
     }
   }
 </script>
+
+<h3>Main library</h3>
+<section>
+  <p class="desc first">
+    OpenCrate can be your main library: it keeps a copy of everything in your Rekordbox and Engine DJ libraries and
+    remembers which song is which. Your libraries aren't changed.
+  </p>
+  {#if takeover.length === 0}
+    <p class="desc">No Rekordbox or Engine DJ library was found on this computer.</p>
+  {:else}
+    <label class="option">
+      <input
+        type="checkbox"
+        checked={takenOver || asking}
+        disabled={takenOver || running}
+        onchange={(e) => {
+          asking = e.currentTarget.checked;
+        }}
+      />
+      <span>
+        <b>Use OpenCrate as my main library</b>
+        <span class="desc">
+          {#each takeover as l (l.path)}
+            {l.name}: {l.taken_over_at ? "taken over" : "not yet"}{l.identity ? ` (library ${l.identity.slice(0, 8)})` : ""}.
+          {/each}
+        </span>
+      </span>
+    </label>
+    {#if asking && !running}
+      <div class="ask">
+        <p>
+          <b>Use OpenCrate as your main library?</b> OpenCrate copies your whole Rekordbox and Engine DJ libraries (songs,
+          playlists, cues, grids) into its own library and remembers which song is which. Your libraries aren't changed.
+          Songs stay where their files are. Keeping the libraries in step with each other comes in a later version.
+        </p>
+        <button onclick={() => (asking = false)}>Cancel</button>
+        <button class="primary" onclick={runTakeover}>Use OpenCrate as main library</button>
+      </div>
+    {/if}
+    {#if running}<p class="desc">Taking over… this can take a minute for a big library.</p>{/if}
+    {#if takeoverDone}
+      {#each takeoverDone as d (d.name)}
+        <p class="desc">
+          {d.name}: {d.report.imported.added} songs added, {d.report.linked} songs linked{d.report.unlinked.length
+            ? `, ${d.report.unlinked.length} not linked (their file is missing, or they're not for certain the same song)`
+            : ""}.
+        </p>
+      {/each}
+    {/if}
+  {/if}
+</section>
 
 <h3>Primary library</h3>
 <section>
@@ -133,6 +208,12 @@
 </section>
 
 <style>
+  .ask {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border, #8884);
+    border-radius: 8px;
+  }
   .row {
     display: flex;
     align-items: center;
