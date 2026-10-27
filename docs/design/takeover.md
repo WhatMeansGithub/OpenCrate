@@ -83,6 +83,26 @@ changes still come *from* Rekordbox into OpenCrate, but OpenCrate doesn't
 write *into* that Rekordbox; it says why. Lifted once tested on a real
 cloud-synced library.
 
+## Engine DJ and Dropbox
+
+Engine DJ works differently: no account-level library sync. With the
+Dropbox desktop app installed, Dropbox shows up in Engine's Sync Manager as
+a **destination like a USB drive**: a copy of the library in the Dropbox
+folder, which Dropbox uploads file by file and players download from.
+
+Proposal:
+- An Engine library **in a Dropbox folder** is treated like a stick: synced
+  to by hand, from the hub, never by automatic sync.
+- A library OpenCrate reads that lives inside a **cloud folder** (Dropbox,
+  Google Drive, iCloud Drive: e.g. `~/Library/CloudStorage/...`, `~/Dropbox`)
+  gets a warning: a database synced file by file can end up as Dropbox's
+  "conflicted copy" if two computers change it. OpenCrate's writes are
+  atomic (temp file + rename), which Dropbox handles, but files set to
+  "online only" can't be read until Dropbox downloads them; reported, not
+  guessed around.
+
+## Several computers
+
 The lasting answer for several computers is **OpenCrate's own cloud sync**
 (M10: own server, Dropbox, Google Drive...): OpenCrate's library is synced
 between computers, and each computer's OpenCrate keeps its local
@@ -105,4 +125,6 @@ libraries in step. Then no app's own cloud sync is needed.
    DJ alike.
 2. Existing analysis is kept, with the same Settings defaults the stick
    import uses choosing which version songs use.
-3. Cloud Library Sync: developer not familiar yet; proposal above.
+3. Cloud Library Sync: developer doesn't use it; proposal above (Rekordbox's
+   is also offered to Free users for up to 20 / 1,000 tracks, so many may
+   have it on). Engine DJ's Dropbox: treated like a stick.
