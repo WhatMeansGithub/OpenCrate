@@ -198,3 +198,8 @@ in OpenCrate on its own).
 3. Cloud Library Sync: developer doesn't use it; proposal above (Rekordbox's
    is also offered to Free users for up to 20 / 1,000 tracks, so many may
    have it on). Engine DJ's Dropbox: treated like a stick.
+4. Step 2 (developer, 2026-10-27): the first run **compares, shows and lets
+   the user decide** (option B), and tells the user what is going on. All of
+   step 2 exists only after the user opts in to the takeover; without it,
+   manual import and the Rekordbox → Engine sync work as before, and nothing
+   is compared or written by itself. Questions 2-4 of step 2 are still open.
