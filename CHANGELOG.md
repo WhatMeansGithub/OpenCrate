@@ -3,6 +3,8 @@
 ## 0.1.21
 
 ### Fixed
+- Star ratings now save in OpenCrate's own library (they weren't kept
+  before, and the rating reverted).
 - The song count and track list for OpenCrate's own library now update right
   after an import or sync, not only after a restart.
 - Exporting to a USB stick now stops, instead of removing songs, when a playlist

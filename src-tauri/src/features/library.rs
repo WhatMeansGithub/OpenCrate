@@ -892,6 +892,9 @@ pub async fn set_ratings(
         }
         // Which libraries take them, and which wait for their app to close.
         let mut todo: Vec<(&str, i64, Target)> = Vec::new();
+        // OpenCrate's own library keeps ratings in its own database: no
+        // backup of a DJ app's library is involved.
+        let mut own: Vec<i64> = Vec::new();
         let mut waiting_for = Vec::new();
         for s in &sources {
             match s.kind {
@@ -913,14 +916,14 @@ pub async fn set_ratings(
                         library_dir: PathBuf::from(&s.path),
                     },
                 )),
+                SourceKind::OpenCrate => own.push(s.id),
                 SourceKind::RekordboxXml
                 | SourceKind::RekordboxUsb
                 | SourceKind::RekordboxUsbLegacy
-                | SourceKind::EngineUsb
-                | SourceKind::OpenCrate => {}
+                | SourceKind::EngineUsb => {}
             }
         }
-        if todo.is_empty() {
+        if todo.is_empty() && own.is_empty() {
             return Err(CommandError(if waiting_for.is_empty() {
                 "Ratings are saved into Rekordbox's own library or Engine DJ, not into an XML export or (yet) OpenCrate's own library".into()
             } else {
@@ -944,6 +947,10 @@ pub async fn set_ratings(
             if !saved_in.iter().any(|n| n == name) {
                 saved_in.push(name.to_string());
             }
+        }
+        if !own.is_empty() {
+            saved_in.push("OpenCrate".to_string());
+            written.extend(own);
         }
         locked(&app.state::<AppState>())?.set_ratings(&written, &ratings)?;
         log::info!("{} ratings saved in {}", ratings.len(), saved_in.join(", "));
