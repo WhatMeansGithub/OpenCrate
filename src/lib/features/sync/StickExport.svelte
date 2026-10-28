@@ -17,6 +17,7 @@
     stickDrives,
     stickEject,
     stickExportApply,
+    stickEngineProfiles,
     stickExportPreview,
     ownPlaylistOutline,
     stickPendingAnalysis,
@@ -54,6 +55,9 @@
   let selected: string[][] = $state([]);
   let toRekordbox = $state(true);
   let toEngine = $state(false);
+  /** Engine DJ's player profiles on this computer, and the one to put on the stick ("": the stick keeps its own). */
+  let profiles: string[] = $state([]);
+  let profile = $state("");
   let preview: StickPreview | null = $state(null);
   let result: StickOutcome | null = $state(null);
   let busy = $state("");
@@ -212,6 +216,7 @@
       rekordboxFound = true;
     }
     waitForAnalysis = await stickWaitGet().catch(() => true);
+    profiles = await stickEngineProfiles().catch(() => []);
     await loadDrives();
     await loadOutline();
   });
@@ -370,7 +375,7 @@
     progress = null;
     speed = 0;
     try {
-      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview));
+      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview, toEngine && profile ? profile : null));
       preview = null;
       window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
@@ -513,6 +518,15 @@
           <input type="checkbox" bind:checked={toEngine} /> Engine DJ <span class="muted">Denon</span>
         </label>
       </div>
+      {#if toEngine}
+        <label class="profile">
+          <span class="muted">Player preferences (Engine DJ)</span>
+          <select bind:value={profile}>
+            <option value="">Keep the stick's own</option>
+            {#each profiles as p (p)}<option value={p}>Use "{p}" from this computer</option>{/each}
+          </select>
+        </label>
+      {/if}
     {/if}
 
     <div class="info">
@@ -603,6 +617,9 @@
         {#if result.rekordbox}
           {@const r = result.rekordbox}
           <p><b>Rekordbox:</b> {r.summary.playlists.length} playlists, {r.summary.tracks} tracks ({r.copied} copied, {r.kept} already there){r.onelibrary ? "" : " · newer players' database not written"}</p>
+        {/if}
+        {#if result.profile}
+          <p><b>Player preferences:</b> "{result.profile}" from this computer is on the stick now.</p>
         {/if}
         {#if result.engine}
           {@const e = result.engine}
@@ -734,6 +751,23 @@
 </div>
 
 <style>
+  .profile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 0;
+    font-size: 12px;
+  }
+  .profile select {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+  }
   .stick {
     display: grid;
     grid-template-columns: 1fr 1fr;

@@ -27,6 +27,10 @@
 - **Export shows progress while it makes Engine DJ waveforms** ("Engine DJ
   waveforms · 120 / 747"), and keeps each waveform in OpenCrate's library, so
   the next export to Engine DJ skips that work.
+- **Choose the player preferences for an Engine DJ stick.** The export screen
+  has a **Player preferences (Engine DJ)** menu: **Keep the stick's own** (the
+  default, an export never changes them) or one of Engine DJ's profiles from
+  this computer, which is put on the stick (the old file is backed up first).
 - **A warning before exporting songs that aren't analysed yet.** The Preview
   lists them and has an **Analyse now** button. Export can also wait for the
   analysis by itself (Settings → Sync → Wait for analysis before exporting to

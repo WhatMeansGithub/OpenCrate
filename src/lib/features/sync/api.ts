@@ -163,6 +163,8 @@ export interface StickProgress {
 }
 
 export interface StickOutcome {
+  /** The computer's player profile put on the stick, if one was chosen. */
+  profile: string | null;
   rekordbox: StickResult | null;
   engine: SyncSummary | null;
 }
@@ -173,8 +175,11 @@ export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick
 /** `own`: export OpenCrate's own library instead of `source` (Rekordbox's). */
 export const stickExportPreview = (source: SourceSpec, own: boolean, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
   invoke<StickPreview>("stick_export_preview", { source, own, stick, playlists, rekordbox, engine });
-export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview) =>
-  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected });
+/** `engineProfile`: a computer player profile to put on the stick (null: the stick keeps its own). */
+export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview, engineProfile: string | null) =>
+  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected, engineProfile });
+/** Engine DJ's player profiles on this computer. */
+export const stickEngineProfiles = () => invoke<string[]>("stick_engine_profiles");
 export const ownPlaylistOutline = () => invoke<PlaylistOutline[]>("own_playlist_outline");
 
 /** One stick playlist in an import (mirrors `convert::stick::ImportPlaylist`). */

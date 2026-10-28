@@ -950,9 +950,26 @@ pub async fn stick_export_preview(
     .await
 }
 
+/// The names of Engine DJ's player profiles on this computer, to offer for a
+/// stick (empty when Engine DJ has none).
+#[tauri::command]
+pub async fn stick_engine_profiles() -> CmdResult<Vec<String>> {
+    blocking(|| {
+        Ok(krate_core::prefs::engine::local_dir()
+            .and_then(|d| krate_core::prefs::engine::list_local(&d).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    })
+    .await
+}
+
 /// What an export did, per format.
 #[derive(Debug, Serialize)]
 pub struct StickOutcome {
+    /// The computer's player profile put on the stick, if one was chosen.
+    pub profile: Option<String>,
     pub rekordbox: Option<convert::stick::StickResult>,
     pub engine: Option<SyncSummary>,
 }
@@ -968,6 +985,7 @@ pub async fn stick_export_apply(
     stick: String,
     playlists: Vec<String>,
     expected: StickPreview,
+    engine_profile: Option<String>,
 ) -> CmdResult<StickOutcome> {
     use tauri::Emitter;
     let root = backups_root(&app)?;
@@ -1026,7 +1044,20 @@ pub async fn stick_export_apply(
             )?),
             None => None,
         };
-        Ok(StickOutcome { rekordbox, engine })
+        // The stick keeps its own player preferences unless a computer
+        // profile was chosen.
+        let profile = match (&engine, engine_profile) {
+            (Some(_), Some(name)) => {
+                krate_core::prefs::engine::put_on_stick(path, &name, &root)?;
+                Some(name)
+            }
+            _ => None,
+        };
+        Ok(StickOutcome {
+            profile,
+            rekordbox,
+            engine,
+        })
     })
     .await
 }

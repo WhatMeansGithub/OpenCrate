@@ -512,7 +512,12 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    DJ library gets a new, empty one when you export (so a completely fresh
    stick works, also on a computer without Engine DJ). If you'd rather let
    Engine DJ set the library up, plug the stick in with Engine DJ open once
-   first.
+   first. With Engine DJ ticked, **Player preferences (Engine DJ)** below
+   chooses what the stick's player settings (its `user.profile`) do:
+   **Keep the stick's own** (the default: an export never changes them) or
+   **Use "<name>" from this computer**, which puts that profile's settings on
+   the stick (the stick's own file is backed up first, and Engine DJ must be
+   closed).
 4. **Preview** shows how many playlists and tracks go on the stick, and
    tracks left out (for example files missing on the computer). A track
    Rekordbox hasn't analysed, or whose beatgrid you've changed since,
