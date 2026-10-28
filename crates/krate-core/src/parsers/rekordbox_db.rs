@@ -207,6 +207,7 @@ fn map_track(view: &DjmdContentView) -> Track {
         beatgrid: Vec::new(),
         waveform: Vec::new(),
         waveform_bands: Vec::new(),
+        engine_overview: Vec::new(),
         edited_at: Some(c.updated_at.timestamp()),
     }
 }

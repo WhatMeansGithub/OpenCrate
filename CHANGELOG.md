@@ -10,6 +10,12 @@
 - **Export to a completely fresh USB stick, also for Engine DJ.** A stick
   without an Engine DJ library now gets a new one when you export (before,
   Engine DJ had to set it up first). You can still let Engine DJ do that.
+- **Engine DJ no longer re-analyses songs OpenCrate wrote.** OpenCrate now
+  makes Engine's overview waveform when it analyses a song (or when it writes
+  the song to Engine DJ), and marks the song analysed, so a Denon player or
+  Engine DJ doesn't analyse it again. Songs already in an Engine library or
+  on a stick that lack one get it on the next sync or export (the preview
+  says how many).
 - **A warning before exporting songs that aren't analysed yet.** The Preview
   lists them and has an **Analyse now** button. Export can also wait for the
   analysis by itself (Settings → Sync → Wait for analysis before exporting to

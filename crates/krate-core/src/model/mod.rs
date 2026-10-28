@@ -184,6 +184,11 @@ pub struct Track {
     /// mid, high) for the coloured looks; empty when unknown.
     #[serde(default)]
     pub waveform_bands: Vec<u8>,
+    /// Engine DJ's overview waveform for the track (`audio::waveform::
+    /// engine_overview`, uncompressed), when OpenCrate has made it; empty
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engine_overview: Vec<u8>,
     /// When the DJ app last changed this track (Unix seconds), if it says;
     /// for the "newest change" conflict rule.
     #[serde(default)]

@@ -237,6 +237,9 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sync_libraries ADD COLUMN taken_over_at TEXT;
     ALTER TABLE linked_tracks ADD COLUMN own_track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL;
     CREATE INDEX linked_tracks_own ON linked_tracks(own_track_id);",
+    // 15: Engine DJ's overview waveform of OpenCrate's own songs, made
+    // when they're analysed, so an Engine export needn't decode them again.
+    "ALTER TABLE tracks ADD COLUMN engine_overview BLOB;",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

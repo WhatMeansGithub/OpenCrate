@@ -158,6 +158,11 @@ pub struct SyncSummary {
     /// gives them their file's cover (Engine DJ).
     #[serde(default)]
     pub artwork_missing: usize,
+    /// Tracks already in the target that Engine DJ hasn't made a waveform
+    /// for (it would analyse them when loaded): they get one and count as
+    /// analysed.
+    #[serde(default)]
+    pub waveforms_missing: usize,
 }
 
 impl SyncSummary {

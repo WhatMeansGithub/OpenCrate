@@ -136,6 +136,8 @@ export interface EnginePreview {
   tracks: number;
   /** Of those, tracks the stick's Engine DJ library doesn't have yet. */
   new_tracks: number;
+  /** Tracks already on the stick that get the waveform Engine DJ would otherwise make. */
+  waveforms: number;
   /** Their names ("Artist - Title"). */
   new_names: string[];
 }

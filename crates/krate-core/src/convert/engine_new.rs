@@ -176,4 +176,115 @@ mod tests {
         let again = crate::parsers::engine_dj::parse(&lib).unwrap();
         assert_eq!(again.tracks.len(), 1);
     }
+
+    #[test]
+    fn new_tracks_get_their_waveform_and_gaps_are_filled() {
+        use crate::backup::{self, Target};
+        use crate::convert::{SyncOptions, engine_dj};
+        use crate::model::{BeatMarker, ParsedLibrary, PlaylistNode, Track};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("One.flac");
+        std::fs::write(&file, vec![0u8; 2000]).unwrap();
+        // The overview OpenCrate made when it analysed the song.
+        let mut overview = Vec::new();
+        overview.extend(1024u64.to_be_bytes());
+        overview.extend(1024u64.to_be_bytes());
+        overview.extend(100f64.to_be_bytes());
+        overview.extend(std::iter::repeat_n(50u8, 1024 * 3));
+        overview.extend([50u8; 3]);
+        let source = ParsedLibrary {
+            tracks: vec![(
+                "1".into(),
+                Track {
+                    title: "One".into(),
+                    location: file.to_string_lossy().into_owned(),
+                    file_size_bytes: Some(2000),
+                    duration_ms: Some(200_000.0),
+                    sample_rate_hz: Some(44_100),
+                    beatgrid: vec![BeatMarker {
+                        position_ms: 0.0,
+                        bpm: 128.0,
+                        beats_per_bar: 4,
+                        beat_number: 1,
+                    }],
+                    engine_overview: overview,
+                    ..Track::default()
+                },
+            )],
+            playlists: vec![PlaylistNode::Playlist {
+                name: "Mix".into(),
+                tracks: vec![0],
+            }],
+        };
+        let lib = dir.path().join("stick/Engine Library");
+        std::fs::create_dir_all(dir.path().join("stick")).unwrap();
+        create_library(&lib).unwrap();
+        let options = SyncOptions::default();
+        let backups = dir.path().join("backups");
+        let sync = |source: &ParsedLibrary| {
+            let summary = engine_dj::plan(source, &lib, &options).unwrap();
+            let proof = backup::create(
+                &Target::EngineDj {
+                    library_dir: lib.clone(),
+                },
+                &backups,
+                "test",
+            )
+            .unwrap();
+            engine_dj::apply(source, &lib, &options, &summary, &proof, &backups).unwrap();
+            summary
+        };
+        sync(&source);
+        let conn = Connection::open(lib.join("Database2/m.db")).unwrap();
+        let state = |conn: &Connection| -> (i64, bool) {
+            conn.query_row(
+                "SELECT t.isAnalyzed, p.overviewWaveFormData IS NOT NULL
+                 FROM Track t JOIN PerformanceData p ON p.trackId = t.id",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(state(&conn), (1, true), "a new track is analysed");
+
+        // A track Engine hasn't made a waveform for gets one.
+        conn.execute_batch(
+            "UPDATE PerformanceData SET overviewWaveFormData = NULL; UPDATE Track SET isAnalyzed = 0;",
+        )
+        .unwrap();
+        let summary = engine_dj::plan(&source, &lib, &options).unwrap();
+        assert_eq!(summary.waveforms_missing, 1);
+        sync(&source);
+        assert_eq!(state(&conn), (1, true), "the gap is filled");
+        assert_eq!(
+            engine_dj::plan(&source, &lib, &options)
+                .unwrap()
+                .waveforms_missing,
+            0
+        );
+    }
+
+    #[test]
+    fn our_overview_reads_back_as_a_preview() {
+        use crate::audio::decode::TrackAudio;
+        use crate::audio::waveform::{engine_overview, preview_from_engine_overview};
+        let len = 3000;
+        let audio = TrackAudio {
+            sample_rate: 44_100,
+            samples: vec![0; 44_100 * 2 * 20],
+            detail: vec![100; len],
+            bands: [vec![200; len], vec![100; len], vec![40; len]],
+        };
+        let raw = engine_overview(&audio);
+        assert_eq!(raw.len(), 24 + 1024 * 3 + 3);
+        let preview = preview_from_engine_overview(&raw);
+        assert_eq!(preview.bands.len(), 600);
+        assert!(
+            engine_overview(&TrackAudio {
+                bands: [vec![], vec![], vec![]],
+                ..audio
+            })
+            .is_empty()
+        );
+    }
 }

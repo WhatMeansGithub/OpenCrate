@@ -676,15 +676,19 @@ pub struct EnginePreview {
     pub new_tracks: usize,
     /// Their names ("Artist - Title"), for the preview's details.
     pub new_names: Vec<String>,
+    /// Tracks already on the stick that get the waveform Engine DJ would
+    /// otherwise make when loading them.
+    #[serde(default)]
+    pub waveforms: usize,
 }
 
 /// The Engine DJ part of an export of `chosen`, for the preview.
 pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) -> EnginePreview {
     let sub = subset(lib, chosen, &engine_locations(lib, plan));
     let dir = engine_dir(&plan.plan.device);
-    let added = crate::convert::engine_dj::plan(&sub, &dir, &engine_options())
-        .map(|s| s.tracks_added)
-        .ok();
+    let summary = crate::convert::engine_dj::plan(&sub, &dir, &engine_options()).ok();
+    let waveforms = summary.as_ref().map_or(0, |s| s.waveforms_missing);
+    let added = summary.map(|s| s.tracks_added);
     let new_tracks = added.as_ref().map_or(sub.tracks.len(), Vec::len);
     let new_names = added.unwrap_or_default();
     EnginePreview {
@@ -693,6 +697,7 @@ pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) 
         tracks: sub.tracks.len(),
         new_tracks,
         new_names,
+        waveforms,
     }
 }
 

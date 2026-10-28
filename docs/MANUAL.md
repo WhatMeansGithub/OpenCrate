@@ -423,7 +423,11 @@ don't need a sync: they're saved into your libraries on their own.
      slots are filled.
    - **Keep duplicate cues:** keep cues at the same position as an existing
      one.
-   - **Lock beatgrids** so Engine DJ doesn't re-analyse them.
+   - **Lock beatgrids** so Engine DJ keeps your grids.
+   Songs OpenCrate adds also get Engine DJ's overview waveform and count as
+   analysed, so Engine DJ (and Denon players) don't analyse them again. Songs
+   already in Engine DJ that lack one get it too; the preview says how many.
+   The waveform is OpenCrate's own rendering, close to Engine DJ's.
 5. Click **Preview changes**. OpenCrate lists exactly which tracks and
    playlists will be added, changed or removed. Nothing has been written
    yet.

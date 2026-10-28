@@ -62,6 +62,8 @@ pub fn plan(
     let state = TargetState::read(&conn, library_dir)?;
     let mut plan = compute(source, &state, library_dir, options)?;
     plan.summary.artwork_missing = without_artwork(&conn, &plan.in_scope)?;
+    plan.waveform_gaps = waveform_gaps(&conn, &plan.in_scope)?;
+    plan.summary.waveforms_missing = plan.waveform_gaps.len();
     Ok(plan.summary)
 }
 
@@ -109,6 +111,8 @@ pub fn apply(
     let state = TargetState::read(&tx, library_dir)?;
     let mut plan = compute(source, &state, library_dir, options)?;
     plan.summary.artwork_missing = without_artwork(&tx, &plan.in_scope)?;
+    plan.waveform_gaps = waveform_gaps(&tx, &plan.in_scope)?;
+    plan.summary.waveforms_missing = plan.waveform_gaps.len();
     if &plan.summary != expected {
         return Err(Error::Unsupported(
             "the Engine library changed since the preview; please preview again".into(),
@@ -985,6 +989,9 @@ struct Performance {
     quick_cues: Option<Vec<u8>>,
     loops: Option<Vec<u8>>,
     beat_data: Option<Vec<u8>>,
+    /// `overviewWaveFormData`: made when the track is written (see
+    /// `overview_blob`), not when planning, so previews don't decode audio.
+    overview: Option<Vec<u8>>,
 }
 
 struct NewList {
@@ -1021,6 +1028,8 @@ struct Plan {
     /// Existing tracks in the sync (id, the source's file): those without
     /// artwork get the file's cover.
     in_scope: Vec<(i64, String)>,
+    /// Of those, the ones that get a waveform (`waveform_gaps`).
+    waveform_gaps: Vec<(i64, String)>,
 }
 
 fn compute(
@@ -1197,6 +1206,7 @@ fn compute(
         removed_lists,
         revived_lists: revived,
         in_scope: in_scope_existing,
+        waveform_gaps: Vec::new(),
     })
 }
 
@@ -1738,6 +1748,7 @@ fn new_performance(track: &Track, offset: f64, options: &SyncOptions) -> Perform
         loops: Some(blobs::encode_loops(&loops)),
         beat_data: beat_data(track, rate, offset, length_s)
             .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok()),
+        overview: None,
     }
 }
 
@@ -1892,6 +1903,12 @@ fn execute(
     let mut new_track_ids = Vec::with_capacity(plan.new_tracks.len());
     for nt in &plan.new_tracks {
         let track = &source.tracks[nt.source_index].1;
+        // Engine's waveform for the track (made now if OpenCrate hasn't).
+        let overview = nt
+            .performance
+            .beat_data
+            .as_ref()
+            .and_then(|_| overview_blob(track));
         let file_name = Path::new(&track.location)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -1928,9 +1945,9 @@ fn execute(
                 track.musical_key.as_deref().and_then(engine_key_index),
                 track.rating.map(|r| i64::from(r) * 20).unwrap_or(0),
                 file_type,
-                // Without a waveform Engine must analyse the track; locking
-                // the grid keeps the Rekordbox grid through that analysis.
-                0,
+                // Without a waveform Engine must analyse the track (locking
+                // the grid keeps ours through that); with all three it's done.
+                i64::from(overview.is_some()),
                 now,
                 options.lock_beatgrids && nt.performance.beat_data.is_some(),
                 covers.id(tx, Path::new(&track.location))?.unwrap_or(no_art),
@@ -1939,6 +1956,20 @@ fn execute(
         let id = tx.last_insert_rowid();
         new_track_ids.push(id);
         write_performance(tx, id, &nt.performance)?;
+        if let Some(blob) = &overview {
+            write_performance(
+                tx,
+                id,
+                &Performance {
+                    overview: Some(blob.clone()),
+                    ..Performance::default()
+                },
+            )?;
+        }
+    }
+    let waveforms = fill_missing_waveforms(tx, &plan.waveform_gaps, source)?;
+    if waveforms > 0 {
+        log::info!("Engine DJ: waveform added to {waveforms} tracks that had none");
     }
     let filled = fill_missing_covers(tx, &plan.in_scope, &mut covers)?;
     if filled > 0 {
@@ -2158,7 +2189,79 @@ fn write_performance(tx: &Transaction, track_id: i64, p: &Performance) -> Result
             params![b, track_id],
         )?;
     }
+    if let Some(b) = &p.overview {
+        tx.execute(
+            "UPDATE PerformanceData SET overviewWaveFormData = ?1 WHERE trackId = ?2",
+            params![b, track_id],
+        )?;
+    }
     Ok(())
+}
+
+/// Engine's overview waveform for `track`, compressed as Engine stores it:
+/// the one OpenCrate made when it analysed the song, else made now from the
+/// audio file (decoding it). `None` if the file can't be decoded.
+fn overview_blob(track: &Track) -> Option<Vec<u8>> {
+    let raw = if track.engine_overview.is_empty() {
+        crate::audio::waveform::engine_overview_of_file(Path::new(&track.location)).ok()?
+    } else {
+        track.engine_overview.clone()
+    };
+    if raw.is_empty() {
+        return None;
+    }
+    blobs::compress(&raw).ok()
+}
+
+/// Existing tracks Engine hasn't made a waveform for but that have
+/// everything else (sample data and a beatgrid): Engine would analyse them
+/// when loaded. They get the waveform and are marked analysed.
+fn waveform_gaps(conn: &Connection, tracks: &[(i64, String)]) -> Result<Vec<(i64, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT IFNULL(t.isAnalyzed, 0) = 0 AND p.overviewWaveFormData IS NULL
+                AND p.trackData IS NOT NULL AND p.beatData IS NOT NULL
+           FROM Track t JOIN PerformanceData p ON p.trackId = t.id WHERE t.id = ?1",
+    )?;
+    let mut out = Vec::new();
+    for (id, location) in tracks {
+        if stmt
+            .query_row([id], |r| r.get::<_, bool>(0))
+            .optional()?
+            .unwrap_or(false)
+        {
+            out.push((*id, location.clone()));
+        }
+    }
+    Ok(out)
+}
+
+/// Give `gaps` their waveform (`waveform_gaps`); returns how many got one.
+fn fill_missing_waveforms(
+    tx: &Transaction,
+    gaps: &[(i64, String)],
+    source: &ParsedLibrary,
+) -> Result<usize> {
+    let by_path: HashMap<String, &Track> = source
+        .tracks
+        .iter()
+        .map(|(_, t)| (crate::sync::identity::path_key(&t.location), t))
+        .collect();
+    let mut filled = 0;
+    for (id, location) in gaps {
+        let Some(track) = by_path.get(&crate::sync::identity::path_key(location)) else {
+            continue;
+        };
+        let Some(blob) = overview_blob(track) else {
+            continue;
+        };
+        tx.execute(
+            "UPDATE PerformanceData SET overviewWaveFormData = ?1 WHERE trackId = ?2",
+            params![blob, id],
+        )?;
+        tx.execute("UPDATE Track SET isAnalyzed = 1 WHERE id = ?1", [id])?;
+        filled += 1;
+    }
+    Ok(filled)
 }
 
 fn delete_list_tree(tx: &Transaction, state: &TargetState, id: i64) -> Result<()> {

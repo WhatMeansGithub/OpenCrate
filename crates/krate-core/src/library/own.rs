@@ -146,7 +146,8 @@ impl Library {
         for ((_, track), id) in parsed.tracks.iter_mut().zip(ids) {
             self.conn.query_row(
                 "SELECT album, genre, label, remixer, comment, file_kind, bpm, musical_key,
-                        year, rating, play_count, bitrate_kbps, sample_rate_hz, date_added
+                        year, rating, play_count, bitrate_kbps, sample_rate_hz, date_added,
+                        engine_overview
                  FROM tracks WHERE id = ?1",
                 [id],
                 |r| {
@@ -164,6 +165,7 @@ impl Library {
                     track.bitrate_kbps = r.get::<_, Option<i64>>(11)?.map(|n| n as u32);
                     track.sample_rate_hz = r.get::<_, Option<i64>>(12)?.map(|n| n as u32);
                     track.date_added = r.get(13)?;
+                    track.engine_overview = r.get::<_, Option<Vec<u8>>>(14)?.unwrap_or_default();
                     Ok(())
                 },
             )?;
@@ -518,6 +520,12 @@ impl Library {
                 "UPDATE tracks SET waveform_bands = ?1
                  WHERE id = ?2 AND (waveform_bands IS NULL OR length(waveform_bands) = 0)",
                 params![preview.bands, track_id],
+            )?;
+        }
+        if !preview.engine_overview.is_empty() {
+            tx.execute(
+                "UPDATE tracks SET engine_overview = ?1 WHERE id = ?2",
+                params![preview.engine_overview, track_id],
             )?;
         }
         if let Some(key) = key {
@@ -1438,6 +1446,7 @@ mod tests {
         let preview = Preview {
             heights: vec![1, 2, 3],
             bands: vec![4, 5, 6],
+            ..Preview::default()
         };
         let mut lib = Library::open_in_memory().unwrap();
         let mut tagged = track("/m/b.mp3", "B");
