@@ -494,9 +494,11 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    music that is, in orange if it won't fit on the stick.
 2. Choose the stick in **Drives** on the right (each shows its free space;
    **↻** looks for drives again).
-3. Tick **Rekordbox**, **Engine DJ** or both. Engine DJ needs a library on
-   the stick already: plug the stick in with Engine DJ open once, so it
-   sets one up.
+3. Tick **Rekordbox**, **Engine DJ** or both. A stick without an Engine
+   DJ library gets a new, empty one when you export (so a completely fresh
+   stick works, also on a computer without Engine DJ). If you'd rather let
+   Engine DJ set the library up, plug the stick in with Engine DJ open once
+   first.
 4. **Preview** shows how many playlists and tracks go on the stick, and
    tracks left out (for example files missing on the computer). A track
    Rekordbox hasn't analysed, or whose beatgrid you've changed since,

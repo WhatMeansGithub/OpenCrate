@@ -10,6 +10,7 @@
 //! summary the user saw, and only then writes.
 
 pub mod engine_dj;
+pub mod engine_new;
 pub mod keys;
 pub mod rekordbox_anlz;
 pub mod rekordbox_db;

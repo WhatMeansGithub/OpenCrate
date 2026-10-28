@@ -240,7 +240,6 @@
   });
   // Engine DJ needs a library on the stick already.
   $effect(() => {
-    if (drive && !drive.engine) toEngine = false;
   });
 
   /** The ticked playlists of a tree (paths "Folder / Name") and their size. */
@@ -505,9 +504,9 @@
         <label class="chip" class:on={toRekordbox}>
           <input type="checkbox" bind:checked={toRekordbox} /> Rekordbox <span class="muted">Pioneer</span>
         </label>
-        <label class="chip" class:on={toEngine} class:off={!drive.engine}
-          title={drive.engine ? "" : "No Engine DJ library on this stick yet: plug it in with Engine DJ open once"}>
-          <input type="checkbox" bind:checked={toEngine} disabled={!drive.engine} /> Engine DJ <span class="muted">Denon</span>
+        <label class="chip" class:on={toEngine}
+          title={drive.engine ? "" : "This stick has no Engine DJ library yet: exporting creates a new one"}>
+          <input type="checkbox" bind:checked={toEngine} /> Engine DJ <span class="muted">Denon</span>
         </label>
       </div>
     {/if}
@@ -632,6 +631,9 @@
           {/if}
         {/if}
         {#if preview.engine}
+          {#if !preview.engine.has_library}
+            <p class="warn"><b>Engine DJ:</b> this stick has no Engine DJ library, so a new one is created (or open the stick in Engine DJ once and export again, to let Engine DJ set it up).</p>
+          {/if}
           <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
           {#if preview.engine.new_names.length}
             <details>

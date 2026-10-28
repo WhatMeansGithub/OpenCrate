@@ -7,6 +7,9 @@
   Export to stick now takes the playlists, tags, cues, loops and beatgrids
   (including the ones you edited in OpenCrate) from OpenCrate, for Rekordbox
   and/or Engine DJ. Rekordbox's library is still available as the source.
+- **Export to a completely fresh USB stick, also for Engine DJ.** A stick
+  without an Engine DJ library now gets a new one when you export (before,
+  Engine DJ had to set it up first). You can still let Engine DJ do that.
 - **A warning before exporting songs that aren't analysed yet.** The Preview
   lists them and has an **Analyse now** button. Export can also wait for the
   analysis by itself (Settings → Sync → Wait for analysis before exporting to

@@ -440,8 +440,8 @@ fn file_name(p: &Path) -> String {
 // Engine sync (Merge: nothing on the stick is removed; MP3 cue offset;
 // grids locked), its tracks pointing at the music under `/Contents` on the
 // stick: the files the Rekordbox export copied, or copied here when only
-// Engine DJ is written. The stick needs an Engine Library already (Engine
-// DJ creates one); creating it from scratch isn't done yet.
+// Engine DJ is written. A stick without an Engine Library gets a new, empty
+// one first (`engine_new`).
 
 /// The stick's Engine DJ library folder.
 pub fn engine_dir(stick: &Path) -> PathBuf {
@@ -719,10 +719,10 @@ pub fn export_engine(
     use crate::convert::engine_dj;
     let stick = plan.plan.device.clone();
     let dir = engine_dir(&stick);
+    // A stick Engine DJ hasn't set up gets a new, empty library (also on
+    // computers without Engine DJ).
     if !has_engine(&stick) {
-        return Err(Error::Unsupported(
-            "this stick has no Engine DJ library yet: plug it in with Engine DJ open once, so Engine DJ sets one up".into(),
-        ));
+        crate::convert::engine_new::create_library(&dir)?;
     }
     let music = plan.music();
     let relocate = engine_locations(lib, plan);
