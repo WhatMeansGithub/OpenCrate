@@ -649,7 +649,7 @@ fn put_on_stick_from(dir: &Path, stick: &Path, name: &str, backups_root: &Path) 
     if !file.parent().is_some_and(Path::is_dir) {
         return Err(Error::NotFound(stick.join("Engine Library")));
     }
-    let mut mine = if file.is_file() {
+    let mine = if file.is_file() {
         let mut mine = EngineProfile::load(&file)?;
         mine.take_from(&theirs)?;
         mine
