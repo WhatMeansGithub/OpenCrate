@@ -196,11 +196,18 @@
   let editing: { id: number; key: Column["key"] } | null = $state(null);
   let draft = $state("");
   let editTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A cell was being edited when the mouse went down: that click only ends
+   * the edit (the field's blur saves it), it doesn't start another. */
+  let endsEdit = false;
 
   /** A click on a cell: if its track was the only one selected, start editing
    * after a moment (a double-click, which loads the track, cancels it). */
   function cellClick(e: MouseEvent, track: TrackRow, col: Column) {
     clearTimeout(editTimer);
+    if (endsEdit) {
+      endsEdit = false;
+      return;
+    }
     if (!editable || !getInlineEdit() || !EDITABLE[col.key]) return;
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     if (editing) return;
@@ -612,7 +619,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onpointerdowncapture={() => (endsEdit = editing !== null)} />
 
 <div class="table" class:numbered={playlistId !== null} style:--grid={gridTemplate} style={rowVars(ROW_HEIGHT)}>
   <div
