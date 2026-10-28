@@ -5,7 +5,7 @@
   import { untrack } from "svelte";
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
-  import { runPrimaryTrackAction, trackMenu } from "./actions";
+  import { getInlineEdit, runPrimaryTrackAction, trackMenu } from "./actions";
   import { dragScroll, dragSource, dropZone, type Point } from "$lib/drag.svelte";
   import { ui } from "$lib/ui.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
@@ -186,6 +186,62 @@
     }
     selectedId = track.id;
     ui.selectedTrackId = track.id;
+  }
+
+  // ---- Editing a cell in place (like Rekordbox): the first click selects the
+  // track, a click on a text cell of the already selected track edits it. ----
+
+  /** Columns that can be edited, and the field they change. */
+  const EDITABLE: Partial<Record<Column["key"], string>> = { title: "title", artist: "artist", album: "album", genre: "genre", label: "label", year: "year" };
+  let editing: { id: number; key: Column["key"] } | null = $state(null);
+  let draft = $state("");
+  let editTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** A click on a cell: if its track was the only one selected, start editing
+   * after a moment (a double-click, which loads the track, cancels it). */
+  function cellClick(e: MouseEvent, track: TrackRow, col: Column) {
+    clearTimeout(editTimer);
+    if (!editable || !getInlineEdit() || !EDITABLE[col.key]) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (editing) return;
+    if (selected.size !== 1 || !selected.has(track.id)) return;
+    editTimer = setTimeout(() => {
+      draft = col.cell(track);
+      editing = { id: track.id, key: col.key };
+    }, 300);
+  }
+
+  /** Focus the input and select its text. */
+  function focusSelect(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  /** Show a saved value in the list straight away (the libraries re-read later). */
+  function patchRow(id: number, field: string, value: string) {
+    const next = new Map<number, TrackRow[]>();
+    for (const [i, rows] of pages) {
+      next.set(i, rows.map((r) => (r.id === id ? ({ ...r, [field]: field === "year" ? (value ? Number(value) : null) : value } as TrackRow) : r)));
+    }
+    pages = next;
+  }
+
+  async function commitEdit(track: TrackRow, col: Column) {
+    const save = getInlineEdit();
+    const field = EDITABLE[col.key];
+    const value = draft.trim();
+    editing = null;
+    if (!save || !field || value === col.cell(track)) return;
+    if (field === "year" && value && !/^\d{1,4}$/.test(value)) {
+      flash("The year has to be a number", 6000);
+      return;
+    }
+    try {
+      await save(track.id, field, value);
+      patchRow(track.id, field, value);
+    } catch (e) {
+      flash(`Couldn't change it: ${e}`, 10000);
+    }
   }
 
   /** The loaded selected rows in list order; `track` alone if it isn't
@@ -663,7 +719,10 @@
           tabindex="-1"
           aria-selected={track !== undefined && selected.has(track.id)}
           onclick={(e) => track && clickRow(e, index, track)}
-          ondblclick={() => track && runPrimaryTrackAction(track.id)}
+          ondblclick={() => {
+            clearTimeout(editTimer);
+            if (track) runPrimaryTrackAction(track.id);
+          }}
           use:dragSource={{
             payload: () => {
               if (!track) return null;
@@ -718,11 +777,16 @@
             {#each ordered as col (col.key)}
               {#if col.key === "title"}
                 <!-- The waveform sits faintly behind the title (or has its own column). -->
-                <span class="cell titled">
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <span class="cell titled" onclick={(e) => cellClick(e, track, col)}>
                   {#if track.waveform && ui.listWave.place === "behind"}
                     <MiniWave heights={track.waveform} bands={track.waveform_bands} style={ui.listWave.style} shape={ui.listWave.shape} faint />
                   {/if}
-                  <span class="label">{col.cell(track)}</span>
+                  {#if editing?.id === track.id && editing.key === col.key}
+                    {@render editor(track, col)}
+                  {:else}
+                    <span class="label">{col.cell(track)}</span>
+                  {/if}
                 </span>
               {:else if col.key === "waveform"}
                 <span class="cell wavecell">
@@ -747,7 +811,14 @@
                   {/each}
                 </span>
               {:else}
-                <span class="cell" class:right={col.align === "right"} title={col.hint?.(track)}>{col.cell(track)}</span>
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <span class="cell" class:right={col.align === "right"} title={col.hint?.(track)} onclick={(e) => cellClick(e, track, col)}>
+                  {#if editing?.id === track.id && editing.key === col.key}
+                    {@render editor(track, col)}
+                  {:else}
+                    {col.cell(track)}
+                  {/if}
+                </span>
               {/if}
             {/each}
           {/if}
@@ -757,6 +828,24 @@
   </div>
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
+
+{#snippet editor(track: TrackRow, col: Column)}
+  <input
+    class="edit"
+    type="text"
+    bind:value={draft}
+    use:focusSelect
+    onclick={(e) => e.stopPropagation()}
+    ondblclick={(e) => e.stopPropagation()}
+    onpointerdown={(e) => e.stopPropagation()}
+    onkeydown={(e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") void commitEdit(track, col);
+      else if (e.key === "Escape") editing = null;
+    }}
+    onblur={() => editing && void commitEdit(track, col)}
+  />
+{/snippet}
 
 <style>
   .table {
@@ -858,6 +947,24 @@
   }
   .titled .label {
     position: relative;
+  }
+  /* A cell being edited. */
+  .edit {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    height: calc(var(--row-h) - 4px);
+    padding: 0 4px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .edit:focus {
+    outline: none;
   }
   /* Album art: an empty square for tracks without a cover. */
   .artcell {

@@ -234,7 +234,7 @@ that in Settings → General.
   show at once and are saved in the background, in order; if one can't be
   saved (e.g. the app is open), OpenCrate says so and puts the playlists back
   as they are in the library.
-- **Editing a track's info:** right-click a track → **Edit info…** to
+- **Editing a track's info:** click a track to select it, then click a text cell of it again (title, artist, album, genre, label or year) to edit it right in the list: **Enter** saves, **Esc** cancels. Or right-click a track → **Edit info…** to
   change its title, artist, album, genre, label, remixer, year or comment.
   Select several tracks first to set a field on all of them at once; a field
   you don't touch keeps each track's own value ("Multiple values" shows

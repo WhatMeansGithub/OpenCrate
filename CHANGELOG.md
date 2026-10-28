@@ -3,7 +3,7 @@
 ## 0.1.22
 
 ### New
-- **Edit a track's info.** Right-click a track → **Edit info…** to change its
+- **Edit a track's info.** Click a selected track's title, artist, album, genre, label or year again to edit it right in the list (Enter saves, Esc cancels), or right-click a track → **Edit info…** to change its
   title, artist, album, genre, label, remixer, year or comment; select
   several tracks to change a field on all of them. It's written into the
   audio file, Engine DJ and Rekordbox (like Tidy's fixes, with backups you
