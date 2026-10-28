@@ -11,8 +11,9 @@
   without an Engine DJ library now gets a new one when you export (before,
   Engine DJ had to set it up first). You can still let Engine DJ do that.
 - **Engine DJ no longer re-analyses songs OpenCrate wrote.** OpenCrate now
-  makes Engine's overview waveform when it analyses a song (or when it writes
-  the song to Engine DJ), and marks the song analysed, so a Denon player or
+  makes Engine's overview waveforms (the database entry and the coloured
+  file Denon players draw) when it analyses a song (or when it writes the
+  song to Engine DJ), and marks the song analysed, so a Denon player or
   Engine DJ doesn't analyse it again. Songs already in an Engine library or
   on a stick that lack one get it on the next sync or export (the preview
   says how many).

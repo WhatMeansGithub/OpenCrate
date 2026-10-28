@@ -62,7 +62,7 @@ pub fn plan(
     let state = TargetState::read(&conn, library_dir)?;
     let mut plan = compute(source, &state, library_dir, options)?;
     plan.summary.artwork_missing = without_artwork(&conn, &plan.in_scope)?;
-    plan.waveform_gaps = waveform_gaps(&conn, &plan.in_scope)?;
+    plan.waveform_gaps = waveform_gaps(&conn, library_dir, &state.uuid, &plan.in_scope)?;
     plan.summary.waveforms_missing = plan.waveform_gaps.len();
     Ok(plan.summary)
 }
@@ -90,9 +90,10 @@ pub fn overviews_needed(
         .map(|nt| source.tracks[nt.source_index].1.location.clone())
         .collect();
     out.extend(
-        waveform_gaps(&conn, &plan.in_scope)?
+        waveform_gaps(&conn, library_dir, &state.uuid, &plan.in_scope)?
             .into_iter()
-            .map(|(_, location)| location),
+            .filter(|g| g.overview)
+            .map(|g| g.location),
     );
     Ok(out)
 }
@@ -141,15 +142,24 @@ pub fn apply(
     let state = TargetState::read(&tx, library_dir)?;
     let mut plan = compute(source, &state, library_dir, options)?;
     plan.summary.artwork_missing = without_artwork(&tx, &plan.in_scope)?;
-    plan.waveform_gaps = waveform_gaps(&tx, &plan.in_scope)?;
+    plan.waveform_gaps = waveform_gaps(&tx, library_dir, &state.uuid, &plan.in_scope)?;
     plan.summary.waveforms_missing = plan.waveform_gaps.len();
     if &plan.summary != expected {
         return Err(Error::Unsupported(
             "the Engine library changed since the preview; please preview again".into(),
         ));
     }
-    execute(&tx, &state, &plan, source, options)?;
+    let new_ids = execute(&tx, &state, &plan, source, options)?;
     tx.commit()?;
+    // Denon players draw their waveform from these files.
+    let rgb_ids: Vec<i64> = new_ids
+        .into_iter()
+        .chain(plan.waveform_gaps.iter().filter(|g| g.rgb).map(|g| g.id))
+        .collect();
+    let written = write_rgb_files(&conn, library_dir, &state.uuid, &rgb_ids);
+    if written > 0 {
+        log::info!("Engine DJ: coloured waveform files written for {written} tracks");
+    }
 
     let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     if check != "ok" {
@@ -1059,7 +1069,7 @@ struct Plan {
     /// artwork get the file's cover.
     in_scope: Vec<(i64, String)>,
     /// Of those, the ones that get a waveform (`waveform_gaps`).
-    waveform_gaps: Vec<(i64, String)>,
+    waveform_gaps: Vec<WaveGap>,
 }
 
 fn compute(
@@ -1920,7 +1930,7 @@ fn execute(
     plan: &Plan,
     source: &ParsedLibrary,
     options: &SyncOptions,
-) -> Result<()> {
+) -> Result<Vec<i64>> {
     let now = now_unix();
 
     // Tracks.
@@ -2099,7 +2109,7 @@ fn execute(
 
     // Inherited entries in every parent playlist.
     rebuild_inherited(tx, &state.uuid)?;
-    Ok(())
+    Ok(new_track_ids)
 }
 
 /// Covers written in this sync, by hash (one row per distinct image, as
@@ -2243,32 +2253,70 @@ fn overview_blob(track: &Track) -> Option<Vec<u8>> {
     blobs::compress(&raw).ok()
 }
 
-/// Existing tracks Engine hasn't made a waveform for but that have
+/// An existing Engine track that is missing waveform data.
+#[derive(Debug, Clone, PartialEq)]
+struct WaveGap {
+    id: i64,
+    /// The source's file for it.
+    location: String,
+    /// Its overview waveform in the database is missing (and so it isn't
+    /// marked analysed): made from the source.
+    overview: bool,
+    /// Its coloured overview file (`OverviewData/<library id>/<id>.rgb`,
+    /// which is what a Denon player draws) is missing: made from the
+    /// overview.
+    rgb: bool,
+}
+
+/// Where Engine keeps a track's coloured overview waveform.
+fn rgb_path(library_dir: &Path, library_uuid: &str, track_id: i64) -> std::path::PathBuf {
+    library_dir
+        .join("Database2/OverviewData")
+        .join(library_uuid)
+        .join(format!("{track_id}.rgb"))
+}
+
+/// Existing tracks Engine hasn't made waveform data for but that have
 /// everything else (sample data and a beatgrid): Engine would analyse them
-/// when loaded. They get the waveform and are marked analysed.
-fn waveform_gaps(conn: &Connection, tracks: &[(i64, String)]) -> Result<Vec<(i64, String)>> {
+/// when loaded, and a Denon player draws their waveform itself. They get
+/// the data and, with an overview, are marked analysed.
+fn waveform_gaps(
+    conn: &Connection,
+    library_dir: &Path,
+    library_uuid: &str,
+    tracks: &[(i64, String)],
+) -> Result<Vec<WaveGap>> {
     let mut stmt = conn.prepare(
-        "SELECT IFNULL(t.isAnalyzed, 0) = 0 AND p.overviewWaveFormData IS NULL
-                AND p.trackData IS NOT NULL AND p.beatData IS NOT NULL
-           FROM Track t JOIN PerformanceData p ON p.trackId = t.id WHERE t.id = ?1",
+        "SELECT IFNULL(t.isAnalyzed, 0) = 0 AND p.overviewWaveFormData IS NULL,
+                p.overviewWaveFormData IS NOT NULL
+           FROM Track t JOIN PerformanceData p ON p.trackId = t.id
+          WHERE t.id = ?1 AND p.trackData IS NOT NULL AND p.beatData IS NOT NULL",
     )?;
     let mut out = Vec::new();
     for (id, location) in tracks {
-        if stmt
-            .query_row([id], |r| r.get::<_, bool>(0))
+        let Some((overview, has_overview)) = stmt
+            .query_row([id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)))
             .optional()?
-            .unwrap_or(false)
-        {
-            out.push((*id, location.clone()));
+        else {
+            continue;
+        };
+        let rgb = (overview || has_overview) && !rgb_path(library_dir, library_uuid, *id).exists();
+        if overview || rgb {
+            out.push(WaveGap {
+                id: *id,
+                location: location.clone(),
+                overview,
+                rgb,
+            });
         }
     }
     Ok(out)
 }
 
-/// Give `gaps` their waveform (`waveform_gaps`); returns how many got one.
+/// Give the gaps their overview waveform in the database; returns how many.
 fn fill_missing_waveforms(
     tx: &Transaction,
-    gaps: &[(i64, String)],
+    gaps: &[WaveGap],
     source: &ParsedLibrary,
 ) -> Result<usize> {
     let by_path: HashMap<String, &Track> = source
@@ -2277,8 +2325,8 @@ fn fill_missing_waveforms(
         .map(|(_, t)| (crate::sync::identity::path_key(&t.location), t))
         .collect();
     let mut filled = 0;
-    for (id, location) in gaps {
-        let Some(track) = by_path.get(&crate::sync::identity::path_key(location)) else {
+    for gap in gaps.iter().filter(|g| g.overview) {
+        let Some(track) = by_path.get(&crate::sync::identity::path_key(&gap.location)) else {
             continue;
         };
         let Some(blob) = overview_blob(track) else {
@@ -2286,12 +2334,62 @@ fn fill_missing_waveforms(
         };
         tx.execute(
             "UPDATE PerformanceData SET overviewWaveFormData = ?1 WHERE trackId = ?2",
-            params![blob, id],
+            params![blob, gap.id],
         )?;
-        tx.execute("UPDATE Track SET isAnalyzed = 1 WHERE id = ?1", [id])?;
+        tx.execute("UPDATE Track SET isAnalyzed = 1 WHERE id = ?1", [gap.id])?;
         filled += 1;
     }
     Ok(filled)
+}
+
+/// Write the coloured overview files of tracks `ids` from their overview in
+/// the database (after the sync is committed), where a file is missing.
+/// Engine rebuilds a missing file itself, so a failure only costs that.
+fn write_rgb_files(
+    conn: &Connection,
+    library_dir: &Path,
+    library_uuid: &str,
+    ids: &[i64],
+) -> usize {
+    let mut written = 0;
+    for &id in ids {
+        let path = rgb_path(library_dir, library_uuid, id);
+        if path.exists() {
+            continue;
+        }
+        let blob: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT overviewWaveFormData FROM PerformanceData WHERE trackId = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .flatten();
+        let Some(raw) = blob.and_then(|b| blobs::uncompress(&b).ok()) else {
+            continue;
+        };
+        let rgb = crate::audio::waveform::engine_rgb_from_overview(&raw);
+        let Some(packed) = (!rgb.is_empty())
+            .then(|| blobs::compress(&rgb).ok())
+            .flatten()
+        else {
+            continue;
+        };
+        let result = (|| -> std::io::Result<()> {
+            let dir = path.parent().unwrap_or(library_dir);
+            std::fs::create_dir_all(dir)?;
+            let tmp = path.with_extension("rgb.tmp");
+            std::fs::write(&tmp, &packed)?;
+            std::fs::rename(&tmp, &path)
+        })();
+        match result {
+            Ok(()) => written += 1,
+            Err(e) => log::warn!("couldn't write {}: {e}", path.display()),
+        }
+    }
+    written
 }
 
 fn delete_list_tree(tx: &Transaction, state: &TargetState, id: i64) -> Result<()> {

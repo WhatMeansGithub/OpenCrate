@@ -256,6 +256,23 @@ mod tests {
             .unwrap()
         };
         assert_eq!(state(&conn), (1, true), "a new track is analysed");
+        // Denon players draw the coloured overview file.
+        let uuid: String = conn
+            .query_row("SELECT uuid FROM Information", [], |r| r.get(0))
+            .unwrap();
+        let rgb = lib.join(format!("Database2/OverviewData/{uuid}/1.rgb"));
+        assert!(rgb.is_file(), "the coloured overview is written");
+        std::fs::remove_file(&rgb).unwrap();
+        let summary = engine_dj::plan(&source, &lib, &options).unwrap();
+        assert_eq!(summary.waveforms_missing, 1, "a missing file is a gap");
+        assert!(
+            engine_dj::overviews_needed(&source, &lib, &options)
+                .unwrap()
+                .is_empty(),
+            "made from the overview, nothing to decode"
+        );
+        sync(&source);
+        assert!(rgb.is_file(), "the file is written again");
 
         // A track Engine hasn't made a waveform for gets one.
         conn.execute_batch(

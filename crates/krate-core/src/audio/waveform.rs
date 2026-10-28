@@ -138,6 +138,44 @@ pub fn engine_overview(audio: &super::decode::TrackAudio) -> Vec<u8> {
     out
 }
 
+/// Engine's coloured overview (`OverviewData/<library>/<track>.rgb`, which
+/// a Denon player draws) has the same layout as `overviewWaveFormData` and
+/// follows its shape with other levels, fitted over 300 of Engine's own
+/// tracks (`tests/engine_overview_real.rs`): red and blue are the low and
+/// high bands scaled (correlation 0.97), green mostly the mid band with some
+/// of the high one (0.90). Means 65 / 27 / 21 against 96 / 52 / 13.
+fn rgb_entry([low, mid, high]: [f32; 3]) -> [f32; 3] {
+    [
+        0.67 * low,
+        (0.55 * mid + 0.41 * high - 0.09 * low + 1.8).max(0.0),
+        1.61 * high,
+    ]
+}
+
+/// The coloured overview for an overview (both uncompressed, same layout);
+/// empty if `overview` doesn't parse.
+pub fn engine_rgb_from_overview(overview: &[u8]) -> Vec<u8> {
+    let Some(count) = engine_triples(overview).map(<[_]>::len) else {
+        return Vec::new();
+    };
+    let mut out = overview[..24].to_vec();
+    let mut max = [0u8; 3];
+    for entry in overview[24..24 + count * 3].chunks_exact(3) {
+        let rgb = rgb_entry([
+            f32::from(entry[0]),
+            f32::from(entry[1]),
+            f32::from(entry[2]),
+        ]);
+        for (b, v) in rgb.into_iter().enumerate() {
+            let v = v.round().min(255.0) as u8;
+            max[b] = max[b].max(v);
+            out.push(v);
+        }
+    }
+    out.extend(max);
+    out
+}
+
 /// `engine_overview` of the audio file at `path` (decodes the whole file).
 pub fn engine_overview_of_file(path: &std::path::Path) -> crate::Result<Vec<u8>> {
     Ok(engine_overview(&super::decode::decode(path)?))
