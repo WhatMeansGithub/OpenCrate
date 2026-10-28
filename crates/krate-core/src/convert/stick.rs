@@ -680,6 +680,10 @@ pub struct EnginePreview {
     /// otherwise make when loading them.
     #[serde(default)]
     pub waveforms: usize,
+    /// Tracks already on the stick whose info (title, artist, ...) or rating
+    /// changed on the computer; they're updated.
+    #[serde(default)]
+    pub updated: usize,
 }
 
 /// The Engine DJ part of an export of `chosen`, for the preview.
@@ -688,6 +692,7 @@ pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) 
     let dir = engine_dir(&plan.plan.device);
     let summary = crate::convert::engine_dj::plan(&sub, &dir, &engine_options()).ok();
     let waveforms = summary.as_ref().map_or(0, |s| s.waveforms_missing);
+    let updated = summary.as_ref().map_or(0, |s| s.tracks_updated.len());
     let added = summary.map(|s| s.tracks_added);
     let new_tracks = added.as_ref().map_or(sub.tracks.len(), Vec::len);
     let new_names = added.unwrap_or_default();
@@ -698,12 +703,15 @@ pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) 
         new_tracks,
         new_names,
         waveforms,
+        updated,
     }
 }
 
 fn engine_options() -> crate::convert::SyncOptions {
     crate::convert::SyncOptions {
         lock_beatgrids: true,
+        // The stick is a copy: an edit made on the computer reaches it.
+        refresh_tags: true,
         ..Default::default()
     }
 }

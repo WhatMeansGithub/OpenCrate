@@ -32,6 +32,13 @@
   analysis by itself (Settings → Sync → Wait for analysis before exporting to
   a stick, on by default).
 
+### Fixed
+- A stick export to Engine DJ now also updates the title, artist, album,
+  genre, label, remixer, year, comment and rating of songs already on the
+  stick when you changed them on the computer. Before, only new songs were
+  written, so an edit reached Rekordbox but not Engine DJ. The Preview says
+  how many songs get updated.
+
 ## 0.1.21
 
 ### New

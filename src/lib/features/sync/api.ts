@@ -138,6 +138,8 @@ export interface EnginePreview {
   new_tracks: number;
   /** Tracks already on the stick that get the waveform Engine DJ would otherwise make. */
   waveforms: number;
+  /** Tracks already on the stick whose info or rating changed on the computer. */
+  updated: number;
   /** Their names ("Artist - Title"). */
   new_names: string[];
 }

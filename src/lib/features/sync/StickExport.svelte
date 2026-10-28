@@ -639,6 +639,9 @@
             <p class="warn"><b>Engine DJ:</b> this stick has no Engine DJ library, so a new one is created (or open the stick in Engine DJ once and export again, to let Engine DJ set it up).</p>
           {/if}
           <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
+          {#if preview.engine.updated}
+            <p class="small"><b>{preview.engine.updated}</b> tracks already on the stick get their changed info (title, artist, rating, ...) from your library.</p>
+          {/if}
           {#if preview.engine.waveforms}
             <p class="small"><b>{preview.engine.waveforms}</b> tracks already on the stick get their waveform, so Engine DJ doesn't analyse them again.</p>
           {/if}
