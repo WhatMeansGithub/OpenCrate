@@ -61,6 +61,10 @@ pub struct SyncOptions {
     /// Also copy changes made in the target back into the source (when
     /// the source is Rekordbox's own library).
     pub two_way: bool,
+    /// Make the tags (title, artist, ...) and rating of tracks the target
+    /// already has follow the source's (a stick export: the stick is a copy
+    /// of this computer's library).
+    pub refresh_tags: bool,
     /// The sync memory's plan (`sync::merge::compare`), set by the app
     /// before planning; not part of what the window sends.
     #[serde(skip)]

@@ -631,6 +631,42 @@ impl EngineProfile {
     }
 }
 
+/// Put the settings of the computer's profile `name` onto the stick's own
+/// profile (`Engine Library/user.profile`): the stick's name for it stays,
+/// settings the computer profile lacks stay, and the old file is backed up
+/// first. A stick without a profile gets the computer's settings with an
+/// empty name (Engine DJ shows the drive's name). The stick's `Engine
+/// Library` folder must exist.
+pub fn put_on_stick(stick: &Path, name: &str, backups_root: &Path) -> Result<()> {
+    let dir = local_dir().ok_or_else(|| bad("Engine DJ has no profiles on this computer"))?;
+    put_on_stick_from(&dir, stick, name, backups_root)
+}
+
+/// `put_on_stick` with the folder of profiles given.
+fn put_on_stick_from(dir: &Path, stick: &Path, name: &str, backups_root: &Path) -> Result<()> {
+    let theirs = EngineProfile::load(&local_path(dir, name)?)?;
+    let file = stick.join(STICK_FILE);
+    if !file.parent().is_some_and(Path::is_dir) {
+        return Err(Error::NotFound(stick.join("Engine Library")));
+    }
+    let mine = if file.is_file() {
+        let mut mine = EngineProfile::load(&file)?;
+        mine.take_from(&theirs)?;
+        mine
+    } else {
+        let mut fresh = theirs;
+        fresh.set_name("")?;
+        fresh
+    };
+    super::backup(stick, &[STICK_FILE], backups_root)?;
+    mine.write(&file)?;
+    log::info!(
+        "player settings: put profile \"{name}\" on {}",
+        stick.display()
+    );
+    Ok(())
+}
+
 /// The file of the computer profile called `name` in `dir`. A name that
 /// could point outside the folder (or is empty) is refused.
 pub fn local_path(dir: &Path, name: &str) -> Result<PathBuf> {
@@ -885,5 +921,45 @@ mod tests {
             let p = EngineProfile::parse(&bytes).unwrap();
             assert_eq!(p.to_bytes().unwrap(), bytes, "{}", path.display());
         }
+    }
+
+    #[test]
+    fn a_computer_profile_goes_onto_the_stick_and_the_old_one_is_backed_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profiles = tmp.path().join("UserProfiles");
+        std::fs::create_dir_all(&profiles).unwrap();
+        // A computer profile with another needle lock, named "Mine".
+        let mine = SAMPLE.replace("\"state\": false", "\"state\": true");
+        std::fs::write(profiles.join("Mine.profile"), &mine).unwrap();
+        let stick = tmp.path().join("STICK");
+        std::fs::create_dir_all(stick.join("Engine Library")).unwrap();
+        let backups = tmp.path().join("backups");
+
+        // No profile on the stick yet: it gets the settings, with no name.
+        put_on_stick_from(&profiles, &stick, "Mine", &backups).unwrap();
+        let on_stick = EngineProfile::load(&stick.join(STICK_FILE)).unwrap();
+        assert_eq!(on_stick.name(), "");
+        assert!(on_stick.same_settings(&EngineProfile::parse(mine.as_bytes()).unwrap()));
+
+        // A profile the player made keeps its name; its settings follow.
+        let player = SAMPLE.replace(
+            "\"Name\": {\n                    \"string\": \"\"",
+            "\"Name\": {\n                    \"string\": \"SC6000\"",
+        );
+        std::fs::write(stick.join(STICK_FILE), &player).unwrap();
+        put_on_stick_from(&profiles, &stick, "Mine", &backups).unwrap();
+        let after = EngineProfile::load(&stick.join(STICK_FILE)).unwrap();
+        assert_eq!(after.name(), "SC6000");
+        assert!(after.same_settings(&on_stick));
+        assert!(
+            backups.join("player-settings").join("STICK").is_dir(),
+            "the old file is backed up"
+        );
+
+        // A profile that isn't there, or a stick without Engine Library, is refused.
+        assert!(put_on_stick_from(&profiles, &stick, "Nope", &backups).is_err());
+        let bare = tmp.path().join("BARE");
+        std::fs::create_dir_all(&bare).unwrap();
+        assert!(put_on_stick_from(&profiles, &bare, "Mine", &backups).is_err());
     }
 }

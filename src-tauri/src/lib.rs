@@ -4,6 +4,7 @@
 mod display_rate;
 mod features;
 mod state;
+mod tag_apply;
 mod window_state;
 
 use std::path::PathBuf;
@@ -200,6 +201,7 @@ pub fn run() {
             features::sync::sync_auto_get,
             features::sync::sync_auto_set,
             features::sync::stick_drives,
+            features::sync::stick_engine_profiles,
             features::sync::stick_eject,
             features::sync::own_import_preview,
             features::sync::own_import_apply,
@@ -211,6 +213,9 @@ pub fn run() {
             features::sync::stick_contents,
             features::sync::stick_export_preview,
             features::sync::stick_export_apply,
+            // edit
+            features::edit::track_edit_get,
+            features::edit::track_edit_save,
             // backups
             features::backups::list_backups,
             features::backups::restore_backup,

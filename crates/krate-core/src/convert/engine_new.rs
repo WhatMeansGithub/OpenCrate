@@ -318,4 +318,85 @@ mod tests {
             .is_empty()
         );
     }
+
+    #[test]
+    fn a_stick_export_updates_changed_tags_of_tracks_already_there() {
+        use crate::backup::{self, Target};
+        use crate::convert::{SyncOptions, engine_dj};
+        use crate::model::{ParsedLibrary, PlaylistNode, Track};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("One.flac");
+        std::fs::write(&file, vec![0u8; 2000]).unwrap();
+        let mut source = ParsedLibrary {
+            tracks: vec![(
+                "1".into(),
+                Track {
+                    title: "0Nly Juan".into(),
+                    artist: "LCY".into(),
+                    location: file.to_string_lossy().into_owned(),
+                    file_size_bytes: Some(2000),
+                    duration_ms: Some(200_000.0),
+                    ..Track::default()
+                },
+            )],
+            playlists: vec![PlaylistNode::Playlist {
+                name: "Mix".into(),
+                tracks: vec![0],
+            }],
+        };
+        let lib = dir.path().join("stick/Engine Library");
+        std::fs::create_dir_all(dir.path().join("stick")).unwrap();
+        create_library(&lib).unwrap();
+        let backups = dir.path().join("backups");
+        let sync = |source: &ParsedLibrary, options: &SyncOptions| {
+            let summary = engine_dj::plan(source, &lib, options).unwrap();
+            let proof = backup::create(
+                &Target::EngineDj {
+                    library_dir: lib.clone(),
+                },
+                &backups,
+                "test",
+            )
+            .unwrap();
+            engine_dj::apply(source, &lib, options, &summary, &proof, &backups).unwrap();
+            summary
+        };
+        let options = SyncOptions {
+            refresh_tags: true,
+            ..SyncOptions::default()
+        };
+        sync(&source, &options);
+        let title = |lib: &Path| -> String {
+            Connection::open(lib.join("Database2/m.db"))
+                .unwrap()
+                .query_row("SELECT title FROM Track", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(title(&lib), "0Nly Juan");
+
+        // The title is edited on the computer.
+        source.tracks[0].1.title = "0Nly 0Ne".into();
+        source.tracks[0].1.rating = Some(4);
+        // Without the option nothing reaches the existing track.
+        assert!(
+            engine_dj::plan(&source, &lib, &SyncOptions::default())
+                .unwrap()
+                .tracks_updated
+                .is_empty()
+        );
+        let summary = sync(&source, &options);
+        assert_eq!(summary.tracks_updated.len(), 1);
+        assert_eq!(title(&lib), "0Nly 0Ne");
+        let rating: i64 = Connection::open(lib.join("Database2/m.db"))
+            .unwrap()
+            .query_row("SELECT rating FROM Track", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rating, 80);
+        assert!(
+            engine_dj::plan(&source, &lib, &options)
+                .unwrap()
+                .tracks_updated
+                .is_empty()
+        );
+    }
 }

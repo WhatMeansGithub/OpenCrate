@@ -234,6 +234,16 @@ that in Settings → General.
   show at once and are saved in the background, in order; if one can't be
   saved (e.g. the app is open), OpenCrate says so and puts the playlists back
   as they are in the library.
+- **Editing a track's info:** click a track to select it, then click a text cell of it again (title, artist, album, genre, label or year) to edit it right in the list: **Enter** saves, **Esc** cancels. Or right-click a track → **Edit info…** to
+  change its title, artist, album, genre, label, remixer, year or comment.
+  Select several tracks first to set a field on all of them at once; a field
+  you don't touch keeps each track's own value ("Multiple values" shows
+  where they differ). The change is written into the audio file's tags, into
+  Engine DJ's library and (if Settings allow it) Rekordbox's for the tracks
+  they have, and into OpenCrate's own library. Each file and library is
+  backed up first, and **Backups** can undo it. Rekordbox and Engine DJ must
+  be closed. Songs from a USB stick or a Rekordbox XML export can't be
+  edited (they're copies): edit the song on this computer, then export again.
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.
@@ -502,7 +512,12 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    DJ library gets a new, empty one when you export (so a completely fresh
    stick works, also on a computer without Engine DJ). If you'd rather let
    Engine DJ set the library up, plug the stick in with Engine DJ open once
-   first.
+   first. With Engine DJ ticked, **Player preferences (Engine DJ)** below
+   chooses what the stick's player settings (its `user.profile`) do:
+   **Keep the stick's own** (the default: an export never changes them) or
+   **Use "<name>" from this computer**, which puts that profile's settings on
+   the stick (the stick's own file is backed up first, and Engine DJ must be
+   closed).
 4. **Preview** shows how many playlists and tracks go on the stick, and
    tracks left out (for example files missing on the computer). A track
    Rekordbox hasn't analysed, or whose beatgrid you've changed since,

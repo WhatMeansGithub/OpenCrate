@@ -17,6 +17,7 @@
     stickDrives,
     stickEject,
     stickExportApply,
+    stickEngineProfiles,
     stickExportPreview,
     ownPlaylistOutline,
     stickPendingAnalysis,
@@ -54,6 +55,9 @@
   let selected: string[][] = $state([]);
   let toRekordbox = $state(true);
   let toEngine = $state(false);
+  /** Engine DJ's player profiles on this computer, and the one to put on the stick ("": the stick keeps its own). */
+  let profiles: string[] = $state([]);
+  let profile = $state("");
   let preview: StickPreview | null = $state(null);
   let result: StickOutcome | null = $state(null);
   let busy = $state("");
@@ -212,6 +216,7 @@
       rekordboxFound = true;
     }
     waitForAnalysis = await stickWaitGet().catch(() => true);
+    profiles = await stickEngineProfiles().catch(() => []);
     await loadDrives();
     await loadOutline();
   });
@@ -370,7 +375,7 @@
     progress = null;
     speed = 0;
     try {
-      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview));
+      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview, toEngine && profile ? profile : null));
       preview = null;
       window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
@@ -513,6 +518,15 @@
           <input type="checkbox" bind:checked={toEngine} /> Engine DJ <span class="muted">Denon</span>
         </label>
       </div>
+      {#if toEngine}
+        <label class="profile">
+          <span class="muted">Player preferences (Engine DJ)</span>
+          <select bind:value={profile}>
+            <option value="">Keep the stick's own</option>
+            {#each profiles as p (p)}<option value={p}>Use "{p}" from this computer</option>{/each}
+          </select>
+        </label>
+      {/if}
     {/if}
 
     <div class="info">
@@ -604,6 +618,9 @@
           {@const r = result.rekordbox}
           <p><b>Rekordbox:</b> {r.summary.playlists.length} playlists, {r.summary.tracks} tracks ({r.copied} copied, {r.kept} already there){r.onelibrary ? "" : " · newer players' database not written"}</p>
         {/if}
+        {#if result.profile}
+          <p><b>Player preferences:</b> "{result.profile}" from this computer is on the stick now.</p>
+        {/if}
         {#if result.engine}
           {@const e = result.engine}
           <p><b>Engine DJ:</b> {e.tracks_added.length} tracks added, {e.playlists_created.length} playlists created, {e.playlists_changed.length} changed</p>
@@ -639,6 +656,9 @@
             <p class="warn"><b>Engine DJ:</b> this stick has no Engine DJ library, so a new one is created (or open the stick in Engine DJ once and export again, to let Engine DJ set it up).</p>
           {/if}
           <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
+          {#if preview.engine.updated}
+            <p class="small"><b>{preview.engine.updated}</b> tracks already on the stick get their changed info (title, artist, rating, ...) from your library.</p>
+          {/if}
           {#if preview.engine.waveforms}
             <p class="small"><b>{preview.engine.waveforms}</b> tracks already on the stick get their waveform, so Engine DJ doesn't analyse them again.</p>
           {/if}
@@ -731,6 +751,23 @@
 </div>
 
 <style>
+  .profile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 0;
+    font-size: 12px;
+  }
+  .profile select {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+  }
   .stick {
     display: grid;
     grid-template-columns: 1fr 1fr;

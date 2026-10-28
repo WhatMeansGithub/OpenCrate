@@ -1,7 +1,6 @@
 //! Tidy feature: library cleanup (Health, Genres, Artists, Files).
 
-use krate_core::parsers::engine_dj;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -14,8 +13,8 @@ use krate_core::parsers::{self, SourceSpec};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::features::settings::*;
 use crate::state::*;
+use crate::tag_apply::{STOP, STOP_AND_UNDO, engine_for, rekordbox_for};
 
 /// Parse `source`, reusing the cached result while its files are unchanged.
 pub(crate) fn load_cached(app: &AppHandle, source: &SourceSpec) -> CmdResult<Arc<ParsedLibrary>> {
@@ -202,112 +201,22 @@ pub async fn cleanup_apply(
             "Tidy doesn't change Rekordbox XML libraries".into(),
         ));
     }
-    let root = tag_backups_root(&app)?;
-    let backups = backups_root(&app)?;
-    let settings = get_settings(app.state::<AppState>())?;
-    let mode = settings.file_backup_mode;
-    let write_rekordbox = settings.write_rekordbox_db;
-    let write_engine = settings.write_engine_db;
-    let stop = app.state::<AppState>().apply_stop.clone();
-    stop.store(KEEP_GOING, Ordering::SeqCst);
     blocking(move || {
-        // Never touch library files on external drives (USB sticks).
-        if let Some(f) = fixes.iter().find(|f| f.location.starts_with("/Volumes/")) {
-            return Err(CommandError(format!(
-                "{} is on an external drive; Tidy only changes files on this computer",
-                f.location
-            )));
-        }
         // The library may have changed since the preview (e.g. edited in
         // Rekordbox meanwhile): re-read it (free when unchanged) and leave
         // out changes whose previewed value it no longer shows.
         let (now, _) = load_for_tidy(&app, &source)?;
-        let (fixes, stale) = krate_core::cleanup::apply::still_current(fixes, &now);
-        if fixes.is_empty() && !stale.is_empty() {
-            return Err(CommandError(format!(
-                "Nothing was written: {} changed in {} since the preview. Scan again to see the current values.",
-                if stale.len() == 1 { "this track was".to_string() } else { format!("these {} values were", stale.len()) },
-                source_name(&source)
-            )));
-        }
-        let engine_dir = if write_engine {
-            engine_for(&source)
-        } else {
-            None
-        };
-        // Refuse before changing any file if Engine has these tracks but is
-        // open: files and Engine must not end up out of step.
-        if let Some(dir) = &engine_dir {
-            let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
-            if convert::engine_dj::count_tracks(dir, &locations).unwrap_or(0) > 0
-                && convert::engine_dj::is_engine_running()
-            {
-                return Err(CommandError(
-                    "Engine DJ is open. Close it so OpenCrate can update it too, then apply again."
-                        .into(),
-                ));
-            }
-        }
-        let rekordbox_db = if write_rekordbox {
-            rekordbox_for(&source)
-        } else {
-            None
-        };
-        if let Some(db) = &rekordbox_db {
-            let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
-            if convert::rekordbox_db::count_tracks(db, &locations).unwrap_or(0) > 0
-                && rbox_running()
-            {
-                return Err(CommandError(
-                    "Rekordbox is open. Close it so OpenCrate can update it too, then apply again. \
-                     (Or turn off writing to Rekordbox in Settings and use Reload Tag.)"
-                        .into(),
-                ));
-            }
-        }
-        let targets = || krate_core::cleanup::apply::Targets {
-            engine: engine_dir
-                .as_deref()
-                .map(|dir| krate_core::cleanup::apply::EngineTarget {
-                    library_dir: dir,
-                    backups_root: &backups,
-                }),
-            rekordbox: rekordbox_db.as_deref().map(|db| {
-                krate_core::cleanup::apply::RekordboxTarget {
-                    db_path: db,
-                    backups_root: &backups,
-                }
-            }),
-        };
-        let mut last = std::time::Instant::now();
-        let mut set = krate_core::cleanup::apply::apply(
-            &fixes,
+        crate::tag_apply::apply(
+            &app,
+            fixes,
             &label,
-            mode,
-            &root,
-            targets(),
-            |done, total| {
-                if done == total || last.elapsed().as_millis() >= 100 {
-                    last = std::time::Instant::now();
-                    let _ = app.emit("apply-progress", Progress { done, total });
-                }
+            crate::tag_apply::Context {
+                current: Some(now),
+                source_name: source_name(&source),
+                engine_dir: engine_for(&source),
+                rekordbox_db: rekordbox_for(&source),
             },
-            || stop.load(Ordering::SeqCst) != KEEP_GOING,
-        )?;
-        if !stale.is_empty() {
-            set.note_stale(stale)?;
-        }
-        log::info!("Tidy \"{label}\": {} files changed", set.entries.len());
-        if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
-            krate_core::cleanup::apply::undo(&set, targets())?;
-            // Re-read it, now marked as undone.
-            let undone = krate_core::cleanup::apply::list(&root)?
-                .into_iter()
-                .find(|s| s.dir == set.dir)
-                .unwrap_or(set);
-            return Ok(undone);
-        }
-        Ok(set)
+        )
     })
     .await
 }
@@ -319,30 +228,6 @@ pub fn stop_apply(state: State<'_, AppState>, undo: bool) {
     state
         .apply_stop
         .store(if undo { STOP_AND_UNDO } else { STOP }, Ordering::SeqCst);
-}
-
-pub(crate) const KEEP_GOING: u8 = 0;
-
-pub(crate) const STOP: u8 = 1;
-
-pub(crate) const STOP_AND_UNDO: u8 = 2;
-
-/// The Engine library to keep in step with tag changes: the one being
-/// tidied if it's an Engine library, else this computer's default one.
-pub(crate) fn engine_for(source: &SourceSpec) -> Option<PathBuf> {
-    match source {
-        SourceSpec::EngineDj { path: Some(p) } => Some(PathBuf::from(p)),
-        _ => engine_dj::detect(),
-    }
-}
-
-/// The Rekordbox database to write tag changes into: the one being tidied
-/// if it's a Rekordbox library, else this computer's default one.
-pub(crate) fn rekordbox_for(source: &SourceSpec) -> Option<PathBuf> {
-    match source {
-        SourceSpec::RekordboxDb { path: Some(p) } => Some(PathBuf::from(p)),
-        _ => krate_core::parsers::rekordbox_db::detect().map(|l| l.db_path),
-    }
 }
 
 /// The app a Tidy source belongs to, for messages.

@@ -879,6 +879,15 @@ fn check_schema(conn: &Connection) -> Result<()> {
 struct TargetTrack {
     id: i64,
     title: String,
+    artist: String,
+    album: String,
+    genre: String,
+    comment: String,
+    label: String,
+    remixer: String,
+    year: Option<i64>,
+    /// Engine's rating: 0-100, in steps of 20.
+    rating: i64,
     length_s: i64,
     sample_rate: Option<f64>,
     quick_cues: Option<QuickCues>,
@@ -917,7 +926,10 @@ impl TargetState {
         let uuid: String = conn.query_row("SELECT uuid FROM Information", [], |r| r.get(0))?;
         let mut stmt = conn.prepare(
             "SELECT t.id, t.path, IFNULL(t.title, ''), IFNULL(t.length, 0),
-                    p.trackData, p.quickCues, p.loops, p.beatData
+                    p.trackData, p.quickCues, p.loops, p.beatData,
+                    IFNULL(t.artist, ''), IFNULL(t.album, ''), IFNULL(t.genre, ''),
+                    IFNULL(t.comment, ''), IFNULL(t.label, ''), IFNULL(t.remixer, ''),
+                    t.year, IFNULL(t.rating, 0)
              FROM Track t LEFT JOIN PerformanceData p ON p.trackId = t.id",
         )?;
         let mut tracks = Vec::new();
@@ -933,6 +945,14 @@ impl TargetState {
             let track = TargetTrack {
                 id: r.get(0)?,
                 title: r.get(2)?,
+                artist: r.get(8)?,
+                album: r.get(9)?,
+                genre: r.get(10)?,
+                comment: r.get(11)?,
+                label: r.get(12)?,
+                remixer: r.get(13)?,
+                year: r.get(14)?,
+                rating: r.get(15)?,
                 length_s: r.get(3)?,
                 sample_rate: decompressed(blob(4)?)
                     .and_then(|d| blobs::sample_rate(&d).ok().flatten()),
@@ -1792,6 +1812,29 @@ fn new_performance(track: &Track, offset: f64, options: &SyncOptions) -> Perform
     }
 }
 
+/// The names of the track info fields (title, artist, ...) where `track`
+/// differs from the track Engine already has.
+fn differing_tags(track: &Track, existing: &TargetTrack) -> Vec<String> {
+    let text = |name: &str, ours: &str, theirs: &str| {
+        (ours.trim() != theirs.trim()).then(|| name.to_string())
+    };
+    [
+        text("title", &track.title, &existing.title),
+        text("artist", &track.artist, &existing.artist),
+        text("album", &track.album, &existing.album),
+        text("genre", &track.genre, &existing.genre),
+        text("comment", &track.comment, &existing.comment),
+        text("label", &track.label, &existing.label),
+        text("remixer", &track.remixer, &existing.remixer),
+        // Engine keeps no year as 0 or NULL.
+        (i64::from(track.year.unwrap_or(0)) != existing.year.unwrap_or(0))
+            .then(|| "year".to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 fn update_performance(
     track: &Track,
     existing: &TargetTrack,
@@ -1813,6 +1856,19 @@ fn update_performance(
     }
     if write(Group::Rating) {
         tags.rating = Some(track.rating.map(|r| i64::from(r) * 20).unwrap_or(0));
+    }
+    // A stick export makes the stick's tags and rating follow the library's.
+    if options.refresh_tags {
+        if tags.tags.is_none() {
+            let fields = differing_tags(track, existing);
+            if !fields.is_empty() {
+                tags.tags = Some((track.clone(), fields));
+            }
+        }
+        let rating = track.rating.map(|r| i64::from(r) * 20).unwrap_or(0);
+        if tags.rating.is_none() && rating != existing.rating {
+            tags.rating = Some(rating);
+        }
     }
     let tag_change = tags.tags.is_some() || tags.rating.is_some();
     let Some(rate) = existing.sample_rate.or(track.sample_rate_hz.map(f64::from)) else {

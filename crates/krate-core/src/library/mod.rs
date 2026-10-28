@@ -43,6 +43,24 @@ pub struct Source {
     pub fingerprint: Option<String>,
 }
 
+/// What a person can edit of a track (`Library::track_infos`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrackInfo {
+    pub id: i64,
+    pub source_id: i64,
+    /// `SourceKind::as_str` of its library.
+    pub source_kind: String,
+    pub location: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+    pub label: String,
+    pub remixer: String,
+    pub comment: String,
+    pub year: Option<i32>,
+}
+
 /// One row of the track table: the columns the UI lists, not the full
 /// track with cues and beatgrid.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -913,6 +931,77 @@ impl Library {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+
+    /// The info of tracks (by id) as it is in the library: where each
+    /// comes from and the fields a person can edit.
+    pub fn track_infos(&self, ids: &[i64]) -> Result<Vec<TrackInfo>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.source_id, s.kind, t.location, t.title, t.artist, t.album, t.genre,
+                    t.label, t.remixer, t.comment, t.year
+             FROM tracks t JOIN sources s ON s.id = t.source_id WHERE t.id = ?1",
+        )?;
+        let mut out = Vec::new();
+        for id in ids {
+            let row = stmt
+                .query_row([id], |r| {
+                    Ok(TrackInfo {
+                        id: r.get(0)?,
+                        source_id: r.get(1)?,
+                        source_kind: r.get::<_, String>(2)?,
+                        location: r.get(3)?,
+                        title: r.get(4)?,
+                        artist: r.get(5)?,
+                        album: r.get(6)?,
+                        genre: r.get(7)?,
+                        label: r.get(8)?,
+                        remixer: r.get(9)?,
+                        comment: r.get(10)?,
+                        year: r.get(11)?,
+                    })
+                })
+                .optional()?;
+            out.extend(row);
+        }
+        Ok(out)
+    }
+
+    /// Set text fields (`("title", value)`, ... and `"year"` as digits, ""
+    /// for none) on OpenCrate's own copy of the song at `location`, after
+    /// they were written to the file and the DJ apps.
+    pub fn own_set_info(
+        &mut self,
+        location: &str,
+        fields: &[(crate::cleanup::Field, String)],
+    ) -> Result<()> {
+        use crate::cleanup::Field;
+        let source = self.own_source()?;
+        let tx = self.conn.transaction()?;
+        for (field, value) in fields {
+            // `column` is one of the fixed names below, never user input.
+            let column = match field {
+                Field::Title => "title",
+                Field::Artist => "artist",
+                Field::Album => "album",
+                Field::Genre => "genre",
+                Field::Label => "label",
+                Field::Remixer => "remixer",
+                Field::Comment => "comment",
+                Field::Year => {
+                    tx.execute(
+                        "UPDATE tracks SET year = ?1 WHERE source_id = ?2 AND location = ?3",
+                        params![value.trim().parse::<i64>().ok(), source.id, location],
+                    )?;
+                    continue;
+                }
+            };
+            tx.execute(
+                &format!("UPDATE tracks SET {column} = ?1 WHERE source_id = ?2 AND location = ?3"),
+                params![value, source.id, location],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Track ids (in every library) for these audio files.
