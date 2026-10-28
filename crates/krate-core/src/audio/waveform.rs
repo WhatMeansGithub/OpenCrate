@@ -72,6 +72,9 @@ pub struct Preview {
     pub heights: Vec<u8>,
     /// `3 * PREVIEW_LEN` values (low, mid, high), or empty.
     pub bands: Vec<u8>,
+    /// Engine DJ's overview waveform for the track (`engine_overview`), or
+    /// empty: kept so an export needn't decode the audio again.
+    pub engine_overview: Vec<u8>,
 }
 
 impl Preview {
@@ -87,8 +90,95 @@ impl Preview {
                 &floats(&audio.bands[1]),
                 &floats(&audio.bands[2]),
             ),
+            engine_overview: engine_overview(audio),
         }
     }
+}
+
+/// Entries in Engine DJ's overview waveform.
+const ENGINE_ENTRIES: usize = 1024;
+
+/// Our band levels (loudest = 255 on one shared scale) to Engine DJ's:
+/// Engine's low band averages about 125, mid 58 and high 13 on its 0-255
+/// bytes (ours come out lower, the decoder's bands are on one shared scale);
+/// fitted to Engine DJ's own overviews of the same files, with a shape
+/// correlation of 0.92-0.96 (`tests/engine_overview_real.rs`).
+const ENGINE_BAND_SCALE: [f32; 3] = [1.23, 1.03, 0.47];
+
+/// Engine DJ's `overviewWaveFormData` for decoded audio, uncompressed (the
+/// layout `preview_from_engine_overview` reads): u64 entry count twice and
+/// f64 samples per entry (big-endian), one (low, mid, high) byte triple per
+/// entry, then each band's maximum. Empty for audio too short or silent.
+pub fn engine_overview(audio: &super::decode::TrackAudio) -> Vec<u8> {
+    let len = audio.bands[0].len();
+    let frames = audio.frames();
+    if len == 0 || frames == 0 || audio.bands.iter().any(|b| b.len() != len) {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(24 + ENGINE_ENTRIES * 3 + 3);
+    out.extend((ENGINE_ENTRIES as u64).to_be_bytes());
+    out.extend((ENGINE_ENTRIES as u64).to_be_bytes());
+    out.extend((frames as f64 / ENGINE_ENTRIES as f64).to_be_bytes());
+    let mut max = [0u8; 3];
+    for i in 0..ENGINE_ENTRIES {
+        let start = (i * len / ENGINE_ENTRIES).min(len - 1);
+        let end = ((i + 1) * len / ENGINE_ENTRIES).clamp(start + 1, len);
+        for (b, band) in audio.bands.iter().enumerate() {
+            let part = &band[start..end];
+            let mean = part.iter().map(|&v| f32::from(v)).sum::<f32>() / part.len() as f32;
+            let v = (mean * ENGINE_BAND_SCALE[b]).round().min(255.0) as u8;
+            max[b] = max[b].max(v);
+            out.push(v);
+        }
+    }
+    if max == [0; 3] {
+        return Vec::new();
+    }
+    out.extend(max);
+    out
+}
+
+/// Engine's coloured overview (`OverviewData/<library>/<track>.rgb`, which
+/// a Denon player draws) has the same layout as `overviewWaveFormData` and
+/// follows its shape with other levels, fitted over 300 of Engine's own
+/// tracks (`tests/engine_overview_real.rs`): red and blue are the low and
+/// high bands scaled (correlation 0.97), green mostly the mid band with some
+/// of the high one (0.90). Means 65 / 27 / 21 against 96 / 52 / 13.
+fn rgb_entry([low, mid, high]: [f32; 3]) -> [f32; 3] {
+    [
+        0.67 * low,
+        (0.55 * mid + 0.41 * high - 0.09 * low + 1.8).max(0.0),
+        1.61 * high,
+    ]
+}
+
+/// The coloured overview for an overview (both uncompressed, same layout);
+/// empty if `overview` doesn't parse.
+pub fn engine_rgb_from_overview(overview: &[u8]) -> Vec<u8> {
+    let Some(count) = engine_triples(overview).map(<[_]>::len) else {
+        return Vec::new();
+    };
+    let mut out = overview[..24].to_vec();
+    let mut max = [0u8; 3];
+    for entry in overview[24..24 + count * 3].as_chunks::<3>().0 {
+        let rgb = rgb_entry([
+            f32::from(entry[0]),
+            f32::from(entry[1]),
+            f32::from(entry[2]),
+        ]);
+        for (b, v) in rgb.into_iter().enumerate() {
+            let v = v.round().min(255.0) as u8;
+            max[b] = max[b].max(v);
+            out.push(v);
+        }
+    }
+    out.extend(max);
+    out
+}
+
+/// `engine_overview` of the audio file at `path` (decodes the whole file).
+pub fn engine_overview_of_file(path: &std::path::Path) -> crate::Result<Vec<u8>> {
+    Ok(engine_overview(&super::decode::decode(path)?))
 }
 
 /// Engine DJ's `overviewWaveFormData` (already uncompressed): u64 entry
@@ -111,6 +201,7 @@ pub fn preview_from_engine_overview(data: &[u8]) -> Preview {
     Preview {
         heights: preview_from(&heights),
         bands: bands_preview(&band(0), &band(1), &band(2)),
+        engine_overview: Vec::new(),
     }
 }
 

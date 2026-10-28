@@ -273,6 +273,8 @@ export interface SyncSummary {
   two_way: TwoWayReport;
   /** Tracks already in the target without artwork; the sync adds their file's cover. */
   artwork_missing: number;
+  /** Tracks already in Engine DJ without a waveform; the sync adds it and marks them analysed. */
+  waveforms_missing: number;
 }
 
 /** Re-import database libraries whose files changed; returns those refreshed. */

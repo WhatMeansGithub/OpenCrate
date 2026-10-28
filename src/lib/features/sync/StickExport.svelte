@@ -10,7 +10,7 @@
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, editPlaylists, listSources, type Source, type SourceSpec } from "$lib/api";
-  import { flash, track } from "$lib/status.svelte";
+  import { flash, progressOf, setActivityText, track } from "$lib/status.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import {
     stickContents,
@@ -18,6 +18,11 @@
     stickEject,
     stickExportApply,
     stickExportPreview,
+    ownPlaylistOutline,
+    stickPendingAnalysis,
+    stickWaitForAnalysis,
+    stickWaitGet,
+    type PendingAnalysis,
     stickImportOverview,
     stickImportPreview,
     stickImportVersions,
@@ -35,6 +40,13 @@
   } from "./api";
 
   let source: SourceSpec | null = $state(null);
+  /** Where the export comes from: OpenCrate's own library, or Rekordbox's. */
+  let from: "opencrate" | "rekordbox" = $state("opencrate");
+  let rekordboxFound = $state(false);
+  /** Songs of the chosen playlists OpenCrate hasn't analysed yet (exports from OpenCrate). */
+  let pending: PendingAnalysis | null = $state(null);
+  /** Settings → Sync: an export waits for those songs to be analysed. */
+  let waitForAnalysis = $state(true);
   let drives: Drive[] = $state([]);
   let stick = $state("");
   let contents: StickContents | null = $state(null);
@@ -195,14 +207,24 @@
   onMount(async () => {
     unlisten = await listen<StickProgress>("stick-progress", (e) => onProgress(e.payload));
     const rb = (await djApps().catch(() => [])).find((a) => a.id === "rekordbox_db" && a.detected);
-    if (!rb) {
-      error = "No Rekordbox library found on this computer.";
-      return;
+    if (rb) {
+      source = { kind: "rekordbox_db", path: rb.detected };
+      rekordboxFound = true;
     }
-    source = { kind: "rekordbox_db", path: rb.detected };
+    waitForAnalysis = await stickWaitGet().catch(() => true);
     await loadDrives();
-    outline = await syncSourcePlaylists(source).catch((e) => ((error = String(e)), []));
+    await loadOutline();
   });
+  async function loadOutline() {
+    outline = [];
+    selected = [];
+    preview = null;
+    error = "";
+    const fail = (e: unknown) => ((error = String(e)), []);
+    if (from === "opencrate") outline = await ownPlaylistOutline().catch(fail);
+    else if (source) outline = await syncSourcePlaylists(source).catch(fail);
+    else error = "No Rekordbox library found on this computer.";
+  }
   // A drive plugged in or out (OpenCrate's drive watcher): list them again.
   let unlistenDrives: UnlistenFn | undefined;
   onMount(async () => {
@@ -218,7 +240,6 @@
   });
   // Engine DJ needs a library on the stick already.
   $effect(() => {
-    if (drive && !drive.engine) toEngine = false;
   });
 
   /** The ticked playlists of a tree (paths "Folder / Name") and their size. */
@@ -264,7 +285,11 @@
     const [t0, b0] = samples[0];
     speed = now - t0 > 500 ? ((p.bytes - b0) / (now - t0)) * 1000 : speed;
     progress = p;
+    setActivityText(`Exporting to the stick… ${partName(p)} · ${p.done} / ${p.total}`, progressOf(p.done, p.total));
   }
+
+  /** What an export part is called in the progress ("Engine DJ · waveform"). */
+  const partName = (p: StickProgress) => (p.part === "waveform" ? "Engine DJ waveforms" : p.part === "engine" ? "Engine DJ" : "Rekordbox");
 
   /** Time left from the pace so far, e.g. "~3 min left". */
   const eta = $derived.by(() => {
@@ -280,12 +305,43 @@
   const fits = $derived(!drive?.free_bytes || chosen.bytes <= drive.free_bytes);
 
   async function runPreview() {
-    if (!source || !stick || !chosen.paths.length) return;
+    if (!source && from === "rekordbox") return;
+    if (!stick || !chosen.paths.length) return;
     busy = "Checking the stick…";
     error = "";
     result = null;
     try {
-      preview = await track("Preparing the stick export…", stickExportPreview(source, stick, chosen.paths, toRekordbox, toEngine));
+      preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, toRekordbox, toEngine));
+      pending = from === "opencrate" ? await stickPendingAnalysis(chosen.paths) : null;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+
+  /** Analyse the waiting songs, then preview again. True when nothing changed in the preview. */
+  async function analyseFirst(): Promise<boolean> {
+    if (!pending?.ids.length) return true;
+    const before = JSON.stringify(preview);
+    busy = "Analysing…";
+    const unlistenWait = await listen<{ left: number; total: number }>("stick-analysis", (e) => {
+      busy = `Analysing ${e.payload.total - e.payload.left} / ${e.payload.total}…`;
+    });
+    try {
+      await stickWaitForAnalysis(pending.ids);
+      preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, true, stick, chosen.paths, toRekordbox, toEngine));
+      pending = await stickPendingAnalysis(chosen.paths);
+    } finally {
+      unlistenWait();
+    }
+    return JSON.stringify(preview) === before;
+  }
+
+  async function runAnalyse() {
+    error = "";
+    try {
+      await analyseFirst();
     } catch (e) {
       error = String(e);
     } finally {
@@ -294,13 +350,27 @@
   }
 
   async function runExport() {
-    if (!source || !preview) return;
+    if ((!source && from === "rekordbox") || !preview) return;
+    if (from === "opencrate" && pending?.ids.length && waitForAnalysis) {
+      error = "";
+      try {
+        if (!(await analyseFirst())) {
+          busy = "";
+          error = "The songs are analysed now and the preview changed: check it, then export again.";
+          return;
+        }
+      } catch (e) {
+        busy = "";
+        error = String(e);
+        return;
+      }
+    }
     busy = "Exporting…";
     error = "";
     progress = null;
     speed = 0;
     try {
-      result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen.paths, preview));
+      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview));
       preview = null;
       window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
@@ -341,7 +411,16 @@
     {#if direction === "export"}
       <header>
         <h2>Playlists to export</h2>
-        <span class="muted">Rekordbox · this computer</span>
+        <span class="libs">
+          <label class="chip" class:on={from === "opencrate"}>
+            <input type="radio" name="from" checked={from === "opencrate"}
+              onchange={() => ((from = "opencrate"), void loadOutline())} /> OpenCrate
+          </label>
+          <label class="chip" class:on={from === "rekordbox"} class:off={!rekordboxFound}>
+            <input type="radio" name="from" checked={from === "rekordbox"} disabled={!rekordboxFound}
+              onchange={() => ((from = "rekordbox"), void loadOutline())} /> Rekordbox
+          </label>
+        </span>
         <label class="all">
           <input type="checkbox" checked={isAll(outline, selected)} disabled={!outline.length}
             onchange={(e) => (selected = e.currentTarget.checked ? allOf(outline) : [])} /> All playlists
@@ -429,9 +508,9 @@
         <label class="chip" class:on={toRekordbox}>
           <input type="checkbox" bind:checked={toRekordbox} /> Rekordbox <span class="muted">Pioneer</span>
         </label>
-        <label class="chip" class:on={toEngine} class:off={!drive.engine}
-          title={drive.engine ? "" : "No Engine DJ library on this stick yet: plug it in with Engine DJ open once"}>
-          <input type="checkbox" bind:checked={toEngine} disabled={!drive.engine} /> Engine DJ <span class="muted">Denon</span>
+        <label class="chip" class:on={toEngine}
+          title={drive.engine ? "" : "This stick has no Engine DJ library yet: exporting creates a new one"}>
+          <input type="checkbox" bind:checked={toEngine} /> Engine DJ <span class="muted">Denon</span>
         </label>
       </div>
     {/if}
@@ -532,6 +611,13 @@
       {:else if preview}
         <h3>Preview</h3>
         <p class="next">Nothing written yet: click <b>Export to {drive?.name ?? "the stick"}</b> below to write this to the stick.</p>
+        {#if pending?.ids.length}
+          <div class="warn">
+            <p><b>{pending.ids.length} songs haven't been analysed yet</b>: without a beatgrid they'd go on the stick as they are ({pending.titles.join(", ")}{pending.ids.length > pending.titles.length ? ", …" : ""}).
+              {waitForAnalysis ? "Export will analyse them first (Settings → Sync)." : "Settings → Sync can make Export wait for the analysis."}</p>
+            <button class="second" onclick={runAnalyse} disabled={busy !== ""}>Analyse now</button>
+          </div>
+        {/if}
         {#if preview.rekordbox}
           {@const r = preview.rekordbox}
           <p><b>Rekordbox:</b> {r.playlists.length} playlists, {r.tracks} tracks{r.kept_from_stick.length ? ` (${r.kept_from_stick.length} already on the stick, refreshed)` : ""}</p>
@@ -549,7 +635,13 @@
           {/if}
         {/if}
         {#if preview.engine}
+          {#if !preview.engine.has_library}
+            <p class="warn"><b>Engine DJ:</b> this stick has no Engine DJ library, so a new one is created (or open the stick in Engine DJ once and export again, to let Engine DJ set it up).</p>
+          {/if}
           <p><b>Engine DJ:</b> {preview.engine.playlists.length} playlists, {preview.engine.tracks} tracks, <b>{preview.engine.new_tracks} new</b> (the rest are on the stick already; nothing removed)</p>
+          {#if preview.engine.waveforms}
+            <p class="small"><b>{preview.engine.waveforms}</b> tracks already on the stick get their waveform, so Engine DJ doesn't analyse them again.</p>
+          {/if}
           {#if preview.engine.new_names.length}
             <details>
               <summary>{preview.engine.new_names.length} tracks Engine DJ doesn't have on the stick yet</summary>
@@ -581,15 +673,19 @@
           <div class="fill" style:width="{(p.done / p.total) * 100}%"></div>
           <span class="count">
             <b>{Math.floor((p.done / p.total) * 100)}%</b>
-            <span>{p.part === "engine" ? "Engine DJ" : "Rekordbox"} · {p.done} / {p.total} tracks</span>
+            <span>{partName(p)} · {p.done} / {p.total} tracks</span>
           </span>
         </div>
         <div class="now small">
           <span class="what" title={p.file}>
-            <span class="muted">{p.copied ? "Copied" : "Already on stick"}</span> {p.file}
-            {#if p.playlists.length}<span class="muted"> → </span>{p.playlists.join(", ")}{/if}
+            {#if p.part === "waveform"}
+              <span class="muted">Making the waveform of</span> {p.file}
+            {:else}
+              <span class="muted">{p.copied ? "Copied" : "Already on stick"}</span> {p.file}
+              {#if p.playlists.length}<span class="muted"> → </span>{p.playlists.join(", ")}{/if}
+            {/if}
           </span>
-          <span class="rate">{speed > 0 ? `${mb(speed)}/s` : "–"} · {mb(p.bytes)} written{eta ? ` · ${eta}` : ""}</span>
+          <span class="rate">{p.part === "waveform" ? "" : `${speed > 0 ? `${mb(speed)}/s` : "–"} · ${mb(p.bytes)} written`}{eta ? ` · ${eta}` : ""}</span>
         </div>
       </div>
     {:else if busy === "Exporting…"}

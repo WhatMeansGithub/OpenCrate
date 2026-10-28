@@ -128,6 +128,66 @@ impl Library {
         })
     }
 
+    /// OpenCrate's own library whole, to export from (a stick, Engine DJ):
+    /// every song with its tags, and the cues, loops and beatgrid it uses
+    /// (the chosen version, else its own). Positions are on Rekordbox's
+    /// timeline, which the exporters expect from a Rekordbox-style source.
+    /// Same songs and order as [`Library::own_parsed`], so its playlists fit.
+    pub fn own_export_library(&mut self) -> Result<crate::model::ParsedLibrary> {
+        let mut parsed = self.own_parsed()?;
+        let source = self.own_source()?;
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM tracks WHERE source_id = ?1 ORDER BY id")?;
+            stmt.query_map([source.id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        for ((_, track), id) in parsed.tracks.iter_mut().zip(ids) {
+            self.conn.query_row(
+                "SELECT album, genre, label, remixer, comment, file_kind, bpm, musical_key,
+                        year, rating, play_count, bitrate_kbps, sample_rate_hz, date_added,
+                        engine_overview
+                 FROM tracks WHERE id = ?1",
+                [id],
+                |r| {
+                    track.album = r.get(0)?;
+                    track.genre = r.get(1)?;
+                    track.label = r.get(2)?;
+                    track.remixer = r.get(3)?;
+                    track.comment = r.get(4)?;
+                    track.file_kind = r.get(5)?;
+                    track.bpm = r.get(6)?;
+                    track.musical_key = r.get(7)?;
+                    track.year = r.get(8)?;
+                    track.rating = r.get::<_, Option<i64>>(9)?.map(|n| n as u8);
+                    track.play_count = r.get::<_, Option<i64>>(10)?.map(|n| n as u32);
+                    track.bitrate_kbps = r.get::<_, Option<i64>>(11)?.map(|n| n as u32);
+                    track.sample_rate_hz = r.get::<_, Option<i64>>(12)?.map(|n| n as u32);
+                    track.date_added = r.get(13)?;
+                    track.engine_overview = r.get::<_, Option<Vec<u8>>>(14)?.unwrap_or_default();
+                    Ok(())
+                },
+            )?;
+            let played = self.playback_track(id)?;
+            track.cues = played.cues;
+            track.loops = played.loops;
+            track.beatgrid = played.beatgrid;
+            // Cues and grids edited in OpenCrate win, as when playing.
+            let edits = self.track_edits(&track.location)?;
+            if let Some(cues) = edits.cues {
+                track.cues = cues;
+            }
+            if let Some(loops) = edits.loops {
+                track.loops = loops;
+            }
+            if let Some(grid) = edits.beatgrid {
+                track.beatgrid = grid;
+            }
+        }
+        Ok(parsed)
+    }
+
     /// Of `locations`, the files only known from a device library (a USB
     /// stick): no library on this computer has a track at that path. Those
     /// are the files that go away with the stick, so bringing them into
@@ -370,6 +430,55 @@ impl Library {
         Ok(rows)
     }
 
+    /// Of the songs in the playlists `paths` ("Folder / Name"; a folder
+    /// takes all its playlists), those still waiting for analysis: an export
+    /// would carry them without a beatgrid.
+    pub fn own_pending_in_playlists(&mut self, paths: &[String]) -> Result<Vec<PendingTrack>> {
+        let parsed = self.own_parsed()?;
+        let source = self.own_source()?;
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM tracks WHERE source_id = ?1 ORDER BY id")?;
+            stmt.query_map([source.id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let wanted: std::collections::HashSet<i64> =
+            crate::convert::stick::track_indexes_in_playlists(&parsed, paths)
+                .into_iter()
+                .filter_map(|i| ids.get(i).copied())
+                .collect();
+        Ok(self
+            .own_pending_analysis(usize::MAX >> 1)?
+            .into_iter()
+            .filter(|t| wanted.contains(&t.id))
+            .collect())
+    }
+
+    /// Of `ids`, how many still wait for analysis.
+    pub fn own_pending_among(&self, ids: &[i64]) -> Result<usize> {
+        let set: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        Ok(self
+            .own_pending_analysis(usize::MAX >> 1)?
+            .into_iter()
+            .filter(|t| set.contains(&t.id))
+            .count())
+    }
+
+    /// Keep Engine DJ's overview waveform (`audio::waveform::engine_overview`)
+    /// for the song at `location`, if it has none yet, so an export needn't
+    /// decode the song again. Songs OpenCrate doesn't hold are ignored.
+    pub fn own_store_overview(&mut self, location: &str, overview: &[u8]) -> Result<()> {
+        let source = self.own_source()?;
+        self.conn.execute(
+            "UPDATE tracks SET engine_overview = ?1
+             WHERE source_id = ?2 AND location = ?3
+               AND (engine_overview IS NULL OR length(engine_overview) = 0)",
+            params![overview, source.id, location],
+        )?;
+        Ok(())
+    }
+
     /// How many tracks wait for analysis.
     pub fn own_pending_count(&self) -> Result<usize> {
         Ok(self.conn.query_row(
@@ -425,6 +534,12 @@ impl Library {
                 "UPDATE tracks SET waveform_bands = ?1
                  WHERE id = ?2 AND (waveform_bands IS NULL OR length(waveform_bands) = 0)",
                 params![preview.bands, track_id],
+            )?;
+        }
+        if !preview.engine_overview.is_empty() {
+            tx.execute(
+                "UPDATE tracks SET engine_overview = ?1 WHERE id = ?2",
+                params![preview.engine_overview, track_id],
             )?;
         }
         if let Some(key) = key {
@@ -865,6 +980,62 @@ mod tests {
     }
 
     #[test]
+    fn pending_analysis_in_playlists() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A")], Some("One")).unwrap();
+        lib.own_add(&[track("/m/b.mp3", "B")], Some("Two")).unwrap();
+        let one = lib.own_pending_in_playlists(&["One".into()]).unwrap();
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].title, "A");
+        let both = lib
+            .own_pending_in_playlists(&["One".into(), "Two".into()])
+            .unwrap();
+        assert_eq!(both.len(), 2);
+        let ids: Vec<i64> = both.iter().map(|t| t.id).collect();
+        assert_eq!(lib.own_pending_among(&ids).unwrap(), 2);
+        lib.own_skip_pending("test").unwrap();
+        assert!(
+            lib.own_pending_in_playlists(&["One".into()])
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn export_library_has_tags_cues_and_edits() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let t = Track {
+            album: "Album".into(),
+            rating: Some(4),
+            bpm: Some(128.0),
+            cues: vec![crate::model::Cue {
+                slot: Some(0),
+                position_ms: 1000.0,
+                name: "A".into(),
+                color: None,
+            }],
+            ..track("/m/a.mp3", "A")
+        };
+        lib.own_add(&[t, track("/m/b.mp3", "B")], Some("Mix"))
+            .unwrap();
+        let out = lib.own_export_library().unwrap();
+        assert_eq!(out.tracks.len(), 2);
+        let a = &out.tracks[0].1;
+        assert_eq!(a.album, "Album");
+        assert_eq!((a.rating, a.bpm), (Some(4), Some(128.0)));
+        assert_eq!(out.playlists.len(), 1);
+
+        // Cues edited in OpenCrate win.
+        let edits = crate::library::TrackEdits {
+            cues: Some(Vec::new()),
+            ..Default::default()
+        };
+        lib.save_track_edits("/m/a.mp3", &edits).unwrap();
+        let out = lib.own_export_library().unwrap();
+        assert!(out.tracks[0].1.cues.is_empty());
+    }
+
+    #[test]
     fn ratings_are_saved_in_the_own_library_and_cleared() {
         let mut lib = Library::open_in_memory().unwrap();
         lib.own_add(&[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")], None)
@@ -1289,6 +1460,7 @@ mod tests {
         let preview = Preview {
             heights: vec![1, 2, 3],
             bands: vec![4, 5, 6],
+            ..Preview::default()
         };
         let mut lib = Library::open_in_memory().unwrap();
         let mut tagged = track("/m/b.mp3", "B");

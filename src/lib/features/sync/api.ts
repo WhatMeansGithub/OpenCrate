@@ -136,6 +136,8 @@ export interface EnginePreview {
   tracks: number;
   /** Of those, tracks the stick's Engine DJ library doesn't have yet. */
   new_tracks: number;
+  /** Tracks already on the stick that get the waveform Engine DJ would otherwise make. */
+  waveforms: number;
   /** Their names ("Artist - Title"). */
   new_names: string[];
 }
@@ -148,7 +150,7 @@ export interface StickPreview {
 
 /** One `stick-progress` event: the track just finished. */
 export interface StickProgress {
-  part: "rekordbox" | "engine";
+  part: "rekordbox" | "engine" | "waveform";
   done: number;
   total: number;
   file: string;
@@ -166,10 +168,12 @@ export interface StickOutcome {
 export const stickDrives = () => invoke<Drive[]>("stick_drives");
 /** Eject a stick so it can be unplugged safely. */
 export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick });
-export const stickExportPreview = (source: SourceSpec, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
-  invoke<StickPreview>("stick_export_preview", { source, stick, playlists, rekordbox, engine });
-export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickPreview) =>
-  invoke<StickOutcome>("stick_export_apply", { source, stick, playlists, expected });
+/** `own`: export OpenCrate's own library instead of `source` (Rekordbox's). */
+export const stickExportPreview = (source: SourceSpec, own: boolean, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
+  invoke<StickPreview>("stick_export_preview", { source, own, stick, playlists, rekordbox, engine });
+export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview) =>
+  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected });
+export const ownPlaylistOutline = () => invoke<PlaylistOutline[]>("own_playlist_outline");
 
 /** One stick playlist in an import (mirrors `convert::stick::ImportPlaylist`). */
 export interface ImportPlaylist {
@@ -333,3 +337,14 @@ export interface TakeoverLibraryDone {
 export const takeoverStatus = () => invoke<TakeoverLibrary[]>("takeover_status");
 /** Takes every library on this computer over: imports it whole and remembers which song is which. Only reads the libraries. */
 export const takeoverApply = () => invoke<TakeoverLibraryDone[]>("takeover_apply");
+
+/** Songs of the playlists to export that OpenCrate hasn't analysed yet. */
+export interface PendingAnalysis {
+  ids: number[];
+  titles: string[];
+}
+export const stickPendingAnalysis = (playlists: string[]) => invoke<PendingAnalysis>("stick_pending_analysis", { playlists });
+/** Ask for these songs to be analysed and wait until they all are. */
+export const stickWaitForAnalysis = (ids: number[]) => invoke<void>("stick_wait_for_analysis", { ids });
+export const stickWaitGet = () => invoke<boolean>("stick_wait_get");
+export const stickWaitSet = (wait: boolean) => invoke<void>("stick_wait_set", { wait });

@@ -183,6 +183,11 @@ pub fn run() {
             features::library::playlist_path,
             // sync
             features::sync::sync_source_playlists,
+            features::sync::own_playlist_outline,
+            features::sync::stick_pending_analysis,
+            features::sync::stick_wait_for_analysis,
+            features::sync::stick_wait_get,
+            features::sync::stick_wait_set,
             features::sync::sync_preview,
             features::sync::sync_apply,
             features::sync::sync_rules_get,

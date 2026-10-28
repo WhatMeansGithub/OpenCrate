@@ -423,7 +423,11 @@ don't need a sync: they're saved into your libraries on their own.
      slots are filled.
    - **Keep duplicate cues:** keep cues at the same position as an existing
      one.
-   - **Lock beatgrids** so Engine DJ doesn't re-analyse them.
+   - **Lock beatgrids** so Engine DJ keeps your grids.
+   Songs OpenCrate adds also get Engine DJ's overview waveform and count as
+   analysed, so Engine DJ (and Denon players) don't analyse them again. Songs
+   already in Engine DJ that lack one get it too; the preview says how many.
+   The waveform is OpenCrate's own rendering, close to Engine DJ's.
 5. Click **Preview changes**. OpenCrate lists exactly which tracks and
    playlists will be added, changed or removed. Nothing has been written
    yet.
@@ -481,8 +485,9 @@ next sync; covers Engine DJ already has stay.
 
 ### Exporting to a USB stick
 
-**Sync → USB stick → Export to stick** copies playlists from Rekordbox's
-library on this computer to a stick, with the music, cues, loops and
+**Sync → USB stick → Export to stick** copies playlists from OpenCrate's
+own library (the default; pick **Rekordbox** above the list to use
+Rekordbox's library on this computer instead) to a stick, with the music, cues, loops and
 beatgrids, for **Rekordbox** (Pioneer players: both of Rekordbox's stick
 formats, for older players such as the CDJ-2000NXS2 and XDJ-XZ and newer
 ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
@@ -493,9 +498,11 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    music that is, in orange if it won't fit on the stick.
 2. Choose the stick in **Drives** on the right (each shows its free space;
    **↻** looks for drives again).
-3. Tick **Rekordbox**, **Engine DJ** or both. Engine DJ needs a library on
-   the stick already: plug the stick in with Engine DJ open once, so it
-   sets one up.
+3. Tick **Rekordbox**, **Engine DJ** or both. A stick without an Engine
+   DJ library gets a new, empty one when you export (so a completely fresh
+   stick works, also on a computer without Engine DJ). If you'd rather let
+   Engine DJ set the library up, plug the stick in with Engine DJ open once
+   first.
 4. **Preview** shows how many playlists and tracks go on the stick, and
    tracks left out (for example files missing on the computer). A track
    Rekordbox hasn't analysed, or whose beatgrid you've changed since,
@@ -507,6 +514,12 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
    the transfer speed, how much has been written and the time left.
 6. Click **⏏** next to the stick and unplug it once OpenCrate says it's
    ejected.
+
+   When exporting from OpenCrate, the Preview also warns about songs in the
+   playlists that haven't been analysed yet (they'd go on the stick without a
+   beatgrid) and offers **Analyse now**. By default **Export** analyses them
+   first and waits; Settings → Sync → *Wait for analysis before exporting to a
+   stick* turns that off.
 
 The stick always gets your library as it is on this computer, marked
 as your Rekordbox library's: Rekordbox recognises the tracks as its own,

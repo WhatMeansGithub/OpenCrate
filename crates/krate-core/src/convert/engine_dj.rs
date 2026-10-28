@@ -62,7 +62,40 @@ pub fn plan(
     let state = TargetState::read(&conn, library_dir)?;
     let mut plan = compute(source, &state, library_dir, options)?;
     plan.summary.artwork_missing = without_artwork(&conn, &plan.in_scope)?;
+    plan.waveform_gaps = waveform_gaps(&conn, library_dir, &state.uuid, &plan.in_scope)?;
+    plan.summary.waveforms_missing = plan.waveform_gaps.len();
     Ok(plan.summary)
+}
+
+/// The source tracks (their files) an Engine sync would write a waveform
+/// for: new tracks with a beatgrid, and existing ones without a waveform
+/// (`waveform_gaps`). Those without `engine_overview` have to be decoded;
+/// the caller can do that first, with progress. Read-only.
+pub fn overviews_needed(
+    source: &ParsedLibrary,
+    library_dir: &Path,
+    options: &SyncOptions,
+) -> Result<Vec<String>> {
+    let conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let state = TargetState::read(&conn, library_dir)?;
+    let plan = compute(source, &state, library_dir, options)?;
+    let mut out: Vec<String> = plan
+        .new_tracks
+        .iter()
+        .filter(|nt| nt.performance.beat_data.is_some())
+        .map(|nt| source.tracks[nt.source_index].1.location.clone())
+        .collect();
+    out.extend(
+        waveform_gaps(&conn, library_dir, &state.uuid, &plan.in_scope)?
+            .into_iter()
+            .filter(|g| g.overview)
+            .map(|g| g.location),
+    );
+    Ok(out)
 }
 
 /// How many of `tracks` have no artwork (none, or Engine's empty row)
@@ -109,13 +142,24 @@ pub fn apply(
     let state = TargetState::read(&tx, library_dir)?;
     let mut plan = compute(source, &state, library_dir, options)?;
     plan.summary.artwork_missing = without_artwork(&tx, &plan.in_scope)?;
+    plan.waveform_gaps = waveform_gaps(&tx, library_dir, &state.uuid, &plan.in_scope)?;
+    plan.summary.waveforms_missing = plan.waveform_gaps.len();
     if &plan.summary != expected {
         return Err(Error::Unsupported(
             "the Engine library changed since the preview; please preview again".into(),
         ));
     }
-    execute(&tx, &state, &plan, source, options)?;
+    let new_ids = execute(&tx, &state, &plan, source, options)?;
     tx.commit()?;
+    // Denon players draw their waveform from these files.
+    let rgb_ids: Vec<i64> = new_ids
+        .into_iter()
+        .chain(plan.waveform_gaps.iter().filter(|g| g.rgb).map(|g| g.id))
+        .collect();
+    let written = write_rgb_files(&conn, library_dir, &state.uuid, &rgb_ids);
+    if written > 0 {
+        log::info!("Engine DJ: coloured waveform files written for {written} tracks");
+    }
 
     let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     if check != "ok" {
@@ -985,6 +1029,9 @@ struct Performance {
     quick_cues: Option<Vec<u8>>,
     loops: Option<Vec<u8>>,
     beat_data: Option<Vec<u8>>,
+    /// `overviewWaveFormData`: made when the track is written (see
+    /// `overview_blob`), not when planning, so previews don't decode audio.
+    overview: Option<Vec<u8>>,
 }
 
 struct NewList {
@@ -1021,6 +1068,8 @@ struct Plan {
     /// Existing tracks in the sync (id, the source's file): those without
     /// artwork get the file's cover.
     in_scope: Vec<(i64, String)>,
+    /// Of those, the ones that get a waveform (`waveform_gaps`).
+    waveform_gaps: Vec<WaveGap>,
 }
 
 fn compute(
@@ -1197,6 +1246,7 @@ fn compute(
         removed_lists,
         revived_lists: revived,
         in_scope: in_scope_existing,
+        waveform_gaps: Vec::new(),
     })
 }
 
@@ -1738,6 +1788,7 @@ fn new_performance(track: &Track, offset: f64, options: &SyncOptions) -> Perform
         loops: Some(blobs::encode_loops(&loops)),
         beat_data: beat_data(track, rate, offset, length_s)
             .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok()),
+        overview: None,
     }
 }
 
@@ -1879,7 +1930,7 @@ fn execute(
     plan: &Plan,
     source: &ParsedLibrary,
     options: &SyncOptions,
-) -> Result<()> {
+) -> Result<Vec<i64>> {
     let now = now_unix();
 
     // Tracks.
@@ -1892,6 +1943,12 @@ fn execute(
     let mut new_track_ids = Vec::with_capacity(plan.new_tracks.len());
     for nt in &plan.new_tracks {
         let track = &source.tracks[nt.source_index].1;
+        // Engine's waveform for the track (made now if OpenCrate hasn't).
+        let overview = nt
+            .performance
+            .beat_data
+            .as_ref()
+            .and_then(|_| overview_blob(track));
         let file_name = Path::new(&track.location)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -1928,9 +1985,9 @@ fn execute(
                 track.musical_key.as_deref().and_then(engine_key_index),
                 track.rating.map(|r| i64::from(r) * 20).unwrap_or(0),
                 file_type,
-                // Without a waveform Engine must analyse the track; locking
-                // the grid keeps the Rekordbox grid through that analysis.
-                0,
+                // Without a waveform Engine must analyse the track (locking
+                // the grid keeps ours through that); with all three it's done.
+                i64::from(overview.is_some()),
                 now,
                 options.lock_beatgrids && nt.performance.beat_data.is_some(),
                 covers.id(tx, Path::new(&track.location))?.unwrap_or(no_art),
@@ -1939,6 +1996,20 @@ fn execute(
         let id = tx.last_insert_rowid();
         new_track_ids.push(id);
         write_performance(tx, id, &nt.performance)?;
+        if let Some(blob) = &overview {
+            write_performance(
+                tx,
+                id,
+                &Performance {
+                    overview: Some(blob.clone()),
+                    ..Performance::default()
+                },
+            )?;
+        }
+    }
+    let waveforms = fill_missing_waveforms(tx, &plan.waveform_gaps, source)?;
+    if waveforms > 0 {
+        log::info!("Engine DJ: waveform added to {waveforms} tracks that had none");
     }
     let filled = fill_missing_covers(tx, &plan.in_scope, &mut covers)?;
     if filled > 0 {
@@ -2038,7 +2109,7 @@ fn execute(
 
     // Inherited entries in every parent playlist.
     rebuild_inherited(tx, &state.uuid)?;
-    Ok(())
+    Ok(new_track_ids)
 }
 
 /// Covers written in this sync, by hash (one row per distinct image, as
@@ -2158,7 +2229,167 @@ fn write_performance(tx: &Transaction, track_id: i64, p: &Performance) -> Result
             params![b, track_id],
         )?;
     }
+    if let Some(b) = &p.overview {
+        tx.execute(
+            "UPDATE PerformanceData SET overviewWaveFormData = ?1 WHERE trackId = ?2",
+            params![b, track_id],
+        )?;
+    }
     Ok(())
+}
+
+/// Engine's overview waveform for `track`, compressed as Engine stores it:
+/// the one OpenCrate made when it analysed the song, else made now from the
+/// audio file (decoding it). `None` if the file can't be decoded.
+fn overview_blob(track: &Track) -> Option<Vec<u8>> {
+    let raw = if track.engine_overview.is_empty() {
+        crate::audio::waveform::engine_overview_of_file(Path::new(&track.location)).ok()?
+    } else {
+        track.engine_overview.clone()
+    };
+    if raw.is_empty() {
+        return None;
+    }
+    blobs::compress(&raw).ok()
+}
+
+/// An existing Engine track that is missing waveform data.
+#[derive(Debug, Clone, PartialEq)]
+struct WaveGap {
+    id: i64,
+    /// The source's file for it.
+    location: String,
+    /// Its overview waveform in the database is missing (and so it isn't
+    /// marked analysed): made from the source.
+    overview: bool,
+    /// Its coloured overview file (`OverviewData/<library id>/<id>.rgb`,
+    /// which is what a Denon player draws) is missing: made from the
+    /// overview.
+    rgb: bool,
+}
+
+/// Where Engine keeps a track's coloured overview waveform.
+fn rgb_path(library_dir: &Path, library_uuid: &str, track_id: i64) -> std::path::PathBuf {
+    library_dir
+        .join("Database2/OverviewData")
+        .join(library_uuid)
+        .join(format!("{track_id}.rgb"))
+}
+
+/// Existing tracks Engine hasn't made waveform data for but that have
+/// everything else (sample data and a beatgrid): Engine would analyse them
+/// when loaded, and a Denon player draws their waveform itself. They get
+/// the data and, with an overview, are marked analysed.
+fn waveform_gaps(
+    conn: &Connection,
+    library_dir: &Path,
+    library_uuid: &str,
+    tracks: &[(i64, String)],
+) -> Result<Vec<WaveGap>> {
+    let mut stmt = conn.prepare(
+        "SELECT IFNULL(t.isAnalyzed, 0) = 0 AND p.overviewWaveFormData IS NULL,
+                p.overviewWaveFormData IS NOT NULL
+           FROM Track t JOIN PerformanceData p ON p.trackId = t.id
+          WHERE t.id = ?1 AND p.trackData IS NOT NULL AND p.beatData IS NOT NULL",
+    )?;
+    let mut out = Vec::new();
+    for (id, location) in tracks {
+        let Some((overview, has_overview)) = stmt
+            .query_row([id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)))
+            .optional()?
+        else {
+            continue;
+        };
+        let rgb = (overview || has_overview) && !rgb_path(library_dir, library_uuid, *id).exists();
+        if overview || rgb {
+            out.push(WaveGap {
+                id: *id,
+                location: location.clone(),
+                overview,
+                rgb,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Give the gaps their overview waveform in the database; returns how many.
+fn fill_missing_waveforms(
+    tx: &Transaction,
+    gaps: &[WaveGap],
+    source: &ParsedLibrary,
+) -> Result<usize> {
+    let by_path: HashMap<String, &Track> = source
+        .tracks
+        .iter()
+        .map(|(_, t)| (crate::sync::identity::path_key(&t.location), t))
+        .collect();
+    let mut filled = 0;
+    for gap in gaps.iter().filter(|g| g.overview) {
+        let Some(track) = by_path.get(&crate::sync::identity::path_key(&gap.location)) else {
+            continue;
+        };
+        let Some(blob) = overview_blob(track) else {
+            continue;
+        };
+        tx.execute(
+            "UPDATE PerformanceData SET overviewWaveFormData = ?1 WHERE trackId = ?2",
+            params![blob, gap.id],
+        )?;
+        tx.execute("UPDATE Track SET isAnalyzed = 1 WHERE id = ?1", [gap.id])?;
+        filled += 1;
+    }
+    Ok(filled)
+}
+
+/// Write the coloured overview files of tracks `ids` from their overview in
+/// the database (after the sync is committed), where a file is missing.
+/// Engine rebuilds a missing file itself, so a failure only costs that.
+fn write_rgb_files(
+    conn: &Connection,
+    library_dir: &Path,
+    library_uuid: &str,
+    ids: &[i64],
+) -> usize {
+    let mut written = 0;
+    for &id in ids {
+        let path = rgb_path(library_dir, library_uuid, id);
+        if path.exists() {
+            continue;
+        }
+        let blob: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT overviewWaveFormData FROM PerformanceData WHERE trackId = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .flatten();
+        let Some(raw) = blob.and_then(|b| blobs::uncompress(&b).ok()) else {
+            continue;
+        };
+        let rgb = crate::audio::waveform::engine_rgb_from_overview(&raw);
+        let Some(packed) = (!rgb.is_empty())
+            .then(|| blobs::compress(&rgb).ok())
+            .flatten()
+        else {
+            continue;
+        };
+        let result = (|| -> std::io::Result<()> {
+            let dir = path.parent().unwrap_or(library_dir);
+            std::fs::create_dir_all(dir)?;
+            let tmp = path.with_extension("rgb.tmp");
+            std::fs::write(&tmp, &packed)?;
+            std::fs::rename(&tmp, &path)
+        })();
+        match result {
+            Ok(()) => written += 1,
+            Err(e) => log::warn!("couldn't write {}: {e}", path.display()),
+        }
+    }
+    written
 }
 
 fn delete_list_tree(tx: &Transaction, state: &TargetState, id: i64) -> Result<()> {

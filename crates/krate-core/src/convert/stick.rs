@@ -71,6 +71,14 @@ pub fn stick_playlists(stick: &Path) -> Vec<String> {
 /// The tracks of the playlists `paths` (as listed by an import, folders
 /// included) of `lib`, each once.
 pub fn tracks_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<crate::model::Track> {
+    track_indexes_in_playlists(lib, paths)
+        .into_iter()
+        .map(|i| lib.tracks[i].1.clone())
+        .collect()
+}
+
+/// The same tracks as positions in `lib.tracks` (ascending, each once).
+pub fn track_indexes_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<usize> {
     let lists = playlist_tracks(lib);
     let mut seen = BTreeSet::new();
     for path in paths {
@@ -81,7 +89,7 @@ pub fn tracks_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<crate::
             }
         }
     }
-    seen.into_iter().map(|i| lib.tracks[i].1.clone()).collect()
+    seen.into_iter().collect()
 }
 
 /// The computer's playlists (not folders) by path, with their tracks.
@@ -432,8 +440,8 @@ fn file_name(p: &Path) -> String {
 // Engine sync (Merge: nothing on the stick is removed; MP3 cue offset;
 // grids locked), its tracks pointing at the music under `/Contents` on the
 // stick: the files the Rekordbox export copied, or copied here when only
-// Engine DJ is written. The stick needs an Engine Library already (Engine
-// DJ creates one); creating it from scratch isn't done yet.
+// Engine DJ is written. A stick without an Engine Library gets a new, empty
+// one first (`engine_new`).
 
 /// The stick's Engine DJ library folder.
 pub fn engine_dir(stick: &Path) -> PathBuf {
@@ -668,15 +676,19 @@ pub struct EnginePreview {
     pub new_tracks: usize,
     /// Their names ("Artist - Title"), for the preview's details.
     pub new_names: Vec<String>,
+    /// Tracks already on the stick that get the waveform Engine DJ would
+    /// otherwise make when loading them.
+    #[serde(default)]
+    pub waveforms: usize,
 }
 
 /// The Engine DJ part of an export of `chosen`, for the preview.
 pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) -> EnginePreview {
     let sub = subset(lib, chosen, &engine_locations(lib, plan));
     let dir = engine_dir(&plan.plan.device);
-    let added = crate::convert::engine_dj::plan(&sub, &dir, &engine_options())
-        .map(|s| s.tracks_added)
-        .ok();
+    let summary = crate::convert::engine_dj::plan(&sub, &dir, &engine_options()).ok();
+    let waveforms = summary.as_ref().map_or(0, |s| s.waveforms_missing);
+    let added = summary.map(|s| s.tracks_added);
     let new_tracks = added.as_ref().map_or(sub.tracks.len(), Vec::len);
     let new_names = added.unwrap_or_default();
     EnginePreview {
@@ -685,6 +697,7 @@ pub fn engine_preview(lib: &ParsedLibrary, plan: &StickPlan, chosen: &[String]) 
         tracks: sub.tracks.len(),
         new_tracks,
         new_names,
+        waveforms,
     }
 }
 
@@ -699,22 +712,27 @@ fn engine_options() -> crate::convert::SyncOptions {
 /// Engine DJ library. With `copy`, the music is copied to the stick first
 /// (when the Rekordbox export didn't just do it). The Engine database is
 /// backed up first; Engine DJ must be closed.
+///
+/// Songs Engine needs a waveform for and that have none made yet are
+/// decoded first (`part: "waveform"` progress); `save_overview(file,
+/// overview)` is called for each, so the caller can keep it for next time.
 pub fn export_engine(
     lib: &ParsedLibrary,
     plan: &StickPlan,
     chosen: &[String],
     backups_root: &Path,
     copy: bool,
+    save_overview: &(dyn Fn(&str, &[u8]) + Sync),
     progress: impl Fn(&StickProgress),
 ) -> Result<crate::convert::SyncSummary> {
     use crate::backup::{self, Target};
     use crate::convert::engine_dj;
     let stick = plan.plan.device.clone();
     let dir = engine_dir(&stick);
+    // A stick Engine DJ hasn't set up gets a new, empty library (also on
+    // computers without Engine DJ).
     if !has_engine(&stick) {
-        return Err(Error::Unsupported(
-            "this stick has no Engine DJ library yet: plug it in with Engine DJ open once, so Engine DJ sets one up".into(),
-        ));
+        crate::convert::engine_new::create_library(&dir)?;
     }
     let music = plan.music();
     let relocate = engine_locations(lib, plan);
@@ -744,8 +762,55 @@ pub fn export_engine(
             });
         }
     }
-    let sub = subset(lib, chosen, &relocate);
+    let mut sub = subset(lib, chosen, &relocate);
     let options = engine_options();
+    // Waveforms Engine would otherwise make itself: decode the songs that
+    // need one (their files on the computer), showing how far it is.
+    let needed: BTreeSet<String> = engine_dj::overviews_needed(&sub, &dir, &options)?
+        .iter()
+        .map(|l| crate::sync::identity::path_key(l))
+        .collect();
+    let original: std::collections::HashMap<String, &str> = lib
+        .tracks
+        .iter()
+        .filter_map(|(_, t)| {
+            let key = crate::sync::identity::path_key(&t.location);
+            relocate
+                .get(&key)
+                .map(|new| (crate::sync::identity::path_key(new), t.location.as_str()))
+        })
+        .collect();
+    let todo: Vec<usize> = (0..sub.tracks.len())
+        .filter(|&i| {
+            let t = &sub.tracks[i].1;
+            t.engine_overview.is_empty()
+                && needed.contains(&crate::sync::identity::path_key(&t.location))
+        })
+        .collect();
+    for (n, &i) in todo.iter().enumerate() {
+        let key = crate::sync::identity::path_key(&sub.tracks[i].1.location);
+        // The song's file on the computer, not the copy on the stick.
+        let from = original
+            .get(&key)
+            .copied()
+            .unwrap_or(&sub.tracks[i].1.location)
+            .to_string();
+        if let Ok(raw) = crate::audio::waveform::engine_overview_of_file(Path::new(&from))
+            && !raw.is_empty()
+        {
+            save_overview(&from, &raw);
+            sub.tracks[i].1.engine_overview = raw;
+        }
+        progress(&StickProgress {
+            part: "waveform",
+            done: n + 1,
+            total: todo.len(),
+            file: file_name(Path::new(&from)),
+            playlists: Vec::new(),
+            copied: false,
+            bytes: 0,
+        });
+    }
     let summary = engine_dj::plan(&sub, &dir, &options)?;
     let proof = backup::create(
         &Target::EngineDj {

@@ -161,6 +161,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         std::slice::from_ref(&house),
         &backups,
         false,
+        &|_, _| {},
         |_| {},
     )
     .unwrap();
@@ -217,6 +218,7 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
         std::slice::from_ref(&house),
         &backups,
         false,
+        &|_, _| {},
         |_| {},
     )
     .unwrap();

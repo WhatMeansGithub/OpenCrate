@@ -1,5 +1,32 @@
 # What's new in OpenCrate
 
+## 0.1.22
+
+### New
+- **Export to a USB stick from OpenCrate's own library.** Sync → USB stick →
+  Export to stick now takes the playlists, tags, cues, loops and beatgrids
+  (including the ones you edited in OpenCrate) from OpenCrate, for Rekordbox
+  and/or Engine DJ. Rekordbox's library is still available as the source.
+- **Export to a completely fresh USB stick, also for Engine DJ.** A stick
+  without an Engine DJ library now gets a new one when you export (before,
+  Engine DJ had to set it up first). You can still let Engine DJ do that.
+- **Engine DJ no longer re-analyses songs OpenCrate wrote.** OpenCrate now
+  makes Engine's overview waveforms (the database entry and the coloured
+  file Denon players draw) when it analyses a song (or when it writes the
+  song to Engine DJ), and marks the song analysed, so a Denon player or
+  Engine DJ doesn't analyse it again. Songs already in an Engine library or
+  on a stick that lack one get it on the next sync or export (the preview
+  says how many).
+- **Progress with a percentage in the status bar** (analysis, writing tags,
+  exporting to a stick) instead of a spinner.
+- **Export shows progress while it makes Engine DJ waveforms** ("Engine DJ
+  waveforms · 120 / 747"), and keeps each waveform in OpenCrate's library, so
+  the next export to Engine DJ skips that work.
+- **A warning before exporting songs that aren't analysed yet.** The Preview
+  lists them and has an **Analyse now** button. Export can also wait for the
+  analysis by itself (Settings → Sync → Wait for analysis before exporting to
+  a stick, on by default).
+
 ## 0.1.21
 
 ### New
