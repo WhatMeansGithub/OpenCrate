@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-10-27: release **0.1.20-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-10-28: release **0.1.21-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -135,12 +135,15 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-10-28)
 
-**Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
-with `scripts/release.sh`). **`main` is ahead of the release** with
-`CHANGELOG.md` `## 0.1.21` (not tagged or released: needs the developer's
-go): the takeover (step 1), ratings saved in OpenCrate's own library, the
-sidebar count refresh, and the stick export guard. Version files still say
-0.1.20.
+**Released:** 0.1.21-alpha (2026-10-28; Apple Silicon only, built locally
+with `scripts/release.sh`, installer 22.5 MB). It contains the takeover
+(step 1), ratings saved in OpenCrate's own library, the sidebar count
+refresh and the stick export guard. It upgrades OpenCrate's database to
+version 14: older versions show "Please update OpenCrate". To check on the
+developer's other computer (2026-10-29): install it, try Settings → Sync →
+Main library (only reads), and the stick export guard on that computer's
+stick. `main` is at the release (946982e); the next version's `CHANGELOG.md`
+section doesn't exist yet.
 
 **Next: step 2 of "OpenCrate as master": keep the libraries in step**
 (`docs/design/takeover.md`, section "Step 2"). The takeover (Settings →
