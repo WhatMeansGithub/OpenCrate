@@ -1013,6 +1013,15 @@ pub async fn stick_export_apply(
                 &playlists,
                 &root,
                 rekordbox.is_none(),
+                // Waveforms made for Engine DJ are kept in OpenCrate's own
+                // library, so the next export needn't decode those songs.
+                &|file, overview| {
+                    if let Ok(mut library) = app.state::<AppState>().library.lock()
+                        && let Err(e) = library.own_store_overview(file, overview)
+                    {
+                        log::warn!("couldn't keep the waveform of {file}: {e}");
+                    }
+                },
                 progress,
             )?),
             None => None,

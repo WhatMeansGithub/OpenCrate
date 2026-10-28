@@ -56,8 +56,15 @@
       {#if activity.cancel}
         <button class="stop" onclick={() => activity.cancel?.()} title="Stop" aria-label="Stop">✕</button>
       {/if}
-      <span class="spinner" aria-hidden="true"></span>
-      <span>{activity.text}</span>
+      {#if activity.progress !== null}
+        <span class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(activity.progress * 100)}>
+          <span class="fill" style:width="{activity.progress * 100}%"></span>
+        </span>
+        <span class="pct">{Math.round(activity.progress * 100)}%</span>
+      {:else}
+        <span class="spinner" aria-hidden="true"></span>
+      {/if}
+      <span class="text">{activity.text}</span>
     {:else}
       <span class:warn={apps?.rekordbox || apps?.engine}>{hint}</span>
     {/if}
@@ -164,6 +171,30 @@
   .stop:hover {
     border-color: var(--accent);
     background: var(--accent-bg);
+  }
+  .bar {
+    flex: none;
+    width: 120px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  .pct {
+    flex: none;
+    min-width: 3ch;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .spinner {
     width: 10px;

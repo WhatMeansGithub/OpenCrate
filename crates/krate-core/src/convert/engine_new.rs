@@ -234,7 +234,17 @@ mod tests {
             engine_dj::apply(source, &lib, &options, &summary, &proof, &backups).unwrap();
             summary
         };
+        let location = source.tracks[0].1.location.clone();
+        assert_eq!(
+            engine_dj::overviews_needed(&source, &lib, &options).unwrap(),
+            std::slice::from_ref(&location)
+        );
         sync(&source);
+        assert!(
+            engine_dj::overviews_needed(&source, &lib, &options)
+                .unwrap()
+                .is_empty()
+        );
         let conn = Connection::open(lib.join("Database2/m.db")).unwrap();
         let state = |conn: &Connection| -> (i64, bool) {
             conn.query_row(
@@ -254,6 +264,10 @@ mod tests {
         .unwrap();
         let summary = engine_dj::plan(&source, &lib, &options).unwrap();
         assert_eq!(summary.waveforms_missing, 1);
+        assert_eq!(
+            engine_dj::overviews_needed(&source, &lib, &options).unwrap(),
+            std::slice::from_ref(&location)
+        );
         sync(&source);
         assert_eq!(state(&conn), (1, true), "the gap is filled");
         assert_eq!(

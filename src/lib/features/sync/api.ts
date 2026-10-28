@@ -150,7 +150,7 @@ export interface StickPreview {
 
 /** One `stick-progress` event: the track just finished. */
 export interface StickProgress {
-  part: "rekordbox" | "engine";
+  part: "rekordbox" | "engine" | "waveform";
   done: number;
   total: number;
   file: string;

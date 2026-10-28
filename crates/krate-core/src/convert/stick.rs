@@ -712,12 +712,17 @@ fn engine_options() -> crate::convert::SyncOptions {
 /// Engine DJ library. With `copy`, the music is copied to the stick first
 /// (when the Rekordbox export didn't just do it). The Engine database is
 /// backed up first; Engine DJ must be closed.
+///
+/// Songs Engine needs a waveform for and that have none made yet are
+/// decoded first (`part: "waveform"` progress); `save_overview(file,
+/// overview)` is called for each, so the caller can keep it for next time.
 pub fn export_engine(
     lib: &ParsedLibrary,
     plan: &StickPlan,
     chosen: &[String],
     backups_root: &Path,
     copy: bool,
+    save_overview: &(dyn Fn(&str, &[u8]) + Sync),
     progress: impl Fn(&StickProgress),
 ) -> Result<crate::convert::SyncSummary> {
     use crate::backup::{self, Target};
@@ -757,8 +762,55 @@ pub fn export_engine(
             });
         }
     }
-    let sub = subset(lib, chosen, &relocate);
+    let mut sub = subset(lib, chosen, &relocate);
     let options = engine_options();
+    // Waveforms Engine would otherwise make itself: decode the songs that
+    // need one (their files on the computer), showing how far it is.
+    let needed: BTreeSet<String> = engine_dj::overviews_needed(&sub, &dir, &options)?
+        .iter()
+        .map(|l| crate::sync::identity::path_key(l))
+        .collect();
+    let original: std::collections::HashMap<String, &str> = lib
+        .tracks
+        .iter()
+        .filter_map(|(_, t)| {
+            let key = crate::sync::identity::path_key(&t.location);
+            relocate
+                .get(&key)
+                .map(|new| (crate::sync::identity::path_key(new), t.location.as_str()))
+        })
+        .collect();
+    let todo: Vec<usize> = (0..sub.tracks.len())
+        .filter(|&i| {
+            let t = &sub.tracks[i].1;
+            t.engine_overview.is_empty()
+                && needed.contains(&crate::sync::identity::path_key(&t.location))
+        })
+        .collect();
+    for (n, &i) in todo.iter().enumerate() {
+        let key = crate::sync::identity::path_key(&sub.tracks[i].1.location);
+        // The song's file on the computer, not the copy on the stick.
+        let from = original
+            .get(&key)
+            .copied()
+            .unwrap_or(&sub.tracks[i].1.location)
+            .to_string();
+        if let Ok(raw) = crate::audio::waveform::engine_overview_of_file(Path::new(&from))
+            && !raw.is_empty()
+        {
+            save_overview(&from, &raw);
+            sub.tracks[i].1.engine_overview = raw;
+        }
+        progress(&StickProgress {
+            part: "waveform",
+            done: n + 1,
+            total: todo.len(),
+            file: file_name(Path::new(&from)),
+            playlists: Vec::new(),
+            copied: false,
+            bytes: 0,
+        });
+    }
     let summary = engine_dj::plan(&sub, &dir, &options)?;
     let proof = backup::create(
         &Target::EngineDj {

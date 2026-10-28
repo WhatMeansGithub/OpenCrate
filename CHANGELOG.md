@@ -16,6 +16,11 @@
   Engine DJ doesn't analyse it again. Songs already in an Engine library or
   on a stick that lack one get it on the next sync or export (the preview
   says how many).
+- **Progress with a percentage in the status bar** (analysis, writing tags,
+  exporting to a stick) instead of a spinner.
+- **Export shows progress while it makes Engine DJ waveforms** ("Engine DJ
+  waveforms · 120 / 747"), and keeps each waveform in OpenCrate's library, so
+  the next export to Engine DJ skips that work.
 - **A warning before exporting songs that aren't analysed yet.** The Preview
   lists them and has an **Analyse now** button. Export can also wait for the
   analysis by itself (Settings → Sync → Wait for analysis before exporting to

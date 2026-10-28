@@ -2,7 +2,7 @@
   // Tidy: Smart fixes (tab id "health"), Genre and Artist cleanup, and
   // Health file checks (tab id "files"), for one
   // library on this computer.
-  import { setActivityText, track } from "$lib/status.svelte";
+  import { progressOf, setActivityText, track } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -137,7 +137,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   listen<{ done: number; total: number }>("apply-progress", (e) => {
     if (progress) {
       progress = e.payload;
-      setActivityText(`Writing tags… ${e.payload.done} / ${e.payload.total} files`);
+      setActivityText(`Writing tags… ${e.payload.done} / ${e.payload.total} files`, progressOf(e.payload.done, e.payload.total));
     }
   }).then((u) => (unlisten = u));
   onDestroy(() => unlisten?.());

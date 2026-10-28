@@ -67,6 +67,36 @@ pub fn plan(
     Ok(plan.summary)
 }
 
+/// The source tracks (their files) an Engine sync would write a waveform
+/// for: new tracks with a beatgrid, and existing ones without a waveform
+/// (`waveform_gaps`). Those without `engine_overview` have to be decoded;
+/// the caller can do that first, with progress. Read-only.
+pub fn overviews_needed(
+    source: &ParsedLibrary,
+    library_dir: &Path,
+    options: &SyncOptions,
+) -> Result<Vec<String>> {
+    let conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let state = TargetState::read(&conn, library_dir)?;
+    let plan = compute(source, &state, library_dir, options)?;
+    let mut out: Vec<String> = plan
+        .new_tracks
+        .iter()
+        .filter(|nt| nt.performance.beat_data.is_some())
+        .map(|nt| source.tracks[nt.source_index].1.location.clone())
+        .collect();
+    out.extend(
+        waveform_gaps(&conn, &plan.in_scope)?
+            .into_iter()
+            .map(|(_, location)| location),
+    );
+    Ok(out)
+}
+
 /// How many of `tracks` have no artwork (none, or Engine's empty row)
 /// while their file has a cover (only those files' tags are read).
 fn without_artwork(conn: &Connection, tracks: &[(i64, String)]) -> Result<usize> {

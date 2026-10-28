@@ -10,7 +10,7 @@
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, editPlaylists, listSources, type Source, type SourceSpec } from "$lib/api";
-  import { flash, track } from "$lib/status.svelte";
+  import { flash, progressOf, setActivityText, track } from "$lib/status.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import {
     stickContents,
@@ -285,7 +285,11 @@
     const [t0, b0] = samples[0];
     speed = now - t0 > 500 ? ((p.bytes - b0) / (now - t0)) * 1000 : speed;
     progress = p;
+    setActivityText(`Exporting to the stick… ${partName(p)} · ${p.done} / ${p.total}`, progressOf(p.done, p.total));
   }
+
+  /** What an export part is called in the progress ("Engine DJ · waveform"). */
+  const partName = (p: StickProgress) => (p.part === "waveform" ? "Engine DJ waveforms" : p.part === "engine" ? "Engine DJ" : "Rekordbox");
 
   /** Time left from the pace so far, e.g. "~3 min left". */
   const eta = $derived.by(() => {
@@ -669,15 +673,19 @@
           <div class="fill" style:width="{(p.done / p.total) * 100}%"></div>
           <span class="count">
             <b>{Math.floor((p.done / p.total) * 100)}%</b>
-            <span>{p.part === "engine" ? "Engine DJ" : "Rekordbox"} · {p.done} / {p.total} tracks</span>
+            <span>{partName(p)} · {p.done} / {p.total} tracks</span>
           </span>
         </div>
         <div class="now small">
           <span class="what" title={p.file}>
-            <span class="muted">{p.copied ? "Copied" : "Already on stick"}</span> {p.file}
-            {#if p.playlists.length}<span class="muted"> → </span>{p.playlists.join(", ")}{/if}
+            {#if p.part === "waveform"}
+              <span class="muted">Making the waveform of</span> {p.file}
+            {:else}
+              <span class="muted">{p.copied ? "Copied" : "Already on stick"}</span> {p.file}
+              {#if p.playlists.length}<span class="muted"> → </span>{p.playlists.join(", ")}{/if}
+            {/if}
           </span>
-          <span class="rate">{speed > 0 ? `${mb(speed)}/s` : "–"} · {mb(p.bytes)} written{eta ? ` · ${eta}` : ""}</span>
+          <span class="rate">{p.part === "waveform" ? "" : `${speed > 0 ? `${mb(speed)}/s` : "–"} · ${mb(p.bytes)} written`}{eta ? ` · ${eta}` : ""}</span>
         </div>
       </div>
     {:else if busy === "Exporting…"}

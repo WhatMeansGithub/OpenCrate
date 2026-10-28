@@ -465,6 +465,20 @@ impl Library {
             .count())
     }
 
+    /// Keep Engine DJ's overview waveform (`audio::waveform::engine_overview`)
+    /// for the song at `location`, if it has none yet, so an export needn't
+    /// decode the song again. Songs OpenCrate doesn't hold are ignored.
+    pub fn own_store_overview(&mut self, location: &str, overview: &[u8]) -> Result<()> {
+        let source = self.own_source()?;
+        self.conn.execute(
+            "UPDATE tracks SET engine_overview = ?1
+             WHERE source_id = ?2 AND location = ?3
+               AND (engine_overview IS NULL OR length(engine_overview) = 0)",
+            params![overview, source.id, location],
+        )?;
+        Ok(())
+    }
+
     /// How many tracks wait for analysis.
     pub fn own_pending_count(&self) -> Result<usize> {
         Ok(self.conn.query_row(
