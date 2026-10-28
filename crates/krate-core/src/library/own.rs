@@ -428,6 +428,41 @@ impl Library {
         Ok(rows)
     }
 
+    /// Of the songs in the playlists `paths` ("Folder / Name"; a folder
+    /// takes all its playlists), those still waiting for analysis: an export
+    /// would carry them without a beatgrid.
+    pub fn own_pending_in_playlists(&mut self, paths: &[String]) -> Result<Vec<PendingTrack>> {
+        let parsed = self.own_parsed()?;
+        let source = self.own_source()?;
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM tracks WHERE source_id = ?1 ORDER BY id")?;
+            stmt.query_map([source.id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let wanted: std::collections::HashSet<i64> =
+            crate::convert::stick::track_indexes_in_playlists(&parsed, paths)
+                .into_iter()
+                .filter_map(|i| ids.get(i).copied())
+                .collect();
+        Ok(self
+            .own_pending_analysis(usize::MAX >> 1)?
+            .into_iter()
+            .filter(|t| wanted.contains(&t.id))
+            .collect())
+    }
+
+    /// Of `ids`, how many still wait for analysis.
+    pub fn own_pending_among(&self, ids: &[i64]) -> Result<usize> {
+        let set: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        Ok(self
+            .own_pending_analysis(usize::MAX >> 1)?
+            .into_iter()
+            .filter(|t| set.contains(&t.id))
+            .count())
+    }
+
     /// How many tracks wait for analysis.
     pub fn own_pending_count(&self) -> Result<usize> {
         Ok(self.conn.query_row(
@@ -920,6 +955,28 @@ mod tests {
             title: title.into(),
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn pending_analysis_in_playlists() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A")], Some("One")).unwrap();
+        lib.own_add(&[track("/m/b.mp3", "B")], Some("Two")).unwrap();
+        let one = lib.own_pending_in_playlists(&["One".into()]).unwrap();
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].title, "A");
+        let both = lib
+            .own_pending_in_playlists(&["One".into(), "Two".into()])
+            .unwrap();
+        assert_eq!(both.len(), 2);
+        let ids: Vec<i64> = both.iter().map(|t| t.id).collect();
+        assert_eq!(lib.own_pending_among(&ids).unwrap(), 2);
+        lib.own_skip_pending("test").unwrap();
+        assert!(
+            lib.own_pending_in_playlists(&["One".into()])
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

@@ -71,6 +71,14 @@ pub fn stick_playlists(stick: &Path) -> Vec<String> {
 /// The tracks of the playlists `paths` (as listed by an import, folders
 /// included) of `lib`, each once.
 pub fn tracks_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<crate::model::Track> {
+    track_indexes_in_playlists(lib, paths)
+        .into_iter()
+        .map(|i| lib.tracks[i].1.clone())
+        .collect()
+}
+
+/// The same tracks as positions in `lib.tracks` (ascending, each once).
+pub fn track_indexes_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<usize> {
     let lists = playlist_tracks(lib);
     let mut seen = BTreeSet::new();
     for path in paths {
@@ -81,7 +89,7 @@ pub fn tracks_in_playlists(lib: &ParsedLibrary, paths: &[String]) -> Vec<crate::
             }
         }
     }
-    seen.into_iter().map(|i| lib.tracks[i].1.clone()).collect()
+    seen.into_iter().collect()
 }
 
 /// The computer's playlists (not folders) by path, with their tracks.

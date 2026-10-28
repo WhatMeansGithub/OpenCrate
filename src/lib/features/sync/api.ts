@@ -335,3 +335,14 @@ export interface TakeoverLibraryDone {
 export const takeoverStatus = () => invoke<TakeoverLibrary[]>("takeover_status");
 /** Takes every library on this computer over: imports it whole and remembers which song is which. Only reads the libraries. */
 export const takeoverApply = () => invoke<TakeoverLibraryDone[]>("takeover_apply");
+
+/** Songs of the playlists to export that OpenCrate hasn't analysed yet. */
+export interface PendingAnalysis {
+  ids: number[];
+  titles: string[];
+}
+export const stickPendingAnalysis = (playlists: string[]) => invoke<PendingAnalysis>("stick_pending_analysis", { playlists });
+/** Ask for these songs to be analysed and wait until they all are. */
+export const stickWaitForAnalysis = (ids: number[]) => invoke<void>("stick_wait_for_analysis", { ids });
+export const stickWaitGet = () => invoke<boolean>("stick_wait_get");
+export const stickWaitSet = (wait: boolean) => invoke<void>("stick_wait_set", { wait });

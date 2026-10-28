@@ -3,7 +3,7 @@
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
   import { takeoverApply, takeoverStatus, type TakeoverLibrary, type TakeoverLibraryDone } from "$lib/features/sync/api";
-  import { syncAutoGet, syncAutoSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
+  import { syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
   import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
 
@@ -13,6 +13,7 @@
   let rules: SyncRules | null = $state(null);
   let primary: number | null = $state(null);
   let auto = $state(false);
+  let waitForAnalysis = $state(true);
   let libraries: Source[] = $state([]);
   const primaryIsRekordbox = $derived(libraries.some((l) => l.id === primary && l.kind === "rekordbox_db"));
   let error = $state("");
@@ -59,6 +60,7 @@
       rules = await syncRulesGet();
       primary = await syncPrimaryGet();
       auto = await syncAutoGet();
+      waitForAnalysis = await stickWaitGet();
       takeover = await takeoverStatus();
       libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
     } catch (e) {
@@ -186,6 +188,29 @@
         {:else}
           Choose Rekordbox as the primary library to use this.
         {/if}
+      </span>
+    </span>
+  </label>
+  <label class="option">
+    <input
+      type="checkbox"
+      checked={waitForAnalysis}
+      onchange={async (e) => {
+        const on = e.currentTarget.checked;
+        try {
+          await stickWaitSet(on);
+          waitForAnalysis = on;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    />
+    <span>
+      <b>Wait for analysis before exporting to a stick</b>
+      <span class="desc">
+        When songs in the playlists you export from OpenCrate haven't been analysed yet, Export analyses them first, so they
+        go on the stick with a beatgrid. Off: the Preview only warns, and unanalysed songs go on without one. “Analyse now”
+        in the Preview always works.
       </span>
     </span>
   </label>

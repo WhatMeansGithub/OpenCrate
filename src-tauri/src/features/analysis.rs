@@ -60,6 +60,18 @@ fn on_battery() -> bool {
 pub fn start(app: AppHandle) {
     let again = app.clone();
     app.listen("library-music-added", move |_| kick(again.clone()));
+    // Another feature needs these songs analysed now (an export that waits
+    // for it): the payload is a JSON list of track ids. They're analysed
+    // even when automatic analysis is off.
+    let asked = app.clone();
+    app.listen("analysis-request", move |event| {
+        if let Ok(ids) = serde_json::from_str::<Vec<i64>>(event.payload())
+            && let Ok(mut set) = ASKED.lock()
+        {
+            set.get_or_insert_with(HashSet::new).extend(ids);
+        }
+        kick(asked.clone());
+    });
     // A moment after startup, so the window comes first.
     let first = app.clone();
     std::thread::spawn(move || {

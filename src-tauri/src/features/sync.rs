@@ -828,6 +828,84 @@ pub async fn own_playlist_outline(app: AppHandle) -> CmdResult<Vec<PlaylistOutli
     .await
 }
 
+/// Songs of the playlists to export that OpenCrate hasn't analysed yet.
+#[derive(Debug, Serialize)]
+pub struct PendingAnalysis {
+    pub ids: Vec<i64>,
+    /// A few of their titles, for the warning.
+    pub titles: Vec<String>,
+}
+
+/// Which songs of these playlists of OpenCrate's own library still wait for
+/// analysis: an export would carry them without a beatgrid.
+#[tauri::command]
+pub async fn stick_pending_analysis(
+    app: AppHandle,
+    playlists: Vec<String>,
+) -> CmdResult<PendingAnalysis> {
+    blocking(move || {
+        let pending = locked(&app.state::<AppState>())?.own_pending_in_playlists(&playlists)?;
+        Ok(PendingAnalysis {
+            ids: pending.iter().map(|t| t.id).collect(),
+            titles: pending.iter().take(8).map(|t| t.title.clone()).collect(),
+        })
+    })
+    .await
+}
+
+/// How far a wait for analysis has come (`stick-analysis` events).
+#[derive(Clone, Serialize)]
+struct WaitProgress {
+    left: usize,
+    total: usize,
+}
+
+/// Ask for these songs to be analysed and wait until they all are. Gives up
+/// when nothing has progressed for three minutes (e.g. the analysis module
+/// is missing), so an export never waits for ever.
+#[tauri::command]
+pub async fn stick_wait_for_analysis(app: AppHandle, ids: Vec<i64>) -> CmdResult<()> {
+    use tauri::Emitter;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let total = ids.len();
+        log::info!("stick export: waiting for {total} songs to be analysed");
+        let _ = app.emit("analysis-request", &ids);
+        let mut last = total;
+        let mut since = std::time::Instant::now();
+        loop {
+            let left = locked(&state)?.own_pending_among(&ids)?;
+            let _ = app.emit("stick-analysis", WaitProgress { left, total });
+            if left == 0 {
+                return Ok(());
+            }
+            if left < last {
+                last = left;
+                since = std::time::Instant::now();
+            } else if since.elapsed().as_secs() > 180 {
+                return Err(CommandError(format!(
+                    "Analysis isn't getting anywhere ({left} songs still wait). Check Settings → Analysis."
+                )));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    })
+    .await
+}
+
+const WAIT_KEY: &str = "stick_wait_for_analysis";
+
+/// Whether an export from OpenCrate waits for unanalysed songs (default on).
+#[tauri::command]
+pub fn stick_wait_get(state: tauri::State<'_, AppState>) -> CmdResult<bool> {
+    Ok(locked(&state)?.setting(WAIT_KEY)?.as_deref() != Some("0"))
+}
+
+#[tauri::command]
+pub fn stick_wait_set(state: tauri::State<'_, AppState>, wait: bool) -> CmdResult<()> {
+    Ok(locked(&state)?.set_setting(WAIT_KEY, if wait { "1" } else { "0" })?)
+}
+
 /// What an export to the stick would do, per format. Writes nothing.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct StickPreview {

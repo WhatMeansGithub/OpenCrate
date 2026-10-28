@@ -19,6 +19,10 @@
     stickExportApply,
     stickExportPreview,
     ownPlaylistOutline,
+    stickPendingAnalysis,
+    stickWaitForAnalysis,
+    stickWaitGet,
+    type PendingAnalysis,
     stickImportOverview,
     stickImportPreview,
     stickImportVersions,
@@ -39,6 +43,10 @@
   /** Where the export comes from: OpenCrate's own library, or Rekordbox's. */
   let from: "opencrate" | "rekordbox" = $state("opencrate");
   let rekordboxFound = $state(false);
+  /** Songs of the chosen playlists OpenCrate hasn't analysed yet (exports from OpenCrate). */
+  let pending: PendingAnalysis | null = $state(null);
+  /** Settings → Sync: an export waits for those songs to be analysed. */
+  let waitForAnalysis = $state(true);
   let drives: Drive[] = $state([]);
   let stick = $state("");
   let contents: StickContents | null = $state(null);
@@ -203,6 +211,7 @@
       source = { kind: "rekordbox_db", path: rb.detected };
       rekordboxFound = true;
     }
+    waitForAnalysis = await stickWaitGet().catch(() => true);
     await loadDrives();
     await loadOutline();
   });
@@ -300,6 +309,36 @@
     result = null;
     try {
       preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, toRekordbox, toEngine));
+      pending = from === "opencrate" ? await stickPendingAnalysis(chosen.paths) : null;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = "";
+    }
+  }
+
+  /** Analyse the waiting songs, then preview again. True when nothing changed in the preview. */
+  async function analyseFirst(): Promise<boolean> {
+    if (!pending?.ids.length) return true;
+    const before = JSON.stringify(preview);
+    busy = "Analysing…";
+    const unlistenWait = await listen<{ left: number; total: number }>("stick-analysis", (e) => {
+      busy = `Analysing ${e.payload.total - e.payload.left} / ${e.payload.total}…`;
+    });
+    try {
+      await stickWaitForAnalysis(pending.ids);
+      preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, true, stick, chosen.paths, toRekordbox, toEngine));
+      pending = await stickPendingAnalysis(chosen.paths);
+    } finally {
+      unlistenWait();
+    }
+    return JSON.stringify(preview) === before;
+  }
+
+  async function runAnalyse() {
+    error = "";
+    try {
+      await analyseFirst();
     } catch (e) {
       error = String(e);
     } finally {
@@ -309,6 +348,20 @@
 
   async function runExport() {
     if ((!source && from === "rekordbox") || !preview) return;
+    if (from === "opencrate" && pending?.ids.length && waitForAnalysis) {
+      error = "";
+      try {
+        if (!(await analyseFirst())) {
+          busy = "";
+          error = "The songs are analysed now and the preview changed: check it, then export again.";
+          return;
+        }
+      } catch (e) {
+        busy = "";
+        error = String(e);
+        return;
+      }
+    }
     busy = "Exporting…";
     error = "";
     progress = null;
@@ -555,6 +608,13 @@
       {:else if preview}
         <h3>Preview</h3>
         <p class="next">Nothing written yet: click <b>Export to {drive?.name ?? "the stick"}</b> below to write this to the stick.</p>
+        {#if pending?.ids.length}
+          <div class="warn">
+            <p><b>{pending.ids.length} songs haven't been analysed yet</b>: without a beatgrid they'd go on the stick as they are ({pending.titles.join(", ")}{pending.ids.length > pending.titles.length ? ", …" : ""}).
+              {waitForAnalysis ? "Export will analyse them first (Settings → Sync)." : "Settings → Sync can make Export wait for the analysis."}</p>
+            <button class="second" onclick={runAnalyse} disabled={busy !== ""}>Analyse now</button>
+          </div>
+        {/if}
         {#if preview.rekordbox}
           {@const r = preview.rekordbox}
           <p><b>Rekordbox:</b> {r.playlists.length} playlists, {r.tracks} tracks{r.kept_from_stick.length ? ` (${r.kept_from_stick.length} already on the stick, refreshed)` : ""}</p>

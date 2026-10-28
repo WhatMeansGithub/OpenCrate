@@ -509,6 +509,12 @@ ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**
 6. Click **⏏** next to the stick and unplug it once OpenCrate says it's
    ejected.
 
+   When exporting from OpenCrate, the Preview also warns about songs in the
+   playlists that haven't been analysed yet (they'd go on the stick without a
+   beatgrid) and offers **Analyse now**. By default **Export** analyses them
+   first and waits; Settings → Sync → *Wait for analysis before exporting to a
+   stick* turns that off.
+
 The stick always gets your library as it is on this computer, marked
 as your Rekordbox library's: Rekordbox recognises the tracks as its own,
 and each track and playlist keeps its number from the last export, so the
