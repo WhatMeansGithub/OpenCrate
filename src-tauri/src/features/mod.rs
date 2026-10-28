@@ -7,6 +7,7 @@
 pub mod analysis;
 pub mod app;
 pub mod backups;
+pub mod edit;
 pub mod library;
 pub mod modules;
 pub mod player;

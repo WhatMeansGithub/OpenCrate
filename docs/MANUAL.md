@@ -234,6 +234,16 @@ that in Settings → General.
   show at once and are saved in the background, in order; if one can't be
   saved (e.g. the app is open), OpenCrate says so and puts the playlists back
   as they are in the library.
+- **Editing a track's info:** right-click a track → **Edit info…** to
+  change its title, artist, album, genre, label, remixer, year or comment.
+  Select several tracks first to set a field on all of them at once; a field
+  you don't touch keeps each track's own value ("Multiple values" shows
+  where they differ). The change is written into the audio file's tags, into
+  Engine DJ's library and (if Settings allow it) Rekordbox's for the tracks
+  they have, and into OpenCrate's own library. Each file and library is
+  backed up first, and **Backups** can undo it. Rekordbox and Engine DJ must
+  be closed. Songs from a USB stick or a Rekordbox XML export can't be
+  edited (they're copies): edit the song on this computer, then export again.
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.

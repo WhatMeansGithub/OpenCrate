@@ -3,6 +3,11 @@
 ## 0.1.22
 
 ### New
+- **Edit a track's info.** Right-click a track → **Edit info…** to change its
+  title, artist, album, genre, label, remixer, year or comment; select
+  several tracks to change a field on all of them. It's written into the
+  audio file, Engine DJ and Rekordbox (like Tidy's fixes, with backups you
+  can undo from the Backups tab) and into OpenCrate's own library.
 - **Export to a USB stick from OpenCrate's own library.** Sync → USB stick →
   Export to stick now takes the playlists, tags, cues, loops and beatgrids
   (including the ones you edited in OpenCrate) from OpenCrate, for Rekordbox

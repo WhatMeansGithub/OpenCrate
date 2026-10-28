@@ -690,6 +690,7 @@ its own. Start with a short plan and wait for approval.
 - [ ] Rename and organize files by template, with preview
 - [ ] Play history across apps; "not played in X months"; tracklist export
 - [ ] Scheduled backups
+- [ ] Tidy → Health: flag files whose ID3 tags are malformed (invalid language code, a non-numeric track number or year such as "B2", a bad date frame "TDAT"); they show up in the log as `symphonia_metadata` / `lofty` warnings today, Tidy doesn't see them. Offer to repair what can be repaired (found 2026-10-28)
 
 ### M3b — OpenCrate's own library (the goal: OpenCrate as the main library)
 Agreed with the developer 2026-10-24. The end goal: drag files, folders or whole playlists into OpenCrate that no DJ app has analysed, have OpenCrate analyse them, and send them to Rekordbox, Engine DJ or a USB stick (either format), or keep them only in OpenCrate. Later OpenCrate is the main library and the DJ apps follow it.
@@ -739,6 +740,7 @@ Engine DJ's Preferences (Performance and Library tabs, screenshots from the deve
 - [ ] Rekordbox Cloud Library Sync: test what OpenCrate's writes do with it once the developer has a subscription (OpenCrate already warns when a library uses it)
 
 ### M11 — Later
+- [ ] A track information panel, like Rekordbox's info icon on the right of the track list: everything about the selected track in one place (summary, file, tags, analysis, cues, which libraries have it). Placement undecided (side panel, a tab of the bottom panel, or a window); developer's Rekordbox screenshots of 2026-10-28 are the reference
 - [ ] Hot cue behaviour setting (Settings → Player & mixer): toggle (tap jumps and plays, today's) or hold (plays while held, back to the cue on release, like CDJ cue)
 - [ ] Mixing extras: crossfader, beat jump, filter and effects, headphone cue output, keyboard shortcuts
 - [ ] DJ controller support and set recording

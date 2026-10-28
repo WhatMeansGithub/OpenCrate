@@ -980,6 +980,35 @@ mod tests {
     }
 
     #[test]
+    fn info_is_read_and_edited_in_the_own_copy() {
+        use crate::cleanup::Field;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A")], None).unwrap();
+        let id = lib.track_ids_for_locations(&["/m/a.mp3".into()]).unwrap()[0];
+        let before = lib.track_infos(&[id, 9999]).unwrap();
+        assert_eq!(before.len(), 1, "an unknown id is skipped");
+        assert_eq!(before[0].title, "A");
+        assert_eq!(before[0].source_kind, "opencrate");
+        lib.own_set_info(
+            "/m/a.mp3",
+            &[
+                (Field::Title, "New".into()),
+                (Field::Genre, "House".into()),
+                (Field::Year, "2024".into()),
+            ],
+        )
+        .unwrap();
+        let after = &lib.track_infos(&[id]).unwrap()[0];
+        assert_eq!(
+            (after.title.as_str(), after.genre.as_str(), after.year),
+            ("New", "House", Some(2024))
+        );
+        lib.own_set_info("/m/a.mp3", &[(Field::Year, String::new())])
+            .unwrap();
+        assert_eq!(lib.track_infos(&[id]).unwrap()[0].year, None);
+    }
+
+    #[test]
     fn pending_analysis_in_playlists() {
         let mut lib = Library::open_in_memory().unwrap();
         lib.own_add(&[track("/m/a.mp3", "A")], Some("One")).unwrap();
