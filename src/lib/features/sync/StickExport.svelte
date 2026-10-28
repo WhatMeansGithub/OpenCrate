@@ -18,6 +18,7 @@
     stickEject,
     stickExportApply,
     stickExportPreview,
+    ownPlaylistOutline,
     stickImportOverview,
     stickImportPreview,
     stickImportVersions,
@@ -35,6 +36,9 @@
   } from "./api";
 
   let source: SourceSpec | null = $state(null);
+  /** Where the export comes from: OpenCrate's own library, or Rekordbox's. */
+  let from: "opencrate" | "rekordbox" = $state("opencrate");
+  let rekordboxFound = $state(false);
   let drives: Drive[] = $state([]);
   let stick = $state("");
   let contents: StickContents | null = $state(null);
@@ -195,14 +199,23 @@
   onMount(async () => {
     unlisten = await listen<StickProgress>("stick-progress", (e) => onProgress(e.payload));
     const rb = (await djApps().catch(() => [])).find((a) => a.id === "rekordbox_db" && a.detected);
-    if (!rb) {
-      error = "No Rekordbox library found on this computer.";
-      return;
+    if (rb) {
+      source = { kind: "rekordbox_db", path: rb.detected };
+      rekordboxFound = true;
     }
-    source = { kind: "rekordbox_db", path: rb.detected };
     await loadDrives();
-    outline = await syncSourcePlaylists(source).catch((e) => ((error = String(e)), []));
+    await loadOutline();
   });
+  async function loadOutline() {
+    outline = [];
+    selected = [];
+    preview = null;
+    error = "";
+    const fail = (e: unknown) => ((error = String(e)), []);
+    if (from === "opencrate") outline = await ownPlaylistOutline().catch(fail);
+    else if (source) outline = await syncSourcePlaylists(source).catch(fail);
+    else error = "No Rekordbox library found on this computer.";
+  }
   // A drive plugged in or out (OpenCrate's drive watcher): list them again.
   let unlistenDrives: UnlistenFn | undefined;
   onMount(async () => {
@@ -280,12 +293,13 @@
   const fits = $derived(!drive?.free_bytes || chosen.bytes <= drive.free_bytes);
 
   async function runPreview() {
-    if (!source || !stick || !chosen.paths.length) return;
+    if (!source && from === "rekordbox") return;
+    if (!stick || !chosen.paths.length) return;
     busy = "Checking the stick…";
     error = "";
     result = null;
     try {
-      preview = await track("Preparing the stick export…", stickExportPreview(source, stick, chosen.paths, toRekordbox, toEngine));
+      preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, toRekordbox, toEngine));
     } catch (e) {
       error = String(e);
     } finally {
@@ -294,13 +308,13 @@
   }
 
   async function runExport() {
-    if (!source || !preview) return;
+    if ((!source && from === "rekordbox") || !preview) return;
     busy = "Exporting…";
     error = "";
     progress = null;
     speed = 0;
     try {
-      result = await track("Exporting to the stick…", stickExportApply(source, stick, chosen.paths, preview));
+      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview));
       preview = null;
       window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
@@ -341,7 +355,16 @@
     {#if direction === "export"}
       <header>
         <h2>Playlists to export</h2>
-        <span class="muted">Rekordbox · this computer</span>
+        <span class="libs">
+          <label class="chip" class:on={from === "opencrate"}>
+            <input type="radio" name="from" checked={from === "opencrate"}
+              onchange={() => ((from = "opencrate"), void loadOutline())} /> OpenCrate
+          </label>
+          <label class="chip" class:on={from === "rekordbox"} class:off={!rekordboxFound}>
+            <input type="radio" name="from" checked={from === "rekordbox"} disabled={!rekordboxFound}
+              onchange={() => ((from = "rekordbox"), void loadOutline())} /> Rekordbox
+          </label>
+        </span>
         <label class="all">
           <input type="checkbox" checked={isAll(outline, selected)} disabled={!outline.length}
             onchange={(e) => (selected = e.currentTarget.checked ? allOf(outline) : [])} /> All playlists

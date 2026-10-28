@@ -166,10 +166,12 @@ export interface StickOutcome {
 export const stickDrives = () => invoke<Drive[]>("stick_drives");
 /** Eject a stick so it can be unplugged safely. */
 export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick });
-export const stickExportPreview = (source: SourceSpec, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
-  invoke<StickPreview>("stick_export_preview", { source, stick, playlists, rekordbox, engine });
-export const stickExportApply = (source: SourceSpec, stick: string, playlists: string[], expected: StickPreview) =>
-  invoke<StickOutcome>("stick_export_apply", { source, stick, playlists, expected });
+/** `own`: export OpenCrate's own library instead of `source` (Rekordbox's). */
+export const stickExportPreview = (source: SourceSpec, own: boolean, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
+  invoke<StickPreview>("stick_export_preview", { source, own, stick, playlists, rekordbox, engine });
+export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview) =>
+  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected });
+export const ownPlaylistOutline = () => invoke<PlaylistOutline[]>("own_playlist_outline");
 
 /** One stick playlist in an import (mirrors `convert::stick::ImportPlaylist`). */
 export interface ImportPlaylist {

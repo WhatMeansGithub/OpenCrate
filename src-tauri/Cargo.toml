@@ -26,6 +26,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tempfile = "3"
 
 # Waveforms at the display's refresh rate (display_rate.rs); already built
 # for Tauri on macOS.

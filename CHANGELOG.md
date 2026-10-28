@@ -1,5 +1,13 @@
 # What's new in OpenCrate
 
+## 0.1.22
+
+### New
+- **Export to a USB stick from OpenCrate's own library.** Sync → USB stick →
+  Export to stick now takes the playlists, tags, cues, loops and beatgrids
+  (including the ones you edited in OpenCrate) from OpenCrate, for Rekordbox
+  and/or Engine DJ. Rekordbox's library is still available as the source.
+
 ## 0.1.21
 
 ### New

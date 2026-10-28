@@ -481,8 +481,9 @@ next sync; covers Engine DJ already has stay.
 
 ### Exporting to a USB stick
 
-**Sync → USB stick → Export to stick** copies playlists from Rekordbox's
-library on this computer to a stick, with the music, cues, loops and
+**Sync → USB stick → Export to stick** copies playlists from OpenCrate's
+own library (the default; pick **Rekordbox** above the list to use
+Rekordbox's library on this computer instead) to a stick, with the music, cues, loops and
 beatgrids, for **Rekordbox** (Pioneer players: both of Rekordbox's stick
 formats, for older players such as the CDJ-2000NXS2 and XDJ-XZ and newer
 ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD) and/or **Engine DJ**

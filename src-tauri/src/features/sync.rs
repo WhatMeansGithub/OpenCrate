@@ -757,14 +757,39 @@ pub async fn stick_import_versions(
     .await
 }
 
-/// The Rekordbox library a stick export reads, with its analysis files
-/// (needed to match tracks to them).
-fn stick_source(
-    source: &SourceSpec,
-) -> CmdResult<(krate_core::model::ParsedLibrary, PathBuf, Option<u32>)> {
+/// The library a stick export reads, with its analysis files (needed to
+/// match tracks to them) and the library's own id. With `own`, OpenCrate's
+/// own library: it has no Rekordbox analysis files, so the exporter makes
+/// them from the audio and the grid (the empty folder lives as long as the
+/// returned `TempDir`).
+struct StickSource {
+    lib: krate_core::model::ParsedLibrary,
+    analysis: PathBuf,
+    library_id: Option<u32>,
+    _empty: Option<tempfile::TempDir>,
+}
+
+fn stick_source(state: &AppState, source: &SourceSpec, own: bool) -> CmdResult<StickSource> {
+    if own {
+        let lib = locked(state)?.own_export_library()?;
+        let empty = tempfile::Builder::new()
+            .prefix("krate-anlz-")
+            .tempdir()
+            .map_err(|e| CommandError(format!("couldn't make a work folder: {e}")))?;
+        // Rekordbox's own id, if it's here, so the stick belongs to the
+        // same library as before; not knowing it is fine.
+        let library_id =
+            rekordbox_db::detect().and_then(|l| rekordbox_db::library_id(&l).ok().flatten());
+        return Ok(StickSource {
+            lib,
+            analysis: empty.path().to_path_buf(),
+            library_id,
+            _empty: Some(empty),
+        });
+    }
     if !matches!(source, SourceSpec::RekordboxDb { .. }) {
         return Err(CommandError(
-            "Exporting to a stick works from Rekordbox's own library for now".into(),
+            "Exporting to a stick works from Rekordbox's or OpenCrate's own library".into(),
         ));
     }
     let db = PathBuf::from(LibraryRef::from_source(source)?.path);
@@ -776,7 +801,23 @@ fn stick_source(
         log::warn!("couldn't read the Rekordbox library's id: {e}");
         None
     });
-    Ok((lib, location.analysis_root, library_id))
+    Ok(StickSource {
+        lib,
+        analysis: location.analysis_root,
+        library_id,
+        _empty: None,
+    })
+}
+
+/// The playlists of OpenCrate's own library, to pick from for an export.
+#[tauri::command]
+pub async fn own_playlist_outline(app: AppHandle) -> CmdResult<Vec<PlaylistOutline>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let lib = locked(&state)?.own_parsed()?;
+        Ok(parsers::outline_sized(&lib))
+    })
+    .await
 }
 
 /// What an export to the stick would do, per format. Writes nothing.
@@ -788,7 +829,9 @@ pub struct StickPreview {
 
 #[tauri::command]
 pub async fn stick_export_preview(
+    app: AppHandle,
     source: SourceSpec,
+    own: bool,
     stick: String,
     playlists: Vec<String>,
     rekordbox: bool,
@@ -799,10 +842,11 @@ pub async fn stick_export_preview(
             "stick export preview: {} playlists to {stick} (Rekordbox {rekordbox}, Engine DJ {engine})",
             playlists.len()
         );
-        let (lib, analysis, library_id) = stick_source(&source)?;
+        let src = stick_source(&app.state::<AppState>(), &source, own)?;
+        let (lib, analysis, library_id) = (&src.lib, &src.analysis, src.library_id);
         let plan = convert::stick::plan(
-            &lib,
-            &analysis,
+            lib,
+            analysis,
             std::path::Path::new(&stick),
             &playlists,
             library_id,
@@ -813,7 +857,7 @@ pub async fn stick_export_preview(
             plan.summary.tracks
         );
         Ok(StickPreview {
-            engine: engine.then(|| convert::stick::engine_preview(&lib, &plan, &playlists)),
+            engine: engine.then(|| convert::stick::engine_preview(lib, &plan, &playlists)),
             rekordbox: rekordbox.then_some(plan.summary),
         })
     })
@@ -834,6 +878,7 @@ pub struct StickOutcome {
 pub async fn stick_export_apply(
     app: AppHandle,
     source: SourceSpec,
+    own: bool,
     stick: String,
     playlists: Vec<String>,
     expected: StickPreview,
@@ -845,15 +890,16 @@ pub async fn stick_export_apply(
             "stick export: starting, {} playlists to {stick}",
             playlists.len()
         );
-        let (lib, analysis, library_id) = stick_source(&source)?;
+        let src = stick_source(&app.state::<AppState>(), &source, own)?;
+        let (lib, analysis, library_id) = (&src.lib, &src.analysis, src.library_id);
         let path = std::path::Path::new(&stick);
-        let plan = convert::stick::plan(&lib, &analysis, path, &playlists, library_id)?;
+        let plan = convert::stick::plan(lib, analysis, path, &playlists, library_id)?;
         let now = StickPreview {
             rekordbox: expected.rekordbox.as_ref().map(|_| plan.summary.clone()),
             engine: expected
                 .engine
                 .as_ref()
-                .map(|_| convert::stick::engine_preview(&lib, &plan, &playlists)),
+                .map(|_| convert::stick::engine_preview(lib, &plan, &playlists)),
         };
         if now != expected {
             return Err(CommandError(
@@ -876,7 +922,7 @@ pub async fn stick_export_apply(
         let engine = match expected.engine {
             // Rekordbox's export copied the music already.
             Some(_) => Some(convert::stick::export_engine(
-                &lib,
+                lib,
                 &plan,
                 &playlists,
                 &root,

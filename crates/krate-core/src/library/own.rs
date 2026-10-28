@@ -128,6 +128,64 @@ impl Library {
         })
     }
 
+    /// OpenCrate's own library whole, to export from (a stick, Engine DJ):
+    /// every song with its tags, and the cues, loops and beatgrid it uses
+    /// (the chosen version, else its own). Positions are on Rekordbox's
+    /// timeline, which the exporters expect from a Rekordbox-style source.
+    /// Same songs and order as [`Library::own_parsed`], so its playlists fit.
+    pub fn own_export_library(&mut self) -> Result<crate::model::ParsedLibrary> {
+        let mut parsed = self.own_parsed()?;
+        let source = self.own_source()?;
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM tracks WHERE source_id = ?1 ORDER BY id")?;
+            stmt.query_map([source.id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        for ((_, track), id) in parsed.tracks.iter_mut().zip(ids) {
+            self.conn.query_row(
+                "SELECT album, genre, label, remixer, comment, file_kind, bpm, musical_key,
+                        year, rating, play_count, bitrate_kbps, sample_rate_hz, date_added
+                 FROM tracks WHERE id = ?1",
+                [id],
+                |r| {
+                    track.album = r.get(0)?;
+                    track.genre = r.get(1)?;
+                    track.label = r.get(2)?;
+                    track.remixer = r.get(3)?;
+                    track.comment = r.get(4)?;
+                    track.file_kind = r.get(5)?;
+                    track.bpm = r.get(6)?;
+                    track.musical_key = r.get(7)?;
+                    track.year = r.get(8)?;
+                    track.rating = r.get::<_, Option<i64>>(9)?.map(|n| n as u8);
+                    track.play_count = r.get::<_, Option<i64>>(10)?.map(|n| n as u32);
+                    track.bitrate_kbps = r.get::<_, Option<i64>>(11)?.map(|n| n as u32);
+                    track.sample_rate_hz = r.get::<_, Option<i64>>(12)?.map(|n| n as u32);
+                    track.date_added = r.get(13)?;
+                    Ok(())
+                },
+            )?;
+            let played = self.playback_track(id)?;
+            track.cues = played.cues;
+            track.loops = played.loops;
+            track.beatgrid = played.beatgrid;
+            // Cues and grids edited in OpenCrate win, as when playing.
+            let edits = self.track_edits(&track.location)?;
+            if let Some(cues) = edits.cues {
+                track.cues = cues;
+            }
+            if let Some(loops) = edits.loops {
+                track.loops = loops;
+            }
+            if let Some(grid) = edits.beatgrid {
+                track.beatgrid = grid;
+            }
+        }
+        Ok(parsed)
+    }
+
     /// Of `locations`, the files only known from a device library (a USB
     /// stick): no library on this computer has a track at that path. Those
     /// are the files that go away with the stick, so bringing them into
@@ -862,6 +920,40 @@ mod tests {
             title: title.into(),
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn export_library_has_tags_cues_and_edits() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let t = Track {
+            album: "Album".into(),
+            rating: Some(4),
+            bpm: Some(128.0),
+            cues: vec![crate::model::Cue {
+                slot: Some(0),
+                position_ms: 1000.0,
+                name: "A".into(),
+                color: None,
+            }],
+            ..track("/m/a.mp3", "A")
+        };
+        lib.own_add(&[t, track("/m/b.mp3", "B")], Some("Mix"))
+            .unwrap();
+        let out = lib.own_export_library().unwrap();
+        assert_eq!(out.tracks.len(), 2);
+        let a = &out.tracks[0].1;
+        assert_eq!(a.album, "Album");
+        assert_eq!((a.rating, a.bpm), (Some(4), Some(128.0)));
+        assert_eq!(out.playlists.len(), 1);
+
+        // Cues edited in OpenCrate win.
+        let edits = crate::library::TrackEdits {
+            cues: Some(Vec::new()),
+            ..Default::default()
+        };
+        lib.save_track_edits("/m/a.mp3", &edits).unwrap();
+        let out = lib.own_export_library().unwrap();
+        assert!(out.tracks[0].1.cues.is_empty());
     }
 
     #[test]
