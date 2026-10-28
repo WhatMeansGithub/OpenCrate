@@ -117,11 +117,24 @@ pub fn eject(root: &Path) -> Result<()> {
             .output()?;
         if !out.status.success() {
             let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(Error::Unsupported(if why.is_empty() {
-                "the stick couldn't be ejected (is a file on it still open?)".into()
-            } else {
-                why
-            }));
+            // "... dissented by PID 674 (/System/.../Finder.app/...)": name
+            // the program that's still using the stick.
+            let user = why
+                .split_once("dissented by PID")
+                .and_then(|(_, rest)| rest.split_once('('))
+                .and_then(|(_, rest)| rest.split_once(')'))
+                .and_then(|(path, _)| path.split('/').find(|p| p.ends_with(".app")))
+                .map(|app| app.trim_end_matches(".app").to_string());
+            let message = match (user, why.is_empty()) {
+                (Some(app), _) => format!(
+                    "the stick couldn't be ejected: {app} is still using it. Close its windows or files on the stick, then try again"
+                ),
+                (None, true) => {
+                    "the stick couldn't be ejected (is a file on it still open?)".into()
+                }
+                (None, false) => why,
+            };
+            return Err(Error::Io(std::io::Error::other(message)));
         }
     }
     #[cfg(windows)]
