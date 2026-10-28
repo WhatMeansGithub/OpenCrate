@@ -778,11 +778,19 @@ fn stick_source(state: &AppState, source: &SourceSpec, own: bool) -> CmdResult<S
             .map_err(|e| CommandError(format!("couldn't make a work folder: {e}")))?;
         // Rekordbox's own id, if it's here, so the stick belongs to the
         // same library as before; not knowing it is fine.
-        let library_id =
-            rekordbox_db::detect().and_then(|l| rekordbox_db::library_id(&l).ok().flatten());
+        let rekordbox = rekordbox_db::detect();
+        let library_id = rekordbox
+            .as_ref()
+            .and_then(|l| rekordbox_db::library_id(l).ok().flatten());
+        // Rekordbox's own analysis files are used for songs whose file name
+        // and grid still fit (waveforms, phrases, as Rekordbox made them);
+        // the exporter makes the rest from the audio and the grid.
+        let analysis = rekordbox
+            .map(|l| l.analysis_root)
+            .unwrap_or_else(|| empty.path().to_path_buf());
         return Ok(StickSource {
             lib,
-            analysis: empty.path().to_path_buf(),
+            analysis,
             library_id,
             _empty: Some(empty),
         });
