@@ -160,7 +160,7 @@ pub fn engine_rgb_from_overview(overview: &[u8]) -> Vec<u8> {
     };
     let mut out = overview[..24].to_vec();
     let mut max = [0u8; 3];
-    for entry in overview[24..24 + count * 3].chunks_exact(3) {
+    for entry in overview[24..24 + count * 3].as_chunks::<3>().0 {
         let rgb = rgb_entry([
             f32::from(entry[0]),
             f32::from(entry[1]),
