@@ -1089,9 +1089,12 @@ export function saveLoop(deck: number) {
   const { start, end } = d.loop;
   const loops = d.loaded.track.loops;
   if (loops.some((l) => Math.abs(l.start_ms - start) < 1 && Math.abs(l.end_ms - end) < 1)) return;
-  // Like a player: the first free loop pad (8 of them), named "Loop 1"...; players
-  // get only loops on a pad. With all pads used it stays a memory loop.
-  const free = [0, 1, 2, 3, 4, 5, 6, 7].find((n) => !loops.some((l) => l.slot === n));
+  // Like a player: a loop on a pad, named "Loop 3" for pad 3... Players only
+  // get loops on a pad. Rekordbox shares its 8 pads between hot cues and hot
+  // loops, so the pad is one no hot cue uses. With none free it stays a
+  // memory loop.
+  const cues = d.loaded.track.cues;
+  const free = [0, 1, 2, 3, 4, 5, 6, 7].find((n) => !loops.some((l) => l.slot === n) && !cues.some((c) => c.slot === n));
   const pad = free ?? null;
   commit(deck, {
     loops: [...loops, { slot: pad, start_ms: start, end_ms: end, name: pad === null ? "" : `Loop ${pad + 1}`, color: pad === null ? null : CUE_COLORS[pad % 8].color }],
