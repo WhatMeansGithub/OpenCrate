@@ -73,9 +73,11 @@ impl Backend for Fake {
     }
     async fn track(&self, id: &str) -> Option<TrackResponse> {
         (id == "1 lib").then(|| TrackResponse {
-            file: Some(FileRef {
-                path: format!("<{}>", self.file.display()),
-                size: 10,
+            files: Some(Files {
+                files: vec![FileRef {
+                    path: format!("<{}>", self.file.display()),
+                    size: 10,
+                }],
             }),
             track: Some(track(1)),
             ..TrackResponse::default()
@@ -257,7 +259,7 @@ async fn browsing_a_trusted_players_library() {
     )
     .await;
     let track = TrackResponse::decode(answer[0].clone()).unwrap();
-    let path = track.file.unwrap().path;
+    let path = track.files.unwrap().files[0].path.clone();
     let encoded: String = path
         .bytes()
         .map(|b| {

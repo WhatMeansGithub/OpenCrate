@@ -158,11 +158,20 @@ pub struct TrackRequest {
 #[derive(Clone, PartialEq, Message)]
 pub struct TrackResponse {
     #[prost(message, optional, tag = "1")]
-    pub file: Option<FileRef>,
+    pub files: Option<Files>,
     #[prost(message, optional, tag = "2")]
     pub performance: Option<Performance>,
     #[prost(message, optional, tag = "3")]
     pub track: Option<Track>,
+}
+
+/// The files of a track. The file sits one message deeper than it first
+/// looked (`1 { 1 { path, size } }` on the wire): written as a plain
+/// `FileRef` at the first level, a player skipped the download without a word.
+#[derive(Clone, PartialEq, Message)]
+pub struct Files {
+    #[prost(message, repeated, tag = "1")]
+    pub files: Vec<FileRef>,
 }
 
 /// The file as the player downloads it: `path` in angle brackets (`</Users/..>`).
@@ -188,9 +197,9 @@ pub struct Performance {
     pub hot_cues: Vec<HotCueSlot>,
     #[prost(message, repeated, tag = "5")]
     pub loops: Vec<LoopSlot>,
-    /// Always present and empty in Engine DJ's answers.
-    #[prost(bytes = "vec", optional, tag = "6")]
-    pub unknown6: Option<Vec<u8>>,
+    /// The main cue (always present, empty, in Engine DJ's answers).
+    #[prost(message, optional, tag = "6")]
+    pub main_cue: Option<MainCue>,
     /// `overviewWaveFormData`.
     #[prost(bytes = "vec", tag = "7")]
     pub overview: Vec<u8>,
@@ -199,6 +208,16 @@ pub struct Performance {
     /// The coloured overview (what Engine keeps in `OverviewData/*.rgb`).
     #[prost(bytes = "vec", tag = "10")]
     pub rgb_overview: Vec<u8>,
+}
+
+/// The main cue point as Engine's `quickCues` keeps it: where the player
+/// moved it to and the default (samples).
+#[derive(Clone, PartialEq, Message)]
+pub struct MainCue {
+    #[prost(double, tag = "1")]
+    pub adjusted: f64,
+    #[prost(double, tag = "3")]
+    pub default: f64,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -300,6 +319,8 @@ pub struct PerformanceEvent {
     pub entry: Option<PerformanceEntry>,
 }
 
+/// A track's performance data in an event or in `PutEvents`: the same as
+/// [`Performance`] with the track's id in front.
 #[derive(Clone, PartialEq, Message)]
 pub struct PerformanceEntry {
     #[prost(string, tag = "1")]
@@ -311,7 +332,27 @@ pub struct PerformanceEntry {
     pub hot_cues: Vec<HotCueSlot>,
     #[prost(message, repeated, tag = "5")]
     pub loops: Vec<LoopSlot>,
-    /// The track's BPM and key as the player has them (`PutEvents` only).
+    #[prost(message, optional, tag = "6")]
+    pub main_cue: Option<MainCue>,
+    #[prost(bytes = "vec", tag = "7")]
+    pub overview: Vec<u8>,
+    #[prost(double, tag = "9")]
+    pub bpm: f64,
+    #[prost(bytes = "vec", tag = "10")]
+    pub rgb_overview: Vec<u8>,
+}
+
+/// A track's BPM and key as the player has them (`PutEvents`, after a cue edit).
+#[derive(Clone, PartialEq, Message)]
+pub struct InfoEvent {
+    #[prost(message, optional, tag = "1")]
+    pub entry: Option<InfoEntry>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct InfoEntry {
+    #[prost(string, tag = "1")]
+    pub id: String,
     #[prost(double, tag = "6")]
     pub bpm: f64,
     #[prost(string, tag = "7")]
@@ -335,7 +376,7 @@ pub struct PlayerEvents {
     pub performance: Option<PerformanceEvent>,
     /// A track's BPM and key.
     #[prost(message, optional, tag = "5")]
-    pub info: Option<PerformanceEvent>,
+    pub info: Option<InfoEvent>,
 }
 
 /// `GetSearchFilters` request: the same text and fields as a search.
@@ -374,4 +415,35 @@ pub struct Filters {
 pub struct FilterEntry {
     #[prost(string, tag = "1")]
     pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The file is nested twice, as in Engine DJ's answers: the first bytes of
+    /// an answer are `0a <len> 0a <len> 0a <len> "<..."`.
+    #[test]
+    fn the_file_is_nested_as_engine_djs_answers_have_it() {
+        let answer = TrackResponse {
+            files: Some(Files {
+                files: vec![FileRef {
+                    path: "</a.mp3>".into(),
+                    size: 7,
+                }],
+            }),
+            ..TrackResponse::default()
+        };
+        let bytes = answer.encode_to_vec();
+        // field 1 (message) { field 1 (message) { field 1 (string) "</a.mp3>", field 2 (varint) 7 } }
+        assert_eq!(
+            bytes,
+            [
+                &[0x0a, 0x0e, 0x0a, 0x0c, 0x0a, 0x08][..],
+                b"</a.mp3>",
+                &[0x10, 0x07]
+            ]
+            .concat()
+        );
+    }
 }

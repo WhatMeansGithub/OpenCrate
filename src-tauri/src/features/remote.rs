@@ -361,15 +361,17 @@ impl Backend for OcBackend {
                         }),
                     })
                     .collect(),
-                unknown6: Some(Vec::new()),
+                main_cue: Some(proto::MainCue::default()),
                 overview,
                 bpm,
                 rgb_overview,
             });
         let mine = proto::TrackResponse {
-            file: Some(proto::FileRef {
-                path: format!("<{}>", row.location),
-                size,
+            files: Some(proto::Files {
+                files: vec![proto::FileRef {
+                    path: format!("<{}>", row.location),
+                    size,
+                }],
             }),
             performance,
             track: Some(info),
