@@ -32,6 +32,12 @@ static BACKEND: Mutex<Option<Arc<OcBackend>>> = Mutex::new(None);
 /// The version string Engine DJ 5.1.0 announces in discovery.
 const ENGINE_VERSION: &str = "5.1.0.2acfe893c4";
 
+/// Covers go out at this size (Engine DJ sends 256 px, about 70 KB each; a
+/// browse of a few hundred tracks then moves tens of MB over the Wi-Fi, which
+/// made an AirPlay stream on the same network stop). The lists show them
+/// small.
+const COVER_PX: u32 = 128;
+
 /// How long a player waits for the person to answer.
 const ASK_FOR: Duration = Duration::from_secs(90);
 
@@ -231,7 +237,11 @@ impl Backend for OcBackend {
                     let cache = &cache;
                     scope.spawn(move || {
                         for (slot, path) in slots.iter_mut().zip(names) {
-                            *slot = artwork::engine_cover_cached(std::path::Path::new(path), cache);
+                            *slot = artwork::engine_cover_cached(
+                                std::path::Path::new(path),
+                                cache,
+                                COVER_PX,
+                            );
                         }
                     });
                 }

@@ -34,7 +34,10 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
                 let (backend, trusted) = (backend.clone(), trusted.clone());
                 async move { Ok::<_, Infallible>(handle(backend, trusted, peer.ip(), request).await) }
             });
+            // Header names as Engine DJ writes them ("Content-Length"): a
+            // player's small HTTP client may not be case-insensitive.
             if let Err(e) = http1::Builder::new()
+                .title_case_headers(true)
                 .serve_connection(TokioIo::new(stream), service)
                 .await
             {
@@ -95,6 +98,16 @@ impl Body for FileBody {
 fn status(code: StatusCode) -> Response<FileBody> {
     let mut response = Response::new(FileBody::Empty);
     *response.status_mut() = code;
+    // What Engine DJ's file server sends with every empty answer.
+    let headers = response.headers_mut();
+    headers.insert(
+        "content-type",
+        "text/html".parse().unwrap_or_else(|_| 0.into()),
+    );
+    headers.insert(
+        "keep-alive",
+        "timeout=5, max=5".parse().unwrap_or_else(|_| 0.into()),
+    );
     response
 }
 
