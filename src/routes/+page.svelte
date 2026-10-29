@@ -227,6 +227,11 @@
       revision += 1;
     },
     show,
+    subTabs: (parent) =>
+      activeFeatures()
+        .flatMap((f) => f.subTabs ?? [])
+        .filter((t) => t.parent === parent)
+        .sort((a, b) => a.order - b.order),
   };
 
   onMount(() => {

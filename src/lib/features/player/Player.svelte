@@ -22,6 +22,7 @@
   setContext<AppContext>("krate-app", {
     refreshLibraries: () => ctx.refreshLibraries(),
     show: (tab, section) => ctx.show(tab, section),
+    subTabs: (parent) => ctx.subTabs(parent),
   });
 
   onMount(() => {

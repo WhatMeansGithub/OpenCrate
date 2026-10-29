@@ -1,5 +1,11 @@
 # What's new in OpenCrate
 
+## 0.1.23
+
+### Changed
+- **The Players tab is now Sync → Player Preferences.** The settings a DJ
+  player reads from a stick sit next to exporting to one.
+
 ## 0.1.22
 
 ### New

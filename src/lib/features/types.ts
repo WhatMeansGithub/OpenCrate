@@ -10,6 +10,19 @@ export interface AppContext {
   refreshLibraries: () => Promise<void>;
   /** Go to another tab (e.g. "backups"), optionally a section of it. */
   show: (tab: string, section?: string) => void;
+  /** Screens other features add inside a tab (e.g. Player Preferences inside Sync), in order. */
+  subTabs: (parent: string) => SubTab[];
+}
+
+/** A screen a feature adds inside another feature's tab. */
+export interface SubTab {
+  /** The tab it goes in (a feature's id, e.g. "sync"). */
+  parent: string;
+  /** Its own id: `ctx.show(parent, id)` opens it. */
+  id: string;
+  label: string;
+  order: number;
+  component: Component<TabProps>;
 }
 
 export interface TabProps {
@@ -28,6 +41,8 @@ export interface FeatureUI {
   id: string;
   /** A main screen with a tab in the header. */
   tab?: { label: string; order: number; component: Component<TabProps> };
+  /** Screens inside another feature's tab (a second row of buttons there). */
+  subTabs?: SubTab[];
   /** Pages in Settings (listed after the core ones). */
   settingsPages?: { id: string; name: string; hint: string; order: number; component: Component<SettingsPageProps> }[];
   /** Shown along the bottom of the window (gets the open tab's id). */

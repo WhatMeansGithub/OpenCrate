@@ -472,7 +472,7 @@
       </section>
       <h3>Engine DJ profile settings</h3>
       <section>
-        <p class="desc first">How the Players tab shows an Engine DJ profile.</p>
+        <p class="desc first">How Sync → Player Preferences shows an Engine DJ profile.</p>
         {#each engineStyles as [id, title, desc] (id)}
           <label class="option">
             <input type="radio" name="engine-style" checked={ui.engineStyle === id} onchange={() => setEngineStyle(id)} />
