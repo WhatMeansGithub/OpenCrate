@@ -21,11 +21,11 @@ files so they work on every player.
 6. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
 7. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
 8. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
-8. [Backups: undoing changes](#backups-undoing-changes)
-9. [Settings](#settings)
-10. [The status bar](#the-status-bar)
-11. [Not in OpenCrate yet](#not-in-krate-yet)
-12. [Reporting problems](#reporting-problems)
+9. [Backups: undoing changes](#backups-undoing-changes)
+10. [Settings](#settings)
+11. [The status bar](#the-status-bar)
+12. [Not in OpenCrate yet](#not-in-krate-yet)
+13. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -838,7 +838,7 @@ Nothing on the stick is changed, except junk you choose to delete.
 Prime) on the same Wi-Fi or network browse and play the songs in OpenCrate's
 own library, the way Engine DJ's "Engine Remote Library" does, without a USB
 stick. Turn it on, then on the player open the computer's library; OpenCrate
-asks "Allow this player?" the first time each time a player connects. Only
+asks "Allow this player?" each time a player connects. Only
 songs in OpenCrate's own library are shared, and only with players you allow.
 
 - It works only while **Engine DJ is closed** (both would use the same
