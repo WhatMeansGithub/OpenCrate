@@ -9,8 +9,10 @@
   Library, without a USB stick: playlists, the whole collection, search,
   artwork, the cues and grid of a track, and playing it. A player asks to
   connect and you confirm in OpenCrate. It only shares while Engine DJ is
-  closed. Changes made in OpenCrate don't reach a connected player yet, and
-  cues made on the player aren't saved yet.
+  closed. Changes you make in OpenCrate show on a connected player within a
+  few seconds, and hot cues and loops you set on the player are saved in
+  OpenCrate (the cues it had before stay in Versions). The player lists
+  OpenCrate by a short name such as "MacBook of Dennis".
 
 ### Changed
 - **The Players tab is now Sync → Player Preferences.** The settings a DJ

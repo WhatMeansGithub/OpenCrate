@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use krate_core::audio::artwork;
 use krate_core::convert::{engine_dj, keys};
-use krate_core::library::RemoteTrack;
+use krate_core::library::{RemoteDigest, RemoteTrack};
 use krate_remote::proto;
 use krate_remote::{Backend, Player, Query};
 use serde::Serialize;
@@ -28,6 +28,13 @@ static RUNNING: Mutex<Option<krate_remote::Running>> = Mutex::new(None);
 static PROBLEM: Mutex<Option<String>> = Mutex::new(None);
 /// The backend of the running server (the answers to the trust popup go here).
 static BACKEND: Mutex<Option<Arc<OcBackend>>> = Mutex::new(None);
+
+/// What the players were last told the library looked like.
+static LAST_DIGEST: Mutex<Option<RemoteDigest>> = Mutex::new(None);
+
+/// More changed songs than this, and the players are told to read the
+/// library again instead of song by song.
+const MANY_CHANGES: usize = 50;
 
 /// The version string Engine DJ 5.1.0 announces in discovery.
 const ENGINE_VERSION: &str = "5.1.0.2acfe893c4";
@@ -134,6 +141,11 @@ fn playlist(list: &krate_core::library::RemoteList) -> proto::Playlist {
     }
 }
 
+fn rgb_of(c: Option<&proto::Color>) -> (u8, u8, u8) {
+    c.map(|c| (c.red as u8, c.green as u8, c.blue as u8))
+        .unwrap_or((0, 0, 0))
+}
+
 fn color(c: (u8, u8, u8)) -> proto::Color {
     proto::Color {
         red: i32::from(c.0),
@@ -145,7 +157,7 @@ fn color(c: (u8, u8, u8)) -> proto::Color {
 
 impl Backend for OcBackend {
     fn computer_name(&self) -> String {
-        krate_core::util::computer_name()
+        krate_core::util::short_computer_name()
     }
 
     fn instance_id(&self) -> [u8; 16] {
@@ -386,15 +398,62 @@ impl Backend for OcBackend {
     }
 
     async fn put_events(&self, player: &str, events: proto::PlayerEvents) {
-        // Prototype: the player's cue edits are noted, not stored yet.
-        let cues = events
-            .performance
-            .and_then(|p| p.entry)
-            .map(|e| (e.id, e.hot_cues.len(), e.loops.len()));
-        if let Some((id, hot, loops)) = cues {
-            log::info!(
-                "remote library: {player} changed {id}: {hot} hot cues, {loops} loops (not stored yet)"
-            );
+        // A cue edit on the player: the whole set of slots comes (the empty
+        // ones as empty messages). A message without any slot is not one.
+        let Some(entry) = events.performance.and_then(|p| p.entry) else {
+            return;
+        };
+        let Some(number) = number_of(&entry.id) else {
+            return;
+        };
+        let cues: Option<Vec<engine_dj::PlayerCue>> = (!entry.hot_cues.is_empty()).then(|| {
+            entry
+                .hot_cues
+                .iter()
+                .filter_map(|s| {
+                    let cue = s
+                        .cue
+                        .as_ref()
+                        .filter(|c| !c.name.is_empty() || c.position != 0.0 || c.color.is_some())?;
+                    Some((
+                        u8::try_from(s.slot).ok()?,
+                        cue.name.clone(),
+                        cue.position,
+                        rgb_of(cue.color.as_ref()),
+                    ))
+                })
+                .collect()
+        });
+        let loops: Option<Vec<engine_dj::PlayerLoop>> = (!entry.loops.is_empty()).then(|| {
+            entry
+                .loops
+                .iter()
+                .filter_map(|s| {
+                    let l = s.saved_loop.as_ref().filter(|l| l.end > l.start)?;
+                    Some((
+                        u8::try_from(s.slot).ok()?,
+                        l.name.clone(),
+                        l.start,
+                        l.end,
+                        rgb_of(l.color.as_ref()),
+                    ))
+                })
+                .collect()
+        });
+        if cues.is_none() && loops.is_none() {
+            return;
+        }
+        let stored = self
+            .with_library(move |lib| {
+                let Some(id) = lib.remote_track_of(number)? else {
+                    return Ok(false);
+                };
+                lib.remote_store_player_cues(id, cues.as_deref(), loops.as_deref())
+            })
+            .await;
+        if stored == Some(true) {
+            log::info!("remote library: {player} changed the cues of {}", entry.id);
+            let _ = self.app.emit("remote-cues-stored", ());
         }
     }
 
@@ -480,6 +539,102 @@ fn follow(app: &AppHandle) {
     }
 }
 
+/// While a player listens, tell it what changed in the library since the
+/// last look (an edited title, a song added to a playlist): the library's
+/// writers don't know about players, so the changes are found by comparing
+/// fingerprints every few seconds, which costs nothing when nobody listens.
+fn push_changes(app: &AppHandle) {
+    let backend = BACKEND.lock().ok().and_then(|b| b.clone());
+    let Some(backend) = backend.filter(|b| b.events.receiver_count() > 0) else {
+        if let Ok(mut last) = LAST_DIGEST.lock() {
+            *last = None;
+        }
+        return;
+    };
+    // Busy (an import, an export): look again next time.
+    let digest = app
+        .state::<AppState>()
+        .library
+        .try_lock()
+        .ok()
+        .and_then(|mut l| l.remote_digest().ok());
+    let Some(now) = digest else {
+        return;
+    };
+    let before = LAST_DIGEST
+        .lock()
+        .ok()
+        .and_then(|mut last| last.replace(now.clone()));
+    let Some(before) = before else {
+        return;
+    };
+    let mut events = Vec::new();
+    let added_or_removed = now.tracks.len() != before.tracks.len()
+        || now.tracks.keys().any(|id| !before.tracks.contains_key(id));
+    if now.tree != before.tree || added_or_removed {
+        events.push(proto::Event {
+            library_changed: Some(proto::Empty {}),
+            ..proto::Event::default()
+        });
+    }
+    let mut lists: Vec<i64> = now
+        .playlists
+        .iter()
+        .filter(|(id, hash)| before.playlists.get(id) != Some(hash))
+        .map(|(id, _)| *id)
+        .collect();
+    lists.extend(
+        before
+            .playlists
+            .keys()
+            .filter(|id| !now.playlists.contains_key(id)),
+    );
+    lists.sort_unstable();
+    for id in lists {
+        events.push(proto::Event {
+            playlist_changed: Some(proto::PlaylistChanged {
+                ids: vec![id.to_string()],
+            }),
+            ..proto::Event::default()
+        });
+    }
+    let changed: Vec<i64> = now
+        .tracks
+        .iter()
+        .filter(|(id, hash)| before.tracks.get(id).is_some_and(|b| b != *hash))
+        .map(|(id, _)| *id)
+        .collect();
+    if changed.len() > MANY_CHANGES {
+        events.push(proto::Event {
+            library_changed: Some(proto::Empty {}),
+            ..proto::Event::default()
+        });
+    } else if !changed.is_empty() {
+        let tracks = tauri::async_runtime::block_on(async {
+            let numbers = backend
+                .with_library(move |lib| lib.remote_numbers(&changed))
+                .await?;
+            let ids = numbers
+                .into_iter()
+                .map(|n| track_id(&backend.library_id, n))
+                .collect();
+            Some(backend.tracks(ids).await)
+        })
+        .unwrap_or_default();
+        events.extend(tracks.into_iter().map(|t| proto::Event {
+            track_changed: Some(t),
+            ..proto::Event::default()
+        }));
+    }
+    if !events.is_empty() {
+        log::info!(
+            "remote library: telling the players about {} change(s)",
+            events.len()
+        );
+        let _ = backend.events.send(proto::EventsMessage { events });
+    }
+}
+
 fn set_problem(app: &AppHandle, problem: Option<String>) {
     if let Ok(mut slot) = PROBLEM.lock()
         && *slot != problem
@@ -495,6 +650,7 @@ pub fn start(app: AppHandle) {
         loop {
             std::thread::sleep(Duration::from_secs(3));
             follow(&app);
+            push_changes(&app);
         }
     });
 }

@@ -367,6 +367,22 @@ impl Library {
         Ok(report)
     }
 
+    /// Keep `set` as a version of the song's cues before it is replaced
+    /// (nothing is thrown away); `Ok(false)` if the origin's last one is the
+    /// same.
+    pub fn keep_cue_version(
+        &mut self,
+        track_id: i64,
+        origin: &VersionOrigin,
+        set: &CueSet,
+    ) -> Result<bool> {
+        let tx = self.conn.transaction()?;
+        let mut report = CaptureReport::default();
+        store(&tx, track_id, VersionKind::Cues, origin, set, &mut report)?;
+        tx.commit()?;
+        Ok(report.stored > 0)
+    }
+
     /// The origin's latest version of each kind, for every origin that has
     /// one, newest origin first.
     pub fn track_versions(&self, track_id: i64) -> Result<Vec<Version>> {

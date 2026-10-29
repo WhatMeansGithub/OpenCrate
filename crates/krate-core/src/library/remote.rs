@@ -2,9 +2,13 @@
 //! (`krate-remote`): playlists, track lists and track details. Read-only,
 //! and only OpenCrate's own songs: a player never sees another library's.
 
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
 use rusqlite::{OptionalExtension, params};
 
-use crate::model::Track;
+use crate::convert::engine_dj::{PlayerCue, PlayerLoop, cues_from_player, player_performance};
+use crate::model::{SourceKind, Track};
 
 use super::Library;
 use crate::Result;
@@ -32,6 +36,17 @@ pub struct RemoteTrack {
     pub file_size_bytes: Option<u64>,
     /// Engine's overview waveform, uncompressed, if made at analysis.
     pub engine_overview: Option<Vec<u8>>,
+}
+
+/// What players see of the library, as hashes (see `Library::remote_digest`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemoteDigest {
+    /// The playlist and folder tree.
+    pub tree: u64,
+    /// Playlist id to its songs in order.
+    pub playlists: HashMap<i64, u64>,
+    /// Song id to its details.
+    pub tracks: HashMap<i64, u64>,
 }
 
 /// A playlist or folder of OpenCrate's own library.
@@ -151,6 +166,119 @@ impl Library {
             out.extend(row);
         }
         Ok(out)
+    }
+
+    /// What a player did to the cues and loops of song `track_id`: they
+    /// become OpenCrate's own edit of the song (the DJ libraries' versions are
+    /// not touched), and the cues that were used until now are kept as a
+    /// version. `Ok(false)` when nothing differs (a player sends its cues
+    /// again when it is switched off).
+    pub fn remote_store_player_cues(
+        &mut self,
+        track_id: i64,
+        cues: Option<&[PlayerCue]>,
+        loops: Option<&[PlayerLoop]>,
+    ) -> Result<bool> {
+        let Some(track) = self.remote_track_model(track_id)? else {
+            return Ok(false);
+        };
+        // A part the player didn't send stays as it is: it counts as sent
+        // back unchanged.
+        let Some(given) = player_performance(&track) else {
+            return Ok(false);
+        };
+        let Some((new_cues, new_loops)) = cues_from_player(
+            &track,
+            cues.unwrap_or(&given.hot_cues),
+            loops.unwrap_or(&given.loops),
+        ) else {
+            return Ok(false);
+        };
+        if new_cues == track.cues && new_loops == track.loops {
+            return Ok(false);
+        }
+        if !track.cues.is_empty() || !track.loops.is_empty() {
+            let before = super::versions::CueSet {
+                cues: track.cues.clone(),
+                loops: track.loops.clone(),
+            };
+            let origin = super::versions::VersionOrigin {
+                kind: SourceKind::OpenCrate,
+                key: "before-player-edit".into(),
+                label: "OpenCrate, before a player changed the cues".into(),
+            };
+            self.keep_cue_version(track_id, &origin, &before)?;
+        }
+        let mut edits = self.track_edits(&track.location)?;
+        edits.cues = Some(new_cues);
+        edits.loops = Some(new_loops);
+        self.save_track_edits(&track.location, &edits)?;
+        log::info!(
+            "remote library: cues of {} changed on a player",
+            track.location
+        );
+        Ok(true)
+    }
+
+    /// A fingerprint of what players see (the playlist tree, each playlist's
+    /// songs, each song's details), to tell what changed between two looks
+    /// without reading artwork or waveforms.
+    pub fn remote_digest(&mut self) -> Result<RemoteDigest> {
+        let source = self.own_source()?;
+        let tree = {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            format!("{:?}", self.remote_lists()?).hash(&mut h);
+            h.finish()
+        };
+        let mut playlists: HashMap<i64, u64> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT pt.playlist_id, pt.track_id FROM playlist_tracks pt
+                 JOIN playlists p ON p.id = pt.playlist_id
+                 WHERE p.source_id = ?1 ORDER BY pt.playlist_id, pt.position",
+            )?;
+            let rows = stmt.query_map([source.id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            let mut hashers: HashMap<i64, std::collections::hash_map::DefaultHasher> =
+                HashMap::new();
+            for row in rows {
+                let (list, track) = row?;
+                track.hash(hashers.entry(list).or_default());
+            }
+            for (list, h) in hashers {
+                playlists.insert(list, h.finish());
+            }
+        }
+        let mut tracks: HashMap<i64, u64> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, title, artist, album, genre, label, comment, bpm, musical_key,
+                        rating, year, duration_ms
+                 FROM tracks WHERE source_id = ?1",
+            )?;
+            let rows = stmt.query_map([source.id], |r| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                for i in 1..=6 {
+                    r.get::<_, String>(i)?.hash(&mut h);
+                }
+                r.get::<_, Option<f64>>(7)?.map(f64::to_bits).hash(&mut h);
+                r.get::<_, Option<String>>(8)?.hash(&mut h);
+                r.get::<_, Option<i64>>(9)?.hash(&mut h);
+                r.get::<_, Option<i64>>(10)?.hash(&mut h);
+                r.get::<_, Option<f64>>(11)?.map(f64::to_bits).hash(&mut h);
+                Ok((r.get::<_, i64>(0)?, h.finish()))
+            })?;
+            for row in rows {
+                let (id, hash) = row?;
+                tracks.insert(id, hash);
+            }
+        }
+        Ok(RemoteDigest {
+            tree,
+            playlists,
+            tracks,
+        })
     }
 
     /// This installation's ids for the remote library: the 16-byte id in the
@@ -367,5 +495,78 @@ mod tests {
         assert_eq!(filters[1], ["X", "Y"]);
         assert_eq!(filters[3], ["128"]);
         assert_eq!(filters[4], ["8A"]);
+    }
+
+    #[test]
+    fn a_players_cues_become_an_edit_and_the_old_ones_are_kept() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let t = Track {
+            sample_rate_hz: Some(44_100),
+            ..track("/m/a.flac", "Alpha", "X")
+        };
+        lib.own_add(&[t], None).unwrap();
+        let id = lib.remote_all_ids().unwrap()[0];
+        let cue = |ms: f64| crate::model::Cue {
+            slot: Some(0),
+            position_ms: ms,
+            name: "In".into(),
+            color: None,
+        };
+        lib.save_track_edits(
+            "/m/a.flac",
+            &crate::library::TrackEdits {
+                cues: Some(vec![cue(1000.0)]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let given = crate::convert::engine_dj::player_performance(
+            &lib.remote_track_model(id).unwrap().unwrap(),
+        )
+        .unwrap()
+        .hot_cues;
+        // The same cues again: nothing changes.
+        assert!(
+            !lib.remote_store_player_cues(id, Some(&given), None)
+                .unwrap()
+        );
+        // Moved on the player to 2 s.
+        let mut moved = given.clone();
+        moved[0].2 = 2.0 * 44_100.0;
+        assert!(
+            lib.remote_store_player_cues(id, Some(&moved), None)
+                .unwrap()
+        );
+        let now = lib.remote_track_model(id).unwrap().unwrap();
+        assert_eq!(now.cues.len(), 1);
+        assert!((now.cues[0].position_ms - 2000.0).abs() < 0.01);
+        let versions = lib
+            .version_history(id, crate::library::versions::VersionKind::Cues)
+            .unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].cue_set().unwrap().cues[0].position_ms, 1000.0);
+    }
+
+    #[test]
+    fn the_digest_notices_changed_songs_and_lists() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "Alpha", "X")], Some("Warm up"))
+            .unwrap();
+        let before = lib.remote_digest().unwrap();
+        assert_eq!(before, lib.remote_digest().unwrap());
+        lib.own_set_info(
+            "/m/a.mp3",
+            &[(crate::cleanup::Field::Title, "Alpha (Edit)".into())],
+        )
+        .unwrap();
+        let after = lib.remote_digest().unwrap();
+        assert_eq!(after.tree, before.tree);
+        assert_eq!(after.playlists, before.playlists);
+        assert_ne!(after.tracks, before.tracks);
+        lib.own_add(&[track("/m/b.mp3", "Beta", "X")], Some("Warm up"))
+            .unwrap();
+        let more = lib.remote_digest().unwrap();
+        assert_ne!(more.playlists, after.playlists);
+        assert_eq!(more.tracks.len(), 2);
     }
 }
