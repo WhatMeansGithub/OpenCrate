@@ -32,10 +32,6 @@ static BACKEND: Mutex<Option<Arc<OcBackend>>> = Mutex::new(None);
 /// What the players were last told the library looked like.
 static LAST_DIGEST: Mutex<Option<RemoteDigest>> = Mutex::new(None);
 
-/// Songs whose cues were just taken from a player: its own edit isn't sent
-/// back to it.
-static FROM_PLAYER: Mutex<Vec<i64>> = Mutex::new(Vec::new());
-
 /// More changed songs than this, and the players are told to read the
 /// library again instead of song by song.
 const MANY_CHANGES: usize = 50;
@@ -497,8 +493,18 @@ impl Backend for OcBackend {
                 if !stored {
                     return Ok(None);
                 }
-                if let Ok(mut from) = FROM_PLAYER.lock() {
-                    from.push(id);
+                // What the players were last told now includes this edit, so
+                // it isn't sent back (an old echo arriving after the player's
+                // next change would undo it). Done under the library lock,
+                // which `push_changes` also holds from looking to remembering.
+                let hash = lib.remote_performance_hash(id)?;
+                if let Ok(mut last) = LAST_DIGEST.lock()
+                    && let Some(digest) = last.as_mut()
+                {
+                    match hash {
+                        Some(h) => digest.performance.insert(id, h),
+                        None => digest.performance.remove(&id),
+                    };
                 }
                 Ok(lib.remote_track_model(id)?.map(|t| CuesChanged {
                     track_id: id,
@@ -614,21 +620,23 @@ fn push_changes(app: &AppHandle) {
         }
         return;
     };
-    // Busy (an import, an export): look again next time.
-    let digest = app
-        .state::<AppState>()
-        .library
-        .try_lock()
-        .ok()
-        .and_then(|mut l| l.remote_digest().ok());
-    let Some(now) = digest else {
-        return;
+    // Busy (an import, an export): look again next time. The library stays
+    // locked until the new state is remembered, so a player's edit stored
+    // meanwhile isn't mistaken for a change made here.
+    let looked = {
+        let state = app.state::<AppState>();
+        let Ok(mut lib) = state.library.try_lock() else {
+            return;
+        };
+        lib.remote_digest().ok().map(|now| {
+            let before = LAST_DIGEST
+                .lock()
+                .ok()
+                .and_then(|mut last| last.replace(now.clone()));
+            (now, before)
+        })
     };
-    let before = LAST_DIGEST
-        .lock()
-        .ok()
-        .and_then(|mut last| last.replace(now.clone()));
-    let Some(before) = before else {
+    let Some((now, Some(before))) = looked else {
         return;
     };
     let mut events = Vec::new();
@@ -689,14 +697,10 @@ fn push_changes(app: &AppHandle) {
             ..proto::Event::default()
         }));
     }
-    let from_player: Vec<i64> = FROM_PLAYER
-        .lock()
-        .map(|mut f| std::mem::take(&mut *f))
-        .unwrap_or_default();
     let cued: Vec<i64> = now
         .performance
         .iter()
-        .filter(|(id, hash)| before.performance.get(id) != Some(hash) && !from_player.contains(id))
+        .filter(|(id, hash)| before.performance.get(id) != Some(hash))
         .map(|(id, _)| *id)
         .collect();
     // Cues, loops and grid changed in OpenCrate: send the new set.

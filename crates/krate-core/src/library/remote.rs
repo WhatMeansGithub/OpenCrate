@@ -222,6 +222,67 @@ impl Library {
         Ok(true)
     }
 
+    /// Fingerprints of songs' cues, loops, grid and chosen version (of one
+    /// song, or all).
+    fn performance_hashes(&self, source_id: i64, only: Option<i64>) -> Result<HashMap<i64, u64>> {
+        let mut hashers: HashMap<i64, std::collections::hash_map::DefaultHasher> = HashMap::new();
+        // `sql` yields the song id first, then what to hash (as text).
+        let mut add = |sql: &str, columns: usize| -> Result<()> {
+            let mut stmt = self.conn.prepare(sql)?;
+            let rows = stmt.query_map(params![source_id, only], |r| {
+                let mut parts = Vec::with_capacity(columns);
+                for i in 1..=columns {
+                    parts.push(format!("{:?}", r.get::<_, rusqlite::types::Value>(i)?));
+                }
+                Ok((r.get::<_, i64>(0)?, parts))
+            })?;
+            for row in rows {
+                let (id, parts) = row?;
+                let h = hashers.entry(id).or_default();
+                sql.len().hash(h);
+                parts.hash(h);
+            }
+            Ok(())
+        };
+        add(
+            "SELECT c.track_id, c.slot, c.position_ms, c.name, c.color FROM cues c
+             JOIN tracks t ON t.id = c.track_id WHERE t.source_id = ?1 AND (?2 IS NULL OR t.id = ?2) ORDER BY c.track_id, c.id",
+            4,
+        )?;
+        add(
+            "SELECT l.track_id, l.slot, l.start_ms, l.end_ms, l.name, l.color FROM loops l
+             JOIN tracks t ON t.id = l.track_id WHERE t.source_id = ?1 AND (?2 IS NULL OR t.id = ?2) ORDER BY l.track_id, l.id",
+            5,
+        )?;
+        add(
+            "SELECT b.track_id, b.position_ms, b.bpm, b.beats_per_bar, b.beat_number FROM beatgrid b
+             JOIN tracks t ON t.id = b.track_id WHERE t.source_id = ?1 AND (?2 IS NULL OR t.id = ?2) ORDER BY b.track_id, b.id",
+            4,
+        )?;
+        add(
+            "SELECT t.id, e.cues, e.loops, e.beatgrid FROM track_edits e
+             JOIN tracks t ON t.location = e.location WHERE t.source_id = ?1 AND (?2 IS NULL OR t.id = ?2) ORDER BY t.id",
+            3,
+        )?;
+        add(
+            "SELECT v.track_id, v.kind, v.origin_kind, v.origin_key FROM version_choice v
+             JOIN tracks t ON t.id = v.track_id WHERE t.source_id = ?1 AND (?2 IS NULL OR t.id = ?2) ORDER BY v.track_id, v.kind",
+            3,
+        )?;
+        Ok(hashers
+            .into_iter()
+            .map(|(id, h)| (id, h.finish()))
+            .collect())
+    }
+
+    /// The fingerprint of one song's cues, loops and grid (as in the digest).
+    pub fn remote_performance_hash(&mut self, track_id: i64) -> Result<Option<u64>> {
+        let source = self.own_source()?;
+        Ok(self
+            .performance_hashes(source.id, Some(track_id))?
+            .remove(&track_id))
+    }
+
     /// A fingerprint of what players see (the playlist tree, each playlist's
     /// songs, each song's details), to tell what changed between two looks
     /// without reading artwork or waveforms.
@@ -276,54 +337,7 @@ impl Library {
                 tracks.insert(id, hash);
             }
         }
-        let mut hashers: HashMap<i64, std::collections::hash_map::DefaultHasher> = HashMap::new();
-        // `sql` yields the song id first, then what to hash (as text).
-        let mut add = |sql: &str, columns: usize| -> Result<()> {
-            let mut stmt = self.conn.prepare(sql)?;
-            let rows = stmt.query_map([source.id], |r| {
-                let mut parts = Vec::with_capacity(columns);
-                for i in 1..=columns {
-                    parts.push(format!("{:?}", r.get::<_, rusqlite::types::Value>(i)?));
-                }
-                Ok((r.get::<_, i64>(0)?, parts))
-            })?;
-            for row in rows {
-                let (id, parts) = row?;
-                let h = hashers.entry(id).or_default();
-                sql.len().hash(h);
-                parts.hash(h);
-            }
-            Ok(())
-        };
-        add(
-            "SELECT c.track_id, c.slot, c.position_ms, c.name, c.color FROM cues c
-             JOIN tracks t ON t.id = c.track_id WHERE t.source_id = ?1 ORDER BY c.track_id, c.id",
-            4,
-        )?;
-        add(
-            "SELECT l.track_id, l.slot, l.start_ms, l.end_ms, l.name, l.color FROM loops l
-             JOIN tracks t ON t.id = l.track_id WHERE t.source_id = ?1 ORDER BY l.track_id, l.id",
-            5,
-        )?;
-        add(
-            "SELECT b.track_id, b.position_ms, b.bpm, b.beats_per_bar, b.beat_number FROM beatgrid b
-             JOIN tracks t ON t.id = b.track_id WHERE t.source_id = ?1 ORDER BY b.track_id, b.id",
-            4,
-        )?;
-        add(
-            "SELECT t.id, e.cues, e.loops, e.beatgrid FROM track_edits e
-             JOIN tracks t ON t.location = e.location WHERE t.source_id = ?1 ORDER BY t.id",
-            3,
-        )?;
-        add(
-            "SELECT v.track_id, v.kind, v.origin_kind, v.origin_key FROM version_choice v
-             JOIN tracks t ON t.id = v.track_id WHERE t.source_id = ?1 ORDER BY v.track_id, v.kind",
-            3,
-        )?;
-        let performance = hashers
-            .into_iter()
-            .map(|(id, h)| (id, h.finish()))
-            .collect();
+        let performance = self.performance_hashes(source.id, None)?;
         Ok(RemoteDigest {
             tree,
             playlists,
