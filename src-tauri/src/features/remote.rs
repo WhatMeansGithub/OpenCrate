@@ -29,6 +29,9 @@ static PROBLEM: Mutex<Option<String>> = Mutex::new(None);
 /// The backend of the running server (the answers to the trust popup go here).
 static BACKEND: Mutex<Option<Arc<OcBackend>>> = Mutex::new(None);
 
+/// The version string Engine DJ 5.1.0 announces in discovery.
+const ENGINE_VERSION: &str = "5.1.0.2acfe893c4";
+
 /// How long a player waits for the person to answer.
 const ASK_FOR: Duration = Duration::from_secs(90);
 
@@ -144,7 +147,13 @@ impl Backend for OcBackend {
     }
 
     fn version(&self) -> String {
-        format!("OpenCrate {}", env!("CARGO_PKG_VERSION"))
+        // Players read this as the desktop software's version. With an
+        // unknown text ("OpenCrate 0.1.22") the SC6000 browsed fine but
+        // refused to download any track (no file request at all, "Track
+        // Download Failed ... check Engine DJ desktop software", capture of
+        // 2026-10-29), so the version Engine DJ announces is sent: the
+        // protocol this speaks is the one of Engine DJ 5.1.0.
+        ENGINE_VERSION.to_string()
     }
 
     async fn trust(&self, player: &Player) -> bool {
