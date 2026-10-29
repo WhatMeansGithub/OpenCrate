@@ -2636,6 +2636,7 @@ dependencies = [
  "krate-remote",
  "log",
  "objc2",
+ "prost",
  "reqwest",
  "rustls",
  "serde",

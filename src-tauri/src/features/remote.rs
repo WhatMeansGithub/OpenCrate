@@ -366,14 +366,15 @@ impl Backend for OcBackend {
                 bpm,
                 rgb_overview,
             });
-        Some(proto::TrackResponse {
+        let mine = proto::TrackResponse {
             file: Some(proto::FileRef {
                 path: format!("<{}>", row.location),
                 size,
             }),
             performance,
             track: Some(info),
-        })
+        };
+        Some(experiment(mine))
     }
 
     async fn file(&self, path: &str) -> Option<PathBuf> {
@@ -399,6 +400,56 @@ impl Backend for OcBackend {
     fn subscribe(&self) -> broadcast::Receiver<proto::EventsMessage> {
         self.events.subscribe()
     }
+}
+
+/// Debug builds only (a way to find which part of our `GetTrack` answer a
+/// player doesn't accept): with `KRATE_REMOTE_REPLAY=<file with Engine DJ's
+/// captured answer>` and `KRATE_REMOTE_MODE` = `replay` (answer with Engine
+/// DJ's bytes), `blobs` (ours, with Engine DJ's beat data and overviews) or
+/// `entry` (ours, with Engine DJ's track entry).
+#[cfg(debug_assertions)]
+fn experiment(mine: proto::TrackResponse) -> proto::TrackResponse {
+    use prost::Message;
+    let (Ok(file), Ok(mode)) = (
+        std::env::var("KRATE_REMOTE_REPLAY"),
+        std::env::var("KRATE_REMOTE_MODE"),
+    ) else {
+        return mine;
+    };
+    let Some(engine) = std::fs::read(&file)
+        .ok()
+        .and_then(|b| proto::TrackResponse::decode(b.as_slice()).ok())
+    else {
+        log::warn!("remote library: experiment: can't read {file}");
+        return mine;
+    };
+    log::warn!("remote library: EXPERIMENT mode {mode}");
+    match mode.as_str() {
+        "replay" => engine,
+        "blobs" => {
+            let mut out = mine;
+            if let (Some(p), Some(e)) = (out.performance.as_mut(), engine.performance) {
+                p.beat_data = e.beat_data;
+                p.overview = e.overview;
+                p.rgb_overview = e.rgb_overview;
+            }
+            out
+        }
+        "entry" => {
+            let mut out = mine;
+            if let (Some(t), Some(mut e)) = (out.track.as_mut(), engine.track) {
+                e.id = t.id.clone();
+                *t = e;
+            }
+            out
+        }
+        _ => mine,
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn experiment(mine: proto::TrackResponse) -> proto::TrackResponse {
+    mine
 }
 
 fn enabled(app: &AppHandle) -> bool {
