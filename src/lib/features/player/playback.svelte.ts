@@ -778,7 +778,7 @@ function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Be
 
 /** Cues and loops of a song were changed elsewhere (a player on the network):
  * a deck with the song loaded shows them, and drops its own unsaved edit. */
-export function setCuesFromOutside(trackId: number, cues: Cue[], loops: Loop[]) {
+export function setCuesFromOutside(trackId: number, cues: Cue[], loops: Loop[], beatgrid: BeatMarker[]) {
   decks.forEach((d, deck) => {
     const data = waveData[deck];
     if (!d.loaded || !data || d.loaded.track.id !== trackId) return;
@@ -791,6 +791,15 @@ export function setCuesFromOutside(trackId: number, cues: Cue[], loops: Loop[]) 
     track.edited.loops = true;
     data.cues = track.cues;
     data.loops = track.loops;
+    // A grid edited on the player.
+    if (JSON.stringify(beatgrid) !== JSON.stringify(track.beatgrid)) {
+      track.beatgrid = beatgrid;
+      track.edited.beatgrid = true;
+      data.beatgrid = beatgrid;
+      beatsOf[deck] = expandGrid(beatgrid, d.loaded.duration_ms);
+      track.bpm = gridBpm(deck, livePosition(d)) ?? track.bpm;
+      void deckSetGrid(deck, beatgrid, d.loaded.duration_ms);
+    }
     d.editRev += 1;
   });
 }

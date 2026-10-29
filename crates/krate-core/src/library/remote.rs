@@ -7,7 +7,9 @@ use std::hash::{Hash, Hasher};
 
 use rusqlite::{OptionalExtension, params};
 
-use crate::convert::engine_dj::{PlayerCue, PlayerLoop, cues_from_player, player_performance};
+use crate::convert::engine_dj::{
+    PlayerCue, PlayerLoop, cues_from_player, grid_from_player, player_performance,
+};
 use crate::model::{SourceKind, Track};
 
 use super::Library;
@@ -170,16 +172,17 @@ impl Library {
         Ok(out)
     }
 
-    /// What a player did to the cues and loops of song `track_id`: they
-    /// become OpenCrate's own edit of the song (the DJ libraries' versions are
-    /// not touched), and the cues that were used until now are kept as a
-    /// version. `Ok(false)` when nothing differs (a player sends its cues
-    /// again when it is switched off).
+    /// What a player did to the cues, loops and beatgrid of song `track_id`:
+    /// they become OpenCrate's own edit of the song (the DJ libraries'
+    /// versions are not touched), and what was used until now is kept as a
+    /// version. `Ok(false)` when nothing differs (a player sends everything
+    /// again when it is switched off, and with every cue edit).
     pub fn remote_store_player_cues(
         &mut self,
         track_id: i64,
         cues: Option<&[PlayerCue]>,
         loops: Option<&[PlayerLoop]>,
+        beat_data: Option<&[u8]>,
     ) -> Result<bool> {
         let Some(track) = self.remote_track_model(track_id)? else {
             return Ok(false);
@@ -196,27 +199,47 @@ impl Library {
         ) else {
             return Ok(false);
         };
-        if new_cues == track.cues && new_loops == track.loops {
+        let new_grid = beat_data.and_then(|b| grid_from_player(&track, b));
+        let cues_changed = new_cues != track.cues || new_loops != track.loops;
+        if !cues_changed && new_grid.is_none() {
             return Ok(false);
         }
-        if !track.cues.is_empty() || !track.loops.is_empty() {
-            let before = super::versions::CueSet {
-                cues: track.cues.clone(),
-                loops: track.loops.clone(),
-            };
-            let origin = super::versions::VersionOrigin {
-                kind: SourceKind::OpenCrate,
-                key: "before-player-edit".into(),
-                label: "OpenCrate, before a player changed the cues".into(),
-            };
-            self.keep_cue_version(track_id, &origin, &before)?;
-        }
+        let origin = |what: &str| super::versions::VersionOrigin {
+            kind: SourceKind::OpenCrate,
+            key: format!("before-player-{what}"),
+            label: format!("OpenCrate, before a player changed the {what}"),
+        };
         let mut edits = self.track_edits(&track.location)?;
-        edits.cues = Some(new_cues);
-        edits.loops = Some(new_loops);
+        if cues_changed {
+            if !track.cues.is_empty() || !track.loops.is_empty() {
+                let before = super::versions::CueSet {
+                    cues: track.cues.clone(),
+                    loops: track.loops.clone(),
+                };
+                self.keep_version(
+                    track_id,
+                    super::versions::VersionKind::Cues,
+                    &origin("cues"),
+                    &before,
+                )?;
+            }
+            edits.cues = Some(new_cues);
+            edits.loops = Some(new_loops);
+        }
+        if let Some(grid) = new_grid {
+            if !track.beatgrid.is_empty() {
+                self.keep_version(
+                    track_id,
+                    super::versions::VersionKind::Grid,
+                    &origin("grid"),
+                    &track.beatgrid,
+                )?;
+            }
+            edits.beatgrid = Some(grid);
+        }
         self.save_track_edits(&track.location, &edits)?;
         log::info!(
-            "remote library: cues of {} changed on a player",
+            "remote library: edits of {} came from a player",
             track.location
         );
         Ok(true)
@@ -592,14 +615,14 @@ mod tests {
         .hot_cues;
         // The same cues again: nothing changes.
         assert!(
-            !lib.remote_store_player_cues(id, Some(&given), None)
+            !lib.remote_store_player_cues(id, Some(&given), None, None)
                 .unwrap()
         );
         // Moved on the player to 2 s.
         let mut moved = given.clone();
         moved[0].2 = 2.0 * 44_100.0;
         assert!(
-            lib.remote_store_player_cues(id, Some(&moved), None)
+            lib.remote_store_player_cues(id, Some(&moved), None, None)
                 .unwrap()
         );
         let now = lib.remote_track_model(id).unwrap().unwrap();

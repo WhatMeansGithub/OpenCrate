@@ -65,6 +65,7 @@ struct CuesChanged {
     track_id: i64,
     cues: Vec<krate_core::model::Cue>,
     loops: Vec<krate_core::model::Loop>,
+    beatgrid: Vec<krate_core::model::BeatMarker>,
 }
 
 /// A trust question for the window (`remote-trust-request` event).
@@ -481,7 +482,8 @@ impl Backend for OcBackend {
                 })
                 .collect()
         });
-        if cues.is_none() && loops.is_none() {
+        let beat_data = (!entry.beat_data.is_empty()).then(|| entry.beat_data.clone());
+        if cues.is_none() && loops.is_none() && beat_data.is_none() {
             return;
         }
         let stored = self
@@ -489,7 +491,12 @@ impl Backend for OcBackend {
                 let Some(id) = lib.remote_track_of(number)? else {
                     return Ok(None);
                 };
-                let stored = lib.remote_store_player_cues(id, cues.as_deref(), loops.as_deref())?;
+                let stored = lib.remote_store_player_cues(
+                    id,
+                    cues.as_deref(),
+                    loops.as_deref(),
+                    beat_data.as_deref(),
+                )?;
                 if !stored {
                     return Ok(None);
                 }
@@ -510,6 +517,7 @@ impl Backend for OcBackend {
                     track_id: id,
                     cues: t.cues,
                     loops: t.loops,
+                    beatgrid: t.beatgrid,
                 }))
             })
             .await;

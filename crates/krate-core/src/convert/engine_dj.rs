@@ -331,7 +331,7 @@ fn compute_edits(
             } else {
                 length_seconds(&track)
             };
-            if let Some(new) = beat_data(&track, rate, offset, length_s) {
+            if let Some(new) = beat_data_for(&track, rate, offset, length_s) {
                 let had = existing
                     .beat
                     .as_ref()
@@ -1747,7 +1747,7 @@ fn engine_grid(
         .collect()
 }
 
-fn beat_data(track: &Track, sample_rate: f64, offset: f64, length_s: i64) -> Option<BeatData> {
+fn beat_data_for(track: &Track, sample_rate: f64, offset: f64, length_s: i64) -> Option<BeatData> {
     let grid = engine_grid(&track.beatgrid, sample_rate, offset, length_s);
     (!grid.is_empty()).then(|| BeatData {
         sample_rate,
@@ -1806,7 +1806,7 @@ fn new_performance(track: &Track, offset: f64, options: &SyncOptions) -> Perform
         .ok(),
         quick_cues: blobs::compress(&blobs::encode_quick_cues(&quick)).ok(),
         loops: Some(blobs::encode_loops(&loops)),
-        beat_data: beat_data(track, rate, offset, length_s)
+        beat_data: beat_data_for(track, rate, offset, length_s)
             .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok()),
         overview: None,
     }
@@ -1869,7 +1869,7 @@ pub fn player_performance(track: &Track) -> Option<PlayerPerformance> {
             key,
         ))
         .ok()?,
-        beat_data: beat_data(track, rate, offset, length_s)
+        beat_data: beat_data_for(track, rate, offset, length_s)
             .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok())
             .unwrap_or_default(),
         hot_cues: cues
@@ -1997,6 +1997,39 @@ pub fn cues_from_player(
     Some((out_cues, out_loops))
 }
 
+/// The beatgrid `track` has after a player edited it, from the `beatData`
+/// blob the player sends back; `None` when it is the grid the player was given
+/// (it sends it back with every cue edit) or can't be read.
+pub fn grid_from_player(track: &Track, beat_data: &[u8]) -> Option<Vec<BeatMarker>> {
+    let rate = track.sample_rate_hz.map(f64::from).filter(|r| *r > 0.0)?;
+    let offset = mp3_offset_samples(track).map(|o| o.0).unwrap_or(0.0);
+    let data = blobs::beat_data_full(&blobs::uncompress(beat_data).ok()?)
+        .ok()
+        .flatten()?;
+    let given = beat_data_for(track, rate, offset, length_seconds(track))
+        .map(|b| b.adjusted_grid)
+        .unwrap_or_default();
+    let same = given.len() == data.adjusted_grid.len()
+        && given.iter().zip(&data.adjusted_grid).all(|(a, b)| {
+            (a.sample_offset - b.sample_offset).abs() < 1.0 && a.beat_number == b.beat_number
+        });
+    if same {
+        return None;
+    }
+    let mut markers =
+        crate::parsers::engine_dj::grid_to_markers(&data.adjusted_grid, data.sample_rate);
+    if markers.is_empty() {
+        return None;
+    }
+    // Engine counts MP3 positions without the encoder delay: back onto
+    // OpenCrate's timeline.
+    let shift = offset / data.sample_rate * 1000.0;
+    for m in &mut markers {
+        m.position_ms += shift;
+    }
+    Some(markers)
+}
+
 /// Engine's overview waveform of `track` and its coloured version (what a
 /// player draws), both compressed: made when the song was analysed, else
 /// from the audio file.
@@ -2120,7 +2153,7 @@ fn update_performance(
         } else {
             length_seconds(track)
         };
-        if let Some(new) = beat_data(track, rate, offset, length_s) {
+        if let Some(new) = beat_data_for(track, rate, offset, length_s) {
             let unchanged = existing
                 .beat
                 .as_ref()
@@ -2959,6 +2992,28 @@ mod tests {
         let (cues, loops) = cues_from_player(&track, &given, &[]).unwrap();
         assert_eq!(cues, track.cues);
         assert!(loops.is_empty());
+    }
+
+    #[test]
+    fn a_player_can_change_the_grid() {
+        let mut track = flac_song(vec![]);
+        track.beatgrid = vec![BeatMarker {
+            position_ms: 100.0,
+            bpm: 120.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let sent = player_performance(&track).unwrap().beat_data;
+        // The grid it was given comes back unchanged.
+        assert!(grid_from_player(&track, &sent).is_none());
+        // The player moves the grid 250 ms later.
+        let mut moved = track.clone();
+        moved.beatgrid[0].position_ms += 250.0;
+        let edited = player_performance(&moved).unwrap().beat_data;
+        let got = grid_from_player(&track, &edited).unwrap();
+        assert_eq!(got.len(), 1);
+        assert!((got[0].position_ms - 350.0).abs() < 1.0, "{got:?}");
+        assert!((got[0].bpm - 120.0).abs() < 0.01);
     }
 
     #[test]
