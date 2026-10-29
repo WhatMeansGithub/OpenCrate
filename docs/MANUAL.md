@@ -19,7 +19,7 @@ files so they work on every player.
 4. [Library: browsing your tracks](#library-browsing-your-tracks)
 5. [Sync: Rekordbox to Engine DJ](#sync-rekordbox-to-engine-dj)
 6. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
-7. [Players: settings on a USB stick](#players-settings-on-a-usb-stick)
+7. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
 8. [Backups: undoing changes](#backups-undoing-changes)
 9. [Settings](#settings)
 10. [The status bar](#the-status-bar)
@@ -831,9 +831,9 @@ Nothing on the stick is changed, except junk you choose to delete.
 
 ---
 
-## Players: settings on a USB stick
+## Player Preferences: settings on a USB stick
 
-The **Players** tab edits what a DJ player takes from a USB stick, the
+The **Player Preferences** tab (in **Sync**, next to **Libraries** and **USB stick**) edits what a DJ player takes from a USB stick, the
 same settings Rekordbox calls **My Settings** (Preferences → DJ System).
 At the top, each plugged-in stick is a button, next to **This computer**
 (Rekordbox's own copy, and Engine DJ's profiles); click one to see its
