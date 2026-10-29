@@ -211,8 +211,14 @@ impl Backend for OcBackend {
             })
             .await
             .unwrap_or_default();
-        ids.into_iter()
-            .map(|id| track_id(&self.library_id, id))
+        // The players get small numbers (see migration 16).
+        let numbers = self
+            .with_library(move |lib| lib.remote_numbers(&ids))
+            .await
+            .unwrap_or_default();
+        numbers
+            .into_iter()
+            .map(|n| track_id(&self.library_id, n))
             .collect()
     }
 
