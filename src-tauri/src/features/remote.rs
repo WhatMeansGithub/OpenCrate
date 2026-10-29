@@ -37,6 +37,8 @@ struct OcBackend {
     instance: [u8; 16],
     library_id: String,
     events: broadcast::Sender<proto::EventsMessage>,
+    /// Where the covers cut for players are kept.
+    cover_cache: PathBuf,
     questions: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
     next: AtomicU64,
 }
@@ -205,28 +207,37 @@ impl Backend for OcBackend {
             .with_library(move |lib| lib.remote_tracks(&numbers))
             .await
             .unwrap_or_default();
-        // Covers are cut from the files (decoding an image takes a moment).
-        tauri::async_runtime::spawn_blocking({
-            let rows = rows.clone();
-            move || {
-                rows.iter()
-                    .map(|t| {
-                        artwork::engine_cover(std::path::Path::new(&t.location)).map(|(_, png)| png)
-                    })
-                    .collect::<Vec<_>>()
-            }
+        // Covers: cut from the files once, then read from the cache folder,
+        // several at a time (decoding a cover takes a moment).
+        let cache = self.cover_cache.clone();
+        let paths: Vec<String> = rows.iter().map(|t| t.location.clone()).collect();
+        let covers = tauri::async_runtime::spawn_blocking(move || {
+            let mut out: Vec<Option<Vec<u8>>> = vec![None; paths.len()];
+            std::thread::scope(|scope| {
+                let workers = std::thread::available_parallelism()
+                    .map_or(4, |n| n.get())
+                    .clamp(2, 8);
+                let per = paths.len().div_ceil(workers).max(1);
+                for (slots, names) in out.chunks_mut(per).zip(paths.chunks(per)) {
+                    let cache = &cache;
+                    scope.spawn(move || {
+                        for (slot, path) in slots.iter_mut().zip(names) {
+                            *slot = artwork::engine_cover_cached(std::path::Path::new(path), cache);
+                        }
+                    });
+                }
+            });
+            out
         })
         .await
-        .map(|covers| {
-            rows.iter()
-                .zip(covers)
-                .map(|(t, png)| proto::TrackWithArtwork {
-                    track: Some(self.info(t)),
-                    artwork: png.unwrap_or_default(),
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+        .unwrap_or_default();
+        rows.iter()
+            .zip(covers.into_iter().chain(std::iter::repeat(None)))
+            .map(|(t, png)| proto::TrackWithArtwork {
+                track: Some(self.info(t)),
+                artwork: png.unwrap_or_default(),
+            })
+            .collect()
     }
 
     async fn filters(&self, text: &str) -> proto::Filters {
@@ -269,47 +280,48 @@ impl Backend for OcBackend {
             .file_size_bytes
             .or_else(|| std::fs::metadata(&row.location).ok().map(|m| m.len()))
             .unwrap_or(0) as i64;
-        // The blobs and the overview (made from the audio if analysis hasn't).
+        // The blobs and the overviews (made from the audio if analysis hasn't).
         let performance = tauri::async_runtime::spawn_blocking(move || {
             let perf = engine_dj::player_performance(&model)?;
-            let overview = engine_dj::player_overview(&model).unwrap_or_default();
-            Some((perf, overview, model.bpm.unwrap_or(0.0)))
+            let (overview, rgb) = engine_dj::player_overview(&model).unwrap_or_default();
+            Some((perf, overview, rgb, model.bpm.unwrap_or(0.0)))
         })
         .await
         .ok()
         .flatten();
-        let performance = performance.map(|(perf, overview, bpm)| proto::Performance {
-            track_data: perf.track_data,
-            hot_cues: perf
-                .hot_cues
-                .into_iter()
-                .map(|(slot, name, position, c)| proto::HotCueSlot {
-                    slot: i32::from(slot),
-                    cue: Some(proto::HotCue {
-                        name,
-                        position,
-                        color: Some(color(c)),
-                    }),
-                })
-                .collect(),
-            loops: perf
-                .loops
-                .into_iter()
-                .map(|(slot, name, start, end, c)| proto::LoopSlot {
-                    slot: i32::from(slot),
-                    saved_loop: Some(proto::SavedLoop {
-                        name,
-                        start,
-                        end,
-                        color: Some(color(c)),
-                    }),
-                })
-                .collect(),
-            unknown6: Vec::new(),
-            overview,
-            bpm,
-            beat_data: perf.beat_data,
-        });
+        let performance =
+            performance.map(|(perf, overview, rgb_overview, bpm)| proto::Performance {
+                beat_data: perf.beat_data,
+                hot_cues: perf
+                    .hot_cues
+                    .into_iter()
+                    .map(|(slot, name, position, c)| proto::HotCueSlot {
+                        slot: i32::from(slot),
+                        cue: Some(proto::HotCue {
+                            name,
+                            position,
+                            color: Some(color(c)),
+                        }),
+                    })
+                    .collect(),
+                loops: perf
+                    .loops
+                    .into_iter()
+                    .map(|(slot, name, start, end, c)| proto::LoopSlot {
+                        slot: i32::from(slot),
+                        saved_loop: Some(proto::SavedLoop {
+                            name,
+                            start,
+                            end,
+                            color: Some(color(c)),
+                        }),
+                    })
+                    .collect(),
+                unknown6: Some(Vec::new()),
+                overview,
+                bpm,
+                rgb_overview,
+            });
         Some(proto::TrackResponse {
             file: Some(proto::FileRef {
                 path: format!("<{}>", row.location),
@@ -375,6 +387,11 @@ fn follow(app: &AppHandle) {
             instance,
             library_id,
             events: broadcast::channel(64).0,
+            cover_cache: app
+                .path()
+                .app_cache_dir()
+                .map(|d| d.join("remote-covers"))
+                .unwrap_or_else(|_| std::env::temp_dir().join("opencrate-remote-covers")),
             questions: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
         });

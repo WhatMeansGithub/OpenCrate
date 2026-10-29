@@ -1883,10 +1883,20 @@ pub fn player_performance(track: &Track) -> Option<PlayerPerformance> {
     })
 }
 
-/// Engine's overview waveform of `track`, compressed: the one made when it
-/// was analysed, else made from the audio file.
-pub fn player_overview(track: &Track) -> Option<Vec<u8>> {
-    overview_blob(track)
+/// Engine's overview waveform of `track` and its coloured version (what a
+/// player draws), both compressed: made when the song was analysed, else
+/// from the audio file.
+pub fn player_overview(track: &Track) -> Option<(Vec<u8>, Vec<u8>)> {
+    let raw = if track.engine_overview.is_empty() {
+        crate::audio::waveform::engine_overview_of_file(Path::new(&track.location)).ok()?
+    } else {
+        track.engine_overview.clone()
+    };
+    if raw.is_empty() {
+        return None;
+    }
+    let rgb = crate::audio::waveform::engine_rgb_from_overview(&raw);
+    Some((blobs::compress(&raw).ok()?, blobs::compress(&rgb).ok()?))
 }
 
 fn update_performance(

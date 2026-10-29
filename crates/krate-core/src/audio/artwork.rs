@@ -59,6 +59,46 @@ pub fn engine_cover(path: &Path) -> Option<(String, Vec<u8>)> {
     Some((hash, png))
 }
 
+/// `engine_cover` kept on disk (`<dir>/<path hash>-<size and time hash>.png`,
+/// `.none` for a file without a cover), so a player browsing a long list
+/// doesn't make OpenCrate decode every cover again. Only a cache: deleting
+/// it loses nothing. `None` also when the file can't be read.
+pub fn engine_cover_cached(path: &Path, dir: &Path) -> Option<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let stem = format!(
+        "{}-{}",
+        hex(&Sha256::digest(path.to_string_lossy().as_bytes())[..10]),
+        hex(&Sha256::digest(format!("{}:{modified}", meta.len()).as_bytes())[..4])
+    );
+    if dir.join(format!("{stem}.none")).is_file() {
+        return None;
+    }
+    if let Ok(png) = std::fs::read(dir.join(format!("{stem}.png")))
+        && !png.is_empty()
+    {
+        return Some(png);
+    }
+    let made = engine_cover(path).map(|(_, png)| png);
+    if std::fs::create_dir_all(dir).is_ok() {
+        let (name, bytes) = match &made {
+            Some(png) => (format!("{stem}.png"), png.as_slice()),
+            None => (format!("{stem}.none"), &[][..]),
+        };
+        let tmp = dir.join(format!(".{name}.tmp"));
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join(name));
+        }
+    }
+    made
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageFormat {

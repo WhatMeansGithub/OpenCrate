@@ -174,28 +174,31 @@ pub struct FileRef {
     pub size: i64,
 }
 
-/// What Engine keeps in `PerformanceData`, partly as the same compressed
-/// blobs (Qt `qCompress`: 4 length bytes, then zlib).
+/// What a player needs to play a track, partly as blobs in Qt's `qCompress`
+/// form (4 length bytes, then zlib). Which blob is which was worked out from
+/// the captures: the 138-byte one in field 3 is `beatData` (the player sends
+/// its edited version back in the same field), fields 7 and 10 are both
+/// 3099 bytes, the overview waveform and the coloured one.
 #[derive(Clone, PartialEq, Message)]
 pub struct Performance {
-    /// `trackData`.
+    /// `beatData`.
     #[prost(bytes = "vec", tag = "3")]
-    pub track_data: Vec<u8>,
+    pub beat_data: Vec<u8>,
     #[prost(message, repeated, tag = "4")]
     pub hot_cues: Vec<HotCueSlot>,
     #[prost(message, repeated, tag = "5")]
     pub loops: Vec<LoopSlot>,
-    /// Always empty in the captures.
-    #[prost(bytes = "vec", tag = "6")]
-    pub unknown6: Vec<u8>,
+    /// Always present and empty in Engine DJ's answers.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub unknown6: Option<Vec<u8>>,
     /// `overviewWaveFormData`.
     #[prost(bytes = "vec", tag = "7")]
     pub overview: Vec<u8>,
     #[prost(double, tag = "9")]
     pub bpm: f64,
-    /// `beatData`.
+    /// The coloured overview (what Engine keeps in `OverviewData/*.rgb`).
     #[prost(bytes = "vec", tag = "10")]
-    pub beat_data: Vec<u8>,
+    pub rgb_overview: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -301,9 +304,9 @@ pub struct PerformanceEvent {
 pub struct PerformanceEntry {
     #[prost(string, tag = "1")]
     pub id: String,
-    /// `trackData`.
+    /// `beatData`.
     #[prost(bytes = "vec", tag = "3")]
-    pub track_data: Vec<u8>,
+    pub beat_data: Vec<u8>,
     #[prost(message, repeated, tag = "4")]
     pub hot_cues: Vec<HotCueSlot>,
     #[prost(message, repeated, tag = "5")]
