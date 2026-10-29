@@ -392,3 +392,24 @@ async fn http_status(url: &str) -> (u16, Vec<u8>) {
     let code = head.split(' ').nth(1).unwrap().parse().unwrap();
     (code, all[split + 4..].to_vec())
 }
+
+#[tokio::test]
+async fn an_idle_file_connection_is_closed_after_five_seconds() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (running, _, _dir) = start(true).await;
+    let mut stream = TcpStream::connect(running.files).await.unwrap();
+    stream
+        .write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\n\r\n")
+        .await
+        .unwrap();
+    let mut buf = [0u8; 512];
+    let n = stream.read(&mut buf).await.unwrap();
+    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+    assert!(head.contains("200 OK"), "{head}");
+    assert!(head.contains("Content-Type: text/html"), "{head}");
+    // Nothing more is asked: the server hangs up by itself.
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(9), stream.read(&mut buf))
+        .await
+        .expect("the server kept the idle connection open");
+    assert_eq!(ended.unwrap(), 0);
+}

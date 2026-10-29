@@ -37,7 +37,7 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
         let (backend, trusted) = (backend.clone(), trusted.clone());
         connections.spawn(async move {
             let session = Arc::new(Session {
-                peer: peer.ip(),
+                peer: peer.ip().to_canonical(),
                 player: std::sync::Mutex::new(None),
                 trusted: AtomicBool::new(false),
             });
@@ -75,6 +75,11 @@ async fn call<B: Backend>(
         Err(_) => return wire::unary(None, wire::INTERNAL, "the request broke off"),
     };
     let first = messages.first().cloned().unwrap_or_default();
+    log::info!(
+        "remote library: call {} from {}",
+        path.rsplit('/').next().unwrap_or(&path),
+        session.peer
+    );
 
     if path == TRUST {
         let Ok(ask) = CreateTrustRequest::decode(first) else {

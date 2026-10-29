@@ -6,8 +6,10 @@
 use std::convert::Infallible;
 use std::io::SeekFrom;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hyper::body::{Body, Frame, Incoming};
@@ -22,26 +24,74 @@ use tokio::task::JoinSet;
 
 use crate::{Backend, Trusted};
 
+/// Like Engine DJ's file server, an idle connection is closed after 5 s
+/// (it announces `Keep-Alive: timeout=5`): a player's HTTP client then opens
+/// a new one for the next request, as it did in the captures.
+const IDLE: Duration = Duration::from_secs(5);
+
+/// Counts the requests being answered on a connection and when the last one
+/// was done; dropped with the response body.
+pub struct Busy {
+    inflight: Arc<AtomicUsize>,
+    last: Arc<Mutex<Instant>>,
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.inflight.fetch_sub(1, Ordering::SeqCst);
+        if let Ok(mut last) = self.last.lock() {
+            *last = Instant::now();
+        }
+    }
+}
+
 pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Trusted) {
     let mut connections = JoinSet::new();
     loop {
         let Ok((stream, peer)) = listener.accept().await else {
             return;
         };
+        // An IPv4 player on a dual-stack socket shows as an IPv6-mapped address.
+        let peer_ip = peer.ip().to_canonical();
         let (backend, trusted) = (backend.clone(), trusted.clone());
         connections.spawn(async move {
+            let inflight = Arc::new(AtomicUsize::new(0));
+            let last = Arc::new(Mutex::new(Instant::now()));
+            let (count, when) = (inflight.clone(), last.clone());
             let service = service_fn(move |request| {
                 let (backend, trusted) = (backend.clone(), trusted.clone());
-                async move { Ok::<_, Infallible>(handle(backend, trusted, peer.ip(), request).await) }
+                count.fetch_add(1, Ordering::SeqCst);
+                let busy = Busy {
+                    inflight: count.clone(),
+                    last: when.clone(),
+                };
+                async move {
+                    Ok::<_, Infallible>(handle(backend, trusted, peer_ip, request, busy).await)
+                }
             });
             // Header names as Engine DJ writes them ("Content-Length"): a
             // player's small HTTP client may not be case-insensitive.
-            if let Err(e) = http1::Builder::new()
+            let connection = http1::Builder::new()
                 .title_case_headers(true)
-                .serve_connection(TokioIo::new(stream), service)
-                .await
-            {
-                log::debug!("remote library: file connection from {peer} ended: {e}");
+                .serve_connection(TokioIo::new(stream), service);
+            tokio::pin!(connection);
+            let mut closing = false;
+            loop {
+                tokio::select! {
+                    result = connection.as_mut() => {
+                        if let Err(e) = result {
+                            log::debug!("remote library: file connection from {peer} ended: {e}");
+                        }
+                        break;
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(500)), if !closing => {
+                        let idle = last.lock().map(|l| l.elapsed() >= IDLE).unwrap_or(true);
+                        if inflight.load(Ordering::SeqCst) == 0 && idle {
+                            connection.as_mut().graceful_shutdown();
+                            closing = true;
+                        }
+                    }
+                }
             }
         });
     }
@@ -49,11 +99,14 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
 
 /// A response body: empty, or a file (the rest of it from where it was seeked to).
 pub enum FileBody {
-    Empty,
+    Empty(#[allow(dead_code)] Busy),
     File {
         file: File,
         left: u64,
         buf: Box<[u8; 64 * 1024]>,
+        /// Counts as a request in progress until the body is dropped.
+        #[allow(dead_code)]
+        busy: Busy,
     },
 }
 
@@ -65,7 +118,10 @@ impl Body for FileBody {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, std::io::Error>>> {
-        let FileBody::File { file, left, buf } = &mut *self else {
+        let FileBody::File {
+            file, left, buf, ..
+        } = &mut *self
+        else {
             return Poll::Ready(None);
         };
         if *left == 0 {
@@ -89,14 +145,14 @@ impl Body for FileBody {
 
     fn size_hint(&self) -> hyper::body::SizeHint {
         match self {
-            FileBody::Empty => hyper::body::SizeHint::with_exact(0),
+            FileBody::Empty(_) => hyper::body::SizeHint::with_exact(0),
             FileBody::File { left, .. } => hyper::body::SizeHint::with_exact(*left),
         }
     }
 }
 
-fn status(code: StatusCode) -> Response<FileBody> {
-    let mut response = Response::new(FileBody::Empty);
+fn status(code: StatusCode, busy: Busy) -> Response<FileBody> {
+    let mut response = Response::new(FileBody::Empty(busy));
     *response.status_mut() = code;
     // What Engine DJ's file server sends with every empty answer.
     let headers = response.headers_mut();
@@ -148,35 +204,41 @@ async fn handle<B: Backend>(
     trusted: Trusted,
     peer: std::net::IpAddr,
     request: Request<Incoming>,
+    busy: Busy,
 ) -> Response<FileBody> {
+    log::info!(
+        "remote library: {} {} from {peer}",
+        request.method(),
+        request.uri().path().chars().take(80).collect::<String>()
+    );
     if request.method() != Method::GET {
-        return status(StatusCode::METHOD_NOT_ALLOWED);
+        return status(StatusCode::METHOD_NOT_ALLOWED, busy);
     }
     let path = request.uri().path();
     if path == "/ping" {
-        return status(StatusCode::OK);
+        return status(StatusCode::OK, busy);
     }
     let Some(encoded) = path.strip_prefix("/download/") else {
-        return status(StatusCode::NOT_FOUND);
+        return status(StatusCode::NOT_FOUND, busy);
     };
     if !trusted
         .lock()
         .map(|set| set.contains(&peer))
         .unwrap_or(false)
     {
-        return status(StatusCode::FORBIDDEN);
+        return status(StatusCode::FORBIDDEN, busy);
     }
     let Some(wanted) = decode_path(encoded) else {
-        return status(StatusCode::BAD_REQUEST);
+        return status(StatusCode::BAD_REQUEST, busy);
     };
     let Some(real) = backend.file(&wanted).await else {
-        return status(StatusCode::NOT_FOUND);
+        return status(StatusCode::NOT_FOUND, busy);
     };
     let Ok(mut file) = File::open(&real).await else {
-        return status(StatusCode::NOT_FOUND);
+        return status(StatusCode::NOT_FOUND, busy);
     };
     let Ok(size) = file.metadata().await.map(|m| m.len()) else {
-        return status(StatusCode::INTERNAL_SERVER_ERROR);
+        return status(StatusCode::INTERNAL_SERVER_ERROR, busy);
     };
     let range = request
         .headers()
@@ -188,12 +250,13 @@ async fn handle<B: Backend>(
         None => (0, size, StatusCode::OK),
     };
     if from > 0 && file.seek(SeekFrom::Start(from)).await.is_err() {
-        return status(StatusCode::INTERNAL_SERVER_ERROR);
+        return status(StatusCode::INTERNAL_SERVER_ERROR, busy);
     }
     let mut response = Response::new(FileBody::File {
         file,
         left: len,
         buf: Box::new([0; 64 * 1024]),
+        busy,
     });
     *response.status_mut() = code;
     let headers = response.headers_mut();

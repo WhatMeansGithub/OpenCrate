@@ -132,10 +132,19 @@ impl Drop for Running {
     }
 }
 
+/// Listen on a port on IPv6 too when the system lets a socket take both
+/// (Engine DJ's servers are reachable either way); plain IPv4 otherwise.
+async fn listen(port: u16) -> std::io::Result<TcpListener> {
+    match TcpListener::bind(("::", port)).await {
+        Ok(listener) => Ok(listener),
+        Err(_) => TcpListener::bind(("0.0.0.0", port)).await,
+    }
+}
+
 /// Start listening. Fails if a port is taken (Engine DJ open, most likely).
 pub async fn start<B: Backend>(backend: Arc<B>, ports: Ports) -> std::io::Result<Running> {
-    let grpc_listener = TcpListener::bind(("0.0.0.0", ports.grpc)).await?;
-    let files_listener = TcpListener::bind(("0.0.0.0", ports.files)).await?;
+    let grpc_listener = listen(ports.grpc).await?;
+    let files_listener = listen(ports.files).await?;
     let udp = UdpSocket::bind(("0.0.0.0", ports.discovery)).await?;
     let grpc_addr = grpc_listener.local_addr()?;
     let files_addr = files_listener.local_addr()?;
