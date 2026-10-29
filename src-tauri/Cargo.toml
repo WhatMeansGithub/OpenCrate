@@ -29,7 +29,6 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
-prost = "0.14"
 
 # Waveforms at the display's refresh rate (display_rate.rs); already built
 # for Tauri on macOS.
