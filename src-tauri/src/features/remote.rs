@@ -63,6 +63,14 @@ struct OcBackend {
     next: AtomicU64,
 }
 
+/// A song's cues and loops after a player changed them (`track-cues-changed`).
+#[derive(Clone, Serialize)]
+struct CuesChanged {
+    track_id: i64,
+    cues: Vec<krate_core::model::Cue>,
+    loops: Vec<krate_core::model::Loop>,
+}
+
 /// A trust question for the window (`remote-trust-request` event).
 #[derive(Clone, Serialize)]
 struct TrustQuestion {
@@ -479,17 +487,26 @@ impl Backend for OcBackend {
         let stored = self
             .with_library(move |lib| {
                 let Some(id) = lib.remote_track_of(number)? else {
-                    return Ok(false);
+                    return Ok(None);
                 };
                 let stored = lib.remote_store_player_cues(id, cues.as_deref(), loops.as_deref())?;
-                if stored && let Ok(mut from) = FROM_PLAYER.lock() {
+                if !stored {
+                    return Ok(None);
+                }
+                if let Ok(mut from) = FROM_PLAYER.lock() {
                     from.push(id);
                 }
-                Ok(stored)
+                Ok(lib.remote_track_model(id)?.map(|t| CuesChanged {
+                    track_id: id,
+                    cues: t.cues,
+                    loops: t.loops,
+                }))
             })
             .await;
-        if stored == Some(true) {
+        if let Some(Some(changed)) = stored {
             log::info!("remote library: {player} changed the cues of {}", entry.id);
+            // Decks with the song loaded show the new cues at once.
+            let _ = self.app.emit("track-cues-changed", changed);
             let _ = self.app.emit("remote-cues-stored", ());
         }
     }
@@ -703,9 +720,13 @@ fn set_problem(app: &AppHandle, problem: Option<String>) {
 /// Watch the setting and Engine DJ: every few seconds make the server match.
 pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
+        let mut tick = 0u32;
         loop {
-            std::thread::sleep(Duration::from_secs(3));
-            follow(&app);
+            std::thread::sleep(Duration::from_secs(1));
+            tick = tick.wrapping_add(1);
+            if tick % 3 == 0 {
+                follow(&app);
+            }
             push_changes(&app);
         }
     });

@@ -1,11 +1,13 @@
 // The player feature: decks along the bottom of the window, its settings
 // pages, and "Load to Deck" actions in the track list.
+import { listen } from "@tauri-apps/api/event";
 import type { FeatureUI } from "$lib/features/types";
 import { addTrackActions, setPrimaryTrackAction } from "$lib/features/library/actions";
 import Player from "./Player.svelte";
 import PlayerSettings from "./PlayerSettings.svelte";
 import AudioSettings from "./AudioSettings.svelte";
-import { decks, initMixer, loadAuto, loadInto, view } from "./playback.svelte";
+import { decks, initMixer, loadAuto, loadInto, setCuesFromOutside, view } from "./playback.svelte";
+import type { Cue, Loop } from "./api";
 import { saveWaiting } from "./libraryEdits";
 
 const deckAction = (deck: number) => {
@@ -31,6 +33,10 @@ const player: FeatureUI = {
     // Edits that waited for Rekordbox or Engine DJ to close.
     void saveWaiting();
     window.addEventListener("krate:app-closed", () => void saveWaiting());
+    // A player on the network changed a song's cues: a deck showing it follows.
+    void listen<{ track_id: number; cues: Cue[]; loops: Loop[] }>("track-cues-changed", (e) =>
+      setCuesFromOutside(e.payload.track_id, e.payload.cues, e.payload.loops),
+    );
   },
 };
 

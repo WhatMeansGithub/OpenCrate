@@ -850,7 +850,8 @@ songs in OpenCrate's own library are shared, and only with players you allow.
   (your computer's type and name), so it fits in the player's source list.
 - A change you make in OpenCrate while a player is connected (a new title,
   a song added to a playlist, a cue you move) shows on the player within a
-  few seconds.
+  second or two, and a cue you set or remove on the player shows at once in
+  a deck that has the song loaded.
 - **Cues and loops you set on the player are saved in OpenCrate** as your
   own cues for that song (Versions keeps the cues it had before, so nothing
   is lost). Only hot cues and loops are exchanged; memory cues stay in

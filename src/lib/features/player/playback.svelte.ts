@@ -776,6 +776,25 @@ function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Be
   saveTimers[deck] = setTimeout(() => void flushEdits(deck), 300);
 }
 
+/** Cues and loops of a song were changed elsewhere (a player on the network):
+ * a deck with the song loaded shows them, and drops its own unsaved edit. */
+export function setCuesFromOutside(trackId: number, cues: Cue[], loops: Loop[]) {
+  decks.forEach((d, deck) => {
+    const data = waveData[deck];
+    if (!d.loaded || !data || d.loaded.track.id !== trackId) return;
+    clearTimeout(saveTimers[deck]);
+    pendingSave[deck] = null;
+    const track = d.loaded.track;
+    track.cues = uniqueCues([...cues].sort((a, b) => a.position_ms - b.position_ms));
+    track.loops = [...loops].sort((a, b) => a.start_ms - b.start_ms);
+    track.edited.cues = true;
+    track.edited.loops = true;
+    data.cues = track.cues;
+    data.loops = track.loops;
+    d.editRev += 1;
+  });
+}
+
 const pendingSave: ((() => Promise<void>) | null)[] = [null, null];
 
 /** Save a deck's edits now if a save is still waiting (e.g. before
