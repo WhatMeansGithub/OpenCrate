@@ -32,6 +32,10 @@ static BACKEND: Mutex<Option<Arc<OcBackend>>> = Mutex::new(None);
 /// What the players were last told the library looked like.
 static LAST_DIGEST: Mutex<Option<RemoteDigest>> = Mutex::new(None);
 
+/// Songs whose cues were just taken from a player: its own edit isn't sent
+/// back to it.
+static FROM_PLAYER: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+
 /// More changed songs than this, and the players are told to read the
 /// library again instead of song by song.
 const MANY_CHANGES: usize = 50;
@@ -106,6 +110,33 @@ impl OcBackend {
         .flatten()
     }
 
+    /// A song's analysis as the cue event carries it (Engine DJ sends the
+    /// whole entry, not just the cues).
+    async fn performance_entry(&self, id: i64) -> Option<proto::PerformanceEntry> {
+        let (number, model) = self
+            .with_library(move |lib| {
+                let model = lib.remote_track_model(id)?;
+                let number = lib.remote_number(id)?;
+                Ok((number, model))
+            })
+            .await?;
+        let model = model?;
+        let p = tauri::async_runtime::spawn_blocking(move || performance_of(&model))
+            .await
+            .ok()
+            .flatten()?;
+        Some(proto::PerformanceEntry {
+            id: track_id(&self.library_id, number),
+            beat_data: p.beat_data,
+            hot_cues: p.hot_cues,
+            loops: p.loops,
+            main_cue: p.main_cue,
+            overview: p.overview,
+            bpm: p.bpm,
+            rgb_overview: p.rgb_overview,
+        })
+    }
+
     fn info(&self, t: &RemoteTrack) -> proto::Track {
         proto::Track {
             id: track_id(&self.library_id, t.id),
@@ -153,6 +184,46 @@ fn color(c: (u8, u8, u8)) -> proto::Color {
         blue: i32::from(c.2),
         alpha: 255,
     }
+}
+
+/// What a player is told of a song's analysis, as `GetTrack` answers it and
+/// as the cue event pushes it: grid, cues, loops, main cue, both overviews
+/// (made from the audio if analysis hasn't) and the BPM.
+fn performance_of(model: &krate_core::model::Track) -> Option<proto::Performance> {
+    let perf = engine_dj::player_performance(model)?;
+    let (overview, rgb_overview) = engine_dj::player_overview(model).unwrap_or_default();
+    Some(proto::Performance {
+        beat_data: perf.beat_data,
+        hot_cues: perf
+            .hot_cues
+            .into_iter()
+            .map(|(slot, name, position, c)| proto::HotCueSlot {
+                slot: i32::from(slot),
+                cue: Some(proto::HotCue {
+                    name,
+                    position,
+                    color: Some(color(c)),
+                }),
+            })
+            .collect(),
+        loops: perf
+            .loops
+            .into_iter()
+            .map(|(slot, name, start, end, c)| proto::LoopSlot {
+                slot: i32::from(slot),
+                saved_loop: Some(proto::SavedLoop {
+                    name,
+                    start,
+                    end,
+                    color: Some(color(c)),
+                }),
+            })
+            .collect(),
+        main_cue: Some(proto::MainCue::default()),
+        overview,
+        bpm: model.bpm.unwrap_or(0.0),
+        rgb_overview,
+    })
 }
 
 impl Backend for OcBackend {
@@ -336,48 +407,10 @@ impl Backend for OcBackend {
             .file_size_bytes
             .or_else(|| std::fs::metadata(&row.location).ok().map(|m| m.len()))
             .unwrap_or(0) as i64;
-        // The blobs and the overviews (made from the audio if analysis hasn't).
-        let performance = tauri::async_runtime::spawn_blocking(move || {
-            let perf = engine_dj::player_performance(&model)?;
-            let (overview, rgb) = engine_dj::player_overview(&model).unwrap_or_default();
-            Some((perf, overview, rgb, model.bpm.unwrap_or(0.0)))
-        })
-        .await
-        .ok()
-        .flatten();
-        let performance =
-            performance.map(|(perf, overview, rgb_overview, bpm)| proto::Performance {
-                beat_data: perf.beat_data,
-                hot_cues: perf
-                    .hot_cues
-                    .into_iter()
-                    .map(|(slot, name, position, c)| proto::HotCueSlot {
-                        slot: i32::from(slot),
-                        cue: Some(proto::HotCue {
-                            name,
-                            position,
-                            color: Some(color(c)),
-                        }),
-                    })
-                    .collect(),
-                loops: perf
-                    .loops
-                    .into_iter()
-                    .map(|(slot, name, start, end, c)| proto::LoopSlot {
-                        slot: i32::from(slot),
-                        saved_loop: Some(proto::SavedLoop {
-                            name,
-                            start,
-                            end,
-                            color: Some(color(c)),
-                        }),
-                    })
-                    .collect(),
-                main_cue: Some(proto::MainCue::default()),
-                overview,
-                bpm,
-                rgb_overview,
-            });
+        let performance = tauri::async_runtime::spawn_blocking(move || performance_of(&model))
+            .await
+            .ok()
+            .flatten();
         Some(proto::TrackResponse {
             files: Some(proto::Files {
                 files: vec![proto::FileRef {
@@ -448,7 +481,11 @@ impl Backend for OcBackend {
                 let Some(id) = lib.remote_track_of(number)? else {
                     return Ok(false);
                 };
-                lib.remote_store_player_cues(id, cues.as_deref(), loops.as_deref())
+                let stored = lib.remote_store_player_cues(id, cues.as_deref(), loops.as_deref())?;
+                if stored && let Ok(mut from) = FROM_PLAYER.lock() {
+                    from.push(id);
+                }
+                Ok(stored)
             })
             .await;
         if stored == Some(true) {
@@ -625,6 +662,25 @@ fn push_changes(app: &AppHandle) {
             track_changed: Some(t),
             ..proto::Event::default()
         }));
+    }
+    let from_player: Vec<i64> = FROM_PLAYER
+        .lock()
+        .map(|mut f| std::mem::take(&mut *f))
+        .unwrap_or_default();
+    let cued: Vec<i64> = now
+        .performance
+        .iter()
+        .filter(|(id, hash)| before.performance.get(id) != Some(hash) && !from_player.contains(id))
+        .map(|(id, _)| *id)
+        .collect();
+    // Cues, loops and grid changed in OpenCrate: send the new set.
+    for id in cued.into_iter().take(MANY_CHANGES) {
+        if let Some(entry) = tauri::async_runtime::block_on(backend.performance_entry(id)) {
+            events.push(proto::Event {
+                performance_changed: Some(proto::PerformanceEvent { entry: Some(entry) }),
+                ..proto::Event::default()
+            });
+        }
     }
     if !events.is_empty() {
         log::info!(

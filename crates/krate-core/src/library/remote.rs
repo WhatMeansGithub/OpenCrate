@@ -47,6 +47,8 @@ pub struct RemoteDigest {
     pub playlists: HashMap<i64, u64>,
     /// Song id to its details.
     pub tracks: HashMap<i64, u64>,
+    /// Song id to its cues, loops and grid (and which version it uses).
+    pub performance: HashMap<i64, u64>,
 }
 
 /// A playlist or folder of OpenCrate's own library.
@@ -274,10 +276,59 @@ impl Library {
                 tracks.insert(id, hash);
             }
         }
+        let mut hashers: HashMap<i64, std::collections::hash_map::DefaultHasher> = HashMap::new();
+        // `sql` yields the song id first, then what to hash (as text).
+        let mut add = |sql: &str, columns: usize| -> Result<()> {
+            let mut stmt = self.conn.prepare(sql)?;
+            let rows = stmt.query_map([source.id], |r| {
+                let mut parts = Vec::with_capacity(columns);
+                for i in 1..=columns {
+                    parts.push(format!("{:?}", r.get::<_, rusqlite::types::Value>(i)?));
+                }
+                Ok((r.get::<_, i64>(0)?, parts))
+            })?;
+            for row in rows {
+                let (id, parts) = row?;
+                let h = hashers.entry(id).or_default();
+                sql.len().hash(h);
+                parts.hash(h);
+            }
+            Ok(())
+        };
+        add(
+            "SELECT c.track_id, c.slot, c.position_ms, c.name, c.color FROM cues c
+             JOIN tracks t ON t.id = c.track_id WHERE t.source_id = ?1 ORDER BY c.track_id, c.id",
+            4,
+        )?;
+        add(
+            "SELECT l.track_id, l.slot, l.start_ms, l.end_ms, l.name, l.color FROM loops l
+             JOIN tracks t ON t.id = l.track_id WHERE t.source_id = ?1 ORDER BY l.track_id, l.id",
+            5,
+        )?;
+        add(
+            "SELECT b.track_id, b.position_ms, b.bpm, b.beats_per_bar, b.beat_number FROM beatgrid b
+             JOIN tracks t ON t.id = b.track_id WHERE t.source_id = ?1 ORDER BY b.track_id, b.id",
+            4,
+        )?;
+        add(
+            "SELECT t.id, e.cues, e.loops, e.beatgrid FROM track_edits e
+             JOIN tracks t ON t.location = e.location WHERE t.source_id = ?1 ORDER BY t.id",
+            3,
+        )?;
+        add(
+            "SELECT v.track_id, v.kind, v.origin_kind, v.origin_key FROM version_choice v
+             JOIN tracks t ON t.id = v.track_id WHERE t.source_id = ?1 ORDER BY v.track_id, v.kind",
+            3,
+        )?;
+        let performance = hashers
+            .into_iter()
+            .map(|(id, h)| (id, h.finish()))
+            .collect();
         Ok(RemoteDigest {
             tree,
             playlists,
             tracks,
+            performance,
         })
     }
 
@@ -568,5 +619,23 @@ mod tests {
         let more = lib.remote_digest().unwrap();
         assert_ne!(more.playlists, after.playlists);
         assert_eq!(more.tracks.len(), 2);
+        // A cue edit changes the song's cue fingerprint, not its details.
+        let id = lib.remote_all_ids().unwrap()[0];
+        lib.save_track_edits(
+            "/m/a.mp3",
+            &crate::library::TrackEdits {
+                cues: Some(vec![crate::model::Cue {
+                    slot: Some(0),
+                    position_ms: 500.0,
+                    name: String::new(),
+                    color: None,
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let cued = lib.remote_digest().unwrap();
+        assert_ne!(cued.performance.get(&id), more.performance.get(&id));
+        assert_eq!(cued.tracks, more.tracks);
     }
 }
