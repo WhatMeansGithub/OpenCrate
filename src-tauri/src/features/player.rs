@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use krate_core::library::Library;
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::features::settings::*;
 use crate::state::*;
@@ -103,13 +103,18 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
 /// (None = use the DJ library's own again). Only OpenCrate's database changes.
 #[tauri::command]
 pub fn track_edits_save(
+    app: AppHandle,
     state: State<'_, AppState>,
     track_id: i64,
     edits: krate_core::library::TrackEdits,
 ) -> CmdResult<()> {
     let mut lib = locked(&state)?;
     let location = lib.playback_track(track_id)?.location;
-    Ok(lib.save_track_edits(&location, &edits)?)
+    lib.save_track_edits(&location, &edits)?;
+    drop(lib);
+    // Other features (the remote library) pass the change on.
+    let _ = app.emit("track-edits-saved", track_id);
+    Ok(())
 }
 
 /// A deck's track got a new beatgrid: sync follows it from now on.

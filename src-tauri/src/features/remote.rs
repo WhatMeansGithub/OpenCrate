@@ -16,7 +16,7 @@ use krate_core::library::{RemoteDigest, RemoteTrack};
 use krate_remote::proto;
 use krate_remote::{Backend, Player, Query};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::state::*;
@@ -178,6 +178,13 @@ fn playlist(list: &krate_core::library::RemoteList) -> proto::Playlist {
         children: list.children.iter().map(playlist).collect(),
         saved: 1,
     }
+}
+
+/// An empty hot cue slot on a player: no position (-1), or, as slot C
+/// sometimes arrives, no position, no name and no colour but "opaque".
+fn empty_cue(c: &proto::HotCue) -> bool {
+    let (r, g, b) = rgb_of(c.color.as_ref());
+    c.position < 0.0 || (c.position == 0.0 && c.name.is_empty() && (r, g, b) == (0, 0, 0))
 }
 
 fn rgb_of(c: Option<&proto::Color>) -> (u8, u8, u8) {
@@ -452,10 +459,7 @@ impl Backend for OcBackend {
                 .hot_cues
                 .iter()
                 .filter_map(|s| {
-                    let cue = s
-                        .cue
-                        .as_ref()
-                        .filter(|c| !c.name.is_empty() || c.position != 0.0 || c.color.is_some())?;
+                    let cue = s.cue.as_ref().filter(|c| !empty_cue(c))?;
                     Some((
                         u8::try_from(s.slot).ok()?,
                         cue.name.clone(),
@@ -598,6 +602,11 @@ fn follow(app: &AppHandle) {
 /// writers don't know about players, so the changes are found by comparing
 /// fingerprints every few seconds, which costs nothing when nobody listens.
 fn push_changes(app: &AppHandle) {
+    // The loop and a saved edit can ask at the same time: one at a time.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let Ok(_turn) = ONE_AT_A_TIME.lock() else {
+        return;
+    };
     let backend = BACKEND.lock().ok().and_then(|b| b.clone());
     let Some(backend) = backend.filter(|b| b.events.receiver_count() > 0) else {
         if let Ok(mut last) = LAST_DIGEST.lock() {
@@ -719,6 +728,13 @@ fn set_problem(app: &AppHandle, problem: Option<String>) {
 
 /// Watch the setting and Engine DJ: every few seconds make the server match.
 pub fn start(app: AppHandle) {
+    // A cue edited in a deck reaches a connected player at once, not at the
+    // next look.
+    let handle = app.clone();
+    app.listen("track-edits-saved", move |_| {
+        let handle = handle.clone();
+        std::thread::spawn(move || push_changes(&handle));
+    });
     std::thread::spawn(move || {
         let mut tick = 0u32;
         loop {
@@ -773,5 +789,34 @@ pub fn remote_answer(id: u64, allow: bool) {
         && let Some(tx) = questions.remove(&id)
     {
         let _ = tx.send(allow);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cue(position: f64, name: &str, color: Option<(i32, i32, i32)>) -> proto::HotCue {
+        proto::HotCue {
+            name: name.into(),
+            position,
+            color: color.map(|(red, green, blue)| proto::Color {
+                red,
+                green,
+                blue,
+                alpha: 255,
+            }),
+        }
+    }
+
+    #[test]
+    fn empty_slots_as_a_player_sends_them() {
+        // Position -1 and no colour: empty. Slot C's other way of being empty:
+        // no position, no name, only an opaque black colour.
+        assert!(empty_cue(&cue(-1.0, "", None)));
+        assert!(empty_cue(&cue(0.0, "", Some((0, 0, 0)))));
+        // A cue (even one at the very start, which has a colour) is not.
+        assert!(!empty_cue(&cue(0.0, "", Some((40, 226, 20)))));
+        assert!(!empty_cue(&cue(44_100.0, "Drop", Some((0, 0, 0)))));
     }
 }
