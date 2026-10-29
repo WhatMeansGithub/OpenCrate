@@ -37,7 +37,7 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
         let (backend, trusted) = (backend.clone(), trusted.clone());
         connections.spawn(async move {
             let session = Arc::new(Session {
-                peer: peer.ip().to_canonical(),
+                peer: peer.ip(),
                 player: std::sync::Mutex::new(None),
                 trusted: AtomicBool::new(false),
             });

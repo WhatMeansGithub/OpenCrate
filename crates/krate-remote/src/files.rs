@@ -51,8 +51,7 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
         let Ok((stream, peer)) = listener.accept().await else {
             return;
         };
-        // An IPv4 player on a dual-stack socket shows as an IPv6-mapped address.
-        let peer_ip = peer.ip().to_canonical();
+        let peer_ip = peer.ip();
         let (backend, trusted) = (backend.clone(), trusted.clone());
         connections.spawn(async move {
             let inflight = Arc::new(AtomicUsize::new(0));
