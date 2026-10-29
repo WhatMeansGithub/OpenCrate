@@ -1,0 +1,23 @@
+[package]
+name = "krate-remote"
+description = "OpenCrate's remote library: lets Denon / Engine DJ players browse and play OpenCrate's library over the local network (the protocol Engine DJ's Engine Remote Library speaks)"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+
+# The network side only: UDP discovery, gRPC over HTTP/2 and a small HTTP
+# file server. What the library holds comes in through the `Backend` trait,
+# so this crate depends neither on krate-core nor on tauri.
+[dependencies]
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+log = "0.4"
+prost = "0.14"
+tokio = { version = "1", features = ["net", "rt", "sync", "time", "io-util", "fs", "macros"] }
+
+[dev-dependencies]
+hyper = { version = "1", features = ["client", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1", "http2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
