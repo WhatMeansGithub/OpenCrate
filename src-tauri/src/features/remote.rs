@@ -724,7 +724,7 @@ pub fn start(app: AppHandle) {
         loop {
             std::thread::sleep(Duration::from_secs(1));
             tick = tick.wrapping_add(1);
-            if tick % 3 == 0 {
+            if tick.is_multiple_of(3) {
                 follow(&app);
             }
             push_changes(&app);
