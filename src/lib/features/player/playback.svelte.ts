@@ -817,7 +817,8 @@ export function setHotCue(deck: number, slot: number) {
   const d = decks[deck];
   if (!d.loaded) return;
   const cues = d.loaded.track.cues.filter((c) => c.slot !== slot);
-  cues.push({ slot, position_ms: snap(deck, livePosition(d)), name: "", color: CUE_COLORS[slot % 8].color });
+  // Named like a player names them ("Cue 1" on pad 1).
+  cues.push({ slot, position_ms: snap(deck, livePosition(d)), name: `Cue ${slot + 1}`, color: CUE_COLORS[slot % 8].color });
   commit(deck, { cues });
 }
 
@@ -1088,7 +1089,13 @@ export function saveLoop(deck: number) {
   const { start, end } = d.loop;
   const loops = d.loaded.track.loops;
   if (loops.some((l) => Math.abs(l.start_ms - start) < 1 && Math.abs(l.end_ms - end) < 1)) return;
-  commit(deck, { loops: [...loops, { slot: null, start_ms: start, end_ms: end, name: "", color: null }] });
+  // Like a player: the first free loop pad (8 of them), named "Loop 1"...; players
+  // get only loops on a pad. With all pads used it stays a memory loop.
+  const free = [0, 1, 2, 3, 4, 5, 6, 7].find((n) => !loops.some((l) => l.slot === n));
+  const pad = free ?? null;
+  commit(deck, {
+    loops: [...loops, { slot: pad, start_ms: start, end_ms: end, name: pad === null ? "" : `Loop ${pad + 1}`, color: pad === null ? null : CUE_COLORS[pad % 8].color }],
+  });
 }
 
 /** Is the deck's loop saved with the track already? */

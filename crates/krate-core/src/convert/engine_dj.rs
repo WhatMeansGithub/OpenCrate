@@ -2962,6 +2962,33 @@ mod tests {
     }
 
     #[test]
+    fn a_player_can_add_and_delete_loops() {
+        let rate = 44_100.0;
+        let mut track = flac_song(vec![]);
+        // One loop of OpenCrate's on pad 0 (2 s to 4 s).
+        track.loops = vec![Loop {
+            slot: Some(0),
+            start_ms: 2000.0,
+            end_ms: 4000.0,
+            name: "Loop 1".into(),
+            color: Some(Rgb { r: 1, g: 2, b: 3 }),
+        }];
+        let sent = player_performance(&track).unwrap();
+        assert_eq!(sent.loops.len(), 1);
+        // A second loop made on the player (pad 1, 10 s to 12 s).
+        let mut loops = sent.loops.clone();
+        loops.push((1, "Loop 2".into(), 10.0 * rate, 12.0 * rate, (9, 9, 9)));
+        let (_, got) = cues_from_player(&track, &[], &loops).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[1].slot, got[1].name.as_str()), (Some(1), "Loop 2"));
+        assert!((got[1].end_ms - 12_000.0).abs() < 0.01);
+        // The first one deleted on the player.
+        let (_, got) = cues_from_player(&track, &[], &loops[1..]).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "Loop 2");
+    }
+
+    #[test]
     fn a_player_can_add_rename_and_delete_cues() {
         let track = flac_song(vec![
             cue(Some(0), 1000.0, "In"),

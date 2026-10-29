@@ -11,7 +11,7 @@
   connect and you confirm in OpenCrate. It only shares while Engine DJ is
   closed. Changes you make in OpenCrate show on a connected player within a
   few seconds, and hot cues and loops you set on the player are saved in
-  OpenCrate (the cues it had before stay in Versions). The player lists
+  OpenCrate, and saved loops go both ways (the cues it had before stay in Versions). Hot cues and saved loops you make in the deck are named "Cue 1" / "Loop 1" like on a player. The player lists
   OpenCrate by a short name such as "MacBook of Dennis".
 
 ### Changed
