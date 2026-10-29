@@ -222,6 +222,49 @@ impl Library {
         Ok(Some(track))
     }
 
+    /// The small number a player knows song `track_id` by (made when first
+    /// asked for, then kept; numbers start at 1 and are never reused).
+    pub fn remote_number(&mut self, track_id: i64) -> Result<i64> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO remote_ids (track_id) VALUES (?1)",
+            [track_id],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT remote_id FROM remote_ids WHERE track_id = ?1",
+            [track_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// `remote_number` for several songs, in order.
+    pub fn remote_numbers(&mut self, track_ids: &[i64]) -> Result<Vec<i64>> {
+        let tx = self.conn.transaction()?;
+        let mut out = Vec::with_capacity(track_ids.len());
+        {
+            let mut insert =
+                tx.prepare("INSERT OR IGNORE INTO remote_ids (track_id) VALUES (?1)")?;
+            let mut find = tx.prepare("SELECT remote_id FROM remote_ids WHERE track_id = ?1")?;
+            for id in track_ids {
+                insert.execute([id])?;
+                out.push(find.query_row([id], |r| r.get(0))?);
+            }
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// The song a player's number stands for.
+    pub fn remote_track_of(&mut self, number: i64) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT track_id FROM remote_ids WHERE remote_id = ?1",
+                [number],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// Whether `location` is the file of a song in OpenCrate's own library:
     /// a player may download only these.
     pub fn remote_has_file(&mut self, location: &str) -> Result<bool> {
@@ -309,6 +352,13 @@ mod tests {
             lib.remote_search_ids("100%").unwrap().is_empty(),
             "% is literal"
         );
+
+        // Players get small numbers, the same each time.
+        let first = lib.remote_numbers(&all).unwrap();
+        assert_eq!(first, [1, 2]);
+        assert_eq!(lib.remote_numbers(&[all[1], all[0]]).unwrap(), [2, 1]);
+        assert_eq!(lib.remote_track_of(2).unwrap(), Some(all[1]));
+        assert_eq!(lib.remote_track_of(99).unwrap(), None);
 
         assert!(lib.remote_has_file("/m/a.mp3").unwrap());
         assert!(!lib.remote_has_file("/etc/passwd").unwrap());

@@ -240,6 +240,14 @@ const MIGRATIONS: &[&str] = &[
     // 15: Engine DJ's overview waveform of OpenCrate's own songs, made
     // when they're analysed, so an Engine export needn't decode them again.
     "ALTER TABLE tracks ADD COLUMN engine_overview BLOB;",
+    // 16: small, steady track numbers for the remote library. OpenCrate's
+    // own track ids run into the hundred thousands; the players only ever saw
+    // ids of Engine DJ's databases (a few thousand at most) and refused to
+    // load tracks with ids this large.
+    "CREATE TABLE remote_ids (
+        remote_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id  INTEGER NOT NULL UNIQUE REFERENCES tracks(id) ON DELETE CASCADE
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

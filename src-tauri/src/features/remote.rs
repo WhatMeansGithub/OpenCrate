@@ -219,7 +219,19 @@ impl Backend for OcBackend {
     async fn tracks(&self, ids: Vec<String>) -> Vec<proto::TrackWithArtwork> {
         let numbers: Vec<i64> = ids.iter().filter_map(|id| number_of(id)).collect();
         let rows = self
-            .with_library(move |lib| lib.remote_tracks(&numbers))
+            .with_library(move |lib| {
+                // Rows come back with the numbers players know them by.
+                let mut out = Vec::new();
+                for number in numbers {
+                    if let Some(id) = lib.remote_track_of(number)? {
+                        for mut row in lib.remote_tracks(&[id])? {
+                            row.id = number;
+                            out.push(row);
+                        }
+                    }
+                }
+                Ok(out)
+            })
             .await
             .unwrap_or_default();
         // Covers: cut from the files once, then read from the cache folder,
@@ -288,12 +300,19 @@ impl Backend for OcBackend {
         let number = number_of(id)?;
         let (row, model) = self
             .with_library(move |lib| {
-                let row = lib.remote_tracks(&[number])?.into_iter().next();
-                let model = lib.remote_track_model(number)?;
+                let Some(id) = lib.remote_track_of(number)? else {
+                    return Ok((None, None));
+                };
+                let row = lib.remote_tracks(&[id])?.into_iter().next().map(|mut r| {
+                    r.id = number;
+                    r
+                });
+                let model = lib.remote_track_model(id)?;
                 Ok((row, model))
             })
             .await?;
         let (row, model) = (row?, model?);
+        log::info!("remote library: a player asked for {id}: {}", row.location);
         let info = self.info(&row);
         let size = row
             .file_size_bytes
