@@ -99,7 +99,10 @@ impl Body for GrpcBody {
 
 fn trailers(code: u32, text: &str) -> HeaderMap {
     let mut map = HeaderMap::new();
-    map.insert("grpc-status", code.to_string().parse().unwrap_or_else(|_| 2.into()));
+    map.insert(
+        "grpc-status",
+        code.to_string().parse().unwrap_or_else(|_| 2.into()),
+    );
     if !text.is_empty()
         && let Ok(value) = text.replace(['\n', '\r'], " ").parse()
     {
@@ -112,9 +115,10 @@ fn trailers(code: u32, text: &str) -> HeaderMap {
 /// carries the messages and the status.
 pub fn response(body: GrpcBody) -> hyper::Response<GrpcBody> {
     let mut response = hyper::Response::new(body);
-    response
-        .headers_mut()
-        .insert("content-type", "application/grpc".parse().unwrap_or_else(|_| 0.into()));
+    response.headers_mut().insert(
+        "content-type",
+        "application/grpc".parse().unwrap_or_else(|_| 0.into()),
+    );
     response
 }
 

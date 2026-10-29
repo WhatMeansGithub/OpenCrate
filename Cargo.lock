@@ -2633,6 +2633,7 @@ name = "krate"
 version = "0.1.22"
 dependencies = [
  "krate-core",
+ "krate-remote",
  "log",
  "objc2",
  "reqwest",
@@ -2645,6 +2646,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

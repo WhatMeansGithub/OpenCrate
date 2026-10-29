@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 krate-core = { path = "../crates/krate-core" }
+krate-remote = { path = "../crates/krate-remote" }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -27,6 +28,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tempfile = "3"
+tokio = { version = "1", features = ["sync", "time"] }
 
 # Waveforms at the display's refresh rate (display_rate.rs); already built
 # for Tauri on macOS.

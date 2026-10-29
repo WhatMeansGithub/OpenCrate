@@ -1835,6 +1835,60 @@ fn differing_tags(track: &Track, existing: &TargetTrack) -> Vec<String> {
     .collect()
 }
 
+/// What a player needs to know about a track the way Engine DJ keeps it
+/// (the remote library): `trackData` and `beatData` as the compressed blobs,
+/// and the hot cues and saved loops one by one, positions in samples on
+/// Engine's timeline (the MP3 offset applied, as in a sync).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayerPerformance {
+    pub track_data: Vec<u8>,
+    pub beat_data: Vec<u8>,
+    pub hot_cues: Vec<PlayerCue>,
+    pub loops: Vec<PlayerLoop>,
+}
+
+/// (slot, name, position in samples, (r, g, b))
+pub type PlayerCue = (u8, String, f64, (u8, u8, u8));
+/// (slot, name, start, end, (r, g, b))
+pub type PlayerLoop = (u8, String, f64, f64, (u8, u8, u8));
+
+/// `PlayerPerformance` of `track` (its cues, loops and beatgrid as the library
+/// holds them); `None` without a sample rate to count samples in.
+pub fn player_performance(track: &Track) -> Option<PlayerPerformance> {
+    let rate = track.sample_rate_hz.map(f64::from).filter(|r| *r > 0.0)?;
+    let options = SyncOptions::default();
+    let offset = mp3_offset_samples(track).map(|o| o.0).unwrap_or(0.0);
+    let length_s = length_seconds(track);
+    let key = track.musical_key.as_deref().and_then(engine_key_index);
+    let cues = place_cues(&[], &wanted_cues(track, &options), rate, offset, false);
+    let loops = place_loops(&[], &wanted_loops(track, &options), rate, offset, false);
+    Some(PlayerPerformance {
+        track_data: blobs::compress(&blobs::encode_track_data(
+            rate,
+            (length_s as f64 * rate) as i64,
+            key,
+        ))
+        .ok()?,
+        beat_data: beat_data(track, rate, offset, length_s)
+            .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok())
+            .unwrap_or_default(),
+        hot_cues: cues
+            .into_iter()
+            .map(|c| (c.slot, c.label, c.sample_offset, c.color))
+            .collect(),
+        loops: loops
+            .into_iter()
+            .map(|l| (l.slot, l.label, l.start, l.end, l.color))
+            .collect(),
+    })
+}
+
+/// Engine's overview waveform of `track`, compressed: the one made when it
+/// was analysed, else made from the audio file.
+pub fn player_overview(track: &Track) -> Option<Vec<u8>> {
+    overview_blob(track)
+}
+
 fn update_performance(
     track: &Track,
     existing: &TargetTrack,

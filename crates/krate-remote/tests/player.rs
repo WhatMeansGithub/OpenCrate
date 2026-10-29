@@ -96,9 +96,10 @@ type Client = hyper::client::conn::http2::SendRequest<Full<Bytes>>;
 
 async fn connect(addr: std::net::SocketAddr) -> Client {
     let stream = TcpStream::connect(addr).await.unwrap();
-    let (sender, connection) = hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
-        .await
-        .unwrap();
+    let (sender, connection) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
+            .await
+            .unwrap();
     tokio::spawn(connection);
     sender
 }
@@ -168,7 +169,11 @@ mod tempfile_guard {
             // microsecond and must not share a folder.
             static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let p = std::env::temp_dir().join(format!("krate-remote-test-{}-{n}-{}", std::process::id(), rand_part()));
+            let p = std::env::temp_dir().join(format!(
+                "krate-remote-test-{}-{n}-{}",
+                std::process::id(),
+                rand_part()
+            ));
             std::fs::create_dir_all(&p).unwrap();
             Guard(p)
         }
@@ -245,12 +250,23 @@ async fn browsing_a_trusted_players_library() {
     assert_eq!(got.tracks[1].track.as_ref().unwrap().title, "Title 2");
 
     // One track, and its file over HTTP.
-    let (answer, _) = call(&mut player, &format!("{LIB}GetTrack"), TrackRequest { id: "1 lib".into() }).await;
+    let (answer, _) = call(
+        &mut player,
+        &format!("{LIB}GetTrack"),
+        TrackRequest { id: "1 lib".into() },
+    )
+    .await;
     let track = TrackResponse::decode(answer[0].clone()).unwrap();
     let path = track.file.unwrap().path;
     let encoded: String = path
         .bytes()
-        .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect();
     let url = format!("http://{}/download/{encoded}", running.files);
     let body = http_get(&url).await;
@@ -298,7 +314,9 @@ async fn the_event_stream_starts_and_carries_changes() {
     call(&mut player, TRUST, ask).await;
     let request = Request::post(format!("http://player{LIB}EventStream"))
         .header("content-type", "application/grpc")
-        .body(Full::new(framed(&EventStreamRequest { client_id: "p1".into() })))
+        .body(Full::new(framed(&EventStreamRequest {
+            client_id: "p1".into(),
+        })))
         .unwrap();
     let response = player.send_request(request).await.unwrap();
     let mut body = response.into_body();
@@ -309,13 +327,18 @@ async fn the_event_stream_starts_and_carries_changes() {
         .events
         .send(EventsMessage {
             events: vec![Event {
-                playlist_changed: Some(PlaylistChanged { ids: vec!["1".into()] }),
+                playlist_changed: Some(PlaylistChanged {
+                    ids: vec!["1".into()],
+                }),
                 ..Event::default()
             }],
         })
         .unwrap();
     let pushed = EventsMessage::decode(next_message(&mut body).await).unwrap();
-    assert_eq!(pushed.events[0].playlist_changed.as_ref().unwrap().ids, ["1"]);
+    assert_eq!(
+        pushed.events[0].playlist_changed.as_ref().unwrap().ids,
+        ["1"]
+    );
 }
 
 #[tokio::test]
@@ -327,10 +350,13 @@ async fn discovery_is_answered() {
         .await
         .unwrap();
     let mut buf = [0u8; 512];
-    let (n, _) = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
-        .await
-        .unwrap()
-        .unwrap();
+    let (n, _) = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        socket.recv_from(&mut buf),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(&buf[..6], b"EAAS\x01\x01");
     let text = String::from_utf8_lossy(&buf[..n]);
     assert!(text.contains(&format!("grpc://127.0.0.1:{}", running.grpc.port())));

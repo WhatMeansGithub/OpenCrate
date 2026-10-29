@@ -1,0 +1,321 @@
+//! What OpenCrate's own library tells a player through the remote library
+//! (`krate-remote`): playlists, track lists and track details. Read-only,
+//! and only OpenCrate's own songs: a player never sees another library's.
+
+use rusqlite::{OptionalExtension, params};
+
+use crate::model::Track;
+
+use super::Library;
+use crate::Result;
+
+/// A song as the remote library shows it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RemoteTrack {
+    pub id: i64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+    pub label: String,
+    pub comment: String,
+    pub location: String,
+    pub bpm: Option<f64>,
+    pub musical_key: Option<String>,
+    /// 0-5 stars.
+    pub rating: Option<u8>,
+    pub year: Option<i32>,
+    pub duration_ms: Option<f64>,
+    /// `YYYY-MM-DD`.
+    pub date_added: Option<String>,
+    pub sample_rate_hz: Option<u32>,
+    pub file_size_bytes: Option<u64>,
+    /// Engine's overview waveform, uncompressed, if made at analysis.
+    pub engine_overview: Option<Vec<u8>>,
+}
+
+/// A playlist or folder of OpenCrate's own library.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteList {
+    pub id: i64,
+    pub name: String,
+    pub is_folder: bool,
+    pub children: Vec<RemoteList>,
+}
+
+impl Library {
+    /// OpenCrate's own playlists and folders as a tree (in the order shown).
+    pub fn remote_lists(&mut self) -> Result<Vec<RemoteList>> {
+        let source = self.own_source()?;
+        let rows = self.playlists(source.id)?;
+        fn build(rows: &[super::PlaylistRow], parent: Option<i64>) -> Vec<RemoteList> {
+            rows.iter()
+                .filter(|r| r.parent_id == parent)
+                .map(|r| RemoteList {
+                    id: r.id,
+                    name: r.name.clone(),
+                    is_folder: r.is_folder,
+                    children: build(rows, Some(r.id)),
+                })
+                .collect()
+        }
+        Ok(build(&rows, None))
+    }
+
+    /// Every song of OpenCrate's own library, by title.
+    pub fn remote_all_ids(&mut self) -> Result<Vec<i64>> {
+        let source = self.own_source()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM tracks WHERE source_id = ?1 ORDER BY title COLLATE NOCASE, id",
+        )?;
+        let ids = stmt
+            .query_map([source.id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    /// The songs of one of OpenCrate's own playlists, in order. A folder gives
+    /// the songs of everything inside it.
+    pub fn remote_list_ids(&mut self, playlist_id: i64) -> Result<Vec<i64>> {
+        let source = self.own_source()?;
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE tree(id) AS (
+               SELECT id FROM playlists WHERE id = ?1 AND source_id = ?2
+               UNION ALL
+               SELECT p.id FROM playlists p JOIN tree t ON p.parent_id = t.id)
+             SELECT pt.track_id FROM playlist_tracks pt
+             JOIN tree ON tree.id = pt.playlist_id
+             ORDER BY tree.id, pt.position",
+        )?;
+        let ids = stmt
+            .query_map(params![playlist_id, source.id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    /// Songs whose title, artist or album contain `text`.
+    pub fn remote_search_ids(&mut self, text: &str) -> Result<Vec<i64>> {
+        let source = self.own_source()?;
+        let like = format!(
+            "%{}%",
+            text.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM tracks WHERE source_id = ?1
+               AND (title LIKE ?2 ESCAPE '\\' OR artist LIKE ?2 ESCAPE '\\' OR album LIKE ?2 ESCAPE '\\')
+             ORDER BY title COLLATE NOCASE, id",
+        )?;
+        let ids = stmt
+            .query_map(params![source.id, like], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    /// Songs of OpenCrate's own library by id (others are skipped), in the
+    /// order asked for.
+    pub fn remote_tracks(&mut self, ids: &[i64]) -> Result<Vec<RemoteTrack>> {
+        let source = self.own_source()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, artist, album, genre, label, comment, location, bpm, musical_key,
+                    rating, year, duration_ms, date_added, sample_rate_hz, file_size_bytes,
+                    engine_overview
+             FROM tracks WHERE id = ?1 AND source_id = ?2",
+        )?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let row = stmt
+                .query_row(params![id, source.id], |r| {
+                    Ok(RemoteTrack {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        artist: r.get(2)?,
+                        album: r.get(3)?,
+                        genre: r.get(4)?,
+                        label: r.get(5)?,
+                        comment: r.get(6)?,
+                        location: r.get(7)?,
+                        bpm: r.get(8)?,
+                        musical_key: r.get(9)?,
+                        rating: r.get::<_, Option<i64>>(10)?.map(|n| n as u8),
+                        year: r.get(11)?,
+                        duration_ms: r.get(12)?,
+                        date_added: r.get(13)?,
+                        sample_rate_hz: r.get::<_, Option<i64>>(14)?.map(|n| n as u32),
+                        file_size_bytes: r.get::<_, Option<i64>>(15)?.map(|n| n as u64),
+                        engine_overview: r.get(16)?,
+                    })
+                })
+                .optional()?;
+            out.extend(row);
+        }
+        Ok(out)
+    }
+
+    /// This installation's ids for the remote library: the 16-byte id in the
+    /// discovery answer and the id of the library every track id carries
+    /// (`"<track id> <library id>"`). Made once and kept.
+    pub fn remote_ids(&mut self) -> Result<([u8; 16], String)> {
+        let instance = match self.setting("remote_instance_id")? {
+            Some(s) => s,
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.set_setting("remote_instance_id", &id)?;
+                id
+            }
+        };
+        let library = match self.setting("remote_library_id")? {
+            Some(s) => s,
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.set_setting("remote_library_id", &id)?;
+                id
+            }
+        };
+        let bytes = uuid::Uuid::parse_str(&instance)
+            .map(|u| *u.as_bytes())
+            .unwrap_or([0; 16]);
+        Ok((bytes, library))
+    }
+
+    /// A song as a [`Track`] with the cues, loops and beatgrid it uses (the
+    /// chosen version, then edits made in OpenCrate), for what a player is
+    /// told about it. `None` if the song isn't in OpenCrate's own library.
+    pub fn remote_track_model(&mut self, id: i64) -> Result<Option<Track>> {
+        let Some(row) = self.remote_tracks(&[id])?.into_iter().next() else {
+            return Ok(None);
+        };
+        let played = self.playback_track(id)?;
+        let mut track = Track {
+            title: row.title,
+            artist: row.artist,
+            album: row.album,
+            genre: row.genre,
+            label: row.label,
+            comment: row.comment,
+            location: row.location,
+            duration_ms: row.duration_ms,
+            bpm: row.bpm,
+            musical_key: row.musical_key,
+            year: row.year,
+            rating: row.rating,
+            sample_rate_hz: row.sample_rate_hz,
+            file_size_bytes: row.file_size_bytes,
+            date_added: row.date_added,
+            engine_overview: row.engine_overview.unwrap_or_default(),
+            cues: played.cues,
+            loops: played.loops,
+            beatgrid: played.beatgrid,
+            ..Track::default()
+        };
+        let edits = self.track_edits(&track.location)?;
+        if let Some(cues) = edits.cues {
+            track.cues = cues;
+        }
+        if let Some(loops) = edits.loops {
+            track.loops = loops;
+        }
+        if let Some(grid) = edits.beatgrid {
+            track.beatgrid = grid;
+        }
+        Ok(Some(track))
+    }
+
+    /// Whether `location` is the file of a song in OpenCrate's own library:
+    /// a player may download only these.
+    pub fn remote_has_file(&mut self, location: &str) -> Result<bool> {
+        let source = self.own_source()?;
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tracks WHERE source_id = ?1 AND location = ?2)",
+            params![source.id, location],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The distinct genres, artists, albums, BPMs and keys among the songs
+    /// matching `text`, to narrow a search down.
+    pub fn remote_filters(&mut self, text: &str) -> Result<[Vec<String>; 5]> {
+        let ids = if text.is_empty() {
+            self.remote_all_ids()?
+        } else {
+            self.remote_search_ids(text)?
+        };
+        let rows = self.remote_tracks(&ids)?;
+        let distinct = |f: &dyn Fn(&RemoteTrack) -> Option<String>| {
+            let mut seen = std::collections::BTreeSet::new();
+            for r in &rows {
+                if let Some(v) = f(r).filter(|v| !v.is_empty()) {
+                    seen.insert(v);
+                }
+            }
+            seen.into_iter().collect::<Vec<_>>()
+        };
+        Ok([
+            distinct(&|r| Some(r.genre.clone())),
+            distinct(&|r| Some(r.artist.clone())),
+            distinct(&|r| Some(r.album.clone())),
+            distinct(&|r| r.bpm.map(|b| format!("{}", b.round() as i64))),
+            distinct(&|r| {
+                r.musical_key
+                    .as_deref()
+                    .and_then(crate::convert::keys::camelot)
+            }),
+        ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn track(path: &str, title: &str, artist: &str) -> Track {
+        Track {
+            location: path.into(),
+            title: title.into(),
+            artist: artist.into(),
+            bpm: Some(128.0),
+            musical_key: Some("Am".into()),
+            ..Track::default()
+        }
+    }
+
+    #[test]
+    fn lists_tracks_search_and_files_of_the_own_library() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(
+            &[
+                track("/m/b.mp3", "Beta", "X"),
+                track("/m/a.mp3", "Alpha", "Y"),
+            ],
+            Some("Mix"),
+        )
+        .unwrap();
+        let all = lib.remote_all_ids().unwrap();
+        let titles: Vec<_> = lib
+            .remote_tracks(&all)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(titles, ["Alpha", "Beta"], "by title");
+
+        let tree = lib.remote_lists().unwrap();
+        assert_eq!(tree[0].name, "Mix");
+        assert_eq!(lib.remote_list_ids(tree[0].id).unwrap().len(), 2);
+
+        let found = lib.remote_search_ids("alp").unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(
+            lib.remote_search_ids("100%").unwrap().is_empty(),
+            "% is literal"
+        );
+
+        assert!(lib.remote_has_file("/m/a.mp3").unwrap());
+        assert!(!lib.remote_has_file("/etc/passwd").unwrap());
+
+        let filters = lib.remote_filters("").unwrap();
+        assert_eq!(filters[1], ["X", "Y"]);
+        assert_eq!(filters[3], ["128"]);
+        assert_eq!(filters[4], ["8A"]);
+    }
+}

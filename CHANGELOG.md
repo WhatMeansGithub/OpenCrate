@@ -2,6 +2,16 @@
 
 ## 0.1.23
 
+### New
+- **Remote library (first version, test it).** Settings → Remote library lets
+  Denon / Engine OS players (SC6000, Prime) on the same network browse and
+  play the songs in OpenCrate's own library, like Engine DJ's Engine Remote
+  Library, without a USB stick: playlists, the whole collection, search,
+  artwork, the cues and grid of a track, and playing it. A player asks to
+  connect and you confirm in OpenCrate. It only shares while Engine DJ is
+  closed. Changes made in OpenCrate don't reach a connected player yet, and
+  cues made on the player aren't saved yet.
+
 ### Changed
 - **The Players tab is now Sync → Player Preferences.** The settings a DJ
   player reads from a stick sit next to exporting to one.

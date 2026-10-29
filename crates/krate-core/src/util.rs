@@ -37,6 +37,14 @@ pub fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
+/// This computer's name as the network and the players know it
+/// ("Dennis's MacBook Pro"); "OpenCrate" if the system doesn't say.
+pub fn computer_name() -> String {
+    sysinfo::System::host_name()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "OpenCrate".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -42,7 +42,8 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
                 trusted: AtomicBool::new(false),
             });
             let service = service_fn(move |request| {
-                let (backend, trusted, session) = (backend.clone(), trusted.clone(), session.clone());
+                let (backend, trusted, session) =
+                    (backend.clone(), trusted.clone(), session.clone());
                 async move { Ok::<_, Infallible>(call(backend, trusted, session, request).await) }
             });
             if let Err(e) = http2::Builder::new(TokioExecutor::new())
@@ -90,7 +91,11 @@ async fn call<B: Backend>(
             if let Ok(mut set) = trusted.lock() {
                 set.insert(session.peer);
             }
-            wire::unary(Some(wire::frame(&CreateTrustResponse { ok: Some(Empty {}) })), wire::OK, "")
+            wire::unary(
+                Some(wire::frame(&CreateTrustResponse { ok: Some(Empty {}) })),
+                wire::OK,
+                "",
+            )
         } else {
             wire::unary(None, wire::PERMISSION_DENIED, "not allowed")
         };
@@ -104,7 +109,11 @@ async fn call<B: Backend>(
     match method {
         "GetLibrary" => {
             let playlists = backend.playlists().await;
-            wire::unary(Some(wire::frame(&LibraryResponse { playlists })), wire::OK, "")
+            wire::unary(
+                Some(wire::frame(&LibraryResponse { playlists })),
+                wire::OK,
+                "",
+            )
         }
         "GetTracks" => {
             let Ok(ask) = TracksRequest::decode(first) else {
@@ -128,7 +137,9 @@ async fn call<B: Backend>(
                 return wire::unary(None, wire::INTERNAL, "bad request");
             };
             let filters = backend.filters(&ask.text).await;
-            let answer = SearchFiltersResponse { filters: Some(filters) };
+            let answer = SearchFiltersResponse {
+                filters: Some(filters),
+            };
             wire::unary(Some(wire::frame(&answer)), wire::OK, "")
         }
         "GetTrack" => {
@@ -144,8 +155,14 @@ async fn call<B: Backend>(
             if let Ok(ask) = PutEventsRequest::decode(first)
                 && let Some(events) = ask.from
             {
-                let player = session.player.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                backend.put_events(player.as_deref().unwrap_or(""), events).await;
+                let player = session
+                    .player
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                backend
+                    .put_events(player.as_deref().unwrap_or(""), events)
+                    .await;
             }
             wire::unary(Some(wire::frame(&Empty {})), wire::OK, "")
         }
@@ -170,7 +187,11 @@ fn stream_tracks<B: Backend>(
         for part in ids.chunks(size) {
             let tracks = backend.tracks(part.to_vec()).await;
             // A closed channel: the player cancelled.
-            if tx.send(Part::Message(wire::frame(&TracksResponse { tracks }))).await.is_err() {
+            if tx
+                .send(Part::Message(wire::frame(&TracksResponse { tracks })))
+                .await
+                .is_err()
+            {
                 return;
             }
         }

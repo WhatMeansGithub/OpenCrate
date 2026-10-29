@@ -47,7 +47,11 @@ pub async fn run<B: Backend>(listener: TcpListener, backend: Arc<B>, trusted: Tr
 /// A response body: empty, or a file (the rest of it from where it was seeked to).
 pub enum FileBody {
     Empty,
-    File { file: File, left: u64, buf: Box<[u8; 64 * 1024]> },
+    File {
+        file: File,
+        left: u64,
+        buf: Box<[u8; 64 * 1024]>,
+    },
 }
 
 impl Body for FileBody {
@@ -118,7 +122,11 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     let spec = header.strip_prefix("bytes=")?;
     let (from, to) = spec.split_once('-')?;
     let from: u64 = from.parse().ok()?;
-    let to = if to.is_empty() { size.checked_sub(1)? } else { to.parse().ok()? };
+    let to = if to.is_empty() {
+        size.checked_sub(1)?
+    } else {
+        to.parse().ok()?
+    };
     (from <= to && from < size).then_some((from, to.min(size - 1)))
 }
 
@@ -138,7 +146,11 @@ async fn handle<B: Backend>(
     let Some(encoded) = path.strip_prefix("/download/") else {
         return status(StatusCode::NOT_FOUND);
     };
-    if !trusted.lock().map(|set| set.contains(&peer)).unwrap_or(false) {
+    if !trusted
+        .lock()
+        .map(|set| set.contains(&peer))
+        .unwrap_or(false)
+    {
         return status(StatusCode::FORBIDDEN);
     }
     let Some(wanted) = decode_path(encoded) else {
@@ -172,8 +184,16 @@ async fn handle<B: Backend>(
     });
     *response.status_mut() = code;
     let headers = response.headers_mut();
-    headers.insert("content-type", "application/octet-stream".parse().unwrap_or_else(|_| 0.into()));
-    headers.insert("accept-ranges", "bytes".parse().unwrap_or_else(|_| 0.into()));
+    headers.insert(
+        "content-type",
+        "application/octet-stream"
+            .parse()
+            .unwrap_or_else(|_| 0.into()),
+    );
+    headers.insert(
+        "accept-ranges",
+        "bytes".parse().unwrap_or_else(|_| 0.into()),
+    );
     if code == StatusCode::PARTIAL_CONTENT
         && let Ok(v) = format!("bytes {from}-{}/{size}", from + len - 1).parse()
     {
@@ -188,8 +208,12 @@ mod tests {
 
     #[test]
     fn paths_come_out_of_the_url() {
-        let got = decode_path("%3C%2FUsers%2Fdennis%2FMusic%2FO%E2%80%99Flynn%2F1%20Luna%20Bay.aiff%3E");
-        assert_eq!(got.as_deref(), Some("/Users/dennis/Music/O\u{2019}Flynn/1 Luna Bay.aiff"));
+        let got =
+            decode_path("%3C%2FUsers%2Fdennis%2FMusic%2FO%E2%80%99Flynn%2F1%20Luna%20Bay.aiff%3E");
+        assert_eq!(
+            got.as_deref(),
+            Some("/Users/dennis/Music/O\u{2019}Flynn/1 Luna Bay.aiff")
+        );
         assert_eq!(decode_path("%2Fno%2Fbrackets"), None);
         assert_eq!(decode_path("%3Cbad%ZZ%3E"), None);
     }

@@ -64,9 +64,14 @@ pub trait Backend: Send + Sync + 'static {
     /// The playlist tree.
     fn playlists(&self) -> impl Future<Output = Vec<proto::Playlist>> + Send;
     /// The ids of the tracks for a query, in order.
-    fn track_ids(&self, query: &Query, sort: Option<&proto::Sort>) -> impl Future<Output = Vec<String>> + Send;
+    fn track_ids(
+        &self,
+        query: &Query,
+        sort: Option<&proto::Sort>,
+    ) -> impl Future<Output = Vec<String>> + Send;
     /// The entries (with artwork) for track ids, in the same order.
-    fn tracks(&self, ids: Vec<String>) -> impl Future<Output = Vec<proto::TrackWithArtwork>> + Send;
+    fn tracks(&self, ids: Vec<String>)
+    -> impl Future<Output = Vec<proto::TrackWithArtwork>> + Send;
     /// What narrows a search down.
     fn filters(&self, text: &str) -> impl Future<Output = proto::Filters> + Send;
     /// One track with its file and analysis.
@@ -75,7 +80,11 @@ pub trait Backend: Send + Sync + 'static {
     /// library (never any other path).
     fn file(&self, path: &str) -> impl Future<Output = Option<PathBuf>> + Send;
     /// What the player changed (a cue, a loop).
-    fn put_events(&self, player: &str, events: proto::PlayerEvents) -> impl Future<Output = ()> + Send;
+    fn put_events(
+        &self,
+        player: &str,
+        events: proto::PlayerEvents,
+    ) -> impl Future<Output = ()> + Send;
     /// Changes on the computer to push to the players.
     fn subscribe(&self) -> broadcast::Receiver<proto::EventsMessage>;
 }

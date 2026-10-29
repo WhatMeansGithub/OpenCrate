@@ -17,11 +17,13 @@ use crate::{Error, Result};
 mod merge;
 mod own;
 mod own_import;
+mod remote;
 mod takeover;
 pub mod versions;
 pub use merge::{DuplicateGroup, DuplicateTrack, Merge, MergeReport};
 pub use own::{OwnAdded, PendingTrack};
 pub use own_import::{OwnImportOptions, OwnImportPreview, OwnImported};
+pub use remote::{RemoteList, RemoteTrack};
 pub use takeover::TakeoverReport;
 
 /// Setting: the primary library's source id, "" for none (see
