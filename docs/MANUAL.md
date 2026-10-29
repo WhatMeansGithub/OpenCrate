@@ -856,6 +856,9 @@ songs in OpenCrate's own library are shared, and only with players you allow.
   own cues for that song (Versions keeps the cues it had before, so nothing
   is lost). Only hot cues and loops are exchanged; memory cues stay in
   OpenCrate. The player always sorts its list by title.
+- **Star ratings** go one way: a rating you set in OpenCrate shows on the
+  player, but the player doesn't report ratings you change on it (checked
+  on an SC6000: nothing is sent), so change ratings in OpenCrate.
 - Other programs on the network can see the shared library only after you
   allow their player; nothing is shared while the setting is off.
 
