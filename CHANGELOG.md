@@ -1,5 +1,12 @@
 # What's new in OpenCrate
 
+## 0.1.24
+
+### Fixed
+- **Right-click → Add to playlist** now shows the result at once: the playlist's
+  count in the sidebar and the open list update when it's saved (dragging
+  already did).
+
 ## 0.1.23
 
 ### New
