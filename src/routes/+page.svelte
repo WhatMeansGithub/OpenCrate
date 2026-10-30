@@ -4,7 +4,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import "$lib/themes.css";
   import { onMount } from "svelte";
-  import { applyCachedTheme, applyTheme } from "$lib/theme";
+  import { applyAccent, applyCachedAccent, applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
@@ -164,8 +164,12 @@
   }
 
   applyCachedTheme();
+  applyCachedAccent();
   getSettings()
-    .then((s) => applyTheme(s.theme))
+    .then((s) => {
+      applyTheme(s.theme);
+      applyAccent(s.accent);
+    })
     .catch(() => {});
 
   // Library upgraded by a newer OpenCrate: show only the update notice.

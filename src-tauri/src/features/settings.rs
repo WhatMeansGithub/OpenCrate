@@ -12,6 +12,8 @@ pub struct Settings {
     pub file_backup_mode: krate_core::backup::files::Mode,
     /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
     pub theme: String,
+    /// Accent colour as `#rrggbb` ("" = the theme's own).
+    pub accent: String,
     /// Write Tidy's changes straight into Rekordbox's database (with a
     /// backup), instead of leaving them for Rekordbox's "Reload Tag".
     pub write_rekordbox_db: bool,
@@ -76,6 +78,13 @@ pub struct Settings {
 pub(crate) const FILE_BACKUP_MODE: &str = "file_backup_mode";
 
 pub(crate) const THEME: &str = "theme";
+pub(crate) const ACCENT: &str = "accent";
+
+/// `#rrggbb`, or empty.
+fn valid_accent(c: &str) -> bool {
+    c.is_empty()
+        || (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|d| d.is_ascii_hexdigit()))
+}
 
 pub(crate) const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
 
@@ -170,6 +179,10 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(THEME)?
         .filter(|t| THEMES.contains(&t.as_str()))
         .unwrap_or_else(|| "dark".to_string());
+    let accent = lib
+        .setting(ACCENT)?
+        .filter(|c| valid_accent(c))
+        .unwrap_or_default();
     // On unless turned off.
     let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
     let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
@@ -247,6 +260,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     Ok(Settings {
         file_backup_mode: mode,
         theme,
+        accent,
         write_rekordbox_db,
         write_engine_db,
         update_mode,
@@ -351,6 +365,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
     }
+    if !valid_accent(&settings.accent) {
+        return Err(CommandError(format!(
+            "unknown colour {:?}",
+            settings.accent
+        )));
+    }
     let mut lib = locked(&state)?;
     lib.set_setting(FILE_BACKUP_MODE, value)?;
     let flag = |on: bool| if on { "1" } else { "0" };
@@ -383,6 +403,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
             .to_string(),
     )?;
     lib.set_setting(THEME, &settings.theme)?;
+    lib.set_setting(ACCENT, &settings.accent)?;
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
