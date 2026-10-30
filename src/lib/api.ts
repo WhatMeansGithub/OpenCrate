@@ -202,6 +202,16 @@ export interface PlaylistsSaved {
 export const editPlaylists = (sourceId: number, edits: PathEdit[]) =>
   invoke<PlaylistsSaved>("edit_playlists", { sourceId, edits });
 
+/** What changes made in OpenCrate did in the other libraries. */
+export interface Pushed {
+  saved_in: string[];
+  waiting: string[];
+  failed: string[];
+}
+
+/** Write what waits for Rekordbox / Engine DJ (their app was open) into the ones that are closed now. */
+export const outboxFlush = () => invoke<Pushed>("outbox_flush");
+
 export const playlistPath = (playlistId: number) => invoke<string>("playlist_path", { playlistId });
 
 

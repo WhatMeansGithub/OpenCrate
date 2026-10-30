@@ -1,5 +1,6 @@
 // The Sync feature: Rekordbox → Engine DJ.
 import type { FeatureUI } from "$lib/features/types";
+import { outboxFlush } from "$lib/api";
 import { flash, track } from "$lib/status.svelte";
 import { syncAuto } from "./api";
 import SyncSettings from "./SyncSettings.svelte";
@@ -11,6 +12,21 @@ const sync: FeatureUI = {
   settingsPages: [{ id: "sync", name: "Sync", hint: "Primary library, automatic sync, changes made in both", order: 45, component: SyncSettings }],
   // Automatic sync: Rekordbox (the primary library) was just closed.
   init: () => {
+    // Changes made in OpenCrate that wait for Rekordbox / Engine DJ to be closed.
+    const passOn = async () => {
+      try {
+        const r = await outboxFlush();
+        if (r.saved_in.length) {
+          flash(`Playlist changes passed on to ${r.saved_in.join(" and ")}`, 8000);
+          window.dispatchEvent(new Event("krate:libraries-changed"));
+        }
+        if (r.failed.length) flash(`Couldn't pass changes on to ${r.failed.join("; ")}`, 12000);
+      } catch {
+        // Nothing waiting, or the library is busy: tried again next time.
+      }
+    };
+    void passOn();
+    window.addEventListener("krate:app-closed", () => void passOn());
     window.addEventListener("krate:app-closed", async (e) => {
       if (!(e as CustomEvent<{ rekordbox: boolean }>).detail.rekordbox) return;
       try {

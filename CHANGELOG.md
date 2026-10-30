@@ -1,5 +1,16 @@
 # What's new in OpenCrate
 
+## 0.1.24
+
+### New
+- **OpenCrate passes its playlist changes on to Rekordbox and Engine DJ.** Once
+  you use OpenCrate as your main library, a new playlist or folder, a rename,
+  a move, songs added or removed, or a new order made in OpenCrate are written
+  into both apps by themselves, with a backup first. If an app is open the
+  change waits and is written when it closes. Deleting a playlist is never
+  passed on. Switch it off in Settings → Sync → Passing changes on. Ratings,
+  tags, cues and grids will follow.
+
 ## 0.1.23
 
 ### New

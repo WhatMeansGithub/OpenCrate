@@ -1057,10 +1057,21 @@ pub async fn edit_playlists(
             // all or nothing). Reaching the DJ apps is Sync's / export's job.
             let (edits, copied) = bring_in_from_devices(&app, edits)?;
             locked(&state)?.own_apply_path_edits(&edits)?;
+            // Then on to Rekordbox and Engine DJ (taken over libraries):
+            // written now if the app is closed, else when it closes.
+            let pushed = crate::push::playlist_edits(&app, &edits);
+            let mut saved_in = vec!["OpenCrate".to_string()];
+            saved_in.extend(pushed.saved_in);
+            let mut skipped: Vec<String> = pushed
+                .waiting
+                .into_iter()
+                .map(|n| format!("{n} (open; it gets the change when it closes)"))
+                .collect();
+            skipped.extend(pushed.failed);
             return Ok(PlaylistsSaved {
                 copied,
-                saved_in: vec!["OpenCrate".to_string()],
-                skipped: Vec::new(),
+                saved_in,
+                skipped,
             });
         }
         let mut targets = vec![own];
@@ -1151,6 +1162,13 @@ pub async fn edit_playlists(
         })
     })
     .await
+}
+
+/// Write what waits for Rekordbox or Engine DJ (changes made in OpenCrate)
+/// into the ones that are closed: at startup and when one of them closes.
+#[tauri::command]
+pub async fn outbox_flush(app: AppHandle) -> CmdResult<crate::push::Pushed> {
+    blocking(move || Ok(crate::push::flush(&app))).await
 }
 
 /// A playlist's path in its library ("Folder / Name"), for playlist edits.

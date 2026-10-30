@@ -1656,3 +1656,76 @@ fn playlist_edits_into_engine_copy() {
             .all(|n| !matches!(n, PlaylistNode::Folder { name, .. } if name == "OpenCrate"))
     );
 }
+
+/// OpenCrate's playlist edits fitted to what Engine DJ really has: a playlist
+/// OpenCrate made earlier (Engine never heard of it) is created, then filled.
+#[test]
+fn fitted_playlist_edits_create_what_engine_lacks() {
+    use krate_core::convert::{PathEdit as P, playlist_push};
+    use krate_core::model::PlaylistNode;
+    use std::collections::HashSet;
+    let Some((_, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let backups = tmp.path().join("backups");
+    let parsed = engine_dj::parse(&lib).unwrap();
+    let track = parsed.tracks[0].1.location.clone();
+    // What Engine has, as paths.
+    fn collect(nodes: &[PlaylistNode], prefix: &str, out: &mut HashSet<String>) {
+        for n in nodes {
+            let (name, kids) = match n {
+                PlaylistNode::Folder { name, children } => (name, Some(children)),
+                PlaylistNode::Playlist { name, .. } => (name, None),
+            };
+            let path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix} / {name}")
+            };
+            out.insert(path.clone());
+            if let Some(k) = kids {
+                collect(k, &path, out);
+            }
+        }
+    }
+    let mut existing = HashSet::new();
+    collect(&parsed.playlists, "", &mut existing);
+    assert!(!existing.contains("Made in OpenCrate / Warm up"));
+    let fitted = playlist_push::fit(
+        &[P::AddTracks {
+            path: "Made in OpenCrate / Warm up".into(),
+            locations: vec![track.clone()],
+        }],
+        &existing,
+    );
+    assert_eq!(fitted.edits.len(), 3, "folder, playlist, tracks");
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    writer::apply_path_edits(&lib, &fitted.edits, &proof, &backups).unwrap();
+    check_engine_invariants(&engine_dj::database_path(&lib));
+    let after = engine_dj::parse(&lib).unwrap();
+    let got = after.playlists.iter().find_map(|n| match n {
+        PlaylistNode::Folder { name, children } if name == "Made in OpenCrate" => {
+            children.iter().find_map(|c| match c {
+                PlaylistNode::Playlist { name, tracks } if name == "Warm up" => Some(
+                    tracks
+                        .iter()
+                        .map(|&i| after.tracks[i].1.location.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    assert_eq!(got, Some(vec![track]));
+}

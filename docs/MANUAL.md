@@ -1075,7 +1075,19 @@ Settings are grouped in a sidebar:
   OpenCrate is which track in each library, and each library's own id.
   OpenCrate asks first and only reads your libraries; nothing in them changes.
   You can do it again later: songs already there aren't added twice. Keeping
-  the libraries in step with each other from OpenCrate comes later.
+  the libraries in step with each other from OpenCrate has started: see
+  **Passing changes on** below (playlists first).
+- **Sync → Passing changes on** (on by default once you've used OpenCrate as
+  your main library): playlist changes you make in OpenCrate's own library
+  (a new playlist or folder, renaming, moving, songs added or removed,
+  reordering) are written into Rekordbox and Engine DJ by themselves, with a
+  backup of each first. If one of them is open, the change waits and is
+  written when it closes (or when OpenCrate next starts); the message after
+  the edit says which. A playlist OpenCrate has and the other app doesn't is
+  created there. **Deleting a playlist or folder is never passed on**, so a
+  slip in one place can't remove a playlist in the other. Songs that aren't
+  in Rekordbox or Engine DJ yet are not added by this; ratings, tags, cues and
+  grids will follow the same way.
 - **Sync → Primary library:** edits you make in OpenCrate (ratings,
   playlists, cues and grids) in the primary library also go straight into
   your other libraries (one whose app is open gets them when it closes or

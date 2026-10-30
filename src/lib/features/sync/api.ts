@@ -86,6 +86,8 @@ export const syncPrimarySet = (sourceId: number | null) => invoke<void>("sync_pr
 /** Sync automatically from the primary library when its app closes. */
 export const syncAutoGet = () => invoke<boolean>("sync_auto_get");
 export const syncAutoSet = (on: boolean) => invoke<void>("sync_auto_set", { on });
+export const syncPushGet = () => invoke<boolean>("sync_push_get");
+export const syncPushSet = (on: boolean) => invoke<void>("sync_push_set", { on });
 /** Run automatic sync if it's on and there's something to sync. */
 export const syncAuto = () => invoke<{ synced: boolean; message: string } | null>("sync_auto");
 

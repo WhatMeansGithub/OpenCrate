@@ -3,7 +3,7 @@
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
   import { takeoverApply, takeoverStatus, type TakeoverLibrary, type TakeoverLibraryDone } from "$lib/features/sync/api";
-  import { syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
+  import { syncPushGet, syncPushSet, syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
   import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
 
@@ -13,6 +13,7 @@
   let rules: SyncRules | null = $state(null);
   let primary: number | null = $state(null);
   let auto = $state(false);
+  let push = $state(true);
   let waitForAnalysis = $state(true);
   let libraries: Source[] = $state([]);
   const primaryIsRekordbox = $derived(libraries.some((l) => l.id === primary && l.kind === "rekordbox_db"));
@@ -60,6 +61,7 @@
       rules = await syncRulesGet();
       primary = await syncPrimaryGet();
       auto = await syncAutoGet();
+      push = await syncPushGet();
       waitForAnalysis = await stickWaitGet();
       takeover = await takeoverStatus();
       libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
@@ -135,6 +137,34 @@
       {/each}
     {/if}
   {/if}
+</section>
+
+<h3>Passing changes on</h3>
+<section>
+  <label class="option first">
+    <input
+      type="checkbox"
+      checked={push}
+      onchange={async (e) => {
+        const on = e.currentTarget.checked;
+        try {
+          await syncPushSet(on);
+          push = on;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    />
+    <span>
+      <b>Pass OpenCrate's changes on to Rekordbox and Engine DJ</b>
+      <span class="desc">
+        After you use OpenCrate as your main library, playlist changes you make in OpenCrate (new playlists, renames, moves,
+        songs added or removed) are written into Rekordbox and Engine DJ by themselves, with a backup first. If one of them
+        is open, the change waits and is written when it closes. Deleting a playlist is never passed on. Songs that aren't
+        in Rekordbox or Engine DJ yet are not added by this.
+      </span>
+    </span>
+  </label>
 </section>
 
 <h3>Primary library</h3>

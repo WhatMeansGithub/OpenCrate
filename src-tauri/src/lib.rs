@@ -3,6 +3,7 @@
 
 mod display_rate;
 mod features;
+mod push;
 mod state;
 mod tag_apply;
 mod window_state;
@@ -182,6 +183,7 @@ pub fn run() {
             features::library::query_tracks,
             features::library::set_ratings,
             features::library::edit_playlists,
+            features::library::outbox_flush,
             features::library::playlist_path,
             // sync
             features::sync::sync_source_playlists,
@@ -201,6 +203,8 @@ pub fn run() {
             features::sync::sync_auto,
             features::sync::sync_auto_get,
             features::sync::sync_auto_set,
+            features::sync::sync_push_get,
+            features::sync::sync_push_set,
             features::sync::stick_drives,
             features::sync::stick_engine_profiles,
             features::sync::stick_eject,

@@ -1163,3 +1163,81 @@ fn playlist_path_edits_into_master_db_copy() {
             .any(|p| p.starts_with("OpenCrate"))
     );
 }
+
+/// OpenCrate's playlist edits fitted to what Rekordbox really has: a playlist
+/// OpenCrate made earlier (Rekordbox never heard of it) is created, then filled.
+#[test]
+fn fitted_playlist_edits_create_what_rekordbox_lacks() {
+    use krate_core::convert::rekordbox_playlists::apply_path_edits;
+    use krate_core::convert::{PathEdit as P, playlist_push};
+    use krate_core::model::PlaylistNode;
+    use std::collections::HashSet;
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let lib = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let track = lib
+        .tracks
+        .iter()
+        .map(|(_, t)| t.location.clone())
+        .find(|l| !l.is_empty())
+        .unwrap();
+    fn collect(nodes: &[PlaylistNode], prefix: &str, out: &mut HashSet<String>) {
+        for n in nodes {
+            let (name, kids) = match n {
+                PlaylistNode::Folder { name, children } => (name, Some(children)),
+                PlaylistNode::Playlist { name, .. } => (name, None),
+            };
+            let path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix} / {name}")
+            };
+            out.insert(path.clone());
+            if let Some(k) = kids {
+                collect(k, &path, out);
+            }
+        }
+    }
+    let mut existing = HashSet::new();
+    collect(&lib.playlists, "", &mut existing);
+    assert!(!existing.contains("Made in OpenCrate / Warm up"));
+    let fitted = playlist_push::fit(
+        &[P::AddTracks {
+            path: "Made in OpenCrate / Warm up".into(),
+            locations: vec![track.clone()],
+        }],
+        &existing,
+    );
+    assert_eq!(fitted.edits.len(), 3, "folder, playlist, tracks");
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    apply_path_edits(&db, &fitted.edits, &proof, &backups).unwrap();
+    let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let got = after.playlists.iter().find_map(|n| match n {
+        PlaylistNode::Folder { name, children } if name == "Made in OpenCrate" => {
+            children.iter().find_map(|c| match c {
+                PlaylistNode::Playlist { name, tracks } if name == "Warm up" => Some(
+                    tracks
+                        .iter()
+                        .map(|&i| after.tracks[i].1.location.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    assert_eq!(got, Some(vec![track]));
+}

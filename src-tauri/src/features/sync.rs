@@ -78,6 +78,22 @@ pub fn sync_auto_set(app: AppHandle, on: bool) -> CmdResult<()> {
     Ok(())
 }
 
+/// Whether changes made in OpenCrate are passed on to the taken-over
+/// libraries (Rekordbox, Engine DJ) by themselves: on unless turned off.
+#[tauri::command]
+pub fn sync_push_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(locked(&app.state::<AppState>())?
+        .setting(crate::push::PUSH)?
+        .as_deref()
+        != Some("0"))
+}
+
+#[tauri::command]
+pub fn sync_push_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?.set_setting(crate::push::PUSH, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
 /// What automatic sync did, for the status bar.
 #[derive(Debug, Serialize)]
 pub struct AutoSync {

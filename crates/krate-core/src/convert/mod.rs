@@ -12,6 +12,7 @@
 pub mod engine_dj;
 pub mod engine_new;
 pub mod keys;
+pub mod playlist_push;
 pub mod rekordbox_anlz;
 pub mod rekordbox_db;
 pub mod rekordbox_playlists;
