@@ -2,6 +2,25 @@
 
 ## 0.1.23
 
+### New
+- **Remote library (experimental, test it).** Settings → Remote library lets
+  Denon / Engine OS players on the same network browse and play the songs in
+  OpenCrate's own library, like Engine DJ's Engine Remote Library, without a
+  USB stick. A player asks to connect and you confirm in OpenCrate. It only
+  shares while Engine DJ is closed.
+  - The player shows your playlists, the whole collection, search, artwork,
+    and each track's cues, loops and beatgrid, and plays the music.
+  - Changes you make in OpenCrate (titles, playlists, ratings, cues, loops,
+    grids) show on a connected player within a second or two.
+  - Hot cues, saved loops and beatgrid edits you make on the player are saved
+    in OpenCrate, and the cues or grid it had before stay in Versions. Star
+    ratings go one way only: players don't report them.
+  - Hot cues and saved loops you make in OpenCrate's deck are named
+    "Cue 1" / "Loop 1" like on a player.
+  - The player lists OpenCrate by a short name such as "MacBook of Dennis".
+  - Tested with a Denon SC6000 and Engine DJ 5.1 only; other players may
+    behave differently. Please report what you find.
+
 ### Changed
 - **The Players tab is now Sync → Player Preferences.** The settings a DJ
   player reads from a stick sit next to exporting to one.

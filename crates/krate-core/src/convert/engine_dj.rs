@@ -30,7 +30,7 @@ use super::{
 use crate::audio::mp3;
 use crate::backup::{self, BackupProof, Target};
 use crate::cleanup::Field;
-use crate::model::{BeatMarker, ParsedLibrary, PlaylistNode, Rgb, Track};
+use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
 use crate::parsers::engine_dj::blobs::{self, BeatData, GridMarker, HotCue, QuickCues, SavedLoop};
 use crate::parsers::engine_dj::database_path;
 use crate::util::now_unix;
@@ -331,7 +331,7 @@ fn compute_edits(
             } else {
                 length_seconds(&track)
             };
-            if let Some(new) = beat_data(&track, rate, offset, length_s) {
+            if let Some(new) = beat_data_for(&track, rate, offset, length_s) {
                 let had = existing
                     .beat
                     .as_ref()
@@ -1747,7 +1747,7 @@ fn engine_grid(
         .collect()
 }
 
-fn beat_data(track: &Track, sample_rate: f64, offset: f64, length_s: i64) -> Option<BeatData> {
+fn beat_data_for(track: &Track, sample_rate: f64, offset: f64, length_s: i64) -> Option<BeatData> {
     let grid = engine_grid(&track.beatgrid, sample_rate, offset, length_s);
     (!grid.is_empty()).then(|| BeatData {
         sample_rate,
@@ -1806,7 +1806,7 @@ fn new_performance(track: &Track, offset: f64, options: &SyncOptions) -> Perform
         .ok(),
         quick_cues: blobs::compress(&blobs::encode_quick_cues(&quick)).ok(),
         loops: Some(blobs::encode_loops(&loops)),
-        beat_data: beat_data(track, rate, offset, length_s)
+        beat_data: beat_data_for(track, rate, offset, length_s)
             .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok()),
         overview: None,
     }
@@ -1833,6 +1833,217 @@ fn differing_tags(track: &Track, existing: &TargetTrack) -> Vec<String> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// What a player needs to know about a track the way Engine DJ keeps it
+/// (the remote library): `trackData` and `beatData` as the compressed blobs,
+/// and the hot cues and saved loops one by one, positions in samples on
+/// Engine's timeline (the MP3 offset applied, as in a sync).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayerPerformance {
+    pub track_data: Vec<u8>,
+    pub beat_data: Vec<u8>,
+    pub hot_cues: Vec<PlayerCue>,
+    pub loops: Vec<PlayerLoop>,
+}
+
+/// (slot, name, position in samples, (r, g, b))
+pub type PlayerCue = (u8, String, f64, (u8, u8, u8));
+/// (slot, name, start, end, (r, g, b))
+pub type PlayerLoop = (u8, String, f64, f64, (u8, u8, u8));
+
+/// `PlayerPerformance` of `track` (its cues, loops and beatgrid as the library
+/// holds them); `None` without a sample rate to count samples in.
+pub fn player_performance(track: &Track) -> Option<PlayerPerformance> {
+    let rate = track.sample_rate_hz.map(f64::from).filter(|r| *r > 0.0)?;
+    let options = SyncOptions::default();
+    let offset = mp3_offset_samples(track).map(|o| o.0).unwrap_or(0.0);
+    let length_s = length_seconds(track);
+    let key = track.musical_key.as_deref().and_then(engine_key_index);
+    let cues = place_cues(&[], &wanted_cues(track, &options), rate, offset, false);
+    let loops = place_loops(&[], &wanted_loops(track, &options), rate, offset, false);
+    Some(PlayerPerformance {
+        track_data: blobs::compress(&blobs::encode_track_data(
+            rate,
+            (length_s as f64 * rate) as i64,
+            key,
+        ))
+        .ok()?,
+        beat_data: beat_data_for(track, rate, offset, length_s)
+            .and_then(|b| blobs::compress(&blobs::encode_beat_data(&b)).ok())
+            .unwrap_or_default(),
+        hot_cues: cues
+            .into_iter()
+            .map(|c| (c.slot, c.label, c.sample_offset, c.color))
+            .collect(),
+        loops: loops
+            .into_iter()
+            .map(|l| (l.slot, l.label, l.start, l.end, l.color))
+            .collect(),
+    })
+}
+
+/// The cues and loops `track` has after a player changed its slots: what the
+/// player sends back is every slot it shows (`player_performance` is what it
+/// was given). A cue still there keeps its place on OpenCrate's timeline, kind
+/// (memory cues sit in free hot cue slots on a player) and exact position; one
+/// the player no longer has is dropped, but only if it had been sent; a slot
+/// OpenCrate doesn't know becomes a new hot cue. Cues that never fitted on the
+/// player are kept. `None` without a sample rate to count samples in.
+pub fn cues_from_player(
+    track: &Track,
+    cues: &[PlayerCue],
+    loops: &[PlayerLoop],
+) -> Option<(Vec<Cue>, Vec<Loop>)> {
+    let rate = track.sample_rate_hz.map(f64::from).filter(|r| *r > 0.0)?;
+    let options = SyncOptions::default();
+    let offset = mp3_offset_samples(track).map(|o| o.0).unwrap_or(0.0);
+    let tolerance = DUPLICATE_CUE_MS / 1000.0 * rate;
+    let to_ms = |samples: f64| (samples + offset) / rate * 1000.0;
+    let rgb = |c: (u8, u8, u8)| Rgb {
+        r: c.0,
+        g: c.1,
+        b: c.2,
+    };
+    let sent_cues = place_cues(&[], &wanted_cues(track, &options), rate, offset, false);
+    let sent_loops = place_loops(&[], &wanted_loops(track, &options), rate, offset, false);
+
+    let mut taken = vec![false; cues.len()];
+    let mut out_cues = Vec::new();
+    for c in &track.cues {
+        let at = to_samples(c.position_ms, rate, offset);
+        match cues.iter().position(|p| (p.2 - at).abs() < tolerance) {
+            Some(i) => {
+                taken[i] = true;
+                let p = &cues[i];
+                out_cues.push(Cue {
+                    slot: c.slot.map(|_| p.0),
+                    position_ms: c.position_ms,
+                    name: p.1.clone(),
+                    // A cue with no colour of its own was sent in the default one.
+                    color: if c.color.is_none() && rgb(p.3) == DEFAULT_CUE_COLOR {
+                        None
+                    } else {
+                        Some(rgb(p.3))
+                    },
+                });
+            }
+            None => {
+                let was_sent = sent_cues
+                    .iter()
+                    .any(|s| (s.sample_offset - at).abs() < tolerance);
+                if !was_sent {
+                    out_cues.push(c.clone());
+                }
+            }
+        }
+    }
+    for (i, p) in cues.iter().enumerate() {
+        if !taken[i] {
+            out_cues.push(Cue {
+                slot: Some(p.0),
+                position_ms: to_ms(p.2),
+                name: p.1.clone(),
+                color: Some(rgb(p.3)),
+            });
+        }
+    }
+
+    let mut taken = vec![false; loops.len()];
+    let mut out_loops = Vec::new();
+    for l in &track.loops {
+        let at = to_samples(l.start_ms, rate, offset);
+        match loops.iter().position(|p| (p.2 - at).abs() < tolerance) {
+            Some(i) => {
+                taken[i] = true;
+                let p = &loops[i];
+                let end = to_samples(l.end_ms, rate, offset);
+                out_loops.push(Loop {
+                    slot: l.slot.map(|_| p.0),
+                    start_ms: l.start_ms,
+                    // Kept unless the player moved the end.
+                    end_ms: if (p.3 - end).abs() < tolerance {
+                        l.end_ms
+                    } else {
+                        to_ms(p.3)
+                    },
+                    name: p.1.clone(),
+                    color: if l.color.is_none() && rgb(p.4) == DEFAULT_CUE_COLOR {
+                        None
+                    } else {
+                        Some(rgb(p.4))
+                    },
+                });
+            }
+            None => {
+                let was_sent = sent_loops.iter().any(|s| (s.start - at).abs() < tolerance);
+                if !was_sent {
+                    out_loops.push(l.clone());
+                }
+            }
+        }
+    }
+    for (i, p) in loops.iter().enumerate() {
+        if !taken[i] {
+            out_loops.push(Loop {
+                slot: Some(p.0),
+                start_ms: to_ms(p.2),
+                end_ms: to_ms(p.3),
+                name: p.1.clone(),
+                color: Some(rgb(p.4)),
+            });
+        }
+    }
+    Some((out_cues, out_loops))
+}
+
+/// The beatgrid `track` has after a player edited it, from the `beatData`
+/// blob the player sends back; `None` when it is the grid the player was given
+/// (it sends it back with every cue edit) or can't be read.
+pub fn grid_from_player(track: &Track, beat_data: &[u8]) -> Option<Vec<BeatMarker>> {
+    let rate = track.sample_rate_hz.map(f64::from).filter(|r| *r > 0.0)?;
+    let offset = mp3_offset_samples(track).map(|o| o.0).unwrap_or(0.0);
+    let data = blobs::beat_data_full(&blobs::uncompress(beat_data).ok()?)
+        .ok()
+        .flatten()?;
+    let given = beat_data_for(track, rate, offset, length_seconds(track))
+        .map(|b| b.adjusted_grid)
+        .unwrap_or_default();
+    let same = given.len() == data.adjusted_grid.len()
+        && given.iter().zip(&data.adjusted_grid).all(|(a, b)| {
+            (a.sample_offset - b.sample_offset).abs() < 1.0 && a.beat_number == b.beat_number
+        });
+    if same {
+        return None;
+    }
+    let mut markers =
+        crate::parsers::engine_dj::grid_to_markers(&data.adjusted_grid, data.sample_rate);
+    if markers.is_empty() {
+        return None;
+    }
+    // Engine counts MP3 positions without the encoder delay: back onto
+    // OpenCrate's timeline.
+    let shift = offset / data.sample_rate * 1000.0;
+    for m in &mut markers {
+        m.position_ms += shift;
+    }
+    Some(markers)
+}
+
+/// Engine's overview waveform of `track` and its coloured version (what a
+/// player draws), both compressed: made when the song was analysed, else
+/// from the audio file.
+pub fn player_overview(track: &Track) -> Option<(Vec<u8>, Vec<u8>)> {
+    let raw = if track.engine_overview.is_empty() {
+        crate::audio::waveform::engine_overview_of_file(Path::new(&track.location)).ok()?
+    } else {
+        track.engine_overview.clone()
+    };
+    if raw.is_empty() {
+        return None;
+    }
+    let rgb = crate::audio::waveform::engine_rgb_from_overview(&raw);
+    Some((blobs::compress(&raw).ok()?, blobs::compress(&rgb).ok()?))
 }
 
 fn update_performance(
@@ -1942,7 +2153,7 @@ fn update_performance(
         } else {
             length_seconds(track)
         };
-        if let Some(new) = beat_data(track, rate, offset, length_s) {
+        if let Some(new) = beat_data_for(track, rate, offset, length_s) {
             let unchanged = existing
                 .beat
                 .as_ref()
@@ -2751,6 +2962,105 @@ fn skip(track: &Track, reason: &str) -> Skipped {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn flac_song(cues: Vec<Cue>) -> Track {
+        Track {
+            location: "/m/song.flac".into(),
+            sample_rate_hz: Some(44_100),
+            duration_ms: Some(200_000.0),
+            cues,
+            ..Track::default()
+        }
+    }
+
+    fn cue(slot: Option<u8>, ms: f64, name: &str) -> Cue {
+        Cue {
+            slot,
+            position_ms: ms,
+            name: name.into(),
+            color: Some(Rgb { r: 1, g: 2, b: 3 }),
+        }
+    }
+
+    #[test]
+    fn what_a_player_sends_back_keeps_the_songs_own_cues() {
+        let track = flac_song(vec![cue(Some(0), 1000.0, "In"), cue(None, 5000.0, "Mem")]);
+        let given = player_performance(&track).unwrap().hot_cues;
+        // Players are given the hot cues; the memory cue stays in OpenCrate.
+        assert_eq!(given.len(), 1);
+        // Untouched: the same cues come back.
+        let (cues, loops) = cues_from_player(&track, &given, &[]).unwrap();
+        assert_eq!(cues, track.cues);
+        assert!(loops.is_empty());
+    }
+
+    #[test]
+    fn a_player_can_change_the_grid() {
+        let mut track = flac_song(vec![]);
+        track.beatgrid = vec![BeatMarker {
+            position_ms: 100.0,
+            bpm: 120.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let sent = player_performance(&track).unwrap().beat_data;
+        // The grid it was given comes back unchanged.
+        assert!(grid_from_player(&track, &sent).is_none());
+        // The player moves the grid 250 ms later.
+        let mut moved = track.clone();
+        moved.beatgrid[0].position_ms += 250.0;
+        let edited = player_performance(&moved).unwrap().beat_data;
+        let got = grid_from_player(&track, &edited).unwrap();
+        assert_eq!(got.len(), 1);
+        assert!((got[0].position_ms - 350.0).abs() < 1.0, "{got:?}");
+        assert!((got[0].bpm - 120.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_player_can_add_and_delete_loops() {
+        let rate = 44_100.0;
+        let mut track = flac_song(vec![]);
+        // One loop of OpenCrate's on pad 0 (2 s to 4 s).
+        track.loops = vec![Loop {
+            slot: Some(0),
+            start_ms: 2000.0,
+            end_ms: 4000.0,
+            name: "Loop 1".into(),
+            color: Some(Rgb { r: 1, g: 2, b: 3 }),
+        }];
+        let sent = player_performance(&track).unwrap();
+        assert_eq!(sent.loops.len(), 1);
+        // A second loop made on the player (pad 1, 10 s to 12 s).
+        let mut loops = sent.loops.clone();
+        loops.push((1, "Loop 2".into(), 10.0 * rate, 12.0 * rate, (9, 9, 9)));
+        let (_, got) = cues_from_player(&track, &[], &loops).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[1].slot, got[1].name.as_str()), (Some(1), "Loop 2"));
+        assert!((got[1].end_ms - 12_000.0).abs() < 0.01);
+        // The first one deleted on the player.
+        let (_, got) = cues_from_player(&track, &[], &loops[1..]).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "Loop 2");
+    }
+
+    #[test]
+    fn a_player_can_add_rename_and_delete_cues() {
+        let track = flac_song(vec![
+            cue(Some(0), 1000.0, "In"),
+            cue(Some(1), 9000.0, "Out"),
+        ]);
+        let mut sent = player_performance(&track).unwrap().hot_cues;
+        // Slot 1 deleted, slot 0 renamed, a new cue at 2 s in slot 2.
+        sent.retain(|c| c.0 == 0);
+        sent[0].1 = "Drop".into();
+        sent.push((2, "New".into(), 2.0 * 44_100.0, (9, 9, 9)));
+        let (cues, _) = cues_from_player(&track, &sent, &[]).unwrap();
+        assert_eq!(cues.len(), 2);
+        assert_eq!((cues[0].slot, cues[0].name.as_str()), (Some(0), "Drop"));
+        assert_eq!(cues[0].position_ms, 1000.0);
+        assert_eq!((cues[1].slot, cues[1].name.as_str()), (Some(2), "New"));
+        assert!((cues[1].position_ms - 2000.0).abs() < 0.01);
+    }
 
     #[test]
     fn relative_paths() {

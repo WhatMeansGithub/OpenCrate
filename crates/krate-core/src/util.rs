@@ -37,9 +37,59 @@ pub fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
+/// This computer's name as the network and the players know it
+/// ("Dennis's MacBook Pro"); "OpenCrate" if the system doesn't say.
+pub fn computer_name() -> String {
+    sysinfo::System::host_name()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "OpenCrate".into())
+}
+
+/// A short name for a player's source list, which has little room:
+/// "MacBook of Dennis" for "Dennis’s MacBook Pro". Other host names are
+/// cut to fit.
+pub fn short_computer_name() -> String {
+    short_name(&computer_name())
+}
+
+fn short_name(host: &str) -> String {
+    const MAX: usize = 20;
+    let host = host.trim();
+    let split = host
+        .split_once("’s ")
+        .or_else(|| host.split_once("'s "))
+        .map(|(owner, device)| (owner.trim(), device.trim()));
+    let name = match split {
+        Some((owner, device)) if !owner.is_empty() && !device.is_empty() => {
+            // "MacBook Pro", "Mac mini", "iMac": the first word says it.
+            let kind = device.split_whitespace().next().unwrap_or(device);
+            format!("{kind} of {owner}")
+        }
+        _ => host.to_string(),
+    };
+    name.chars()
+        .take(MAX)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn players_get_a_short_computer_name() {
+        assert_eq!(short_name("Dennis’s MacBook Pro"), "MacBook of Dennis");
+        assert_eq!(short_name("Dennis's Mac mini"), "Mac of Dennis");
+        assert_eq!(short_name("DESKTOP-4F8K2L"), "DESKTOP-4F8K2L");
+        assert_eq!(
+            short_name("A very long computer name indeed")
+                .chars()
+                .count(),
+            20
+        );
+    }
 
     #[test]
     fn converts_dates_and_times() {

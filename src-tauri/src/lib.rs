@@ -102,6 +102,7 @@ pub fn run() {
             features::library::watch_drives(app.handle().clone());
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
+            features::remote::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -213,6 +214,10 @@ pub fn run() {
             features::sync::stick_contents,
             features::sync::stick_export_preview,
             features::sync::stick_export_apply,
+            // remote library
+            features::remote::remote_status,
+            features::remote::remote_set_enabled,
+            features::remote::remote_answer,
             // edit
             features::edit::track_edit_get,
             features::edit::track_edit_save,

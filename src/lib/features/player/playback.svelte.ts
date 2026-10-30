@@ -776,6 +776,34 @@ function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Be
   saveTimers[deck] = setTimeout(() => void flushEdits(deck), 300);
 }
 
+/** Cues and loops of a song were changed elsewhere (a player on the network):
+ * a deck with the song loaded shows them, and drops its own unsaved edit. */
+export function setCuesFromOutside(trackId: number, cues: Cue[], loops: Loop[], beatgrid: BeatMarker[]) {
+  decks.forEach((d, deck) => {
+    const data = waveData[deck];
+    if (!d.loaded || !data || d.loaded.track.id !== trackId) return;
+    clearTimeout(saveTimers[deck]);
+    pendingSave[deck] = null;
+    const track = d.loaded.track;
+    track.cues = uniqueCues([...cues].sort((a, b) => a.position_ms - b.position_ms));
+    track.loops = [...loops].sort((a, b) => a.start_ms - b.start_ms);
+    track.edited.cues = true;
+    track.edited.loops = true;
+    data.cues = track.cues;
+    data.loops = track.loops;
+    // A grid edited on the player.
+    if (JSON.stringify(beatgrid) !== JSON.stringify(track.beatgrid)) {
+      track.beatgrid = beatgrid;
+      track.edited.beatgrid = true;
+      data.beatgrid = beatgrid;
+      beatsOf[deck] = expandGrid(beatgrid, d.loaded.duration_ms);
+      track.bpm = gridBpm(deck, livePosition(d)) ?? track.bpm;
+      void deckSetGrid(deck, beatgrid, d.loaded.duration_ms);
+    }
+    d.editRev += 1;
+  });
+}
+
 const pendingSave: ((() => Promise<void>) | null)[] = [null, null];
 
 /** Save a deck's edits now if a save is still waiting (e.g. before
@@ -798,7 +826,8 @@ export function setHotCue(deck: number, slot: number) {
   const d = decks[deck];
   if (!d.loaded) return;
   const cues = d.loaded.track.cues.filter((c) => c.slot !== slot);
-  cues.push({ slot, position_ms: snap(deck, livePosition(d)), name: "", color: CUE_COLORS[slot % 8].color });
+  // Named like a player names them ("Cue 1" on pad 1).
+  cues.push({ slot, position_ms: snap(deck, livePosition(d)), name: `Cue ${slot + 1}`, color: CUE_COLORS[slot % 8].color });
   commit(deck, { cues });
 }
 
@@ -1069,7 +1098,16 @@ export function saveLoop(deck: number) {
   const { start, end } = d.loop;
   const loops = d.loaded.track.loops;
   if (loops.some((l) => Math.abs(l.start_ms - start) < 1 && Math.abs(l.end_ms - end) < 1)) return;
-  commit(deck, { loops: [...loops, { slot: null, start_ms: start, end_ms: end, name: "", color: null }] });
+  // Like a player: a loop on a pad, named "Loop 3" for pad 3... Players only
+  // get loops on a pad. Rekordbox shares its 8 pads between hot cues and hot
+  // loops, so the pad is one no hot cue uses. With none free it stays a
+  // memory loop.
+  const cues = d.loaded.track.cues;
+  const free = [0, 1, 2, 3, 4, 5, 6, 7].find((n) => !loops.some((l) => l.slot === n) && !cues.some((c) => c.slot === n));
+  const pad = free ?? null;
+  commit(deck, {
+    loops: [...loops, { slot: pad, start_ms: start, end_ms: end, name: pad === null ? "" : `Loop ${pad + 1}`, color: pad === null ? null : CUE_COLORS[pad % 8].color }],
+  });
 }
 
 /** Is the deck's loop saved with the track already? */

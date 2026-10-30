@@ -367,6 +367,23 @@ impl Library {
         Ok(report)
     }
 
+    /// Keep `value` as a version of the song's `kind` before it is replaced
+    /// (nothing is thrown away); `Ok(false)` if the origin's last one is the
+    /// same.
+    pub fn keep_version<T: Serialize>(
+        &mut self,
+        track_id: i64,
+        kind: VersionKind,
+        origin: &VersionOrigin,
+        value: &T,
+    ) -> Result<bool> {
+        let tx = self.conn.transaction()?;
+        let mut report = CaptureReport::default();
+        store(&tx, track_id, kind, origin, value, &mut report)?;
+        tx.commit()?;
+        Ok(report.stored > 0)
+    }
+
     /// The origin's latest version of each kind, for every origin that has
     /// one, newest origin first.
     pub fn track_versions(&self, track_id: i64) -> Result<Vec<Version>> {

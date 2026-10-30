@@ -4,6 +4,17 @@
 //! Camelot ("8A") or Open Key ("1m"). Engine stores an index 0-23 around
 //! the circle of fifths: even = major (C, G, D, ...), odd = minor (Am, Em, ...).
 
+/// A key in Camelot notation ("8A" for A minor), as the remote library shows
+/// keys to players; `None` if the key isn't recognised.
+pub fn camelot(key: &str) -> Option<String> {
+    let index = engine_key_index(key)?;
+    let number = (index / 2 + 7) % 12 + 1;
+    Some(format!(
+        "{number}{}",
+        if index % 2 == 1 { 'A' } else { 'B' }
+    ))
+}
+
 /// Engine key index for a key string, or `None` if unrecognised.
 pub fn engine_key_index(key: &str) -> Option<i32> {
     let k = key.trim();
@@ -111,5 +122,14 @@ mod tests {
         assert_eq!(engine_key_index(""), None);
         assert_eq!(engine_key_index("H"), None);
         assert_eq!(engine_key_index("13A"), None);
+    }
+
+    #[test]
+    fn camelot_names() {
+        assert_eq!(camelot("Am").as_deref(), Some("8A"));
+        assert_eq!(camelot("C").as_deref(), Some("8B"));
+        assert_eq!(camelot("11A").as_deref(), Some("11A"));
+        assert_eq!(camelot("F#m").as_deref(), Some("11A"));
+        assert_eq!(camelot("nonsense"), None);
     }
 }

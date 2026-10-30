@@ -280,7 +280,7 @@ fn rgb((r, g, b): (u8, u8, u8)) -> Rgb {
 /// Engine's grid has a marker at the first beat and one at the last (more
 /// for tempo changes); the tempo between two markers follows from their
 /// distance. Converts to the model's "tempo from here on" markers.
-fn grid_to_markers(grid: &[blobs::GridMarker], sample_rate: f64) -> Vec<BeatMarker> {
+pub(crate) fn grid_to_markers(grid: &[blobs::GridMarker], sample_rate: f64) -> Vec<BeatMarker> {
     grid.windows(2)
         .filter_map(|pair| {
             let (a, b) = (&pair[0], &pair[1]);

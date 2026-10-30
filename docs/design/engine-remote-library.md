@@ -1,6 +1,18 @@
 # Engine Remote Library in OpenCrate (research, 2026-10-29)
 
-Status: **research only, nothing is built.** Written for the developer. Start
+Status: **a first version works** (2026-10-29: an SC6000 browses, searches, loads and plays OpenCrate's library; branch `engine-remote-library`, `crates/krate-remote`). Written for the developer.
+
+What the first tests taught (all from the SC6000, Engine DJ 5.1.0 captures):
+- The file in a `GetTrack` answer is nested twice (`1 { 1 { path, size } }`). Written one level up, the player skipped the download silently ("Track Download Failed") and made no file request. Decoding every captured message with the schema and comparing the re-encoded bytes found it; keep doing that when a message changes.
+- Field 3 of the performance data is `beatData`, 7 the overview, 10 the coloured overview, 6 the main cue (a message `{1: adjusted, 3: default}`), not `trackData`.
+- Track numbers over 65535 had been a suspect (OpenCrate's own ids are over 160000) and small steady numbers are used (`remote_ids`); that was not the cause, but Engine DJ's ids are small, so it stays.
+- The version string in discovery (`OpenCrate 0.1.22` against Engine's `5.1.0.2acfe893c4`), the file server's headers and the 5 s idle close were not the cause either; the idle close and Engine DJ's headers stay.
+- Covers at 256 px for hundreds of tracks stopped an AirPlay stream on the same Wi-Fi; 128 px covers, cached on disk, fixed it.
+
+- Ratings changed on the player (5, 3, then 1 stars, capture 15) send nothing: the only `PutEvents` were the cue entry and the BPM / key pair when the player shut down. Ratings travel computer to player only.
+- A player's empty hot cue / loop slot has position (start, end) -1; slot C of hot cues sometimes arrives with no position and only an opaque black colour. Loops are named "Loop N" and cues "Cue N" by the player.
+
+Original status: research only, nothing is built. Written for the developer. Start
 of the work is the legal check below (ROADMAP M11 says to report first), then
 a read-only prototype.
 
