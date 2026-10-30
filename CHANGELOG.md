@@ -22,6 +22,9 @@
     behave differently. Please report what you find.
 
 ### Changed
+- **Accent colour.** Settings → Appearance lets you pick any colour for the
+  highlight with a colour wheel. The menus inside Sync, Tidy and Backups now
+  look like the main tabs, with the same faint highlight.
 - **The Players tab is now Sync → Player Preferences.** The settings a DJ
   player reads from a stick sit next to exporting to one.
 

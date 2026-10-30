@@ -7,7 +7,7 @@
   import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
-  import { applyTheme } from "$lib/theme";
+  import { applyAccent, applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import { ui } from "$lib/ui.svelte";
@@ -239,6 +239,16 @@
     applyTheme(theme);
     save({ ...settings, theme });
   }
+  // The accent colour: changes show while the colour is dragged, saved when let go.
+  const accentChoices = ["#4f8cff", "#8b5cf6", "#ec4899", "#ef4444", "#f59e0b", "#22c55e", "#14b8a6"];
+  function previewAccent(hex: string) {
+    applyAccent(hex);
+  }
+  function setAccent(hex: string) {
+    if (!settings) return;
+    applyAccent(hex);
+    save({ ...settings, accent: hex });
+  }
   // Each theme's name and preview colours: background, panel, accent, text.
   const themes: { id: Theme; name: string; colors: [string, string, string, string] }[] = [
     { id: "dark", name: "Dark", colors: ["#0f0f12", "#1c1c21", "#4f8cff", "#ececf0"] },
@@ -394,6 +404,23 @@
             </button>
           {/each}
         </div>
+      </section>
+      <h3>Accent colour</h3>
+      <section>
+        <div class="accent">
+          <input
+            type="color"
+            aria-label="Accent colour"
+            value={settings.accent || "#4f8cff"}
+            oninput={(e) => previewAccent(e.currentTarget.value)}
+            onchange={(e) => setAccent(e.currentTarget.value)}
+          />
+          {#each accentChoices as c (c)}
+            <button class="dot" class:on={settings.accent === c} style="background: {c}" title={c} aria-label="Use {c}" onclick={() => setAccent(c)}></button>
+          {/each}
+          <button class="link" onclick={() => setAccent("")} disabled={!settings.accent}>Use the theme's colour</button>
+        </div>
+        <p class="desc">Colours the highlight of the chosen tab, buttons and selections. Click the square for a colour wheel.</p>
       </section>
       <h3>Track list size</h3>
       <section>
@@ -613,5 +640,31 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .accent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .accent input[type="color"] {
+    width: 40px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+  }
+  .accent .dot {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    padding: 0;
+    cursor: pointer;
+  }
+  .accent .dot.on {
+    border-color: var(--text);
   }
 </style>

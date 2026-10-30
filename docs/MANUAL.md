@@ -1006,6 +1006,11 @@ Settings are grouped in a sidebar:
   always works, and the ✕ in the status bar stops a running analysis.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
+- **Appearance → Accent colour:** pick any colour (click the square for a
+  colour wheel, or one of the dots) for the highlight of the chosen tab,
+  buttons and selections, on top of the theme. "Use the theme's colour"
+  goes back. The menus inside Sync, Tidy and Backups are highlighted the
+  same faint way as the main tabs.
 - **Appearance → Track list size:** a slider from smaller (more tracks on
   screen) to larger, with a preview; the list follows as you drag.
   **Reset** goes back to the standard size.

@@ -326,6 +326,8 @@ export type VersionPrefer = "rekordbox" | "engine" | "own";
 export interface Settings {
   file_backup_mode: FileBackupMode;
   theme: Theme;
+  /** Accent colour as #rrggbb; empty = the theme's own. */
+  accent: string;
   /** Write Tidy's changes straight into Rekordbox's database. */
   write_rekordbox_db: boolean;
   /** Keep Engine DJ's library in step with Tidy's changes. */
