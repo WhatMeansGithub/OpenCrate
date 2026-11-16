@@ -550,7 +550,12 @@ a new folder on the stick and the old copy stays there. For Rekordbox,
 playlists already on the stick that your library also has are exported
 again, so they stay (also when the stick keeps them in other folders);
 ones your library doesn't have leave the stick's Rekordbox list (the
-preview names them; their music stays on the stick). For Engine DJ,
+preview names them; their music stays on the stick). A playlist the stick
+keeps can also hold songs that aren't in your library any more (removed
+from it, or only ever on the stick): the preview says which playlists and
+how many, and the export waits until you tick **Remove them from the
+stick's playlists** (to keep them, import those playlists from the stick
+first, then export again). For Engine DJ,
 playlists and tracks are added, and nothing on the stick is removed. Each
 database is backed up before it's written, and your players' settings on
 the stick are left alone. Exporting is never done automatically. For now

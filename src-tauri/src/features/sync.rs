@@ -1002,6 +1002,7 @@ pub async fn stick_export_apply(
     playlists: Vec<String>,
     expected: StickPreview,
     engine_profile: Option<String>,
+    remove_stick_only: bool,
 ) -> CmdResult<StickOutcome> {
     use tauri::Emitter;
     let root = backups_root(&app)?;
@@ -1025,6 +1026,24 @@ pub async fn stick_export_apply(
             return Err(CommandError(
                 "The library or the stick changed since the preview; please preview again".into(),
             ));
+        }
+        // Songs that would leave the stick's playlists (not in this
+        // computer's library any more) go only with the user's say-so.
+        if expected.rekordbox.is_some()
+            && !remove_stick_only
+            && !plan.summary.stick_only_songs.is_empty()
+        {
+            let names: Vec<String> = plan
+                .summary
+                .stick_only_songs
+                .iter()
+                .map(|(p, n)| format!("{p} ({n})"))
+                .collect();
+            return Err(CommandError(format!(
+                "Exporting would remove songs from playlists on the stick that aren't in this computer's library: {}. \
+                 Tick \"Remove them from the stick\" in the preview, or import those playlists from the stick first.",
+                names.join(", ")
+            )));
         }
         // Check Engine DJ first, so the export is never left half done.
         if expected.engine.is_some() && convert::engine_dj::is_engine_running() {

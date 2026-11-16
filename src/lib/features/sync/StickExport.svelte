@@ -59,6 +59,13 @@
   let profiles: string[] = $state([]);
   let profile = $state("");
   let preview: StickPreview | null = $state(null);
+  // The user's say-so for songs that would leave the stick's playlists (not
+  // in the library any more); asked again with every preview.
+  let removeStickOnly = $state(false);
+  const needsSayso = $derived.by(() => {
+    const at_risk: number = preview?.rekordbox?.stick_only_songs.length ?? 0;
+    return at_risk > 0 && !removeStickOnly;
+  });
   let result: StickOutcome | null = $state(null);
   let busy = $state("");
   let error = $state("");
@@ -316,6 +323,7 @@
     error = "";
     result = null;
     try {
+      removeStickOnly = false;
       preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, toRekordbox, toEngine));
       pending = from === "opencrate" ? await stickPendingAnalysis(chosen.paths) : null;
     } catch (e) {
@@ -335,6 +343,7 @@
     });
     try {
       await stickWaitForAnalysis(pending.ids);
+      removeStickOnly = false;
       preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, true, stick, chosen.paths, toRekordbox, toEngine));
       pending = await stickPendingAnalysis(chosen.paths);
     } finally {
@@ -375,7 +384,7 @@
     progress = null;
     speed = 0;
     try {
-      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview, toEngine && profile ? profile : null));
+      result = await track("Exporting to the stick…", stickExportApply(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, preview, toEngine && profile ? profile : null, removeStickOnly));
       preview = null;
       window.dispatchEvent(new Event("krate:devices-changed"));
       await loadDrives();
@@ -644,6 +653,22 @@
               <p class="small">Their music stays on the stick: {r.dropped_from_stick.join(", ")}</p>
             </details>
           {/if}
+          {#if r.stick_only_songs.length}
+            {@const n = r.stick_only_songs.reduce((t, [, c]) => t + c, 0)}
+            <div class="warn sayso">
+              <p class="small">
+                <b>{n} song{n === 1 ? "" : "s"} on the stick {n === 1 ? "isn't" : "aren't"} in your library any more</b> (removed from it, or never in it), in
+                {r.stick_only_songs.length === 1 ? "a playlist" : `${r.stick_only_songs.length} playlists`} the stick keeps:
+                {r.stick_only_songs.map(([p, c]) => `${p} (${c})`).join(", ")}. The export rewrites those playlists from your library, so the
+                {n === 1 ? "song leaves them" : "songs leave them"}; the music files stay on the stick.
+              </p>
+              <label class="option small">
+                <input type="checkbox" bind:checked={removeStickOnly} />
+                <span>Remove {n === 1 ? "it" : "them"} from the stick's playlists</span>
+              </label>
+              <p class="small muted">To keep them instead, import those playlists from the stick first (Import from stick), then export again.</p>
+            </div>
+          {/if}
           {#if r.skipped.length}
             <details>
               <summary>{r.skipped.length} tracks left out</summary>
@@ -742,7 +767,13 @@
           {busy || "Preview"}</button>
       {/if}
     {:else if preview}
-      <button class="primary" onclick={runExport} disabled={busy !== ""}>{busy || `Export to ${drive?.name ?? "stick"}`}</button>
+      <button
+        class="primary"
+        onclick={runExport}
+        disabled={busy !== "" || needsSayso}
+        title={needsSayso ? "Tick \"Remove them from the stick's playlists\" in the preview first, or import those playlists from the stick" : ""}
+        >{busy || `Export to ${drive?.name ?? "stick"}`}</button
+      >
     {:else}
       <button class="primary" onclick={runPreview}
         disabled={!stick || !chosen.paths.length || (!toRekordbox && !toEngine) || busy !== ""}>{busy || "Preview"}</button>
@@ -940,6 +971,20 @@
   .warn summary,
   .warn-text {
     color: var(--warn-text, var(--warn));
+  }
+  .sayso {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--warn-border, var(--warn));
+    border-radius: 6px;
+    background: var(--warn-bg, transparent);
+  }
+  .sayso .option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 2px;
+    cursor: pointer;
   }
   .bar {
     grid-column: 1 / -1;

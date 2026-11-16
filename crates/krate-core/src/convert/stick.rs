@@ -34,6 +34,11 @@ pub struct StickSummary {
     /// Playlists on the stick that the computer's library doesn't have:
     /// they leave the stick's list (their audio stays on the stick).
     pub dropped_from_stick: Vec<String>,
+    /// Playlists on the stick (kept, not chosen) with songs that aren't in
+    /// the computer's library, and how many: the export rewrites them from
+    /// the computer's copy, so those songs would leave them. Writing needs
+    /// the user's say-so (their music stays on the stick).
+    pub stick_only_songs: Vec<(String, usize)>,
     /// Tracks the export writes.
     pub tracks: usize,
     /// Tracks left out, with why (e.g. not analysed in Rekordbox).
@@ -212,18 +217,20 @@ pub struct StickPlan {
 /// library, so a playlist already on the stick that isn't being exported is
 /// rewritten from the computer's copy. A song only the stick has (e.g. a
 /// playlist made on the stick or imported from it, whose songs aren't in the
-/// computer's Rekordbox) would silently vanish from it, even leaving it empty
-/// (found 2026-10-27). Refuse instead, naming the playlists.
-fn refuse_if_stick_songs_would_go(
+/// computer's Rekordbox, or a song since removed from it) would silently
+/// vanish from it, even leaving it empty (found 2026-10-27). Name those
+/// playlists, with how many songs each would lose; the export then needs
+/// the user's say-so (`StickSummary::stick_only_songs`).
+fn stick_songs_at_risk(
     stick: &Path,
     targets: &std::collections::BTreeMap<String, String>,
     chosen: &[String],
     on_computer: &std::collections::BTreeMap<String, Vec<usize>>,
     computer: &ParsedLibrary,
-) -> Result<()> {
+) -> Vec<(String, usize)> {
     let Ok(on_stick_lib) = rekordbox_usb::parse(stick).or_else(|_| rekordbox_pdb::parse(stick))
     else {
-        return Ok(());
+        return Vec::new();
     };
     let on_stick = playlist_tracks(&on_stick_lib);
     let norm = |p: &str| p.split(SEP).map(str::trim).collect::<Vec<_>>().join(SEP);
@@ -251,17 +258,10 @@ fn refuse_if_stick_songs_would_go(
             })
             .count();
         if lost > 0 {
-            at_risk.push(format!("{target} ({lost})"));
+            at_risk.push((norm(target), lost));
         }
     }
-    if at_risk.is_empty() {
-        return Ok(());
-    }
-    Err(Error::Unsupported(format!(
-        "exporting would remove songs from playlists on the stick, because they aren't in this computer's library: {}. \
-         Import those playlists from the stick into your library first (bringing the songs in), then export again",
-        at_risk.join(", ")
-    )))
+    at_risk
 }
 
 /// Plan exporting `chosen` playlists (paths) of `lib` (a Rekordbox
@@ -345,7 +345,8 @@ pub fn plan(
         }
     }
     let lib = &staged;
-    refuse_if_stick_songs_would_go(stick, &targets, chosen, &on_computer, staged_source)?;
+    summary.stick_only_songs =
+        stick_songs_at_risk(stick, &targets, chosen, &on_computer, staged_source);
 
     let work = tempfile::Builder::new().prefix("krate-stick-").tempdir()?;
     let xml = work.path().join("collection.xml");

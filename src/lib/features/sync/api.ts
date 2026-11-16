@@ -118,6 +118,8 @@ export interface StickSummary {
   playlists: string[];
   kept_from_stick: string[];
   dropped_from_stick: string[];
+  /** Stick playlists (kept, not chosen) that would lose songs not in the library: path, how many. */
+  stick_only_songs: [string, number][];
   tracks: number;
   skipped: [string, string][];
 }
@@ -178,8 +180,9 @@ export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick
 export const stickExportPreview = (source: SourceSpec, own: boolean, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
   invoke<StickPreview>("stick_export_preview", { source, own, stick, playlists, rekordbox, engine });
 /** `engineProfile`: a computer player profile to put on the stick (null: the stick keeps its own). */
-export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview, engineProfile: string | null) =>
-  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected, engineProfile });
+/** `removeStickOnly`: let songs that aren't in the library any more leave the stick's playlists (`stick_only_songs`). */
+export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview, engineProfile: string | null, removeStickOnly: boolean) =>
+  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected, engineProfile, removeStickOnly });
 /** Engine DJ's player profiles on this computer. */
 export const stickEngineProfiles = () => invoke<string[]>("stick_engine_profiles");
 export const ownPlaylistOutline = () => invoke<PlaylistOutline[]>("own_playlist_outline");

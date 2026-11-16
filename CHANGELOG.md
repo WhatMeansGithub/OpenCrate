@@ -12,6 +12,11 @@
   tags, cues and grids will follow.
 
 ### Fixed
+- **Exporting to a stick after removing playlists or songs in Rekordbox** no
+  longer refuses outright when a playlist the stick keeps holds songs that
+  aren't in your library any more. The preview names those playlists and
+  how many songs each would lose, and a tick box lets the export go ahead
+  (the music files stay on the stick); untick it to import them first.
 - **Right-click → Add to playlist** now shows the result at once: the playlist's
   count in the sidebar and the open list update when it's saved (dragging
   already did).
