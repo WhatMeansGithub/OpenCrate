@@ -607,12 +607,16 @@
           label: p.name,
           disabled: p.id === playlistId,
           hint: p.id === playlistId ? "Open now" : `${p.track_count} tracks`,
+          // Dropping on the sidebar shows the new count at once; here the
+          // sidebar and the open list read the playlists again when it's saved.
           action: () =>
             void savePlaylistEdits(
               source,
               [{ kind: "add_tracks", path, locations: these.map((r) => r.location) }],
               `Added to ${p.name}`,
-            ),
+            ).then((ok) => {
+              if (ok) window.dispatchEvent(new Event("krate:playlists-reload"));
+            }),
         };
       });
     return level(null, "");

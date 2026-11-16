@@ -11,6 +11,11 @@
   passed on. Switch it off in Settings → Sync → Passing changes on. Ratings,
   tags, cues and grids will follow.
 
+### Fixed
+- **Right-click → Add to playlist** now shows the result at once: the playlist's
+  count in the sidebar and the open list update when it's saved (dragging
+  already did).
+
 ## 0.1.23
 
 ### New
