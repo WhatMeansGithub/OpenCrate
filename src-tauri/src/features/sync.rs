@@ -994,6 +994,7 @@ pub struct StickOutcome {
 /// and/or the stick's Engine DJ library, each backed up first. Progress
 /// comes as `stick-progress` events. Only ever started by hand (ROADMAP M6).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // a Tauri command's arguments are what the window sends
 pub async fn stick_export_apply(
     app: AppHandle,
     source: SourceSpec,
