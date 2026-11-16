@@ -264,7 +264,14 @@
   // ---- Reordering a playlist by dragging tracks ----
   /** The dragged row (in this list) and the row it's over. */
   let dragIndex: number | null = $state(null);
-  let dropIndex: number | null = $state(null);
+  // Where a dragged track would go: the gap before row `dropGap` (`total` =
+  // after the last row), from where the pointer is within the row.
+  let dropGap: number | null = $state(null);
+  /** The gap a pointer at `y` over row `index` (`node`) points at. */
+  const gapAt = (index: number, y: number, node: HTMLElement) => {
+    const r = node.getBoundingClientRect();
+    return y < r.top + r.height / 2 ? index : index + 1;
+  };
   const reorderable = $derived.by(() => playlistId !== null && sourceId !== null && sort === "position" && !descending);
   const trackAt = (i: number) => pages.get(Math.floor(i / PAGE_SIZE))?.[i % PAGE_SIZE];
 
@@ -298,20 +305,27 @@
     return () => window.removeEventListener("krate:playlists-reload", reload);
   });
 
-  async function dropOnRow(target: number) {
+  async function dropOnRow(gap: number) {
     const from = dragIndex;
-    dragIndex = dropIndex = null;
-    if (from === null || from === target || (target >= total && from === total - 1)) return;
+    dragIndex = dropGap = null;
+    if (from === null) return;
     if (playlistId === null || sourceId === null) return;
     const dragged = trackAt(from);
     if (!dragged) return;
     const moving = selectionWith(dragged);
     const ids = new Set(moving.map((r) => r.id));
-    if (ids.has(trackAt(target)?.id ?? -1)) return;
-    // Dragged down: below the target; dragged up: above it; below the last
-    // row (`target` = total): to the end.
-    const before =
-      target >= total ? undefined : from < target ? trackAt(target + 1)?.location : trackAt(target)?.location;
+    // The track the moved ones go in front of: the first one at or after
+    // the gap that isn't being moved (none: to the end).
+    let at = gap;
+    while (at < total && ids.has(trackAt(at)?.id ?? -1)) at += 1;
+    const before = at < total ? trackAt(at)?.location : undefined;
+    if (at < total && before === undefined) return; // that page isn't loaded
+    // Dropped where they already are (one block, gap inside or next to it):
+    // nothing to do.
+    const rows = [...Array(total).keys()].filter((i) => ids.has(trackAt(i)?.id ?? -1));
+    if (rows.length === moving.length && rows.every((r, k) => r === rows[0] + k) && at === rows[rows.length - 1] + 1) {
+      return;
+    }
     const [source, list] = [sourceId, playlistId];
     changeRows((rows) => {
       const rest = rows.filter((r) => !ids.has(r.id));
@@ -708,7 +722,7 @@
     use:dropZone={{
       // Below the last row: the track goes to the end.
       accepts: (p) => p.kind === "tracks" && reorderable && dragIndex !== null,
-      over: () => (dropIndex = total),
+      over: () => (dropGap = total),
       drop: () => void dropOnRow(total),
     }}
   >
@@ -747,19 +761,18 @@
               };
             },
             start: () => (dragIndex = index),
-            end: () => (dragIndex = dropIndex = null),
+            end: () => (dragIndex = dropGap = null),
           }}
           use:dropZone={{
             accepts: (p) => p.kind === "tracks" && reorderable && dragIndex !== null,
-            over: () => (dropIndex = index),
+            over: (_p, at, node) => (dropGap = gapAt(index, at.y, node)),
             leave: () => {
-              if (dropIndex === index) dropIndex = null;
+              if (dropGap === index || dropGap === index + 1) dropGap = null;
             },
-            drop: () => void dropOnRow(index),
+            drop: (_p, at, node) => void dropOnRow(gapAt(index, at.y, node)),
           }}
-          class:drop-below={dragIndex !== null &&
-            ((dropIndex === index && dragIndex < index) || (dropIndex === total && index === total - 1))}
-          class:drop-above={dropIndex === index && dragIndex !== null && dragIndex > index}
+          class:drop-below={dragIndex !== null && dropGap === index + 1}
+          class:drop-above={dragIndex !== null && dropGap === 0 && index === 0}
           oncontextmenu={(e) => {
             if (!track) return;
             e.preventDefault();

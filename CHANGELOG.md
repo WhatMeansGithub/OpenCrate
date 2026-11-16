@@ -12,6 +12,11 @@
   tags, cues and grids will follow.
 
 ### Fixed
+- **Drag and drop lands where you point.** Moving tracks inside a playlist
+  follows the pointer: the top half of a row puts them above it, the bottom
+  half below, and the line shows exactly where they'll go. Playlists and
+  folders in the sidebar can now go above or below any other (not only
+  below), and into a folder when you drop on its middle.
 - **Exporting to a stick after removing playlists or songs in Rekordbox** no
   longer refuses outright when a playlist the stick keeps holds songs that
   aren't in your library any more. The preview names those playlists and
