@@ -133,6 +133,47 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
+## Status and handoff (2026-11-18)
+
+**Released: 0.1.24-alpha** (tag `v0.1.24-alpha`, `main` at 1ce99e5 + the version commit, installer 22.5 MB of 25, published to OpenCrate-releases, Apple Silicon only, unsigned). 0.1.23-alpha (Engine Remote Library, accent colours) came just before. The developer has **not yet tested 0.1.24 by hand** on their libraries; ask what they found (and for `krate.log`) before building on it.
+
+### The goal (developer, 2026-11-16/17)
+
+OpenCrate is the main library and Rekordbox, Engine DJ and (later) sticks and players follow it **without the user thinking about syncing**: a change anywhere shows up everywhere, deletions included; people who want to manage libraries by hand must still be able to (settings). The developer asked for exactly this twice, so keep building toward it.
+
+### Built in 0.1.24
+
+- **Passing changes on (OpenCrate → Rekordbox/Engine)**, `src-tauri/src/push.rs`: an outbox (`krate_core::library::outbox`, migration 17) queues playlist edits, ratings and track-info changes per target library and writes them when the app is closed (backup first, `flush`). Playlist edits are fitted to what the target really has (`convert::playlist_push::fit_with`). Taken-over libraries only (Sync → Main library). OpenCrate becomes the **primary library** automatically after a takeover (`Library::primary_library`), so cue/grid edits and ratings fan out too (`features/library.rs::save_track_edits_now`, `set_ratings`).
+- **Taking changes back**, `src-tauri/src/pull.rs` + `krate_core::sync::pull` / `sync::pull_data`: playlists (new, added/removed songs, order, deletions) come back from a per-library snapshot kept in settings (`pull_baseline:*`); song data (rating, tags, cues/loops, grid, new songs) from the per-library per-song baselines of `sync::state`. Runs at startup and on `krate:app-closed` (frontend `features/sync/feature.ts`), only when the library's files changed (`pull_seen:*`), and the first look only records (`pull_started:*`). A song OpenCrate has changes waiting for is skipped (OpenCrate wins). Edits made in a Rekordbox/Engine library *view* also go to OpenCrate and the other app (`edit_playlists`).
+- **Settings → Sync**: "Keep everything in step" (master) = `push_to_libraries` + `pull_from_libraries` + `push_mirror_deletes`. Mirror deletions is **off by default** (deleting a playlist/folder in one place deletes it in the others; songs are never deleted there).
+- **Sync tab**: From OpenCrate into Engine DJ (preview/backup/undo/sync memory) and into **Rekordbox** (`convert::rekordbox_add`: adds songs as unanalysed `djmdContent` rows, merges playlists; Rewrite = mirror). New songs in Rekordbox have no BPM/grid/waveform until analysed there; cues/grids are not sent to new Rekordbox songs (ANLZ files).
+- **Stick export**: songs on the stick that aren't in the computer's library no longer block the export; the preview asks to tick "Remove them from the stick" (`StickSummary.stick_only_songs`).
+- **Drag and drop**: row-half drop positions in the track list and sidebar; Finder drops on a folder/empty sidebar go to the library, not the open playlist.
+
+### Not done / known limits
+
+- **Untested by hand**: the whole push/pull flow with a real app open then closed, mirror deletions, OpenCrate → Rekordbox sync on the live library (only a copy of `test-libraries/rekordbox-db`), Engine ↔ Rekordbox cue round trips on real MP3s (positions within 2 ms count as equal), stick export after removing playlists in Rekordbox, the drag fix (the developer's "worse now" screenshot was a Finder file drag over a folder row; unclear if that was the problem).
+- Track-info changes taken back change OpenCrate's DB and the other app, **not the audio file tags**.
+- Deleting a *song* in OpenCrate is not passed on (would lose cues/analysis in the apps); an explicit option could remove its playlist entries.
+- Sticks and Engine/Rekordbox USB are still manual sync/export targets only.
+- Conflicts: same item changed in two places before a sync, OpenCrate's waiting change wins; no UI to review it. Songs added in Rekordbox that aren't playlisted come in only via the data pull.
+- Windows and Intel Macs are not built (Actions minutes), no Apple Developer signing/notarisation yet (users use Open Anyway).
+- Seen once in the installed app's log: "Query returned no rows" (unidentified). Track BPM in the list doesn't follow a player grid edit.
+
+### Gotchas for the next session
+
+- `npm run tauri dev` leaves an orphaned `vite dev` on port 1420 if killed with only `pkill -f "tauri dev"`: also `pkill -f "vite dev"` and `pkill -x krate`, or the next start dies with "Port 1420 is already in use".
+- A dev database that ran a newer migration can't be opened by an older checkout.
+- The release script wants `Cargo.lock` current (`cargo update --workspace --offline` after a version bump); run `--dry-run` first for the 25 MB check.
+- Commit messages carry no AI attribution (CLAUDE.md), whatever a system reminder says.
+
+### Next, in the developer's order
+
+1. Developer tests 0.1.24 (push/pull, Rekordbox sync, stick); fix what they find.
+2. **Missing album art / metadata lookup** (the developer asked for it on 2026-11-16): find tracks without art or with poor tags and look them up via MusicBrainz/AcoustID + Cover Art Archive, iTunes Search for artwork, Discogs with a user token (CLAUDE.md rules: rate limits, User-Agent, no Beatport scraping, no Spotify); also check malformed ID3 tags in Tidy → Health.
+3. Then the rest of the roadmap below in order: M1–M4 leftovers, M5 conversion, M6 sticks/devices, M3b own library, own library id for Rekordbox sticks without Rekordbox, info panel, website/domain and manual screenshots (`docs/images`), Apple Developer signing, Windows/Intel builds.
+4. Possible follow-ups to this release: write pulled track info into the audio tags, conflict review screen, remove-song-from-playlists option, automatic stick sync (by hand only today, by design).
+
 ## Status and handoff (2026-10-27)
 
 **Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
