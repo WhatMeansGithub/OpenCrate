@@ -615,6 +615,31 @@ impl Library {
     /// cues). Only OpenCrate's list changes: the audio files are never
     /// touched, and tracks of other libraries are ignored. Returns how many
     /// were removed.
+    /// Does OpenCrate's own library have a song at this file location?
+    pub fn own_has_location(&self, location: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = 'opencrate' AND t.location = ?1)",
+            [location],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The ids of OpenCrate's own songs at these file locations.
+    pub fn own_track_ids(&self, locations: &[String]) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = 'opencrate' AND t.location = ?1",
+        )?;
+        let mut out = Vec::new();
+        for l in locations {
+            if let Some(id) = stmt.query_row([l], |r| r.get(0)).optional()? {
+                out.push(id);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn own_remove_tracks(&mut self, track_ids: &[i64]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut removed = 0;

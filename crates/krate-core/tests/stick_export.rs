@@ -97,6 +97,40 @@ fn exports_to_a_stick_and_keeps_its_playlists() {
     .unwrap();
     assert_eq!(second.summary.kept_from_stick, std::slice::from_ref(&dnb));
     assert!(second.summary.dropped_from_stick.is_empty());
+    assert!(second.summary.stick_only_songs.is_empty());
+    // A song taken out of DnB Jungle on the computer (and gone from the
+    // library) after it went on the stick: the preview names the playlist
+    // and the count instead of refusing; writing needs the user's say-so.
+    let mut fewer = lib.clone();
+    fn drop_first(nodes: &mut [krate_core::model::PlaylistNode], path: &[&str]) -> Option<usize> {
+        use krate_core::model::PlaylistNode as N;
+        for n in nodes {
+            match n {
+                N::Folder { name, children } if name == path[0] && path.len() > 1 => {
+                    return drop_first(children, &path[1..]);
+                }
+                N::Playlist { name, tracks } if name == path[0] && path.len() == 1 => {
+                    return Some(tracks.remove(0));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    let gone = drop_first(&mut fewer.playlists, &["Imported Playlists", "DnB Jungle"]).unwrap();
+    // Gone from the library too: an unrelated file stands in its place.
+    fewer.tracks[gone].1.location = "/nowhere/removed.mp3".into();
+    fewer.tracks[gone].1.title = "Removed".into();
+    fewer.tracks[gone].1.file_size_bytes = Some(1);
+    let at_risk = stick::plan(
+        &fewer,
+        &analysis,
+        &usb,
+        std::slice::from_ref(&house),
+        Some(1234567),
+    )
+    .unwrap();
+    assert_eq!(at_risk.summary.stick_only_songs, vec![(dnb.clone(), 1)]);
     let again = std::sync::Mutex::new(Vec::new());
     let done = stick::export(&second, &backups, |p| again.lock().unwrap().push(p.clone())).unwrap();
     // Tracks and playlists already on the stick keep their numbers.

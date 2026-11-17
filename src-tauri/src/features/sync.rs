@@ -1,5 +1,5 @@
-//! Sync feature: Rekordbox → Engine DJ, and cue / grid edits made in
-//! OpenCrate → Engine DJ, each with a preview.
+//! Sync feature: Rekordbox (or OpenCrate's own library) → Engine DJ, and
+//! cue / grid edits made in OpenCrate → Engine DJ, each with a preview.
 
 use krate_core::backup::{self, Target};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
@@ -14,10 +14,57 @@ use krate_core::parsers::engine_dj;
 use krate_core::sync::merge::{self, Rules};
 use krate_core::sync::{self, LibraryRef, Side};
 
+/// Where a sync reads from: a DJ app's library, or OpenCrate's own (its
+/// songs with the cues, loops and grid each uses, as a stick export takes
+/// them).
+#[derive(Debug, Clone)]
+enum Origin {
+    App(SourceSpec),
+    Own,
+}
+
+impl Origin {
+    fn new(source: SourceSpec, own: bool) -> Self {
+        if own {
+            Origin::Own
+        } else {
+            Origin::App(source)
+        }
+    }
+
+    /// The library as the sync memory knows it.
+    fn reference(&self) -> krate_core::Result<LibraryRef> {
+        match self {
+            Origin::App(s) => LibraryRef::from_source(s),
+            Origin::Own => Ok(LibraryRef::new("opencrate", "opencrate")),
+        }
+    }
+
+    fn load(&self, app: &AppHandle) -> CmdResult<krate_core::model::ParsedLibrary> {
+        match self {
+            Origin::App(s) => Ok(parsers::load(s)?),
+            Origin::Own => Ok(locked(&app.state::<AppState>())?.own_export_library()?),
+        }
+    }
+
+    /// Changes made in Engine DJ can go back only into Rekordbox's own library.
+    fn is_rekordbox_db(&self) -> bool {
+        matches!(self, Origin::App(SourceSpec::RekordboxDb { .. }))
+    }
+}
+
 /// The source library's playlists, for choosing what to sync.
 #[tauri::command]
-pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<PlaylistOutline>> {
-    blocking(move || Ok(parsers::outline_sized(&parsers::load(&source)?))).await
+pub async fn sync_source_playlists(
+    app: AppHandle,
+    source: SourceSpec,
+    own: bool,
+) -> CmdResult<Vec<PlaylistOutline>> {
+    blocking(move || {
+        let parsed = Origin::new(source, own).load(&app)?;
+        Ok(parsers::outline_sized(&parsed))
+    })
+    .await
 }
 
 /// What a sync would change. Reads both libraries; writes nothing.
@@ -25,14 +72,91 @@ pub async fn sync_source_playlists(source: SourceSpec) -> CmdResult<Vec<Playlist
 pub async fn sync_preview(
     app: AppHandle,
     source: SourceSpec,
+    own: bool,
     target: Option<String>,
     options: SyncOptions,
 ) -> CmdResult<SyncSummary> {
     blocking(move || {
-        let parsed = parsers::load(&source)?;
+        let source = Origin::new(source, own);
+        let parsed = source.load(&app)?;
         let dir = engine_target(target)?;
         let (options, _) = with_memory(&app, &source, &parsed, &dir, options)?;
         Ok(convert::engine_dj::plan(&parsed, &dir, &options)?)
+    })
+    .await
+}
+
+/// Where Rekordbox's `master.db` is: the one chosen, else the detected one.
+fn rekordbox_target(path: Option<String>) -> CmdResult<PathBuf> {
+    match path {
+        Some(p) => Ok(PathBuf::from(p)),
+        None => rekordbox_db::detect()
+            .map(|l| l.db_path)
+            .ok_or_else(|| CommandError("No Rekordbox library found on this computer".into())),
+    }
+}
+
+/// What syncing OpenCrate's own library into Rekordbox would add: songs
+/// Rekordbox lacks, and the playlists and entries it lacks. Read-only.
+#[tauri::command]
+pub async fn sync_rekordbox_preview(
+    app: AppHandle,
+    target: Option<String>,
+    rewrite: bool,
+) -> CmdResult<SyncSummary> {
+    blocking(move || {
+        let own = Origin::Own.load(&app)?;
+        let db = rekordbox_target(target)?;
+        Ok(convert::rekordbox_add::plan(&db, &own, rewrite)?)
+    })
+    .await
+}
+
+/// Back Rekordbox up, then add what the user previewed (`expected`).
+#[tauri::command]
+pub async fn sync_rekordbox_apply(
+    app: AppHandle,
+    target: Option<String>,
+    rewrite: bool,
+    expected: SyncSummary,
+) -> CmdResult<SyncResult> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        if rekordbox_db::is_rekordbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Close it, then sync again.".into(),
+            ));
+        }
+        let own = Origin::Own.load(&app)?;
+        let db = rekordbox_target(target)?;
+        let target = Target::RekordboxDb {
+            db_path: db.clone(),
+        };
+        let run = with_library(&app, |l| sync::runs::start(l, "sync"))?;
+        let done = (|| -> CmdResult<_> {
+            let proof = backup::create(&target, &root, "before syncing OpenCrate into Rekordbox")?;
+            with_library(&app, |l| {
+                sync::runs::add_backup(l, run, "Rekordbox", proof.dir())
+            })?;
+            let summary =
+                convert::rekordbox_add::apply(&db, &own, rewrite, &expected, &proof, &root)?;
+            let _ = backup::attach_details(&proof, &summary);
+            Ok((summary, proof))
+        })();
+        match done {
+            Ok((summary, proof)) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, true, Some(&summary)));
+                let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+                Ok(SyncResult {
+                    summary,
+                    backup_dir: proof.dir().to_string_lossy().into_owned(),
+                })
+            }
+            Err(e) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, false, None::<&()>));
+                Err(e)
+            }
+        }
     })
     .await
 }
@@ -76,6 +200,58 @@ pub fn sync_auto_get(app: AppHandle) -> CmdResult<bool> {
 pub fn sync_auto_set(app: AppHandle, on: bool) -> CmdResult<()> {
     locked(&app.state::<AppState>())?.set_setting(AUTO_SYNC, if on { "1" } else { "0" })?;
     Ok(())
+}
+
+/// Whether changes made in OpenCrate are passed on to the taken-over
+/// libraries (Rekordbox, Engine DJ) by themselves: on unless turned off.
+#[tauri::command]
+pub fn sync_push_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(locked(&app.state::<AppState>())?
+        .setting(crate::push::PUSH)?
+        .as_deref()
+        != Some("0"))
+}
+
+#[tauri::command]
+pub fn sync_push_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?.set_setting(crate::push::PUSH, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
+/// Also pass on deleted playlists and folders (mirror): off unless chosen.
+#[tauri::command]
+pub fn sync_mirror_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(locked(&app.state::<AppState>())?
+        .setting(crate::push::MIRROR)?
+        .as_deref()
+        == Some("1"))
+}
+
+#[tauri::command]
+pub fn sync_mirror_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?
+        .set_setting(crate::push::MIRROR, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
+/// Take changes made in Rekordbox / Engine DJ back into OpenCrate: on unless turned off.
+#[tauri::command]
+pub fn sync_pull_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(crate::pull::enabled(&app))
+}
+
+#[tauri::command]
+pub fn sync_pull_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?.set_setting(crate::push::PULL, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
+/// Take the song changes made in Rekordbox / Engine DJ (ratings, track
+/// info, cues, loops, grids, new songs) into OpenCrate and on to the other
+/// library: at startup and when one of them closes.
+#[tauri::command]
+pub async fn sync_pull_data(app: AppHandle) -> CmdResult<crate::pull::DataPulled> {
+    blocking(move || Ok(crate::pull::pull_data(&app))).await
 }
 
 /// What automatic sync did, for the status bar.
@@ -128,15 +304,15 @@ pub async fn sync_auto(app: AppHandle) -> CmdResult<Option<AutoSync>> {
         if !with_library(&app, |l| sync::has_synced(l, &from, &to))? {
             return review("Rekordbox and Engine DJ haven't been synced by hand yet");
         }
-        let source = SourceSpec::RekordboxDb {
+        let source = Origin::App(SourceSpec::RekordboxDb {
             path: Some(rb.path.clone()),
-        };
+        });
         let dir = PathBuf::from(&engine.path);
         let options = SyncOptions {
             lock_beatgrids: true,
             ..SyncOptions::default()
         };
-        let parsed = parsers::load(&source)?;
+        let parsed = source.load(&app)?;
         let (planned, _) = with_memory(&app, &source, &parsed, &dir, options.clone())?;
         let summary = convert::engine_dj::plan(&parsed, &dir, &planned)?;
         if summary.is_empty() && summary.two_way.conflicts.is_empty() {
@@ -187,12 +363,12 @@ pub fn sync_primary_set(app: AppHandle, source_id: Option<i64>) -> CmdResult<()>
 /// target as read now, too.
 fn with_memory(
     app: &AppHandle,
-    source: &SourceSpec,
+    source: &Origin,
     parsed: &krate_core::model::ParsedLibrary,
     dir: &std::path::Path,
     mut options: SyncOptions,
 ) -> CmdResult<(SyncOptions, krate_core::model::ParsedLibrary)> {
-    let from = LibraryRef::from_source(source)?;
+    let from = source.reference()?;
     let to = LibraryRef::new("engine_dj", dir);
     let target = engine_dj::parse(dir)?;
     let rules = rules(app)?;
@@ -202,7 +378,7 @@ fn with_memory(
     // Removals are passed on only by automatic sync (not built yet).
     let mode = merge::Mode {
         allow_removals: false,
-        two_way: options.two_way && matches!(source, SourceSpec::RekordboxDb { .. }),
+        two_way: options.two_way && source.is_rekordbox_db(),
     };
     options.memory = merge::compare(
         &mut library,
@@ -229,11 +405,13 @@ pub struct SyncResult {
 pub async fn sync_apply(
     app: AppHandle,
     source: SourceSpec,
+    own: bool,
     target: Option<String>,
     options: SyncOptions,
     expected: SyncSummary,
 ) -> CmdResult<SyncResult> {
     let root = backups_root(&app)?;
+    let source = Origin::new(source, own);
     blocking(move || run_sync(&app, &root, source, target, options, expected)).await
 }
 
@@ -242,28 +420,28 @@ pub async fn sync_apply(
 fn run_sync(
     app: &AppHandle,
     root: &std::path::Path,
-    source: SourceSpec,
+    source: Origin,
     target: Option<String>,
     options: SyncOptions,
     expected: SyncSummary,
 ) -> CmdResult<SyncResult> {
     let app = app.clone();
     let root = root.to_path_buf();
-    let parsed = parsers::load(&source)?;
+    let parsed = source.load(&app)?;
     let dir = engine_target(target)?;
     let (options, engine_before) = with_memory(&app, &source, &parsed, &dir, options)?;
     // Changes made in Engine that go back into Rekordbox. Rekordbox must
     // be closed before anything is written, so a sync is never half done.
     let reverse = sync::reverse::plan(&options.memory, &parsed, &engine_before);
-    let rekordbox_db = match (&source, reverse.is_empty()) {
+    let rekordbox_db = match (source.is_rekordbox_db(), reverse.is_empty()) {
         (_, true) => None,
-        (SourceSpec::RekordboxDb { .. }, false) => {
+        (true, false) => {
             if rekordbox_db::is_rekordbox_running() {
                 return Err(CommandError(
                     "Rekordbox is open. Close it, then sync again (changes made in Engine DJ go back into Rekordbox).".into(),
                 ));
             }
-            Some(PathBuf::from(LibraryRef::from_source(&source)?.path))
+            Some(PathBuf::from(source.reference()?.path))
         }
         _ => None,
     };
@@ -311,7 +489,7 @@ fn run_sync(
     };
     // Remember Rekordbox as it is now, with Engine's changes in it.
     let parsed = if rekordbox_db.is_some() {
-        parsers::load(&source)?
+        source.load(&app)?
     } else {
         parsed
     };
@@ -334,13 +512,13 @@ fn run_sync(
 /// Link both libraries' tracks and record their state after a sync.
 fn remember(
     app: &AppHandle,
-    source: &SourceSpec,
+    source: &Origin,
     parsed: &krate_core::model::ParsedLibrary,
     target_dir: &std::path::Path,
     options: &SyncOptions,
     run: i64,
 ) -> krate_core::Result<()> {
-    let from = LibraryRef::from_source(source)?;
+    let from = source.reference()?;
     let to = LibraryRef::new("engine_dj", target_dir);
     // Read back what the target holds now, not what was meant to be written.
     let target = engine_dj::parse(target_dir)?;
@@ -978,6 +1156,7 @@ pub struct StickOutcome {
 /// and/or the stick's Engine DJ library, each backed up first. Progress
 /// comes as `stick-progress` events. Only ever started by hand (ROADMAP M6).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // a Tauri command's arguments are what the window sends
 pub async fn stick_export_apply(
     app: AppHandle,
     source: SourceSpec,
@@ -986,6 +1165,7 @@ pub async fn stick_export_apply(
     playlists: Vec<String>,
     expected: StickPreview,
     engine_profile: Option<String>,
+    remove_stick_only: bool,
 ) -> CmdResult<StickOutcome> {
     use tauri::Emitter;
     let root = backups_root(&app)?;
@@ -1009,6 +1189,24 @@ pub async fn stick_export_apply(
             return Err(CommandError(
                 "The library or the stick changed since the preview; please preview again".into(),
             ));
+        }
+        // Songs that would leave the stick's playlists (not in this
+        // computer's library any more) go only with the user's say-so.
+        if expected.rekordbox.is_some()
+            && !remove_stick_only
+            && !plan.summary.stick_only_songs.is_empty()
+        {
+            let names: Vec<String> = plan
+                .summary
+                .stick_only_songs
+                .iter()
+                .map(|(p, n)| format!("{p} ({n})"))
+                .collect();
+            return Err(CommandError(format!(
+                "Exporting would remove songs from playlists on the stick that aren't in this computer's library: {}. \
+                 Tick \"Remove them from the stick\" in the preview, or import those playlists from the stick first.",
+                names.join(", ")
+            )));
         }
         // Check Engine DJ first, so the export is never left half done.
         if expected.engine.is_some() && convert::engine_dj::is_engine_running() {

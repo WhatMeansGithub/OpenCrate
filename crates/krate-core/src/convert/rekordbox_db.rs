@@ -160,7 +160,7 @@ impl Counter {
 
 /// A new row ID for `table`: Rekordbox IDs are random positive 32-bit
 /// numbers, stored as text.
-fn new_id(tx: &Transaction<'_>, table: &str) -> Result<String> {
+pub(crate) fn new_id(tx: &Transaction<'_>, table: &str) -> Result<String> {
     loop {
         let bytes = *uuid::Uuid::new_v4().as_bytes();
         let n = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) & 0x7fff_ffff;
@@ -181,7 +181,7 @@ fn new_id(tx: &Transaction<'_>, table: &str) -> Result<String> {
 }
 
 /// The ID of the `table` row named `name`, creating it if needed.
-fn lookup_or_create(
+pub(crate) fn lookup_or_create(
     tx: &Transaction<'_>,
     table: &str,
     name: &str,

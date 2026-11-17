@@ -3,6 +3,8 @@
 
 mod display_rate;
 mod features;
+mod pull;
+mod push;
 mod state;
 mod tag_apply;
 mod window_state;
@@ -182,6 +184,7 @@ pub fn run() {
             features::library::query_tracks,
             features::library::set_ratings,
             features::library::edit_playlists,
+            features::library::outbox_flush,
             features::library::playlist_path,
             // sync
             features::sync::sync_source_playlists,
@@ -191,6 +194,8 @@ pub fn run() {
             features::sync::stick_wait_get,
             features::sync::stick_wait_set,
             features::sync::sync_preview,
+            features::sync::sync_rekordbox_preview,
+            features::sync::sync_rekordbox_apply,
             features::sync::sync_apply,
             features::sync::sync_rules_get,
             features::sync::sync_rules_set,
@@ -201,6 +206,13 @@ pub fn run() {
             features::sync::sync_auto,
             features::sync::sync_auto_get,
             features::sync::sync_auto_set,
+            features::sync::sync_push_get,
+            features::sync::sync_mirror_get,
+            features::sync::sync_pull_get,
+            features::sync::sync_pull_set,
+            features::sync::sync_pull_data,
+            features::sync::sync_mirror_set,
+            features::sync::sync_push_set,
             features::sync::stick_drives,
             features::sync::stick_engine_profiles,
             features::sync::stick_eject,

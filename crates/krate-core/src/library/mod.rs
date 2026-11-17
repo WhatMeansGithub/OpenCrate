@@ -15,6 +15,7 @@ use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
 mod merge;
+mod outbox;
 mod own;
 mod own_import;
 mod remote;
@@ -485,7 +486,8 @@ impl Library {
 
     /// The primary library (source id): edits made in OpenCrate in it also
     /// go straight into the other libraries (setting [`PRIMARY_LIBRARY`]).
-    /// Never chosen: Rekordbox's own library when Engine DJ's is there too,
+    /// Never chosen: OpenCrate's own library once a library was taken over,
+    /// else Rekordbox's own library when Engine DJ's is there too,
     /// so changes reach both without a sync. Chosen "none" (stored as "")
     /// stays none; a chosen library that was removed falls back to that.
     pub fn primary_library(&self) -> Result<Option<i64>> {
@@ -502,6 +504,19 @@ impl Library {
             {
                 return Ok(Some(id));
             }
+        }
+        // OpenCrate is the main library once a library was taken over
+        // (Sync → Main library): its edits go into the others.
+        let taken: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_libraries WHERE taken_over_at IS NOT NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if taken && let Some(own) = sources.iter().find(|s| s.kind == SourceKind::OpenCrate) {
+            return Ok(Some(own.id));
         }
         let has_engine = sources.iter().any(|s| s.kind == SourceKind::EngineDj);
         Ok(sources

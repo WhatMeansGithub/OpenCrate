@@ -102,7 +102,11 @@ pub(crate) fn apply(
             ctx.source_name
         )));
     }
-    let engine_dir = if write_engine { ctx.engine_dir } else { None };
+    let mut engine_dir = if write_engine { ctx.engine_dir } else { None };
+    // Libraries whose app is open: the track info waits and is written when
+    // the app closes (the audio files are changed now).
+    let mut queue_engine = false;
+    let mut queue_rekordbox = false;
     // Refuse before changing any file if Engine has these tracks but is
     // open: files and Engine must not end up out of step.
     if let Some(dir) = &engine_dir {
@@ -110,13 +114,18 @@ pub(crate) fn apply(
         if convert::engine_dj::count_tracks(dir, &locations).unwrap_or(0) > 0
             && convert::engine_dj::is_engine_running()
         {
-            return Err(CommandError(
-                "Engine DJ is open. Close it so OpenCrate can update it too, then apply again."
-                    .into(),
-            ));
+            if crate::push::target_of(app, krate_core::model::SourceKind::EngineDj).is_some() {
+                queue_engine = true;
+                engine_dir = None;
+            } else {
+                return Err(CommandError(
+                    "Engine DJ is open. Close it so OpenCrate can update it too, then apply again."
+                        .into(),
+                ));
+            }
         }
     }
-    let rekordbox_db = if write_rekordbox {
+    let mut rekordbox_db = if write_rekordbox {
         ctx.rekordbox_db
     } else {
         None
@@ -124,12 +133,19 @@ pub(crate) fn apply(
     if let Some(db) = &rekordbox_db {
         let locations: Vec<String> = fixes.iter().map(|f| f.location.clone()).collect();
         if convert::rekordbox_db::count_tracks(db, &locations).unwrap_or(0) > 0 && rbox_running() {
-            return Err(CommandError(
+            if crate::push::target_of(app, krate_core::model::SourceKind::RekordboxDb).is_some() {
+                queue_rekordbox = true;
+            } else {
+                return Err(CommandError(
                 "Rekordbox is open. Close it so OpenCrate can update it too, then apply again. \
                  (Or turn off writing to Rekordbox in Settings and use Reload Tag.)"
                     .into(),
             ));
+            }
         }
+    }
+    if queue_rekordbox {
+        rekordbox_db = None;
     }
     let targets = || krate_core::cleanup::apply::Targets {
         engine: engine_dir
@@ -164,6 +180,31 @@ pub(crate) fn apply(
         set.note_stale(stale)?;
     }
     log::info!("Tidy \"{label}\": {} files changed", set.entries.len());
+    if queue_engine || queue_rekordbox {
+        let updates: Vec<convert::engine_dj::MetadataUpdate> = set
+            .entries
+            .iter()
+            .filter(|e| e.applied())
+            .map(|e| convert::engine_dj::MetadataUpdate {
+                location: e.location.clone(),
+                fields: e
+                    .changes
+                    .iter()
+                    .map(|c| (c.field, c.after.clone()))
+                    .collect(),
+                file_bytes: e.new_size,
+            })
+            .collect();
+        if !updates.is_empty() && stop.load(Ordering::SeqCst) != STOP_AND_UNDO {
+            use krate_core::model::SourceKind;
+            if queue_engine {
+                crate::push::queue_tags(app, SourceKind::EngineDj, &updates);
+            }
+            if queue_rekordbox {
+                crate::push::queue_tags(app, SourceKind::RekordboxDb, &updates);
+            }
+        }
+    }
     if stop.load(Ordering::SeqCst) == STOP_AND_UNDO {
         krate_core::cleanup::apply::undo(&set, targets())?;
         // Re-read it, now marked as undone.

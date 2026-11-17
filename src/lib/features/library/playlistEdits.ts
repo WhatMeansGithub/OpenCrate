@@ -32,7 +32,12 @@ export function savePlaylistEdits(sourceId: number, edits: PathEdit[], what: str
   const run = queue.then(() => save(sourceId, edits, what));
   queue = run.finally(() => {
     pending -= 1;
-    if (pending === 0) window.dispatchEvent(new Event("krate:libraries-changed"));
+    if (pending === 0) {
+      window.dispatchEvent(new Event("krate:libraries-changed"));
+      // OpenCrate's own playlists aren't read again from an app's files: ask
+      // the sidebar for the saved playlists (their song counts) directly.
+      window.dispatchEvent(new Event("krate:playlists-reload"));
+    }
   });
   return run;
 }

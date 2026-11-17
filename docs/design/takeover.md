@@ -203,3 +203,20 @@ in OpenCrate on its own).
    step 2 exists only after the user opts in to the takeover; without it,
    manual import and the Rekordbox → Engine sync work as before, and nothing
    is compared or written by itself. Questions 2-4 of step 2 are still open.
+
+## Step 2, first slice: playlists (developer, 2026-10-30)
+
+End goal: no syncing by hand. A change made in OpenCrate is passed on to
+Rekordbox and Engine DJ by itself. Decisions: a change made while the other
+app is open is **queued** (the `outbox` table) and written when it closes or
+OpenCrate starts; **new songs** are listed for now, not added (Engine could,
+Rekordbox is the riskiest write); the start point is **only new changes from
+the moment of the takeover**, older differences are left for a compare screen
+later (not option B first).
+
+Built: playlist edits (create, rename, move, add/remove/reorder songs) through
+`push.rs` and `convert::playlist_push::fit`, which fits the edits to the paths
+the other library really has (a playlist it lacks is created) and **never
+passes on a deletion of a playlist or folder**. Next slices, same outbox:
+ratings, tags, cues and grids; songs OpenCrate has that the other lacks; then
+changes coming the other way automatically.

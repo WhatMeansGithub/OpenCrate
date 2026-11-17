@@ -18,7 +18,7 @@
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
   import { canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
-  import { dragSource, dropZone } from "$lib/drag.svelte";
+  import { drag, dragSource, dropZone } from "$lib/drag.svelte";
   import { flash, track } from "$lib/status.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { ask } from "@tauri-apps/plugin-dialog";
@@ -170,22 +170,48 @@
     $state(null);
   /** The row a dragged track or playlist is over ("<source>:<path>"). */
   let dropOver = $state("");
+  // Where a dragged playlist would go relative to the row under the pointer:
+  // above or below it, or into it (a folder's middle). Tracks always go into.
+  type Where = "above" | "below" | "into";
+  let dropWhere: Where = $state("into");
+  /** Where the pointer at `y` is on a row: folders take the middle third. */
+  function whereOn(y: number, node: HTMLElement, isFolder: boolean, open: boolean): Where {
+    const r = node.getBoundingClientRect();
+    const f = (y - r.top) / r.height;
+    // Under an open folder's row is its first place inside.
+    if (isFolder) return f < 0.3 ? "above" : f > 0.7 && !open ? "below" : "into";
+    return f < 0.5 ? "above" : "below";
+  }
   type Moving = { sourceId: number; path: string };
   /** Can the dragged playlist go into or below the row at `path`? Not into
    * another library, onto itself, or into its own folders. */
   const canMoveTo = (moving: Moving, source: Source, path: string) =>
     moving.sourceId === source.id && path !== moving.path && !path.startsWith(`${moving.path} / `);
 
-  /** Drop the dragged playlist: into a folder (first), below a playlist,
-   * or at the top of the library (`path` ""). */
-  function dropPlaylist(moving: Moving, source: Source, path: string, isFolder: boolean) {
+  /** Drop the dragged playlist at the top of a library (`path` ""), into a
+   * folder (first), or above / below a row; `prev` is the row's sibling
+   * just above it ("" when it's the first). */
+  function dropPlaylist(moving: Moving, source: Source, path: string, where: Where, prev: string) {
     const allowed = path === "" ? moving.sourceId === source.id : canMoveTo(moving, source, path);
     dropOver = "";
     if (!allowed) return;
     const name = moving.path.split(" / ").pop() ?? moving.path;
-    const parent = isFolder || path === "" ? path : path.includes(" / ") ? path.slice(0, path.lastIndexOf(" / ")) : "";
-    const after = isFolder || path === "" ? undefined : path;
-    if (isFolder) expanded = new Set(expanded).add(folderKey(source, path));
+    const parentOf = (p: string) => (p.includes(" / ") ? p.slice(0, p.lastIndexOf(" / ")) : "");
+    let parent: string;
+    let after: string | undefined;
+    if (path === "" || where === "into") {
+      parent = path;
+      after = undefined;
+      if (path !== "") expanded = new Set(expanded).add(folderKey(source, path));
+    } else {
+      parent = parentOf(path);
+      // Above a row = right below its sibling above (or first); a moved
+      // playlist isn't its own anchor.
+      after = where === "below" ? path : prev && prev !== moving.path ? prev : undefined;
+      if (where === "above" && prev === moving.path) return; // already there
+    }
+    // Already right there: nothing to do.
+    if (parentOf(moving.path) === parent && after === moving.path) return;
     void save(source, [{ kind: "move", path: moving.path, parent, after }], `Moved ${name}`);
   }
 
@@ -404,7 +430,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav onkeydown={onNavKey}>
+<nav data-oc-sidebar onkeydown={onNavKey}>
   <div class="head">
     <h2>Libraries</h2>
     {#if oncollapse}
@@ -451,7 +477,7 @@
           leave: () => {
             if (dropOver === `${source.id}:`) dropOver = "";
           },
-          drop: (p) => p.kind === "playlist" && dropPlaylist(p, source, "", false),
+          drop: (p) => p.kind === "playlist" && dropPlaylist(p, source, "", "into", ""),
         }}
       >
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source)}>
@@ -489,7 +515,7 @@
   {/snippet}
 
 {#snippet nodes(list: TreeNode[], source: Source, depth: number, prefix: string)}
-  {#each list as node (node.playlist.id)}
+  {#each list as node, i (node.playlist.id)}
     {@const p = node.playlist}
     {@const path = join(prefix, p.name)}
     <!-- Folders are remembered by path: ids change when a library is re-read. -->
@@ -501,7 +527,9 @@
       class="item"
       data-oc-drop={source.kind === "opencrate" && !p.is_folder ? path : undefined}
       class:selected={selectedPlaylist === p.id}
-      class:drop={dropOver === dropKey}
+      class:drop={dropOver === dropKey && (drag.payload?.kind !== "playlist" || dropWhere === "into")}
+      class:drop-above={dropOver === dropKey && drag.payload?.kind === "playlist" && dropWhere === "above"}
+      class:drop-below={dropOver === dropKey && drag.payload?.kind === "playlist" && dropWhere === "below"}
       style:padding-left="{depth * 14}px"
       oncontextmenu={(e) => nodeMenu(e, source, path, p)}
       use:dragSource={{
@@ -514,13 +542,18 @@
           d.kind === "playlist"
             ? canMoveTo(d, source, path)
             : d.kind === "tracks" && !p.is_folder && editable(source),
-        over: () => (dropOver = dropKey),
+        over: (d, at, node) => {
+          dropOver = dropKey;
+          if (d.kind === "playlist") dropWhere = whereOn(at.y, node, p.is_folder, expanded.has(key));
+        },
         leave: () => {
           if (dropOver === dropKey) dropOver = "";
         },
-        drop: (d) => {
-          if (d.kind === "playlist") dropPlaylist(d, source, path, p.is_folder);
-          else if (d.kind === "tracks") dropTracks(d.locations, source, path);
+        drop: (d, at, node) => {
+          if (d.kind === "playlist") {
+            const prev = i > 0 ? join(prefix, list[i - 1].playlist.name) : "";
+            dropPlaylist(d, source, path, whereOn(at.y, node, p.is_folder, expanded.has(key)), prev);
+          } else if (d.kind === "tracks") dropTracks(d.locations, source, path);
         },
       }}
     >
@@ -608,6 +641,12 @@
   .item.drop {
     outline: 1px solid var(--accent);
     background: var(--accent-bg);
+  }
+  .item.drop-above {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .item.drop-below {
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
   .name-box {
     position: fixed;

@@ -285,9 +285,9 @@ pub struct EditsSaved {
     pub settled: Vec<String>,
 }
 
-type Pending = std::collections::BTreeMap<i64, std::collections::BTreeSet<String>>;
+pub(crate) type Pending = std::collections::BTreeMap<i64, std::collections::BTreeSet<String>>;
 
-fn pending_edits(state: &AppState) -> CmdResult<Pending> {
+pub(crate) fn pending_edits(state: &AppState) -> CmdResult<Pending> {
     Ok(locked(state)?
         .setting(PENDING_EDITS)?
         .and_then(|j| serde_json::from_str(&j).ok())
@@ -400,59 +400,61 @@ fn forget_settled(
 /// others if it's the primary library). Called a moment after an edit.
 #[tauri::command]
 pub async fn save_track_edits(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<EditsSaved> {
-    blocking(move || {
-        let state = app.state::<AppState>();
-        let (primary, homes) = {
-            let lib = locked(&state)?;
-            let primary: Option<i64> = lib.primary_library()?;
-            let mut homes: Pending = Pending::new();
-            for id in track_ids {
-                let (source, location) = lib.track_home(id)?;
-                homes.entry(source).or_default().insert(location);
-            }
-            (primary, homes)
-        };
-        let mut out = EditsSaved::default();
-        let mut pending = pending_edits(&state)?;
-        let mut settled = Vec::new();
-        for (home, files) in homes {
-            let locations: Vec<String> = files.into_iter().collect();
-            let mut targets = locked(&state)?.sources_with(&locations)?;
-            if primary != Some(home) {
-                targets.retain(|s| s.id == home);
-            }
-            for s in targets {
-                let Some((name, open)) = app_open(s.kind) else {
-                    continue;
-                };
-                if open {
-                    pending
-                        .entry(s.id)
-                        .or_default()
-                        .extend(locations.iter().cloned());
-                    out.waiting_for.push(name.to_string());
-                } else {
-                    let done = write_edits(&app, &s, &locations)?;
-                    if s.id == home {
-                        settled.extend(done);
-                    }
-                    if let Some(p) = pending.get_mut(&s.id) {
-                        for l in &locations {
-                            p.remove(l);
-                        }
-                    }
-                    out.saved_in.push(name.to_string());
+    blocking(move || save_track_edits_now(&app, track_ids)).await
+}
+
+/// The work of [`save_track_edits`], for callers already off the main thread.
+pub(crate) fn save_track_edits_now(app: &AppHandle, track_ids: Vec<i64>) -> CmdResult<EditsSaved> {
+    let state = app.state::<AppState>();
+    let (primary, homes) = {
+        let lib = locked(&state)?;
+        let primary: Option<i64> = lib.primary_library()?;
+        let mut homes: Pending = Pending::new();
+        for id in track_ids {
+            let (source, location) = lib.track_home(id)?;
+            homes.entry(source).or_default().insert(location);
+        }
+        (primary, homes)
+    };
+    let mut out = EditsSaved::default();
+    let mut pending = pending_edits(&state)?;
+    let mut settled = Vec::new();
+    for (home, files) in homes {
+        let locations: Vec<String> = files.into_iter().collect();
+        let mut targets = locked(&state)?.sources_with(&locations)?;
+        if primary != Some(home) {
+            targets.retain(|s| s.id == home);
+        }
+        for s in targets {
+            let Some((name, open)) = app_open(s.kind) else {
+                continue;
+            };
+            if open {
+                pending
+                    .entry(s.id)
+                    .or_default()
+                    .extend(locations.iter().cloned());
+                out.waiting_for.push(name.to_string());
+            } else {
+                let done = write_edits(app, &s, &locations)?;
+                if s.id == home {
+                    settled.extend(done);
                 }
+                if let Some(p) = pending.get_mut(&s.id) {
+                    for l in &locations {
+                        p.remove(l);
+                    }
+                }
+                out.saved_in.push(name.to_string());
             }
         }
-        pending.retain(|_, p| !p.is_empty());
-        set_pending_edits(&state, &pending)?;
-        forget_settled(&state, &settled, &pending, &mut out)?;
-        out.saved_in.dedup();
-        out.waiting_for.dedup();
-        Ok(out)
-    })
-    .await
+    }
+    pending.retain(|_, p| !p.is_empty());
+    set_pending_edits(&state, &pending)?;
+    forget_settled(&state, &settled, &pending, &mut out)?;
+    out.saved_in.dedup();
+    out.waiting_for.dedup();
+    Ok(out)
 }
 
 /// Save player edits that waited for an app to close (at startup and when
@@ -898,7 +900,10 @@ pub async fn set_ratings(
         let mut waiting_for = Vec::new();
         for s in &sources {
             match s.kind {
-                SourceKind::RekordboxDb if rbox_running() => waiting_for.push("Rekordbox".to_string()),
+                SourceKind::RekordboxDb if rbox_running() => {
+                    crate::push::queue_ratings(&app, SourceKind::RekordboxDb, &ratings);
+                    waiting_for.push("Rekordbox".to_string())
+                }
                 SourceKind::RekordboxDb => todo.push((
                     "Rekordbox",
                     s.id,
@@ -907,6 +912,7 @@ pub async fn set_ratings(
                     },
                 )),
                 SourceKind::EngineDj if convert::engine_dj::is_engine_running() => {
+                    crate::push::queue_ratings(&app, SourceKind::EngineDj, &ratings);
                     waiting_for.push("Engine DJ".to_string())
                 }
                 SourceKind::EngineDj => todo.push((
@@ -1057,10 +1063,21 @@ pub async fn edit_playlists(
             // all or nothing). Reaching the DJ apps is Sync's / export's job.
             let (edits, copied) = bring_in_from_devices(&app, edits)?;
             locked(&state)?.own_apply_path_edits(&edits)?;
+            // Then on to Rekordbox and Engine DJ (taken over libraries):
+            // written now if the app is closed, else when it closes.
+            let pushed = crate::push::playlist_edits(&app, &edits);
+            let mut saved_in = vec!["OpenCrate".to_string()];
+            saved_in.extend(pushed.saved_in);
+            let mut skipped: Vec<String> = pushed
+                .waiting
+                .into_iter()
+                .map(|n| format!("{n} (open; it gets the change when it closes)"))
+                .collect();
+            skipped.extend(pushed.failed);
             return Ok(PlaylistsSaved {
                 copied,
-                saved_in: vec!["OpenCrate".to_string()],
-                skipped: Vec::new(),
+                saved_in,
+                skipped,
             });
         }
         let mut targets = vec![own];
@@ -1144,6 +1161,26 @@ pub async fn edit_playlists(
             edits.len(),
             saved_in.join(", ")
         );
+        // An edit made in a taken-over library's view: take it into
+        // OpenCrate and on to the other library too (pulling reads what
+        // changed in that library, which is this edit).
+        if !saved_in.is_empty() {
+            let pushed = crate::push::flush(&app);
+            for n in pushed.pulled {
+                saved_in.push(format!("OpenCrate (from {n})"));
+            }
+            for n in pushed.saved_in {
+                if !saved_in.contains(&n) {
+                    saved_in.push(n);
+                }
+            }
+            skipped.extend(
+                pushed
+                    .waiting
+                    .into_iter()
+                    .map(|n| format!("{n} (open; it gets the change when it closes)")),
+            );
+        }
         Ok(PlaylistsSaved {
             copied: 0,
             saved_in,
@@ -1151,6 +1188,13 @@ pub async fn edit_playlists(
         })
     })
     .await
+}
+
+/// Write what waits for Rekordbox or Engine DJ (changes made in OpenCrate)
+/// into the ones that are closed: at startup and when one of them closes.
+#[tauri::command]
+pub async fn outbox_flush(app: AppHandle) -> CmdResult<crate::push::Pushed> {
+    blocking(move || Ok(crate::push::flush(&app))).await
 }
 
 /// A playlist's path in its library ("Folder / Name"), for playlist edits.

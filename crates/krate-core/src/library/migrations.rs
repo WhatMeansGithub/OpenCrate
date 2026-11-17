@@ -248,6 +248,20 @@ const MIGRATIONS: &[&str] = &[
         remote_id INTEGER PRIMARY KEY AUTOINCREMENT,
         track_id  INTEGER NOT NULL UNIQUE REFERENCES tracks(id) ON DELETE CASCADE
     );",
+    // 17: changes made in OpenCrate that still have to reach another
+    // library on this computer (Rekordbox, Engine DJ): kept until that app is
+    // closed and the change is written, with a backup.
+    "CREATE TABLE outbox (
+        id          INTEGER PRIMARY KEY,
+        target_kind TEXT NOT NULL,
+        target_path TEXT NOT NULL,
+        what        TEXT NOT NULL,
+        payload     TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        tries       INTEGER NOT NULL DEFAULT 0,
+        last_error  TEXT
+    );
+    CREATE INDEX outbox_target ON outbox(target_kind, target_path, what);",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

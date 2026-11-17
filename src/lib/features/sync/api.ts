@@ -46,20 +46,32 @@ export interface SyncResult {
   backup_dir: string;
 }
 
-export const syncSourcePlaylists = (source: SourceSpec) =>
-  invoke<PlaylistOutline[]>("sync_source_playlists", { source });
+/** `own`: read OpenCrate's own library instead of `source`. */
+export const syncSourcePlaylists = (source: SourceSpec, own: boolean) =>
+  invoke<PlaylistOutline[]>("sync_source_playlists", { source, own });
 
 export const engineRunning = () => invoke<boolean>("engine_running");
 
-export const syncPreview = (source: SourceSpec, target: string | null, options: SyncOptions) =>
-  invoke<SyncSummary>("sync_preview", { source, target, options });
+export const syncPreview = (source: SourceSpec, own: boolean, target: string | null, options: SyncOptions) =>
+  invoke<SyncSummary>("sync_preview", { source, own, target, options });
+
+/** OpenCrate's own library into Rekordbox: adds songs and playlists (merge only). */
+export const syncRekordboxPreview = (target: string | null, rewrite: boolean) =>
+  invoke<SyncSummary>("sync_rekordbox_preview", { target, rewrite });
+export const syncRekordboxApply = (target: string | null, rewrite: boolean, expected: SyncSummary) =>
+  invoke<SyncResult>("sync_rekordbox_apply", { target, rewrite, expected });
+
+/** Also pass deleted playlists and folders on to Rekordbox / Engine DJ (mirror). */
+export const syncMirrorGet = () => invoke<boolean>("sync_mirror_get");
+export const syncMirrorSet = (on: boolean) => invoke<void>("sync_mirror_set", { on });
 
 export const syncApply = (
   source: SourceSpec,
+  own: boolean,
   target: string | null,
   options: SyncOptions,
   expected: SyncSummary,
-) => invoke<SyncResult>("sync_apply", { source, target, options, expected });
+) => invoke<SyncResult>("sync_apply", { source, own, target, options, expected });
 
 // ---- Sync runs (undo a whole sync) ----
 
@@ -86,6 +98,8 @@ export const syncPrimarySet = (sourceId: number | null) => invoke<void>("sync_pr
 /** Sync automatically from the primary library when its app closes. */
 export const syncAutoGet = () => invoke<boolean>("sync_auto_get");
 export const syncAutoSet = (on: boolean) => invoke<void>("sync_auto_set", { on });
+export const syncPushGet = () => invoke<boolean>("sync_push_get");
+export const syncPushSet = (on: boolean) => invoke<void>("sync_push_set", { on });
 /** Run automatic sync if it's on and there's something to sync. */
 export const syncAuto = () => invoke<{ synced: boolean; message: string } | null>("sync_auto");
 
@@ -116,6 +130,8 @@ export interface StickSummary {
   playlists: string[];
   kept_from_stick: string[];
   dropped_from_stick: string[];
+  /** Stick playlists (kept, not chosen) that would lose songs not in the library: path, how many. */
+  stick_only_songs: [string, number][];
   tracks: number;
   skipped: [string, string][];
 }
@@ -176,8 +192,9 @@ export const stickEject = (stick: string) => invoke<void>("stick_eject", { stick
 export const stickExportPreview = (source: SourceSpec, own: boolean, stick: string, playlists: string[], rekordbox: boolean, engine: boolean) =>
   invoke<StickPreview>("stick_export_preview", { source, own, stick, playlists, rekordbox, engine });
 /** `engineProfile`: a computer player profile to put on the stick (null: the stick keeps its own). */
-export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview, engineProfile: string | null) =>
-  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected, engineProfile });
+/** `removeStickOnly`: let songs that aren't in the library any more leave the stick's playlists (`stick_only_songs`). */
+export const stickExportApply = (source: SourceSpec, own: boolean, stick: string, playlists: string[], expected: StickPreview, engineProfile: string | null, removeStickOnly: boolean) =>
+  invoke<StickOutcome>("stick_export_apply", { source, own, stick, playlists, expected, engineProfile, removeStickOnly });
 /** Engine DJ's player profiles on this computer. */
 export const stickEngineProfiles = () => invoke<string[]>("stick_engine_profiles");
 export const ownPlaylistOutline = () => invoke<PlaylistOutline[]>("own_playlist_outline");
@@ -355,3 +372,13 @@ export const stickPendingAnalysis = (playlists: string[]) => invoke<PendingAnaly
 export const stickWaitForAnalysis = (ids: number[]) => invoke<void>("stick_wait_for_analysis", { ids });
 export const stickWaitGet = () => invoke<boolean>("stick_wait_get");
 export const stickWaitSet = (wait: boolean) => invoke<void>("stick_wait_set", { wait });
+
+/** Take changes made in Rekordbox / Engine DJ back into OpenCrate. */
+export const syncPullGet = () => invoke<boolean>("sync_pull_get");
+export const syncPullSet = (on: boolean) => invoke<void>("sync_pull_set", { on });
+export interface DataPulled {
+  libraries: string[];
+  changes: number;
+}
+/** Look at what changed in the libraries (ratings, track info, cues, grids, new songs) and take it in. */
+export const syncPullData = () => invoke<DataPulled>("sync_pull_data");
