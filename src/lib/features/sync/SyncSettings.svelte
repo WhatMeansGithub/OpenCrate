@@ -3,7 +3,7 @@
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
   import { takeoverApply, takeoverStatus, type TakeoverLibrary, type TakeoverLibraryDone } from "$lib/features/sync/api";
-  import { syncMirrorGet, syncMirrorSet, syncPushGet, syncPushSet, syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
+  import { syncMirrorGet, syncMirrorSet, syncPullGet, syncPullSet, syncPushGet, syncPushSet, syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
   import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
 
@@ -15,6 +15,8 @@
   let auto = $state(false);
   let push = $state(true);
   let mirror = $state(false);
+  let pull = $state(true);
+  const inStep = $derived(push && pull && mirror);
   let waitForAnalysis = $state(true);
   let libraries: Source[] = $state([]);
   const primaryIsRekordbox = $derived(libraries.some((l) => l.id === primary && l.kind === "rekordbox_db"));
@@ -64,6 +66,7 @@
       auto = await syncAutoGet();
       push = await syncPushGet();
       mirror = await syncMirrorGet();
+      pull = await syncPullGet();
       waitForAnalysis = await stickWaitGet();
       takeover = await takeoverStatus();
       libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
@@ -146,6 +149,30 @@
   <label class="option first">
     <input
       type="checkbox"
+      checked={inStep}
+      onchange={async (e) => {
+        const on = e.currentTarget.checked;
+        try {
+          await syncPushSet(on);
+          await syncPullSet(on);
+          await syncMirrorSet(on);
+          push = pull = mirror = on;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    />
+    <span>
+      <b>Keep everything in step</b>
+      <span class="desc">
+        One switch for the three below: a change made in OpenCrate, Rekordbox or Engine DJ shows up in the other two, and
+        deletions follow too. Untick it, or the single options, to keep your libraries apart and sync them by hand.
+      </span>
+    </span>
+  </label>
+  <label class="option">
+    <input
+      type="checkbox"
       checked={push}
       onchange={async (e) => {
         const on = e.currentTarget.checked;
@@ -164,6 +191,29 @@
         songs added or removed) are written into Rekordbox and Engine DJ by themselves, with a backup first. If one of them
         is open, the change waits and is written when it closes. Songs that aren't in Rekordbox or Engine DJ yet are not
         added by this (use Sync → From OpenCrate).
+      </span>
+    </span>
+  </label>
+  <label class="option">
+    <input
+      type="checkbox"
+      checked={pull}
+      onchange={async (e) => {
+        const on = e.currentTarget.checked;
+        try {
+          await syncPullSet(on);
+          pull = on;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    />
+    <span>
+      <b>Take changes made in Rekordbox and Engine DJ back into OpenCrate</b>
+      <span class="desc">
+        When you close Rekordbox or Engine DJ (and when OpenCrate starts), playlists, song order, star ratings, track info,
+        cues, loops and beatgrids changed there are taken into OpenCrate, and from there into the other app. A change
+        OpenCrate still has waiting for that song goes first. Songs you added there come in too.
       </span>
     </span>
   </label>

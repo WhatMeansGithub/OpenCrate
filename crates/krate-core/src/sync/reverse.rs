@@ -39,7 +39,7 @@ impl ReverseWrites {
 }
 
 /// Milliseconds to add to an Engine position for Rekordbox's timeline.
-fn engine_to_rekordbox_ms(rb: &Track, en: &Track) -> f64 {
+pub(crate) fn engine_to_rekordbox_ms(rb: &Track, en: &Track) -> f64 {
     let rate = rb
         .sample_rate_hz
         .or(en.sample_rate_hz)
@@ -49,7 +49,7 @@ fn engine_to_rekordbox_ms(rb: &Track, en: &Track) -> f64 {
 }
 
 /// A field's name in the tags JSON (`state::Group::Tags`).
-fn tag_name(f: Field) -> &'static str {
+pub(crate) fn tag_name(f: Field) -> &'static str {
     match f {
         Field::Title => "title",
         Field::Artist => "artist",

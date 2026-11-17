@@ -12,7 +12,7 @@
 //!   folder, with its insides) and songs removed from a playlist there leave
 //!   it here. Without `mirror` deletions stay where they happened.
 //!
-//! The order of songs isn't followed.
+//! The order of songs follows the library's.
 
 use std::collections::HashSet;
 
@@ -86,6 +86,20 @@ pub fn plan(baseline: &Snapshot, current: &Snapshot, mirror: bool) -> Vec<PathEd
                 locations: added,
             });
         }
+        // The order of the songs both have: follow the library's.
+        let common_was: Vec<String> = before
+            .tracks
+            .iter()
+            .map(|l| path_key(l))
+            .filter(|k| is.contains(k))
+            .collect();
+        let common_now: Vec<String> = now
+            .tracks
+            .iter()
+            .map(|l| path_key(l))
+            .filter(|k| was.contains(k))
+            .collect();
+        let reordered = common_was != common_now;
         if mirror {
             let removed: Vec<String> = before
                 .tracks
@@ -99,6 +113,13 @@ pub fn plan(baseline: &Snapshot, current: &Snapshot, mirror: bool) -> Vec<PathEd
                     locations: removed,
                 });
             }
+        }
+        if reordered {
+            edits.push(PathEdit::MoveTracks {
+                path: p.clone(),
+                locations: now.tracks.clone(),
+                before: None,
+            });
         }
     }
     edits
@@ -169,6 +190,21 @@ mod tests {
         );
         // Not mirroring: the removal stays over there.
         assert_eq!(plan(&base, &now, false).len(), 3);
+    }
+
+    #[test]
+    fn a_new_order_over_there_is_followed() {
+        let base = snap(&[("A", false, &["/m/1.mp3", "/m/2.mp3", "/m/3.mp3"])]);
+        let now = snap(&[("A", false, &["/m/3.mp3", "/m/1.mp3", "/m/2.mp3"])]);
+        let got = plan(&base, &now, false);
+        assert_eq!(
+            got,
+            vec![PathEdit::MoveTracks {
+                path: "A".into(),
+                locations: vec!["/m/3.mp3".into(), "/m/1.mp3".into(), "/m/2.mp3".into()],
+                before: None
+            }]
+        );
     }
 
     #[test]

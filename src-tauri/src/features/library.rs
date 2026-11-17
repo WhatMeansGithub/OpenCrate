@@ -285,9 +285,9 @@ pub struct EditsSaved {
     pub settled: Vec<String>,
 }
 
-type Pending = std::collections::BTreeMap<i64, std::collections::BTreeSet<String>>;
+pub(crate) type Pending = std::collections::BTreeMap<i64, std::collections::BTreeSet<String>>;
 
-fn pending_edits(state: &AppState) -> CmdResult<Pending> {
+pub(crate) fn pending_edits(state: &AppState) -> CmdResult<Pending> {
     Ok(locked(state)?
         .setting(PENDING_EDITS)?
         .and_then(|j| serde_json::from_str(&j).ok())
@@ -400,59 +400,61 @@ fn forget_settled(
 /// others if it's the primary library). Called a moment after an edit.
 #[tauri::command]
 pub async fn save_track_edits(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<EditsSaved> {
-    blocking(move || {
-        let state = app.state::<AppState>();
-        let (primary, homes) = {
-            let lib = locked(&state)?;
-            let primary: Option<i64> = lib.primary_library()?;
-            let mut homes: Pending = Pending::new();
-            for id in track_ids {
-                let (source, location) = lib.track_home(id)?;
-                homes.entry(source).or_default().insert(location);
-            }
-            (primary, homes)
-        };
-        let mut out = EditsSaved::default();
-        let mut pending = pending_edits(&state)?;
-        let mut settled = Vec::new();
-        for (home, files) in homes {
-            let locations: Vec<String> = files.into_iter().collect();
-            let mut targets = locked(&state)?.sources_with(&locations)?;
-            if primary != Some(home) {
-                targets.retain(|s| s.id == home);
-            }
-            for s in targets {
-                let Some((name, open)) = app_open(s.kind) else {
-                    continue;
-                };
-                if open {
-                    pending
-                        .entry(s.id)
-                        .or_default()
-                        .extend(locations.iter().cloned());
-                    out.waiting_for.push(name.to_string());
-                } else {
-                    let done = write_edits(&app, &s, &locations)?;
-                    if s.id == home {
-                        settled.extend(done);
-                    }
-                    if let Some(p) = pending.get_mut(&s.id) {
-                        for l in &locations {
-                            p.remove(l);
-                        }
-                    }
-                    out.saved_in.push(name.to_string());
+    blocking(move || save_track_edits_now(&app, track_ids)).await
+}
+
+/// The work of [`save_track_edits`], for callers already off the main thread.
+pub(crate) fn save_track_edits_now(app: &AppHandle, track_ids: Vec<i64>) -> CmdResult<EditsSaved> {
+    let state = app.state::<AppState>();
+    let (primary, homes) = {
+        let lib = locked(&state)?;
+        let primary: Option<i64> = lib.primary_library()?;
+        let mut homes: Pending = Pending::new();
+        for id in track_ids {
+            let (source, location) = lib.track_home(id)?;
+            homes.entry(source).or_default().insert(location);
+        }
+        (primary, homes)
+    };
+    let mut out = EditsSaved::default();
+    let mut pending = pending_edits(&state)?;
+    let mut settled = Vec::new();
+    for (home, files) in homes {
+        let locations: Vec<String> = files.into_iter().collect();
+        let mut targets = locked(&state)?.sources_with(&locations)?;
+        if primary != Some(home) {
+            targets.retain(|s| s.id == home);
+        }
+        for s in targets {
+            let Some((name, open)) = app_open(s.kind) else {
+                continue;
+            };
+            if open {
+                pending
+                    .entry(s.id)
+                    .or_default()
+                    .extend(locations.iter().cloned());
+                out.waiting_for.push(name.to_string());
+            } else {
+                let done = write_edits(app, &s, &locations)?;
+                if s.id == home {
+                    settled.extend(done);
                 }
+                if let Some(p) = pending.get_mut(&s.id) {
+                    for l in &locations {
+                        p.remove(l);
+                    }
+                }
+                out.saved_in.push(name.to_string());
             }
         }
-        pending.retain(|_, p| !p.is_empty());
-        set_pending_edits(&state, &pending)?;
-        forget_settled(&state, &settled, &pending, &mut out)?;
-        out.saved_in.dedup();
-        out.waiting_for.dedup();
-        Ok(out)
-    })
-    .await
+    }
+    pending.retain(|_, p| !p.is_empty());
+    set_pending_edits(&state, &pending)?;
+    forget_settled(&state, &settled, &pending, &mut out)?;
+    out.saved_in.dedup();
+    out.waiting_for.dedup();
+    Ok(out)
 }
 
 /// Save player edits that waited for an app to close (at startup and when

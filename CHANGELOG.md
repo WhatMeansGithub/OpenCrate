@@ -20,6 +20,14 @@
   into OpenCrate, and with **Mirror deletions too** deleted playlists and
   removed songs follow as well. The other app gets them from OpenCrate.
   Changes from before you made OpenCrate your main library aren't compared.
+  The same goes for the data of your songs: star ratings, track info, cues,
+  loops and beatgrids changed in Rekordbox or Engine DJ come into OpenCrate
+  and on to the other app, the order of songs in a playlist follows, and songs
+  you add there come in too. If OpenCrate has a change of its own waiting for
+  a song, that change goes first. **Settings → Sync → Keep everything in step**
+  switches all of this on or off in one go; the single options below it stay
+  available, and with them off your libraries stay apart until you sync by
+  hand.
 
 - **Sync from OpenCrate into Engine DJ.** In Sync → Libraries, **From** now
   also offers OpenCrate's own library: its songs, playlists and the cues,

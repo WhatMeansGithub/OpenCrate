@@ -24,6 +24,8 @@ use crate::state::*;
 pub(crate) const PUSH: &str = "push_to_libraries";
 /// Setting: also pass on deleted playlists and folders (mirror).
 pub(crate) const MIRROR: &str = "push_mirror_deletes";
+/// Setting: take changes made in Rekordbox / Engine DJ back into OpenCrate (on unless "0").
+pub(crate) const PULL: &str = "pull_from_libraries";
 const PLAYLIST: &str = "playlist";
 pub(crate) const PLAYLIST_KIND: &str = PLAYLIST;
 const RATINGS: &str = "ratings";
@@ -49,7 +51,7 @@ pub(crate) fn name_of(kind: SourceKind) -> &'static str {
     }
 }
 
-fn is_open(kind: SourceKind) -> bool {
+pub(crate) fn is_open(kind: SourceKind) -> bool {
     match kind {
         SourceKind::RekordboxDb => rbox_running(),
         _ => convert::engine_dj::is_engine_running(),
@@ -265,7 +267,7 @@ pub fn flush(app: &AppHandle) -> Pushed {
     // First take in what was changed over there (so a write below never
     // works from an older picture), then write what waits.
     for t in targets(app) {
-        if !is_open(t.kind) && crate::pull::pull_target(app, &t) {
+        if crate::pull::enabled(app) && !is_open(t.kind) && crate::pull::pull_target(app, &t) {
             pushed.pulled.push(name_of(t.kind).to_string());
         }
     }

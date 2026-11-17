@@ -234,6 +234,26 @@ pub fn sync_mirror_set(app: AppHandle, on: bool) -> CmdResult<()> {
     Ok(())
 }
 
+/// Take changes made in Rekordbox / Engine DJ back into OpenCrate: on unless turned off.
+#[tauri::command]
+pub fn sync_pull_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(crate::pull::enabled(&app))
+}
+
+#[tauri::command]
+pub fn sync_pull_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?.set_setting(crate::push::PULL, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
+/// Take the song changes made in Rekordbox / Engine DJ (ratings, track
+/// info, cues, loops, grids, new songs) into OpenCrate and on to the other
+/// library: at startup and when one of them closes.
+#[tauri::command]
+pub async fn sync_pull_data(app: AppHandle) -> CmdResult<crate::pull::DataPulled> {
+    blocking(move || Ok(crate::pull::pull_data(&app))).await
+}
+
 /// What automatic sync did, for the status bar.
 #[derive(Debug, Serialize)]
 pub struct AutoSync {

@@ -372,3 +372,13 @@ export const stickPendingAnalysis = (playlists: string[]) => invoke<PendingAnaly
 export const stickWaitForAnalysis = (ids: number[]) => invoke<void>("stick_wait_for_analysis", { ids });
 export const stickWaitGet = () => invoke<boolean>("stick_wait_get");
 export const stickWaitSet = (wait: boolean) => invoke<void>("stick_wait_set", { wait });
+
+/** Take changes made in Rekordbox / Engine DJ back into OpenCrate. */
+export const syncPullGet = () => invoke<boolean>("sync_pull_get");
+export const syncPullSet = (on: boolean) => invoke<void>("sync_pull_set", { on });
+export interface DataPulled {
+  libraries: string[];
+  changes: number;
+}
+/** Look at what changed in the libraries (ratings, track info, cues, grids, new songs) and take it in. */
+export const syncPullData = () => invoke<DataPulled>("sync_pull_data");
