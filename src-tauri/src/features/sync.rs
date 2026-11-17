@@ -86,6 +86,78 @@ pub async fn sync_preview(
     .await
 }
 
+/// Where Rekordbox's `master.db` is: the one chosen, else the detected one.
+fn rekordbox_target(path: Option<String>) -> CmdResult<PathBuf> {
+    match path {
+        Some(p) => Ok(PathBuf::from(p)),
+        None => rekordbox_db::detect()
+            .map(|l| l.db_path)
+            .ok_or_else(|| CommandError("No Rekordbox library found on this computer".into())),
+    }
+}
+
+/// What syncing OpenCrate's own library into Rekordbox would add: songs
+/// Rekordbox lacks, and the playlists and entries it lacks. Read-only.
+#[tauri::command]
+pub async fn sync_rekordbox_preview(
+    app: AppHandle,
+    target: Option<String>,
+) -> CmdResult<SyncSummary> {
+    blocking(move || {
+        let own = Origin::Own.load(&app)?;
+        let db = rekordbox_target(target)?;
+        Ok(convert::rekordbox_add::plan(&db, &own)?)
+    })
+    .await
+}
+
+/// Back Rekordbox up, then add what the user previewed (`expected`).
+#[tauri::command]
+pub async fn sync_rekordbox_apply(
+    app: AppHandle,
+    target: Option<String>,
+    expected: SyncSummary,
+) -> CmdResult<SyncResult> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        if rekordbox_db::is_rekordbox_running() {
+            return Err(CommandError(
+                "Rekordbox is open. Close it, then sync again.".into(),
+            ));
+        }
+        let own = Origin::Own.load(&app)?;
+        let db = rekordbox_target(target)?;
+        let target = Target::RekordboxDb {
+            db_path: db.clone(),
+        };
+        let run = with_library(&app, |l| sync::runs::start(l, "sync"))?;
+        let done = (|| -> CmdResult<_> {
+            let proof = backup::create(&target, &root, "before syncing OpenCrate into Rekordbox")?;
+            with_library(&app, |l| {
+                sync::runs::add_backup(l, run, "Rekordbox", proof.dir())
+            })?;
+            let summary = convert::rekordbox_add::apply(&db, &own, &expected, &proof, &root)?;
+            let _ = backup::attach_details(&proof, &summary);
+            Ok((summary, proof))
+        })();
+        match done {
+            Ok((summary, proof)) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, true, Some(&summary)));
+                let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+                Ok(SyncResult {
+                    summary,
+                    backup_dir: proof.dir().to_string_lossy().into_owned(),
+                })
+            }
+            Err(e) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, false, None::<&()>));
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
 /// Settings key for the conflict rules (`sync::merge::Rules`, JSON).
 const SYNC_RULES: &str = "sync_rules";
 

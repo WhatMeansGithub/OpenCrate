@@ -193,6 +193,8 @@ pub fn run() {
             features::sync::stick_wait_get,
             features::sync::stick_wait_set,
             features::sync::sync_preview,
+            features::sync::sync_rekordbox_preview,
+            features::sync::sync_rekordbox_apply,
             features::sync::sync_apply,
             features::sync::sync_rules_get,
             features::sync::sync_rules_set,

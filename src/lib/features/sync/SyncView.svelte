@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { djApps, getSettings, type AppId, type AppInfo, type Settings, type SourceSpec, type SyncSummary } from "$lib/api";
-import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview, syncRunsList, syncSourcePlaylists, syncUndo, type OwnImportDone, type OwnImportLibraryPreview, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
+import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview, syncRekordboxApply, syncRekordboxPreview, syncRunsList, syncSourcePlaylists, syncUndo, type OwnImportDone, type OwnImportLibraryPreview, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
   import type { SyncConflict, SyncSide } from "$lib/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import PlaylistPicker from "$lib/features/sync/PlaylistPicker.svelte";
@@ -114,11 +114,9 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   function toUnavailable(a: AppInfo): string | null {
     if (a.id === "opencrate") return fromOwn ? "same as source" : null;
     if (sameFamily(fromApp, a.id)) return "same as source";
-    if (!a.can_write) {
-      return fromOwn && a.id.startsWith("rekordbox")
-        ? "songs can't be added to Rekordbox yet; playlist changes are passed on by themselves (Settings → Sync)"
-        : "syncing into it is coming later";
-    }
+    // OpenCrate's library can be synced into Rekordbox's database (songs and playlists, merge only).
+    if (a.id === "rekordbox_db") return fromOwn ? null : "syncing into it is coming later (from OpenCrate it works)";
+    if (!a.can_write) return "syncing into it is coming later";
     return null;
   }
 
@@ -129,7 +127,12 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         ? ({ kind: fromApp, path: fromPath } as SourceSpec)
         : null,
   );
-  const targetLabel = $derived(toApp === "engine_dj" ? (toPath ?? "") : "");
+  const toRekordbox = $derived(toApp === "rekordbox_db");
+  // Into Rekordbox the whole OpenCrate library is merged (no playlist picking yet).
+  $effect(() => {
+    if (toRekordbox && scope !== "full") scope = "full";
+  });
+  const targetLabel = $derived(toApp === "engine_dj" || toApp === "rekordbox_db" ? (toPath ?? "") : "");
   // Picks for conflicts listed in the preview (cleared when the choices
   // above change; a pick refreshes the preview).
   let resolutions: Resolution[] = $state([]);
@@ -261,6 +264,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         return;
       }
       if (!source) return;
+      if (toRekordbox) {
+        preview = await track("Preparing sync preview…", syncRekordboxPreview(toPath));
+        return;
+      }
       preview = await track("Preparing sync preview…", syncPreview(source, fromOwn, toPath, options));
       running = await engineRunning();
     } catch (e) {
@@ -288,6 +295,21 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
 
   async function runSync() {
     if (!source || !preview) return;
+    if (toRekordbox) {
+      busy = "Backing up and syncing…";
+      error = "";
+      try {
+        result = await track("Syncing…", syncRekordboxApply(toPath, preview));
+        preview = null;
+        void loadRuns();
+        onsynced();
+      } catch (e) {
+        error = String(e);
+      } finally {
+        busy = "";
+      }
+      return;
+    }
     running = await engineRunning();
     if (running) {
       error = "Engine DJ is open. Close it, then sync again.";
@@ -349,7 +371,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       <span>What</span>
       <div class="subnav">
         <button type="button" class:on={scope === "full"} onclick={() => (scope = "full")}>Full library</button>
-        <button type="button" class:on={scope === "playlists"} disabled={toOwn && !ownSingle} onclick={() => (scope = "playlists")}>Playlists</button>
+        <button type="button" class:on={scope === "playlists"} disabled={(toOwn && !ownSingle) || toRekordbox} onclick={() => (scope = "playlists")}>Playlists</button>
       </div>
     </div>
     {#if scope === "playlists" && !(toOwn && !ownSingle)}

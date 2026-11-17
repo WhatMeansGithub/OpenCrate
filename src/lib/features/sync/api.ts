@@ -55,6 +55,12 @@ export const engineRunning = () => invoke<boolean>("engine_running");
 export const syncPreview = (source: SourceSpec, own: boolean, target: string | null, options: SyncOptions) =>
   invoke<SyncSummary>("sync_preview", { source, own, target, options });
 
+/** OpenCrate's own library into Rekordbox: adds songs and playlists (merge only). */
+export const syncRekordboxPreview = (target: string | null) =>
+  invoke<SyncSummary>("sync_rekordbox_preview", { target });
+export const syncRekordboxApply = (target: string | null, expected: SyncSummary) =>
+  invoke<SyncResult>("sync_rekordbox_apply", { target, expected });
+
 export const syncApply = (
   source: SourceSpec,
   own: boolean,

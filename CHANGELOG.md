@@ -15,9 +15,14 @@
   also offers OpenCrate's own library: its songs, playlists and the cues,
   loops and grids each song uses go into Engine DJ with the usual preview,
   backup and Undo, and Engine DJ then counts as in step with OpenCrate
-  (syncing again only passes on what changed). Into Rekordbox, playlist
-  changes already pass on by themselves; adding songs to Rekordbox's
-  library comes later.
+  (syncing again only passes on what changed).
+
+- **Sync from OpenCrate into Rekordbox.** Pick OpenCrate as **From** and
+  Rekordbox as **To**: songs Rekordbox doesn't have are added, and OpenCrate's
+  playlists and their songs are merged in, with a preview, a backup first and
+  Undo. Nothing in Rekordbox is changed or removed. New songs come in with
+  their tags and rating, not analysed: Rekordbox makes the BPM, grid and
+  waveform when you analyse them there. Rekordbox must be closed.
 
 ### Fixed
 - **Drag and drop lands where you point.** Moving tracks inside a playlist

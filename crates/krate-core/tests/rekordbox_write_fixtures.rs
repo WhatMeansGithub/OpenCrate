@@ -1241,3 +1241,117 @@ fn fitted_playlist_edits_create_what_rekordbox_lacks() {
     });
     assert_eq!(got, Some(vec![track]));
 }
+
+/// OpenCrate's own library synced into Rekordbox: songs Rekordbox lacks are
+/// added (not analysed), playlists merged, and a second run has nothing to do.
+#[test]
+fn syncs_opencrate_songs_and_playlists_into_rekordbox() {
+    use krate_core::convert::rekordbox_add;
+    use krate_core::model::{ParsedLibrary, PlaylistNode, Track};
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let before = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let known = before
+        .tracks
+        .iter()
+        .find(|(_, t)| !t.location.is_empty())
+        .unwrap()
+        .1
+        .clone();
+    let file = tmp.path().join("Brand New Song.mp3");
+    std::fs::write(&file, b"not really audio").unwrap();
+    let new_track = Track {
+        title: "Brand New".into(),
+        artist: "OC Test Artist".into(),
+        album: "OC Test Album".into(),
+        genre: "OC Test Genre".into(),
+        location: file.to_string_lossy().into_owned(),
+        bpm: Some(128.0),
+        rating: Some(4),
+        duration_ms: Some(180_000.0),
+        year: Some(2024),
+        ..Default::default()
+    };
+    let gone = Track {
+        location: tmp.path().join("gone.mp3").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let own = ParsedLibrary {
+        tracks: vec![
+            ("1".into(), new_track.clone()),
+            ("2".into(), known.clone()),
+            ("3".into(), gone),
+        ],
+        playlists: vec![PlaylistNode::Folder {
+            name: "From OpenCrate".into(),
+            children: vec![PlaylistNode::Playlist {
+                name: "Mixed".into(),
+                tracks: vec![0, 1, 2],
+            }],
+        }],
+    };
+    let plan = rekordbox_add::plan(&db, &own).unwrap();
+    assert_eq!(plan.tracks_added, vec![new_track.location.clone()]);
+    assert_eq!(plan.skipped.len(), 1);
+    assert_eq!(
+        plan.playlists_created,
+        vec!["From OpenCrate", "From OpenCrate / Mixed"]
+    );
+    assert_eq!(plan.playlists_changed.len(), 1);
+    assert_eq!(plan.playlists_changed[0].added, 2);
+
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    rekordbox_add::apply(&db, &own, &plan, &proof, &backups).unwrap();
+
+    let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    assert_eq!(after.tracks.len(), before.tracks.len() + 1);
+    let added = after
+        .tracks
+        .iter()
+        .map(|(_, t)| t)
+        .find(|t| t.location == new_track.location)
+        .expect("song added");
+    assert_eq!(added.title, "Brand New");
+    assert_eq!(added.artist, "OC Test Artist");
+    assert_eq!(added.album, "OC Test Album");
+    assert_eq!(added.genre, "OC Test Genre");
+    assert_eq!(added.rating, Some(4));
+    assert_eq!(added.bpm.map(|b| b.round()), Some(128.0));
+    let mixed = after
+        .playlists
+        .iter()
+        .find_map(|n| match n {
+            PlaylistNode::Folder { name, children } if name == "From OpenCrate" => {
+                children.iter().find_map(|c| match c {
+                    PlaylistNode::Playlist { name, tracks } if name == "Mixed" => {
+                        Some(tracks.clone())
+                    }
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .expect("playlist made");
+    assert_eq!(mixed.len(), 2);
+    // Settled: nothing more to do, and the old songs are untouched.
+    let again = rekordbox_add::plan(&db, &own).unwrap();
+    assert!(
+        again.tracks_added.is_empty()
+            && again.playlists_created.is_empty()
+            && again.playlists_changed.is_empty(),
+        "{again:?}"
+    );
+}

@@ -421,10 +421,13 @@ don't need a sync: they're saved into your libraries on their own.
    **OpenCrate**'s own library (its songs, playlists, and the cues, loops
    and grids each song uses). **To:** your Engine DJ library. OpenCrate
    finds both automatically; use **Change…** to pick another location.
-   From OpenCrate you can't choose Rekordbox as the target yet: songs
-   can't be added to Rekordbox's library so far; the playlist changes you
-   make in OpenCrate reach it by themselves (Settings → Sync → Passing
-   changes on).
+   From OpenCrate you can also choose **Rekordbox** as the target: songs
+   Rekordbox doesn't have are added (with their tags and rating, not
+   analysed: analyse them in Rekordbox for BPM, grid and waveform) and
+   OpenCrate's playlists are merged in. This only adds; the mode and cue
+   options below don't apply, and the whole library is synced. Rekordbox
+   must be closed. Playlist changes you make later reach Rekordbox by
+   themselves (Settings → Sync → Passing changes on).
 2. **What:** the **full library**, or only the **playlists** you tick.
 3. **Mode:**
    - **Merge** (recommended) adds what's missing and never removes anything
