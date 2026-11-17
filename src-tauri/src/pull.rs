@@ -116,10 +116,12 @@ pub fn pull_target(app: &AppHandle, t: &Source) -> bool {
     );
     store(app, t, &current);
     // The other libraries follow OpenCrate: queue it for them.
+    // (`targets` takes the library lock itself: ask before holding it.)
+    let others = targets(app);
     if let Ok(payload) = serde_json::to_string(&applied)
         && let Ok(mut lib) = locked(&state)
     {
-        for other in targets(app) {
+        for other in others {
             if other.kind == t.kind && other.path == t.path {
                 continue;
             }
@@ -196,8 +198,10 @@ fn waiting_keys(app: &AppHandle) -> std::collections::HashSet<String> {
     if let Ok(pending) = crate::features::library::pending_edits(&state) {
         keys.extend(pending.values().flatten().map(|l| path_key(l)));
     }
+    // (`targets` takes the library lock itself: ask before holding it.)
+    let all = targets(app);
     if let Ok(lib) = locked(&state) {
-        for t in targets(app) {
+        for t in all {
             for what in ["ratings", "tags"] {
                 for w in lib
                     .outbox_waiting(t.kind.as_str(), &t.path, what)
