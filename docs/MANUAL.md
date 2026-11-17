@@ -417,9 +417,14 @@ Sync has two parts, switched at the top: **Libraries** (described here)
 and **USB stick** (see below). Cue and grid edits from OpenCrate's player
 don't need a sync: they're saved into your libraries on their own.
 
-1. **From:** your Rekordbox library (or a Rekordbox XML export).
-   **To:** your Engine DJ library. OpenCrate finds both automatically; use
-   **Change…** to pick another location.
+1. **From:** your Rekordbox library (or a Rekordbox XML export), or
+   **OpenCrate**'s own library (its songs, playlists, and the cues, loops
+   and grids each song uses). **To:** your Engine DJ library. OpenCrate
+   finds both automatically; use **Change…** to pick another location.
+   From OpenCrate you can't choose Rekordbox as the target yet: songs
+   can't be added to Rekordbox's library so far; the playlist changes you
+   make in OpenCrate reach it by themselves (Settings → Sync → Passing
+   changes on).
 2. **What:** the **full library**, or only the **playlists** you tick.
 3. **Mode:**
    - **Merge** (recommended) adds what's missing and never removes anything

@@ -11,6 +11,14 @@
   passed on. Switch it off in Settings → Sync → Passing changes on. Ratings,
   tags, cues and grids will follow.
 
+- **Sync from OpenCrate into Engine DJ.** In Sync → Libraries, **From** now
+  also offers OpenCrate's own library: its songs, playlists and the cues,
+  loops and grids each song uses go into Engine DJ with the usual preview,
+  backup and Undo, and Engine DJ then counts as in step with OpenCrate
+  (syncing again only passes on what changed). Into Rekordbox, playlist
+  changes already pass on by themselves; adding songs to Rekordbox's
+  library comes later.
+
 ### Fixed
 - **Drag and drop lands where you point.** Moving tracks inside a playlist
   follows the pointer: the top half of a row puts them above it, the bottom

@@ -1729,3 +1729,66 @@ fn fitted_playlist_edits_create_what_engine_lacks() {
     });
     assert_eq!(got, Some(vec![track]));
 }
+
+/// OpenCrate's own library as the source of a sync into Engine DJ: the same
+/// plan / apply / sync memory cycle, with the source known as "opencrate".
+/// (A Rekordbox library read from the fixture stands in for OpenCrate's
+/// export, which has the same shape.) A second run finds nothing to do.
+#[test]
+fn syncs_from_the_opencrate_library_into_engine_and_settles() {
+    use krate_core::sync::merge::{self, Rules};
+    use krate_core::sync::{LibraryRef, Side, record_after_sync};
+    let Some((rb_fixture, engine)) = fixtures() else {
+        eprintln!("fixtures missing, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let backups = tmp.path().join("backups");
+    let own = rekordbox_db::parse(&rekordbox_db::Location::from_db_path(&rb_fixture)).unwrap();
+    let from = LibraryRef::new("opencrate", "opencrate");
+    let to = LibraryRef::new("engine_dj", &lib);
+    let mut krate = krate_core::library::Library::open_in_memory().unwrap();
+    let rules = Rules::default();
+    let mut run = |krate: &mut krate_core::library::Library| {
+        let target = engine_dj::parse(&lib).unwrap();
+        let mut options = SyncOptions::default();
+        options.memory = merge::compare(
+            krate,
+            &from,
+            &own,
+            &to,
+            &target,
+            &rules,
+            &options.resolutions,
+            merge::Mode {
+                allow_removals: false,
+                two_way: false,
+            },
+        )
+        .unwrap();
+        let summary = writer::plan(&own, &lib, &options).unwrap();
+        if !summary.is_empty() {
+            let proof = backup::create(
+                &Target::EngineDj {
+                    library_dir: lib.clone(),
+                },
+                &backups,
+                "test",
+            )
+            .unwrap();
+            writer::apply(&own, &lib, &options, &summary, &proof, &backups).unwrap();
+        }
+        let after = engine_dj::parse(&lib).unwrap();
+        let mut s = Side::new(&from, &own);
+        s.skip = options.memory.skip_source.clone();
+        let mut t = Side::new(&to, &after);
+        t.skip = options.memory.skip_target.clone();
+        record_after_sync(krate, s, t, None).unwrap();
+        summary
+    };
+    let first = run(&mut krate);
+    assert!(!first.is_empty(), "something goes into Engine DJ");
+    let second = run(&mut krate);
+    assert!(second.is_empty(), "nothing left to do: {second:?}");
+}

@@ -46,20 +46,22 @@ export interface SyncResult {
   backup_dir: string;
 }
 
-export const syncSourcePlaylists = (source: SourceSpec) =>
-  invoke<PlaylistOutline[]>("sync_source_playlists", { source });
+/** `own`: read OpenCrate's own library instead of `source`. */
+export const syncSourcePlaylists = (source: SourceSpec, own: boolean) =>
+  invoke<PlaylistOutline[]>("sync_source_playlists", { source, own });
 
 export const engineRunning = () => invoke<boolean>("engine_running");
 
-export const syncPreview = (source: SourceSpec, target: string | null, options: SyncOptions) =>
-  invoke<SyncSummary>("sync_preview", { source, target, options });
+export const syncPreview = (source: SourceSpec, own: boolean, target: string | null, options: SyncOptions) =>
+  invoke<SyncSummary>("sync_preview", { source, own, target, options });
 
 export const syncApply = (
   source: SourceSpec,
+  own: boolean,
   target: string | null,
   options: SyncOptions,
   expected: SyncSummary,
-) => invoke<SyncResult>("sync_apply", { source, target, options, expected });
+) => invoke<SyncResult>("sync_apply", { source, own, target, options, expected });
 
 // ---- Sync runs (undo a whole sync) ----
 

@@ -234,7 +234,7 @@
     error = "";
     const fail = (e: unknown) => ((error = String(e)), []);
     if (from === "opencrate") outline = await ownPlaylistOutline().catch(fail);
-    else if (source) outline = await syncSourcePlaylists(source).catch(fail);
+    else if (source) outline = await syncSourcePlaylists(source, false).catch(fail);
     else error = "No Rekordbox library found on this computer.";
   }
   // A drive plugged in or out (OpenCrate's drive watcher): list them again.

@@ -77,7 +77,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   const OPENCRATE: AppInfo = {
     id: "opencrate",
     name: "OpenCrate",
-    can_read: false,
+    can_read: true,
     can_write: true,
     detected: "OpenCrate's own library",
     pick: { kind: "folder" },
@@ -85,6 +85,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   };
   const toApps = $derived([...apps, OPENCRATE]);
   const toOwn = $derived(toApp === "opencrate");
+  // OpenCrate's own library as the source: its songs, cues and grids go into
+  // Engine DJ (Rekordbox follows with playlist changes passed on by themselves).
+  const fromApps = $derived([...apps, OPENCRATE]);
+  const fromOwn = $derived(fromApp === "opencrate");
   /** Libraries that can be imported into OpenCrate (Rekordbox's database, Engine DJ's). */
   const ownCandidate = (a: AppInfo) => a.can_read && a.id !== "rekordbox_xml" && a.id !== "opencrate";
   function libraryPath(a: AppInfo): string | null {
@@ -108,14 +112,22 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     return a.can_read ? null : "not supported yet";
   }
   function toUnavailable(a: AppInfo): string | null {
-    if (a.id === "opencrate") return null;
+    if (a.id === "opencrate") return fromOwn ? "same as source" : null;
     if (sameFamily(fromApp, a.id)) return "same as source";
-    if (!a.can_write) return "syncing into it is coming later";
+    if (!a.can_write) {
+      return fromOwn && a.id.startsWith("rekordbox")
+        ? "songs can't be added to Rekordbox yet; playlist changes are passed on by themselves (Settings → Sync)"
+        : "syncing into it is coming later";
+    }
     return null;
   }
 
   const source: SourceSpec | null = $derived(
-    fromApp && fromPath ? ({ kind: fromApp, path: fromPath } as SourceSpec) : null,
+    fromOwn
+      ? ({ kind: "rekordbox_db", path: null } as SourceSpec) // not read: `own` says OpenCrate's library
+      : fromApp && fromPath
+        ? ({ kind: fromApp, path: fromPath } as SourceSpec)
+        : null,
   );
   const targetLabel = $derived(toApp === "engine_dj" ? (toPath ?? "") : "");
   // Picks for conflicts listed in the preview (cleared when the choices
@@ -232,7 +244,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     if (scope !== "playlists" || !s) return;
     outline = [];
     outlineError = "";
-    syncSourcePlaylists(s)
+    syncSourcePlaylists(s, fromOwn && !toOwn)
       .then((o) => (outline = o))
       .catch((e) => (outlineError = String(e)));
   });
@@ -249,7 +261,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         return;
       }
       if (!source) return;
-      preview = await track("Preparing sync preview…", syncPreview(source, toPath, options));
+      preview = await track("Preparing sync preview…", syncPreview(source, fromOwn, toPath, options));
       running = await engineRunning();
     } catch (e) {
       error = String(e);
@@ -291,7 +303,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     busy = "Backing up and syncing…";
     error = "";
     try {
-      result = await track("Syncing…", syncApply(source, toPath, options, preview));
+      result = await track("Syncing…", syncApply(source, fromOwn, toPath, options, preview));
       preview = null;
       void loadRuns();
       onsynced();
@@ -326,7 +338,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         {/if}
       </div>
     {:else}
-      <LibraryPicker label="From" {apps} unavailable={fromUnavailable} bind:app={fromApp} bind:path={fromPath} />
+      <LibraryPicker label="From" apps={fromApps} unavailable={fromUnavailable} bind:app={fromApp} bind:path={fromPath} />
     {/if}
     <LibraryPicker label="To" apps={toApps} unavailable={toUnavailable} bind:app={toApp} bind:path={toPath} />
     {#if apps.length && fromApp && !apps.some((a) => toUnavailable(a) === null)}
