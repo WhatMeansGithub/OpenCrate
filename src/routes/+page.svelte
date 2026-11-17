@@ -309,8 +309,9 @@
   // dragging inside the window is pointer-based, see `$lib/drag.svelte`):
   // folders become playlists. Files go where they're dropped: onto an
   // OpenCrate playlist or the OpenCrate library in the sidebar (that row
-  // lights up while you hold them over it), else into the OpenCrate
-  // playlist that's open, else into the library. A dropped file must never
+  // lights up while you hold them over it); elsewhere in the sidebar into
+  // the library; over the track list into the OpenCrate playlist that's
+  // open, else the library. A dropped file must never
   // make the window open it.
   let fileTarget: HTMLElement | null = null;
   /** The sidebar row (marked `data-oc-drop`) under a native drop position. */
@@ -320,6 +321,11 @@
     const scale = navigator.userAgent.includes("Mac") ? 1 : window.devicePixelRatio;
     const el = document.elementFromPoint(x / scale, y / scale);
     return el?.closest<HTMLElement>("[data-oc-drop]") ?? null;
+  }
+  /** Is a native drop position over the sidebar (on a row that takes files or not)? */
+  function overSidebar(x: number, y: number): boolean {
+    const scale = navigator.userAgent.includes("Mac") ? 1 : window.devicePixelRatio;
+    return !!document.elementFromPoint(x / scale, y / scale)?.closest("[data-oc-sidebar]");
   }
   function lightRow(row: HTMLElement | null) {
     if (row === fileTarget) return;
@@ -348,6 +354,10 @@
           let into: string | undefined;
           if (row) {
             into = row.dataset.ocDrop || undefined;
+          } else if (overSidebar(p.position.x, p.position.y)) {
+            // Dropped on a folder, another library or empty sidebar space:
+            // not the open playlist, just the library.
+            into = undefined;
           } else if (own && selectedSource === own.id && selectedPlaylist !== null) {
             into = await playlistPath(selectedPlaylist).catch(() => undefined);
           }

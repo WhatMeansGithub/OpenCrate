@@ -430,7 +430,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav onkeydown={onNavKey}>
+<nav data-oc-sidebar onkeydown={onNavKey}>
   <div class="head">
     <h2>Libraries</h2>
     {#if oncollapse}
