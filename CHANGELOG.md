@@ -1,5 +1,13 @@
 # What's new in OpenCrate
 
+## 0.1.25
+
+### Fixed
+- **OpenCrate no longer freezes at startup.** 0.1.24 could get stuck on
+  "Checking Rekordbox and Engine DJ for changes…" and stop responding (the
+  library stayed busy forever). Fixed. If your copy of 0.1.24 is stuck, quit
+  it and install 0.1.25.
+
 ## 0.1.24
 
 ### New
