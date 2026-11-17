@@ -135,7 +135,7 @@ Rekordbox and Engine DJ without known ways to lose data:
 
 ## Status and handoff (2026-11-18)
 
-**Released: 0.1.24-alpha** (tag `v0.1.24-alpha`, `main` at 1ce99e5 + the version commit, installer 22.5 MB of 25, published to OpenCrate-releases, Apple Silicon only, unsigned). 0.1.23-alpha (Engine Remote Library, accent colours) came just before. The developer has **not yet tested 0.1.24 by hand** on their libraries; ask what they found (and for `krate.log`) before building on it.
+**Released: 0.1.25-alpha** (tag `v0.1.25-alpha`, `main` at e6b964d, installer 22.5 MB of 25, Apple Silicon only, unsigned). **0.1.24-alpha was withdrawn** (release deleted from OpenCrate-releases on 2026-11-18): it froze at startup, a self-deadlock on the library mutex (`waiting_keys`/`pull_target` called `targets()`, which locks, while holding the guard). Rule for new code: never call a function that takes `locked(&state)` while holding a guard; compute first, lock after. The source tag `v0.1.24-alpha` stays in the main repo. 0.1.23-alpha (Engine Remote Library, accent colours) came just before. The developer has **not yet tested 0.1.25's push/pull by hand** on their libraries; ask what they found (and for `krate.log`) before building on it.
 
 ### The goal (developer, 2026-11-16/17)
 
