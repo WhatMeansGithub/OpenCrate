@@ -1296,7 +1296,7 @@ fn syncs_opencrate_songs_and_playlists_into_rekordbox() {
             }],
         }],
     };
-    let plan = rekordbox_add::plan(&db, &own).unwrap();
+    let plan = rekordbox_add::plan(&db, &own, false).unwrap();
     assert_eq!(plan.tracks_added, vec![new_track.location.clone()]);
     assert_eq!(plan.skipped.len(), 1);
     assert_eq!(
@@ -1314,7 +1314,7 @@ fn syncs_opencrate_songs_and_playlists_into_rekordbox() {
         "test",
     )
     .unwrap();
-    rekordbox_add::apply(&db, &own, &plan, &proof, &backups).unwrap();
+    rekordbox_add::apply(&db, &own, false, &plan, &proof, &backups).unwrap();
 
     let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
     assert_eq!(after.tracks.len(), before.tracks.len() + 1);
@@ -1347,11 +1347,63 @@ fn syncs_opencrate_songs_and_playlists_into_rekordbox() {
         .expect("playlist made");
     assert_eq!(mixed.len(), 2);
     // Settled: nothing more to do, and the old songs are untouched.
-    let again = rekordbox_add::plan(&db, &own).unwrap();
+    let again = rekordbox_add::plan(&db, &own, false).unwrap();
     assert!(
         again.tracks_added.is_empty()
             && again.playlists_created.is_empty()
             && again.playlists_changed.is_empty(),
         "{again:?}"
     );
+}
+
+/// Rewrite (mirror): what OpenCrate lacks leaves Rekordbox's playlists, songs stay.
+#[test]
+fn mirroring_removes_playlists_and_entries_opencrate_lacks() {
+    use krate_core::convert::rekordbox_add;
+    use krate_core::model::{ParsedLibrary, PlaylistNode};
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let before = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    // OpenCrate's copy: all songs, one playlist with a single song.
+    let mut own = ParsedLibrary {
+        tracks: before.tracks.clone(),
+        playlists: vec![],
+    };
+    own.playlists.push(PlaylistNode::Playlist {
+        name: "Only this".into(),
+        tracks: vec![0],
+    });
+    let plan = rekordbox_add::plan(&db, &own, true).unwrap();
+    assert!(plan.tracks_added.is_empty());
+    assert!(
+        !plan.playlists_removed.is_empty(),
+        "Rekordbox's other playlists go"
+    );
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    rekordbox_add::apply(&db, &own, true, &plan, &proof, &backups).unwrap();
+    let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    assert_eq!(after.tracks.len(), before.tracks.len(), "songs stay");
+    assert_eq!(after.playlists.len(), 1);
+    match &after.playlists[0] {
+        PlaylistNode::Playlist { name, tracks } => {
+            assert_eq!(name, "Only this");
+            assert_eq!(tracks.len(), 1);
+        }
+        other => panic!("{other:?}"),
+    }
+    let again = rekordbox_add::plan(&db, &own, true).unwrap();
+    assert!(again.is_empty(), "{again:?}");
 }

@@ -56,10 +56,14 @@ export const syncPreview = (source: SourceSpec, own: boolean, target: string | n
   invoke<SyncSummary>("sync_preview", { source, own, target, options });
 
 /** OpenCrate's own library into Rekordbox: adds songs and playlists (merge only). */
-export const syncRekordboxPreview = (target: string | null) =>
-  invoke<SyncSummary>("sync_rekordbox_preview", { target });
-export const syncRekordboxApply = (target: string | null, expected: SyncSummary) =>
-  invoke<SyncResult>("sync_rekordbox_apply", { target, expected });
+export const syncRekordboxPreview = (target: string | null, rewrite: boolean) =>
+  invoke<SyncSummary>("sync_rekordbox_preview", { target, rewrite });
+export const syncRekordboxApply = (target: string | null, rewrite: boolean, expected: SyncSummary) =>
+  invoke<SyncResult>("sync_rekordbox_apply", { target, rewrite, expected });
+
+/** Also pass deleted playlists and folders on to Rekordbox / Engine DJ (mirror). */
+export const syncMirrorGet = () => invoke<boolean>("sync_mirror_get");
+export const syncMirrorSet = (on: boolean) => invoke<void>("sync_mirror_set", { on });
 
 export const syncApply = (
   source: SourceSpec,

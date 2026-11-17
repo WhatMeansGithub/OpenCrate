@@ -102,11 +102,12 @@ fn rekordbox_target(path: Option<String>) -> CmdResult<PathBuf> {
 pub async fn sync_rekordbox_preview(
     app: AppHandle,
     target: Option<String>,
+    rewrite: bool,
 ) -> CmdResult<SyncSummary> {
     blocking(move || {
         let own = Origin::Own.load(&app)?;
         let db = rekordbox_target(target)?;
-        Ok(convert::rekordbox_add::plan(&db, &own)?)
+        Ok(convert::rekordbox_add::plan(&db, &own, rewrite)?)
     })
     .await
 }
@@ -116,6 +117,7 @@ pub async fn sync_rekordbox_preview(
 pub async fn sync_rekordbox_apply(
     app: AppHandle,
     target: Option<String>,
+    rewrite: bool,
     expected: SyncSummary,
 ) -> CmdResult<SyncResult> {
     let root = backups_root(&app)?;
@@ -136,7 +138,8 @@ pub async fn sync_rekordbox_apply(
             with_library(&app, |l| {
                 sync::runs::add_backup(l, run, "Rekordbox", proof.dir())
             })?;
-            let summary = convert::rekordbox_add::apply(&db, &own, &expected, &proof, &root)?;
+            let summary =
+                convert::rekordbox_add::apply(&db, &own, rewrite, &expected, &proof, &root)?;
             let _ = backup::attach_details(&proof, &summary);
             Ok((summary, proof))
         })();
@@ -212,6 +215,22 @@ pub fn sync_push_get(app: AppHandle) -> CmdResult<bool> {
 #[tauri::command]
 pub fn sync_push_set(app: AppHandle, on: bool) -> CmdResult<()> {
     locked(&app.state::<AppState>())?.set_setting(crate::push::PUSH, if on { "1" } else { "0" })?;
+    Ok(())
+}
+
+/// Also pass on deleted playlists and folders (mirror): off unless chosen.
+#[tauri::command]
+pub fn sync_mirror_get(app: AppHandle) -> CmdResult<bool> {
+    Ok(locked(&app.state::<AppState>())?
+        .setting(crate::push::MIRROR)?
+        .as_deref()
+        == Some("1"))
+}
+
+#[tauri::command]
+pub fn sync_mirror_set(app: AppHandle, on: bool) -> CmdResult<()> {
+    locked(&app.state::<AppState>())?
+        .set_setting(crate::push::MIRROR, if on { "1" } else { "0" })?;
     Ok(())
 }
 

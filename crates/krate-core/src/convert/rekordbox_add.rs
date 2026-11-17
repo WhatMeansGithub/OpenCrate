@@ -1,6 +1,7 @@
 //! Syncing OpenCrate's own library *into* Rekordbox's `master.db`: songs
 //! Rekordbox doesn't have yet are added, then OpenCrate's playlists are
-//! merged in. Merge only: nothing in Rekordbox is changed or removed.
+//! merged in. Merge adds only; Rewrite (`mirror`) also removes playlists,
+//! folders and entries OpenCrate doesn't have. Songs are never removed.
 //!
 //! A song is added the way Rekordbox's own import (and `rbox`'s
 //! `create_content`) does it: a `djmdContent` row with the tag values and
@@ -109,6 +110,7 @@ fn members(db_path: &Path) -> Result<HashMap<String, HashSet<String>>> {
 fn work<'a>(
     db_path: &Path,
     own: &'a ParsedLibrary,
+    mirror: bool,
 ) -> Result<(Vec<&'a Track>, Vec<PathEdit>, SyncSummary)> {
     let have = content_ids(&open(db_path, false)?)?;
     let mut summary = SyncSummary::default();
@@ -142,8 +144,29 @@ fn work<'a>(
     let existing = ids_by_path(db_path)?;
     let in_playlist = members(db_path)?;
     let mut edits = Vec::new();
+    let wanted = own_playlists(own);
+    // Mirror: playlists and folders OpenCrate doesn't have go (the outermost
+    // one of each branch; its insides go with it).
+    if mirror {
+        let ours: HashSet<&str> = wanted.iter().map(|(p, _, _)| p.as_str()).collect();
+        let mut extra: Vec<&String> = existing
+            .keys()
+            .filter(|p| !ours.contains(p.as_str()))
+            .collect();
+        extra.sort();
+        let mut gone: Vec<String> = Vec::new();
+        for p in extra {
+            if !gone.iter().any(|g| p.starts_with(&format!("{g} / "))) {
+                gone.push(p.clone());
+            }
+        }
+        for p in gone {
+            summary.playlists_removed.push(p.clone());
+            edits.push(PathEdit::Delete { path: p });
+        }
+    }
     let mut previous: HashMap<String, String> = HashMap::new(); // parent -> last sibling path
-    for (path, folder, locations) in own_playlists(own) {
+    for (path, folder, locations) in wanted {
         let parent = split_path(&path).0.to_string();
         let after = previous.insert(parent, path.clone());
         edits.push(PathEdit::Create {
@@ -153,17 +176,32 @@ fn work<'a>(
         });
         if !folder {
             let have_here = in_playlist.get(&path);
+            let ours: HashSet<String> = locations.iter().map(|l| path_key(l)).collect();
             let new: Vec<String> = locations
                 .into_iter()
                 .filter(|l| usable.contains(&path_key(l)))
                 .filter(|l| have_here.is_none_or(|h| !h.contains(&path_key(l))))
                 .collect();
-            if !new.is_empty() {
+            // Mirror: songs OpenCrate's playlist doesn't have leave it.
+            let mut stale: Vec<String> = match (mirror, have_here) {
+                (true, Some(h)) => h.iter().filter(|k| !ours.contains(*k)).cloned().collect(),
+                _ => Vec::new(),
+            };
+            stale.sort();
+            if !new.is_empty() || !stale.is_empty() {
                 summary.playlists_changed.push(PlaylistChange {
                     path: path.clone(),
                     added: new.len(),
-                    removed: 0,
+                    removed: stale.len(),
                 });
+            }
+            if !stale.is_empty() {
+                edits.push(PathEdit::RemoveTracks {
+                    path: path.clone(),
+                    locations: stale,
+                });
+            }
+            if !new.is_empty() {
                 edits.push(PathEdit::AddTracks {
                     path,
                     locations: new,
@@ -172,7 +210,7 @@ fn work<'a>(
         }
     }
     let known: HashSet<String> = existing.keys().cloned().collect();
-    let fitted = playlist_push::fit(&edits, &known);
+    let fitted = playlist_push::fit_with(&edits, &known, mirror);
     summary.playlists_created = fitted
         .edits
         .iter()
@@ -185,8 +223,12 @@ fn work<'a>(
 }
 
 /// What syncing `own` into this Rekordbox library would do. Read-only.
-pub fn plan(db_path: &Path, own: &ParsedLibrary) -> Result<SyncSummary> {
-    Ok(work(db_path, own)?.2)
+///
+/// With `mirror` (Rewrite) Rekordbox's playlists are made to match
+/// OpenCrate's: playlists, folders and playlist entries OpenCrate lacks are
+/// removed. Songs in Rekordbox's library are never removed.
+pub fn plan(db_path: &Path, own: &ParsedLibrary, mirror: bool) -> Result<SyncSummary> {
+    Ok(work(db_path, own, mirror)?.2)
 }
 
 /// Add the songs and playlists. `expected` is the preview the user saw:
@@ -194,6 +236,7 @@ pub fn plan(db_path: &Path, own: &ParsedLibrary) -> Result<SyncSummary> {
 pub fn apply(
     db_path: &Path,
     own: &ParsedLibrary,
+    mirror: bool,
     expected: &SyncSummary,
     proof: &BackupProof,
     backups_root: &Path,
@@ -204,7 +247,7 @@ pub fn apply(
     if crate::parsers::rekordbox_db::is_rekordbox_running() {
         return Err(Error::AppRunning("Rekordbox".into()));
     }
-    let (to_add, edits, summary) = work(db_path, own)?;
+    let (to_add, edits, summary) = work(db_path, own, mirror)?;
     if &summary != expected {
         return Err(Error::Unsupported(
             "Rekordbox or OpenCrate changed since the preview; preview again".into(),

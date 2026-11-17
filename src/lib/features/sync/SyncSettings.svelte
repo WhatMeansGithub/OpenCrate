@@ -3,7 +3,7 @@
   // sync is settled, per kind of data.
   import { onMount } from "svelte";
   import { takeoverApply, takeoverStatus, type TakeoverLibrary, type TakeoverLibraryDone } from "$lib/features/sync/api";
-  import { syncPushGet, syncPushSet, syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
+  import { syncMirrorGet, syncMirrorSet, syncPushGet, syncPushSet, syncAutoGet, syncAutoSet, stickWaitGet, stickWaitSet, syncPrimaryGet, syncPrimarySet, syncRulesGet, syncRulesSet, type SyncRule, type SyncRules } from "$lib/features/sync/api";
   import { listSources, type Source, type SyncGroup } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
 
@@ -14,6 +14,7 @@
   let primary: number | null = $state(null);
   let auto = $state(false);
   let push = $state(true);
+  let mirror = $state(false);
   let waitForAnalysis = $state(true);
   let libraries: Source[] = $state([]);
   const primaryIsRekordbox = $derived(libraries.some((l) => l.id === primary && l.kind === "rekordbox_db"));
@@ -62,6 +63,7 @@
       primary = await syncPrimaryGet();
       auto = await syncAutoGet();
       push = await syncPushGet();
+      mirror = await syncMirrorGet();
       waitForAnalysis = await stickWaitGet();
       takeover = await takeoverStatus();
       libraries = (await listSources()).filter((s) => s.kind === "rekordbox_db" || s.kind === "engine_dj");
@@ -160,8 +162,32 @@
       <span class="desc">
         After you use OpenCrate as your main library, playlist changes you make in OpenCrate (new playlists, renames, moves,
         songs added or removed) are written into Rekordbox and Engine DJ by themselves, with a backup first. If one of them
-        is open, the change waits and is written when it closes. Deleting a playlist is never passed on. Songs that aren't
-        in Rekordbox or Engine DJ yet are not added by this.
+        is open, the change waits and is written when it closes. Songs that aren't in Rekordbox or Engine DJ yet are not
+        added by this (use Sync → From OpenCrate).
+      </span>
+    </span>
+  </label>
+  <label class="option">
+    <input
+      type="checkbox"
+      checked={mirror}
+      disabled={!push}
+      onchange={async (e) => {
+        const on = e.currentTarget.checked;
+        try {
+          await syncMirrorSet(on);
+          mirror = on;
+        } catch (err) {
+          error = String(err);
+        }
+      }}
+    />
+    <span>
+      <b>Mirror deletions too</b>
+      <span class="desc">
+        When you delete a playlist or folder in OpenCrate, it is deleted in Rekordbox and Engine DJ as well (with a backup
+        first, and only once their app is closed). Off by default. Songs are never deleted from Rekordbox or Engine DJ, only
+        playlists and folders.
       </span>
     </span>
   </label>

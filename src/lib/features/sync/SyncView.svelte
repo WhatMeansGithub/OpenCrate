@@ -265,7 +265,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       }
       if (!source) return;
       if (toRekordbox) {
-        preview = await track("Preparing sync preview…", syncRekordboxPreview(toPath));
+        preview = await track("Preparing sync preview…", syncRekordboxPreview(toPath, mode === "rewrite"));
         return;
       }
       preview = await track("Preparing sync preview…", syncPreview(source, fromOwn, toPath, options));
@@ -296,10 +296,17 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   async function runSync() {
     if (!source || !preview) return;
     if (toRekordbox) {
+      if (mode === "rewrite" && (preview.playlists_removed.length > 0 || preview.playlists_changed.some((p) => p.removed > 0))) {
+        const ok = await ask(
+          "Rewrite will remove playlists and playlist entries from Rekordbox that aren't in OpenCrate. Your songs stay. A backup is taken first and can be restored.",
+          { title: "Remove items from Rekordbox?", kind: "warning", okLabel: "Sync and remove" },
+        );
+        if (!ok) return;
+      }
       busy = "Backing up and syncing…";
       error = "";
       try {
-        result = await track("Syncing…", syncRekordboxApply(toPath, preview));
+        result = await track("Syncing…", syncRekordboxApply(toPath, mode === "rewrite", preview));
         preview = null;
         void loadRuns();
         onsynced();

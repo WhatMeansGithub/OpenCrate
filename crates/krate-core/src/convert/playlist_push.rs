@@ -8,8 +8,9 @@
 //! library really has: a missing playlist is created, and the edits that
 //! can't apply are dropped instead of failing the rest.
 //!
-//! Deleting a playlist or folder is never passed on (a deliberate rule: a
-//! slip in one place must not remove a playlist elsewhere).
+//! Deleting a playlist or folder is not passed on unless the user turned
+//! on mirroring (a deliberate default: a slip in one place must not remove
+//! a playlist elsewhere).
 
 use std::collections::HashSet;
 
@@ -28,11 +29,25 @@ pub struct Fitted {
 
 /// Fit `edits` to a library whose playlists and folders are at `existing`.
 pub fn fit(edits: &[PathEdit], existing: &HashSet<String>) -> Fitted {
+    fit_with(edits, existing, false)
+}
+
+/// Like [`fit`]; with `mirror` a deletion is passed on too (the library
+/// should be an exact copy of OpenCrate's playlists): when the library has
+/// the playlist or folder it goes, with everything inside it.
+pub fn fit_with(edits: &[PathEdit], existing: &HashSet<String>, mirror: bool) -> Fitted {
     let mut have = existing.clone();
     let mut out = Fitted::default();
     for edit in edits {
         match edit {
-            PathEdit::Delete { .. } => out.deletes_kept += 1,
+            PathEdit::Delete { .. } if !mirror => out.deletes_kept += 1,
+            PathEdit::Delete { path } => {
+                if have.contains(path) {
+                    let inside = format!("{path} / ");
+                    have.retain(|p| p != path && !p.starts_with(&inside));
+                    out.edits.push(edit.clone());
+                }
+            }
             PathEdit::Create {
                 path,
                 folder,
@@ -187,6 +202,24 @@ mod tests {
         let got = fit(&edits, &set(&["House"]));
         assert!(got.edits.is_empty());
         assert_eq!(got.deletes_kept, 1);
+    }
+
+    #[test]
+    fn mirroring_passes_deletes_on_with_what_is_inside() {
+        let edits = [
+            PathEdit::Delete {
+                path: "Sets".into(),
+            },
+            PathEdit::Delete {
+                path: "Gone".into(),
+            },
+            add("Sets / Warm up"),
+        ];
+        let got = fit_with(&edits, &set(&["Sets", "Sets / Warm up", "Other"]), true);
+        assert_eq!(got.deletes_kept, 0);
+        // "Gone" isn't there; the add re-creates "Sets" and the playlist.
+        assert!(matches!(&got.edits[0], PathEdit::Delete { path } if path == "Sets"));
+        assert_eq!(got.edits.len(), 4);
     }
 
     #[test]

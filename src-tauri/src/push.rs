@@ -22,6 +22,8 @@ use tauri::{AppHandle, Manager};
 use crate::state::*;
 
 pub(crate) const PUSH: &str = "push_to_libraries";
+/// Setting: also pass on deleted playlists and folders (mirror).
+pub(crate) const MIRROR: &str = "push_mirror_deletes";
 const PLAYLIST: &str = "playlist";
 
 /// What a push did, for the message after an edit.
@@ -149,7 +151,15 @@ pub fn flush(app: &AppHandle) -> Pushed {
             .filter_map(|w| serde_json::from_str::<Vec<PathEdit>>(&w.payload).ok())
             .flatten()
             .collect();
-        let fitted = playlist_push::fit(&edits, &existing);
+        let mirror = {
+            let state = app.state::<AppState>();
+            locked(&state)
+                .ok()
+                .and_then(|l| l.setting(MIRROR).ok().flatten())
+                .as_deref()
+                == Some("1")
+        };
+        let fitted = playlist_push::fit_with(&edits, &existing, mirror);
         if fitted.deletes_kept > 0 {
             log::info!(
                 "{} playlist deletion(s) in OpenCrate were not passed on to {name}",

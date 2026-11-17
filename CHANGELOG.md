@@ -8,8 +8,10 @@
   a move, songs added or removed, or a new order made in OpenCrate are written
   into both apps by themselves, with a backup first. If an app is open the
   change waits and is written when it closes. Deleting a playlist is never
-  passed on. Switch it off in Settings → Sync → Passing changes on. Ratings,
-  tags, cues and grids will follow.
+  passed on unless you turn on **Mirror deletions too** (Settings → Sync →
+  Passing changes on): then a playlist or folder you delete in OpenCrate is
+  deleted in both apps as well (songs are never deleted there). Switch the
+  passing off in the same place. Ratings, tags, cues and grids will follow.
 
 - **Sync from OpenCrate into Engine DJ.** In Sync → Libraries, **From** now
   also offers OpenCrate's own library: its songs, playlists and the cues,
@@ -20,7 +22,9 @@
 - **Sync from OpenCrate into Rekordbox.** Pick OpenCrate as **From** and
   Rekordbox as **To**: songs Rekordbox doesn't have are added, and OpenCrate's
   playlists and their songs are merged in, with a preview, a backup first and
-  Undo. Nothing in Rekordbox is changed or removed. New songs come in with
+  Undo. Merge only adds; **Rewrite** makes Rekordbox's playlists match OpenCrate's
+  exactly (playlists, folders and entries OpenCrate lacks are removed, with a
+  warning; songs stay). New songs come in with
   their tags and rating, not analysed: Rekordbox makes the BPM, grid and
   waveform when you analyse them there. Rekordbox must be closed.
 

@@ -424,10 +424,14 @@ don't need a sync: they're saved into your libraries on their own.
    From OpenCrate you can also choose **Rekordbox** as the target: songs
    Rekordbox doesn't have are added (with their tags and rating, not
    analysed: analyse them in Rekordbox for BPM, grid and waveform) and
-   OpenCrate's playlists are merged in. This only adds; the mode and cue
-   options below don't apply, and the whole library is synced. Rekordbox
+   OpenCrate's playlists are merged in. **Merge** only adds; **Rewrite**
+   makes Rekordbox's playlists match OpenCrate's exactly (playlists, folders
+   and entries OpenCrate lacks are removed; songs stay). The cue options
+   below don't apply, and the whole library is synced. Rekordbox
    must be closed. Playlist changes you make later reach Rekordbox by
-   themselves (Settings → Sync → Passing changes on).
+   themselves (Settings → Sync → Passing changes on); with **Mirror
+   deletions too** switched on there, playlists and folders you delete in
+   OpenCrate are deleted in Rekordbox and Engine DJ as well.
 2. **What:** the **full library**, or only the **playlists** you tick.
 3. **Mode:**
    - **Merge** (recommended) adds what's missing and never removes anything
