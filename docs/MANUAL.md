@@ -1093,7 +1093,7 @@ Settings are grouped in a sidebar:
   OpenCrate asks first and only reads your libraries; nothing in them changes.
   You can do it again later: songs already there aren't added twice. Keeping
   the libraries in step with each other from OpenCrate has started: see
-  **Passing changes on** below (playlists first).
+  **Passing changes on** below.
 - **Sync → Passing changes on** (on by default once you've used OpenCrate as
   your main library): playlist changes you make in OpenCrate's own library
   (a new playlist or folder, renaming, moving, songs added or removed,
@@ -1101,15 +1101,20 @@ Settings are grouped in a sidebar:
   backup of each first. If one of them is open, the change waits and is
   written when it closes (or when OpenCrate next starts); the message after
   the edit says which. A playlist OpenCrate has and the other app doesn't is
-  created there. **Deleting a playlist or folder is never passed on**, so a
-  slip in one place can't remove a playlist in the other. Songs that aren't
-  in Rekordbox or Engine DJ yet are not added by this; ratings, tags, cues and
-  grids will follow the same way.
+  created there. Star ratings, track info (title, artist, genre …), cues,
+  loops and beatgrids you change in OpenCrate go the same way, and wait the
+  same way when the app is open. **Deleting a playlist or folder is not passed
+  on** unless you also tick **Mirror deletions too**: then it is deleted in
+  Rekordbox and Engine DJ as well (never the songs, only playlists and
+  folders). Songs that aren't in Rekordbox or Engine DJ yet are not added by
+  this; use Sync → From OpenCrate for that. Changes made in Rekordbox or
+  Engine DJ don't come back into OpenCrate by themselves yet.
 - **Sync → Primary library:** edits you make in OpenCrate (ratings,
   playlists, cues and grids) in the primary library also go straight into
   your other libraries (one whose app is open gets them when it closes or
   with the next sync). If you have both Rekordbox and Engine DJ, Rekordbox
-  is the primary library until you choose another. **None**: edits go
+  is the primary library until you choose another. Once you've used
+  OpenCrate as your main library, OpenCrate is the primary library. **None**: edits go
   only into the library you're viewing, and the others catch up when you
   sync.
   - **Sync automatically when Rekordbox closes** (off by default; with

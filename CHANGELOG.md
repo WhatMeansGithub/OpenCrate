@@ -11,7 +11,10 @@
   passed on unless you turn on **Mirror deletions too** (Settings → Sync →
   Passing changes on): then a playlist or folder you delete in OpenCrate is
   deleted in both apps as well (songs are never deleted there). Switch the
-  passing off in the same place. Ratings, tags, cues and grids will follow.
+  passing off in the same place. Star ratings, track info (title, artist,
+  genre …), cues, loops and beatgrids you change in OpenCrate are passed on
+  the same way once you've made OpenCrate your main library. If Rekordbox or
+  Engine DJ is open, they wait and are written when it closes.
 
 - **Sync from OpenCrate into Engine DJ.** In Sync → Libraries, **From** now
   also offers OpenCrate's own library: its songs, playlists and the cues,

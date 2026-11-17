@@ -898,7 +898,10 @@ pub async fn set_ratings(
         let mut waiting_for = Vec::new();
         for s in &sources {
             match s.kind {
-                SourceKind::RekordboxDb if rbox_running() => waiting_for.push("Rekordbox".to_string()),
+                SourceKind::RekordboxDb if rbox_running() => {
+                    crate::push::queue_ratings(&app, SourceKind::RekordboxDb, &ratings);
+                    waiting_for.push("Rekordbox".to_string())
+                }
                 SourceKind::RekordboxDb => todo.push((
                     "Rekordbox",
                     s.id,
@@ -907,6 +910,7 @@ pub async fn set_ratings(
                     },
                 )),
                 SourceKind::EngineDj if convert::engine_dj::is_engine_running() => {
+                    crate::push::queue_ratings(&app, SourceKind::EngineDj, &ratings);
                     waiting_for.push("Engine DJ".to_string())
                 }
                 SourceKind::EngineDj => todo.push((

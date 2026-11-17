@@ -450,7 +450,7 @@ pub fn apply_edits(
 }
 
 /// New metadata for one track, matched to Engine by its file location.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MetadataUpdate {
     pub location: String,
     pub fields: Vec<(Field, String)>,

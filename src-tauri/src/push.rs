@@ -25,6 +25,8 @@ pub(crate) const PUSH: &str = "push_to_libraries";
 /// Setting: also pass on deleted playlists and folders (mirror).
 pub(crate) const MIRROR: &str = "push_mirror_deletes";
 const PLAYLIST: &str = "playlist";
+const RATINGS: &str = "ratings";
+const TAGS: &str = "tags";
 
 /// What a push did, for the message after an edit.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -119,6 +121,138 @@ pub fn playlist_edits(app: &AppHandle, edits: &[PathEdit]) -> Pushed {
     flush(app)
 }
 
+/// The Rekordbox / Engine DJ library of this `kind` that gets OpenCrate's
+/// changes, if there is one (taken over, passing on not switched off).
+pub fn target_of(app: &AppHandle, kind: SourceKind) -> Option<Source> {
+    targets(app).into_iter().find(|s| s.kind == kind)
+}
+
+/// Keep ratings (location, 0-5) for a library whose app is open: they are
+/// written when it closes.
+pub fn queue_ratings(app: &AppHandle, kind: SourceKind, ratings: &[(String, u8)]) -> bool {
+    queue(app, kind, RATINGS, serde_json::to_string(ratings).ok())
+}
+
+/// Keep track info changes for a library whose app is open.
+pub fn queue_tags(
+    app: &AppHandle,
+    kind: SourceKind,
+    updates: &[convert::engine_dj::MetadataUpdate],
+) -> bool {
+    queue(app, kind, TAGS, serde_json::to_string(updates).ok())
+}
+
+fn queue(app: &AppHandle, kind: SourceKind, what: &str, payload: Option<String>) -> bool {
+    let (Some(t), Some(payload)) = (target_of(app, kind), payload) else {
+        return false;
+    };
+    let state = app.state::<AppState>();
+    let Ok(mut lib) = locked(&state) else {
+        return false;
+    };
+    lib.outbox_push(t.kind.as_str(), &t.path, what, &payload)
+        .is_ok()
+}
+
+/// Write the waiting ratings and track info changes of `t` (its app is closed).
+fn flush_other(app: &AppHandle, t: &Source, root: &Path, pushed: &mut Pushed) {
+    let name = name_of(t.kind).to_string();
+    for what in [RATINGS, TAGS] {
+        let waiting = {
+            let state = app.state::<AppState>();
+            let Ok(lib) = locked(&state) else {
+                return;
+            };
+            lib.outbox_waiting(t.kind.as_str(), &t.path, what)
+                .unwrap_or_default()
+        };
+        if waiting.is_empty() {
+            continue;
+        }
+        if is_open(t.kind) {
+            pushed.waiting.push(name.clone());
+            return;
+        }
+        let ids: Vec<i64> = waiting.iter().map(|w| w.id).collect();
+        let result = if what == RATINGS {
+            // Later ratings of a song win.
+            let mut latest: Vec<(String, u8)> = Vec::new();
+            for w in &waiting {
+                for (l, r) in
+                    serde_json::from_str::<Vec<(String, u8)>>(&w.payload).unwrap_or_default()
+                {
+                    latest.retain(|(x, _)| *x != l);
+                    latest.push((l, r));
+                }
+            }
+            write_ratings(t, &latest, root)
+        } else {
+            let updates: Vec<convert::engine_dj::MetadataUpdate> = waiting
+                .iter()
+                .filter_map(|w| serde_json::from_str::<Vec<_>>(&w.payload).ok())
+                .flatten()
+                .collect();
+            write_tags(t, &updates, root)
+        };
+        let state = app.state::<AppState>();
+        let Ok(mut lib) = locked(&state) else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                let _ = lib.outbox_done(&ids);
+                log::info!("{what} from OpenCrate written into {name}");
+                pushed.saved_in.push(name.clone());
+            }
+            Err(e) => {
+                log::warn!("couldn't write OpenCrate's {what} into {name}: {e}");
+                let _ = lib.outbox_failed(&ids, &format!("{name}: {e}"));
+                pushed.failed.push(format!("{name} ({e})"));
+            }
+        }
+    }
+}
+
+fn target_for(t: &Source) -> Target {
+    if t.kind == SourceKind::RekordboxDb {
+        Target::RekordboxDb {
+            db_path: PathBuf::from(&t.path),
+        }
+    } else {
+        Target::EngineDj {
+            library_dir: PathBuf::from(&t.path),
+        }
+    }
+}
+
+fn write_ratings(t: &Source, ratings: &[(String, u8)], root: &Path) -> krate_core::Result<()> {
+    let target = target_for(t);
+    let proof = backup::create(&target, root, "before passing on OpenCrate's ratings")?;
+    if t.kind == SourceKind::RekordboxDb {
+        convert::rekordbox_db::update_ratings(Path::new(&t.path), ratings, &proof, root)?;
+    } else {
+        convert::engine_dj::update_ratings(Path::new(&t.path), ratings, &proof, root)?;
+    }
+    let _ = backup::prune(&target, root, BACKUPS_TO_KEEP);
+    Ok(())
+}
+
+fn write_tags(
+    t: &Source,
+    updates: &[convert::engine_dj::MetadataUpdate],
+    root: &Path,
+) -> krate_core::Result<()> {
+    let target = target_for(t);
+    let proof = backup::create(&target, root, "before passing on OpenCrate's track info")?;
+    if t.kind == SourceKind::RekordboxDb {
+        convert::rekordbox_db::update_metadata(Path::new(&t.path), updates, &proof, root)?;
+    } else {
+        convert::engine_dj::update_metadata(Path::new(&t.path), updates, &proof, root)?;
+    }
+    let _ = backup::prune(&target, root, BACKUPS_TO_KEEP);
+    Ok(())
+}
+
 /// Write what waits in the outbox into the libraries whose app is closed.
 pub fn flush(app: &AppHandle) -> Pushed {
     let mut pushed = Pushed::default();
@@ -127,6 +261,7 @@ pub fn flush(app: &AppHandle) -> Pushed {
     };
     for t in targets(app) {
         let name = name_of(t.kind).to_string();
+        flush_other(app, &t, &root, &mut pushed);
         let (waiting, existing) = {
             let state = app.state::<AppState>();
             let Ok(lib) = locked(&state) else {
