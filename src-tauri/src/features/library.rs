@@ -1159,6 +1159,26 @@ pub async fn edit_playlists(
             edits.len(),
             saved_in.join(", ")
         );
+        // An edit made in a taken-over library's view: take it into
+        // OpenCrate and on to the other library too (pulling reads what
+        // changed in that library, which is this edit).
+        if !saved_in.is_empty() {
+            let pushed = crate::push::flush(&app);
+            for n in pushed.pulled {
+                saved_in.push(format!("OpenCrate (from {n})"));
+            }
+            for n in pushed.saved_in {
+                if !saved_in.contains(&n) {
+                    saved_in.push(n);
+                }
+            }
+            skipped.extend(
+                pushed
+                    .waiting
+                    .into_iter()
+                    .map(|n| format!("{n} (open; it gets the change when it closes)")),
+            );
+        }
         Ok(PlaylistsSaved {
             copied: 0,
             saved_in,
