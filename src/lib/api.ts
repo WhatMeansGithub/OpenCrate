@@ -206,6 +206,8 @@ export const editPlaylists = (sourceId: number, edits: PathEdit[]) =>
 export interface Pushed {
   saved_in: string[];
   waiting: string[];
+  /** Libraries whose own playlist changes were taken into OpenCrate. */
+  pulled: string[];
   failed: string[];
 }
 

@@ -1107,8 +1107,13 @@ Settings are grouped in a sidebar:
   on** unless you also tick **Mirror deletions too**: then it is deleted in
   Rekordbox and Engine DJ as well (never the songs, only playlists and
   folders). Songs that aren't in Rekordbox or Engine DJ yet are not added by
-  this; use Sync → From OpenCrate for that. Changes made in Rekordbox or
-  Engine DJ don't come back into OpenCrate by themselves yet.
+  this; use Sync → From OpenCrate for that. **Playlist changes made in
+  Rekordbox or Engine DJ come back** into OpenCrate when you close that app (and
+  when OpenCrate starts): new playlists and added songs are taken in, and with
+  Mirror deletions on, deleted playlists and removed songs too; the other app
+  then gets them from OpenCrate. Only changes made since OpenCrate first
+  looked are followed, and the order of songs isn't. Ratings, track info, cues
+  and grids changed over there don't come back by themselves yet.
 - **Sync → Primary library:** edits you make in OpenCrate (ratings,
   playlists, cues and grids) in the primary library also go straight into
   your other libraries (one whose app is open gets them when it closes or

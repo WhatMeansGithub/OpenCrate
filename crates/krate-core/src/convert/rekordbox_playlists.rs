@@ -287,6 +287,49 @@ pub fn ids_by_path(db_path: &Path) -> Result<HashMap<String, String>> {
     Ok(out)
 }
 
+/// Rekordbox's playlists and folders as a snapshot (by path, with each
+/// playlist's songs in order), read straight from `master.db`, without
+/// reading the analysis files: what is needed to see what changed there.
+pub fn snapshot(db_path: &Path) -> Result<crate::sync::playlists::Snapshot> {
+    use crate::sync::playlists::{Entry, Snapshot};
+    let ids = ids_by_path(db_path)?;
+    let conn = open(db_path, false)?;
+    let mut folders: HashMap<String, bool> = HashMap::new();
+    {
+        let mut stmt =
+            conn.prepare("SELECT ID, Attribute FROM djmdPlaylist WHERE rb_local_deleted = 0")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (id, attribute) = row?;
+            folders.insert(id, attribute == 1);
+        }
+    }
+    let path_of: HashMap<&str, &str> = ids.iter().map(|(p, i)| (i.as_str(), p.as_str())).collect();
+    let mut out = Snapshot::new();
+    for (path, id) in &ids {
+        out.insert(
+            path.clone(),
+            Entry {
+                folder: folders.get(id).copied().unwrap_or(false),
+                tracks: Vec::new(),
+            },
+        );
+    }
+    let mut stmt = conn.prepare(
+        "SELECT e.PlaylistID, c.FolderPath FROM djmdSongPlaylist e \
+         JOIN djmdContent c ON c.ID = e.ContentID \
+         WHERE c.rb_local_deleted = 0 AND e.rb_local_deleted = 0 ORDER BY e.PlaylistID, e.TrackNo",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (playlist, location) = row?;
+        if let Some(entry) = path_of.get(playlist.as_str()).and_then(|p| out.get_mut(*p)) {
+            entry.tracks.push(location);
+        }
+    }
+    Ok(out)
+}
+
 /// Apply playlist edits made in OpenCrate (by path) to `master.db`: turned
 /// into [`PlaylistEdit`]s and applied with [`apply_playlist_edits`].
 pub fn apply_path_edits(

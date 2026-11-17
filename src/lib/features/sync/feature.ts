@@ -20,6 +20,12 @@ const sync: FeatureUI = {
           flash(`Playlist changes passed on to ${r.saved_in.join(" and ")}`, 8000);
           window.dispatchEvent(new Event("krate:libraries-changed"));
         }
+        if (r.pulled.length) {
+          flash(`Playlist changes made in ${r.pulled.join(" and ")} taken into OpenCrate`, 8000);
+          window.dispatchEvent(new Event("krate:sources-reload"));
+          window.dispatchEvent(new Event("krate:playlists-reload"));
+          window.dispatchEvent(new Event("krate:libraries-changed"));
+        }
         if (r.failed.length) flash(`Couldn't pass changes on to ${r.failed.join("; ")}`, 12000);
       } catch {
         // Nothing waiting, or the library is busy: tried again next time.

@@ -1407,3 +1407,71 @@ fn mirroring_removes_playlists_and_entries_opencrate_lacks() {
     let again = rekordbox_add::plan(&db, &own, true).unwrap();
     assert!(again.is_empty(), "{again:?}");
 }
+
+/// The light playlist snapshot agrees with the full reader's.
+#[test]
+fn light_playlist_snapshot_matches_the_full_reader() {
+    use krate_core::convert::rekordbox_playlists::snapshot;
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let full = krate_core::sync::playlists::snapshot(
+        &rekordbox_db::parse(&Location::from_db_path(&db)).unwrap(),
+    );
+    let light = snapshot(&db).unwrap();
+    assert_eq!(
+        light.keys().collect::<Vec<_>>(),
+        full.keys().collect::<Vec<_>>()
+    );
+    for (path, entry) in &full {
+        assert_eq!(light[path].folder, entry.folder, "{path}");
+        assert_eq!(light[path].tracks.len(), entry.tracks.len(), "{path}");
+    }
+}
+
+/// A playlist deleted in Rekordbox shows up as a deletion for OpenCrate.
+#[test]
+fn a_playlist_deleted_in_rekordbox_becomes_an_edit_for_opencrate() {
+    use krate_core::convert::PathEdit;
+    use krate_core::convert::rekordbox_playlists::{apply_path_edits, snapshot};
+    let Some(src) = fixture() else {
+        eprintln!("no fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&src, &db).unwrap();
+    let backups = tmp.path().join("backups");
+    let before = snapshot(&db).unwrap();
+    let victim = before
+        .iter()
+        .find(|(_, e)| !e.folder && !e.tracks.is_empty())
+        .map(|(p, _)| p.clone())
+        .unwrap();
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    apply_path_edits(
+        &db,
+        &[PathEdit::Delete {
+            path: victim.clone(),
+        }],
+        &proof,
+        &backups,
+    )
+    .unwrap();
+    let after = snapshot(&db).unwrap();
+    assert!(!after.contains_key(&victim));
+    let edits = krate_core::sync::pull::plan(&before, &after, true);
+    assert_eq!(edits, vec![PathEdit::Delete { path: victim }]);
+    assert!(krate_core::sync::pull::plan(&before, &after, false).is_empty());
+}

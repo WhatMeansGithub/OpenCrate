@@ -15,6 +15,11 @@
   genre …), cues, loops and beatgrids you change in OpenCrate are passed on
   the same way once you've made OpenCrate your main library. If Rekordbox or
   Engine DJ is open, they wait and are written when it closes.
+  Playlist changes made in Rekordbox or Engine DJ come back too: when you close
+  the app (and when OpenCrate starts), new playlists and added songs are taken
+  into OpenCrate, and with **Mirror deletions too** deleted playlists and
+  removed songs follow as well. The other app gets them from OpenCrate.
+  Changes from before you made OpenCrate your main library aren't compared.
 
 - **Sync from OpenCrate into Engine DJ.** In Sync → Libraries, **From** now
   also offers OpenCrate's own library: its songs, playlists and the cues,

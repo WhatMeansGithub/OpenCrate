@@ -25,6 +25,7 @@ pub(crate) const PUSH: &str = "push_to_libraries";
 /// Setting: also pass on deleted playlists and folders (mirror).
 pub(crate) const MIRROR: &str = "push_mirror_deletes";
 const PLAYLIST: &str = "playlist";
+pub(crate) const PLAYLIST_KIND: &str = PLAYLIST;
 const RATINGS: &str = "ratings";
 const TAGS: &str = "tags";
 
@@ -35,11 +36,13 @@ pub struct Pushed {
     pub saved_in: Vec<String>,
     /// Libraries that will get them when their app is closed.
     pub waiting: Vec<String>,
+    /// Libraries whose own playlist changes were taken into OpenCrate.
+    pub pulled: Vec<String>,
     /// Libraries where writing failed (the change stays queued), with why.
     pub failed: Vec<String>,
 }
 
-fn name_of(kind: SourceKind) -> &'static str {
+pub(crate) fn name_of(kind: SourceKind) -> &'static str {
     match kind {
         SourceKind::RekordboxDb => "Rekordbox",
         _ => "Engine DJ",
@@ -55,7 +58,7 @@ fn is_open(kind: SourceKind) -> bool {
 
 /// The libraries that get OpenCrate's changes: Rekordbox's and Engine DJ's on
 /// this computer that were taken over, unless the setting is off.
-fn targets(app: &AppHandle) -> Vec<Source> {
+pub(crate) fn targets(app: &AppHandle) -> Vec<Source> {
     let state = app.state::<AppState>();
     let Ok(mut lib) = locked(&state) else {
         return Vec::new();
@@ -80,7 +83,7 @@ fn targets(app: &AppHandle) -> Vec<Source> {
 }
 
 /// Every playlist and folder path of a library as OpenCrate last read it.
-fn paths_of(rows: &[PlaylistRow]) -> HashSet<String> {
+pub(crate) fn paths_of(rows: &[PlaylistRow]) -> HashSet<String> {
     let by_id: HashMap<i64, &PlaylistRow> = rows.iter().map(|r| (r.id, r)).collect();
     rows.iter()
         .map(|r| {
@@ -259,6 +262,13 @@ pub fn flush(app: &AppHandle) -> Pushed {
     let Ok(root) = backups_root(app) else {
         return pushed;
     };
+    // First take in what was changed over there (so a write below never
+    // works from an older picture), then write what waits.
+    for t in targets(app) {
+        if !is_open(t.kind) && crate::pull::pull_target(app, &t) {
+            pushed.pulled.push(name_of(t.kind).to_string());
+        }
+    }
     for t in targets(app) {
         let name = name_of(t.kind).to_string();
         flush_other(app, &t, &root, &mut pushed);
@@ -272,6 +282,14 @@ pub fn flush(app: &AppHandle) -> Pushed {
                 .unwrap_or_default();
             let rows = lib.playlists(t.id).unwrap_or_default();
             (waiting, paths_of(&rows))
+        };
+        // The library as it really is now, when it can be read.
+        let existing = if waiting.is_empty() || is_open(t.kind) {
+            existing
+        } else {
+            crate::pull::snapshot_of(&t)
+                .map(|s| s.keys().cloned().collect())
+                .unwrap_or(existing)
         };
         if waiting.is_empty() {
             continue;
@@ -319,6 +337,8 @@ pub fn flush(app: &AppHandle) -> Pushed {
                         fitted.edits.len()
                     );
                     pushed.saved_in.push(name);
+                    drop(lib);
+                    crate::pull::record_baseline(app, &t);
                 }
             }
             Err(e) => {
