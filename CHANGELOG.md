@@ -12,6 +12,10 @@
   too. For Rekordbox, select the tracks and choose Reload Tag to show the
   new cover (tested for tracks that had none; replacing an existing cover
   isn't confirmed yet). Only artist and title text is sent online.
+- **Review artwork comfortably.** One scrollable list (Maybe first, then Exact,
+  then not found; sortable by name or date added), live progress with Stop, a
+  big preview of the cover beside the list, an option to tick the uncertain
+  matches too, and a per-track "Search for…" for bootlegs.
 - **Add artwork found online without asking** (Settings, Tidy & backups): off
   by default; adds only Exact matches by itself, still backed up and
   undoable.

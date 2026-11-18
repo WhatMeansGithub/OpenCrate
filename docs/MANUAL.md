@@ -830,6 +830,14 @@ You can also sort alphabetically or by date added, ascending or descending.
 Results appear as the search goes, so you can start reviewing before it
 finishes, and **Stop** keeps what was found so far.
 
+Only the cover is ever changed: titles, artists and other tags are never
+touched. Tick **Also tick uncertain (Maybe) matches** to have those ticked
+for you too (you can still untick any row); Maybe rows stay at the top of the
+list. Click a row to see its cover large in the panel beside the list, with
+the other options under it. **Search for…** lets you look up a different
+artist and title for one track, for example the original of a bootleg, and
+use that cover while your own title stays as it is.
+
 When the track has an album tag, results from that album are listed first,
 because the same song can be on a single, an album and a compilation, each
 with its own cover.

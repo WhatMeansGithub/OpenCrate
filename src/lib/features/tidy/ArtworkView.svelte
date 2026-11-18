@@ -69,6 +69,50 @@
   let addResult: ArtworkSet | null = $state(null);
   let autoNote = $state("");
 
+  // "Also tick Maybe matches": remembered per computer. `autoTicked` marks the
+  // rows this box ticked, so switching it off only un-ticks those.
+  const AUTO_KEY = "opencrate.art.tickMaybe";
+  let tickMaybe = $state(false);
+  try {
+    tickMaybe = localStorage.getItem(AUTO_KEY) === "1";
+  } catch {
+    /* storage unavailable: default off */
+  }
+  let autoTicked: Record<string, boolean> = $state({});
+  const isMaybe = (m: ArtMatch | undefined) => m?.options[0]?.confidence === "maybe";
+  function setTickMaybe(on: boolean) {
+    tickMaybe = on;
+    try {
+      localStorage.setItem(AUTO_KEY, on ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    for (const loc of Object.keys(matches)) {
+      if (on) {
+        if (isMaybe(matches[loc]) && !ticked[loc]) {
+          ticked[loc] = true;
+          autoTicked[loc] = true;
+        }
+      } else if (autoTicked[loc]) {
+        ticked[loc] = false;
+      }
+    }
+    if (!on) autoTicked = {};
+  }
+  /** The user ticked/unticked or chose an option themselves. */
+  const userTouched = (loc: string) => delete autoTicked[loc];
+
+  // Preview panel and the one-track search form.
+  let selected: string | null = $state(null);
+  let imgSize = $state("");
+  let scrollerEl: HTMLDivElement | undefined = $state();
+  let searchLoc: string | null = $state(null);
+  let sArtist = $state("");
+  let sTitle = $state("");
+  let sAlbum = $state("");
+  let searching = $state(false);
+  let searchNote = $state("");
+
   const rows: ArtGap[] = $derived(gaps ?? []);
   const label = (g: ArtGap) => (g.display || `${g.artist} - ${g.title}`).toLowerCase();
   // Review order: Maybe, then Exact, then No match / not searched yet.
@@ -112,6 +156,9 @@
   });
   const win = $derived(windowOf(scrollTop, viewH, ROW_H, sorted.length));
   const hasOptions = (loc: string) => (matches[loc]?.options.length ?? 0) > 0;
+  const selGap = $derived(selected ? (rows.find((g) => g.location === selected) ?? null) : null);
+  const selMatch = $derived(selGap ? matches[selGap.location] : undefined);
+  const selOpt = $derived(selGap ? selMatch?.options[chosen[selGap.location] ?? 0] : undefined);
   const tickedCount = $derived(rows.filter((g) => ticked[g.location] && hasOptions(g.location)).length);
 
   // ---- Shrink ----
@@ -162,7 +209,71 @@
   function storeMatch(m: ArtMatch) {
     matches[m.location] = m;
     chosen[m.location] = 0;
-    ticked[m.location] = m.options[0]?.confidence === "exact";
+    const exact = m.options[0]?.confidence === "exact";
+    const auto = tickMaybe && isMaybe(m);
+    ticked[m.location] = exact || auto;
+    if (auto) autoTicked[m.location] = true;
+    else delete autoTicked[m.location];
+  }
+
+  function select(loc: string) {
+    if (selected !== loc) imgSize = "";
+    selected = loc;
+  }
+  function chooseOption(loc: string, i: number) {
+    chosen[loc] = i;
+    ticked[loc] = true;
+    userTouched(loc);
+    imgSize = "";
+  }
+  function openSearch(g: ArtGap) {
+    select(g.location);
+    searchLoc = g.location;
+    sArtist = g.artist;
+    sTitle = g.title;
+    sAlbum = g.album;
+    searchNote = "";
+  }
+  /** Look up one track with the typed words. Uses the return value only, so
+   * the main lookup's events (ignored unless busy is "find") aren't involved. */
+  async function searchOne(loc: string) {
+    if (busy !== "" || searching) return;
+    searching = true;
+    searchNote = "";
+    try {
+      const res = await artFind([{ location: loc, artist: sArtist.trim(), title: sTitle.trim(), album: sAlbum.trim() }]);
+      const m = res.find((r) => r.location === loc);
+      if (!m) searchNote = "No result.";
+      else if (m.error) searchNote = `Lookup failed: ${m.error}`;
+      else if (!m.options.length) searchNote = "No match for that search. The earlier result is kept.";
+      else {
+        matches[loc] = m;
+        chosen[loc] = 0;
+        ticked[loc] = true;
+        userTouched(loc);
+        imgSize = "";
+        selected = loc;
+        searchLoc = null;
+      }
+    } catch (e) {
+      searchNote = String(e);
+    } finally {
+      searching = false;
+    }
+  }
+  function onListKey(e: KeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    if ((e.target as HTMLElement).closest("input, select, textarea, button")) return;
+    if (!sorted.length) return;
+    e.preventDefault();
+    const cur = selected ? sorted.findIndex((g) => g.location === selected) : -1;
+    const next = Math.min(sorted.length - 1, Math.max(0, cur + (e.key === "ArrowDown" ? 1 : -1)));
+    select(sorted[next].location);
+    if (scrollerEl) {
+      const top = next * ROW_H;
+      if (top < scrollerEl.scrollTop) scrollerEl.scrollTop = top;
+      else if (top + ROW_H > scrollerEl.scrollTop + viewH) scrollerEl.scrollTop = top + ROW_H - viewH;
+    }
   }
 
   // A different library: start over.
@@ -172,6 +283,9 @@
     matches = {};
     ticked = {};
     chosen = {};
+    autoTicked = {};
+    selected = null;
+    searchLoc = null;
     looked = false;
     addResult = null;
     autoNote = "";
@@ -187,6 +301,9 @@
     matches = {};
     ticked = {};
     chosen = {};
+    autoTicked = {};
+    selected = null;
+    searchLoc = null;
     looked = false;
     scrollTop = 0;
     busy = "scan";
@@ -412,13 +529,16 @@
   <section>
     <h3>Missing artwork</h3>
     <div class="row">
-      <button class="primary" onclick={scan} disabled={busy !== ""}>{gaps ? "Check again" : "Find missing artwork"}</button>
+      <button class="primary" onclick={scan} disabled={busy !== "" || searching}>{gaps ? "Check again" : "Find missing artwork"}</button>
       {#if gaps && gaps.length > 0}
         {#if busy === "find"}
           <button onclick={stopFind}>Stop</button>
         {:else}
-          <button onclick={findAll} disabled={busy !== ""}>{looked ? "Look up the rest" : "Look up online"}</button>
+          <button onclick={findAll} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
         {/if}
+      {/if}
+      {#if gaps && gaps.length > 0}
+        <label class="chk"><input type="checkbox" checked={tickMaybe} onchange={(e) => setTickMaybe(e.currentTarget.checked)} /> Also tick uncertain (Maybe) matches</label>
       {/if}
       {#if gaps}<span class="muted">{plural(gaps.length, "track has", "tracks have")} no cover.</span>{/if}
       <span class="muted autoinfo">
@@ -434,6 +554,9 @@
     {#if addResult}{@render outcome(addResult, "Added")}{/if}
 
     {#if gaps && gaps.length > 0}
+      <p class="note">Only the album cover is changed. Titles, artists and other tags are never touched.</p>
+      <div class="cols">
+      <div class="listcol">
       <div class="row sortbar">
         <label>Sort by
           <select bind:value={sortKey} onchange={() => (scrollTop = 0)}>
@@ -445,15 +568,17 @@
         <button onclick={() => (sortDesc = !sortDesc)} aria-label="Reverse the order" title="Reverse the order">{sortDesc ? "↓ Descending" : "↑ Ascending"}</button>
         <span class="muted">{counts.maybe.toLocaleString()} maybe · {counts.exact.toLocaleString()} exact · {counts.none.toLocaleString()} no match</span>
       </div>
-      <div class="scroller" bind:clientHeight={viewH} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="scroller" tabindex="0" role="listbox" aria-label="Tracks without a cover" bind:this={scrollerEl} bind:clientHeight={viewH} onkeydown={onListKey} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
         <div class="spacer" style:height="{sorted.length * ROW_H}px">
           {#each sorted.slice(win.first, win.last) as g, i (g.location)}
             {@const m = matches[g.location]}
             {@const opts = m?.options ?? []}
             {@const o = opts[chosen[g.location] ?? 0]}
-            <div class="item" class:dim={m && !opts.length} style:top="{(win.first + i) * ROW_H}px" style:height="{ROW_H}px">
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div class="item" class:dim={m && !opts.length} class:sel={selected === g.location} onclick={() => select(g.location)} style:top="{(win.first + i) * ROW_H}px" style:height="{ROW_H}px">
               {#if m && opts.length}
-                <input type="checkbox" bind:checked={ticked[g.location]} aria-label="Add this cover" />
+                <input type="checkbox" bind:checked={ticked[g.location]} onchange={() => userTouched(g.location)} aria-label="Add this cover" />
                 <img src={o.image_url} alt="" loading="lazy" width="56" height="56" />
               {:else}
                 <input type="checkbox" disabled aria-label="No cover to add" />
@@ -471,12 +596,13 @@
                   <div class="muted found">{g.album || "Not looked up yet"}</div>
                 {/if}
                 {#if opts.length > 1}
-                  <select bind:value={chosen[g.location]} onchange={() => (ticked[g.location] = true)} aria-label="Choose another cover">
+                  <select bind:value={chosen[g.location]} onchange={() => { ticked[g.location] = true; userTouched(g.location); imgSize = ""; }} aria-label="Choose another cover">
                     {#each opts as op, i}<option value={i}>{op.artist} - {op.title}{op.album ? ` - ${op.album}` : ""} ({op.source}, {badge(op.confidence)})</option>{/each}
                   </select>
                 {/if}
               </div>
               {#if o}<span class="badge {o.confidence}">{badge(o.confidence)}</span>{/if}
+              <button type="button" class="link" onclick={(e) => { e.stopPropagation(); openSearch(g); }} disabled={busy !== ""}>Search for…</button>
             </div>
           {/each}
         </div>
@@ -487,12 +613,59 @@
           <span class="muted">Exact matches are ticked; check "Maybe" ones before adding them.</span>
         </div>
       {/if}
+      </div>
+      <aside class="panel" aria-label="Cover preview">
+        {#if selGap}
+          <div class="mine"><span class="muted">Your track</span><strong>{selGap.display || name(selGap.location)}</strong>{#if selGap.album}<span class="muted">{selGap.album}</span>{/if}</div>
+          {#if selOpt}
+            <div class="frame">
+              {#key selOpt.image_url}
+                <img src={selOpt.image_url} alt="Cover found online" onload={(e) => { const i = e.currentTarget as HTMLImageElement; imgSize = `${i.naturalWidth} × ${i.naturalHeight} px`; }} />
+              {/key}
+            </div>
+            <div class="cap">
+              <div><strong>{selOpt.artist} - {selOpt.title}</strong></div>
+              {#if selOpt.album}<div>{selOpt.album}</div>{/if}
+              <div class="muted">{selOpt.source} · <span class="badge {selOpt.confidence}">{badge(selOpt.confidence)}</span>{#if imgSize} · {imgSize}{/if}</div>
+            </div>
+            {#if (selMatch?.options.length ?? 0) > 1}
+              <div class="thumbs">
+                {#each selMatch?.options ?? [] as op, i}
+                  <button type="button" class="thumb" class:on={(chosen[selGap.location] ?? 0) === i} onclick={() => chooseOption(selGap.location, i)} title="{op.artist} - {op.title} ({op.source}, {badge(op.confidence)})">
+                    <img src={op.image_url} alt="Option {i + 1}" loading="lazy" />
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          {:else}
+            <p class="muted">{selMatch ? (selMatch.error ? `Lookup failed: ${selMatch.error}` : "No cover found for this track.") : "Not looked up yet."}</p>
+          {/if}
+          {#if searchLoc === selGap.location}
+            <form class="sform" onsubmit={(e) => { e.preventDefault(); searchOne(selGap.location); }}>
+              <label>Artist <input bind:value={sArtist} /></label>
+              <label>Title <input bind:value={sTitle} /></label>
+              <label>Album (optional) <input bind:value={sAlbum} /></label>
+              <div class="row">
+                <button class="primary" type="submit" disabled={searching || busy !== "" || !(sArtist.trim() || sTitle.trim())}>{searching ? "Searching…" : "Search"}</button>
+                <button type="button" onclick={() => (searchLoc = null)}>Cancel</button>
+              </div>
+              {#if searchNote}<div class="muted">{searchNote}</div>{/if}
+              <small class="muted">Use this when the track has its own name online (e.g. a bootleg): search for the original, pick its cover; your track's title stays as it is.</small>
+            </form>
+          {:else}
+            <button type="button" class="link" onclick={() => openSearch(selGap)} disabled={busy !== ""}>Search for…</button>
+          {/if}
+        {:else}
+          <p class="muted">Click a track to see its cover here.</p>
+        {/if}
+      </aside>
+      </div>
     {:else if gaps}
       <p class="muted">Every track has a cover.</p>
     {/if}
   </section>
 
-  <section>
+  <section class="narrow">
     <h3>Shrink artwork</h3>
     <div class="row">
       <button class="primary" onclick={shrinkScan} disabled={busy !== ""}>{shrinkItems ? "Check again" : "Check covers"}</button>
@@ -530,7 +703,7 @@
     {/if}
   </section>
 
-  <section>
+  <section class="narrow">
     <h3>Undo</h3>
     {#if undoNote}<div class="result">{undoNote}</div>{/if}
     {#if history.length === 0}
@@ -557,8 +730,132 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-    max-width: 900px;
+    max-width: 1400px;
     font-size: 13px;
+  }
+  .narrow {
+    max-width: 900px;
+  }
+  .note {
+    margin: 0;
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .listcol {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  @media (max-width: 1000px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .panel {
+    position: sticky;
+    top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    min-width: 0;
+  }
+  .mine {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .frame {
+    align-self: center;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    line-height: 0;
+    background: repeating-conic-gradient(var(--border) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+  }
+  .frame img {
+    display: block;
+    max-width: min(100%, 420px);
+    max-height: 420px;
+    object-fit: contain;
+  }
+  .cap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+  .thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .thumb {
+    padding: 0;
+    width: 52px;
+    height: 52px;
+    border: 2px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    cursor: pointer;
+    background: none;
+  }
+  .thumb.on {
+    border-color: var(--accent);
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .sform {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sform label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .sform input {
+    font: inherit;
+  }
+  .link {
+    align-self: flex-start;
+    flex: none;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .link:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .item {
+    cursor: pointer;
+  }
+  .item.sel {
+    background: var(--border);
   }
   h3 {
     margin: 0 0 8px;
