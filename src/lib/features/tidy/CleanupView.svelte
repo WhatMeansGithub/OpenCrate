@@ -224,6 +224,14 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 
 <div class="cleanup">
   <header>
+    <nav class="subnav">
+      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
+      <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
+      <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
+      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
+      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
+      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
+    </nav>
     {#if tab === "artwork"}
       <div class="artlib">
         <span class="muted">Library:</span>
@@ -235,14 +243,6 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </div>
     {/if}
     <div class="picker" class:hidden={tab === "usb" || artOwn}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    <nav class="subnav">
-      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
-      <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
-      <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
-      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
-      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
-      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
-    </nav>
     {#if tab !== "usb" && settings}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
