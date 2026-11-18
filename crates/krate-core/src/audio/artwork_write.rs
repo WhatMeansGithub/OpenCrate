@@ -124,6 +124,9 @@ fn cover_picture(jpeg: &[u8]) -> Picture {
 
 /// Replace the front cover in an ID3v2 tag, keeping its other pictures.
 fn set_id3_cover(tag: &mut Id3v2Tag, jpeg: &[u8]) {
+    // Some tools write invalid language codes that lofty refuses to save
+    // back (the same repair the text writer does; the text is untouched).
+    super::tags::repair_languages(tag);
     tag.remove_picture_type(PictureType::CoverFront);
     tag.insert_picture(cover_picture(jpeg));
 }
@@ -399,5 +402,29 @@ mod tests {
         assert!(set_front_cover(&junk, &tiny_jpeg(1)).is_err());
         assert_eq!(fs::read(&junk).unwrap(), b"hello");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+}
+
+/// Try the writer on a real file: `KRATE_ART_FILE=/path/to/copy.aiff cargo test
+/// -p krate-core --lib real_file -- --ignored --nocapture` (use a COPY).
+#[cfg(test)]
+mod real_file {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs KRATE_ART_FILE"]
+    fn real_file() {
+        let path = std::env::var("KRATE_ART_FILE").expect("KRATE_ART_FILE");
+        let img = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 30, 30]));
+        let mut jpeg = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpeg),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let r = set_front_cover(Path::new(&path), &jpeg);
+        println!("result: {r:?}");
+        r.unwrap();
     }
 }
