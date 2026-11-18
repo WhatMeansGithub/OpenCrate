@@ -829,6 +829,63 @@ pub fn update_metadata(
     Ok(updated)
 }
 
+/// Point each of `files` at the cover its audio file has *now* (Engine
+/// keeps its own 256x256 copy in `AlbumArt`, so a changed embedded cover
+/// shows in Engine only after this). A file without a cover gets Engine's
+/// "no artwork" row. Files that aren't in this Engine library are skipped;
+/// returns how many tracks were updated. Same safety as
+/// [`update_metadata`]: backup proof, Engine closed, one transaction,
+/// integrity check with automatic restore. Because the row is derived from
+/// the file, undoing a cover change is: restore the file, call this again.
+pub fn update_covers(
+    library_dir: &Path,
+    files: &[String],
+    proof: &BackupProof,
+    backups_root: &Path,
+) -> Result<usize> {
+    proof.covers(&Target::EngineDj {
+        library_dir: library_dir.to_path_buf(),
+    })?;
+    if is_engine_running() {
+        return Err(Error::AppRunning("Engine DJ".into()));
+    }
+    let mut conn = Connection::open_with_flags(
+        database_path(library_dir),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    check_schema(&conn)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let ids = track_ids_by_path(&tx, library_dir)?;
+    let mut covers = Covers::default();
+    let mut updated = 0;
+    for location in files {
+        let Some(&id) = ids.get(&path_key(location)) else {
+            continue;
+        };
+        let art = match covers.id(&tx, Path::new(location))? {
+            Some(art) => art,
+            None => no_artwork_id(&tx)?,
+        };
+        tx.execute("UPDATE Track SET albumArtId = ?1 WHERE id = ?2", [art, id])?;
+        updated += 1;
+    }
+    tx.commit()?;
+
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        drop(conn);
+        let info = backup::list(backups_root)?
+            .into_iter()
+            .find(|b| b.dir == proof.dir())
+            .ok_or_else(|| Error::BackupVerification("backup for restore not found".into()))?;
+        backup::restore(&info, backups_root)?;
+        return Err(Error::BackupVerification(format!(
+            "integrity check failed after updating covers ({check}); the backup was restored"
+        )));
+    }
+    Ok(updated)
+}
+
 /// How many of `locations` are tracks in this Engine library. Read-only.
 pub fn count_tracks(library_dir: &Path, locations: &[String]) -> Result<usize> {
     let conn = Connection::open_with_flags(
