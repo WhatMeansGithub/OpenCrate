@@ -137,3 +137,105 @@ export const usbSticks = () => invoke<Stick[]>("usb_sticks");
 export const usbCheck = (root: string) => invoke<UsbReport>("usb_check", { root });
 
 export const usbRemoveJunk = (root: string, kinds: JunkKind[]) => invoke<Removed>("usb_remove_junk", { root, kinds });
+
+// ---- Artwork (Tidy → Artwork) ----
+
+/** A track whose file has no embedded cover. */
+export interface ArtGap {
+  location: string;
+  display: string;
+  artist: string;
+  title: string;
+  album: string;
+}
+
+export interface ArtWanted {
+  location: string;
+  artist: string;
+  title: string;
+  album: string;
+}
+
+export type ArtConfidence = "exact" | "maybe" | "no";
+
+export interface ArtOption {
+  source: string;
+  artist: string;
+  title: string;
+  album: string;
+  image_url: string;
+  confidence: ArtConfidence;
+}
+
+export interface ArtMatch {
+  location: string;
+  /** Best first; empty when nothing matched. */
+  options: ArtOption[];
+  /** Why the search failed (network), if it did. */
+  error: string | null;
+}
+
+export interface ArtPick {
+  location: string;
+  display: string;
+  image_url: string;
+}
+
+export interface ShrinkItem {
+  location: string;
+  display: string;
+  before: string;
+  after: string;
+}
+
+export interface ArtworkEntry {
+  location: string;
+  display: string;
+  before: string;
+  after: string;
+  snapshot: unknown | null;
+  error: string | null;
+}
+
+/** One artwork change (added or shrunk covers) that can be undone. */
+export interface ArtworkSet {
+  dir: string;
+  created_at: number;
+  mode: string;
+  label: string;
+  entries: ArtworkEntry[];
+  engine: EngineOutcome | null;
+  undone_at: number | null;
+  stopped: boolean;
+}
+
+export interface ArtUndone {
+  files_restored: number;
+  failed: [string, string][];
+  engine: EngineOutcome | null;
+}
+
+/** Tracks without an embedded cover. Emits `art-scan-progress` ({done,total}). */
+export const artScan = (source: SourceSpec) => invoke<ArtGap[]>("art_scan", { source });
+
+/** Look covers up online. Emits `art-find-progress` ({done,total}). */
+export const artFind = (wanted: ArtWanted[]) => invoke<ArtMatch[]>("art_find", { wanted });
+
+/** Put the chosen covers into the files and Engine DJ. Emits `apply-progress`. */
+export const artApply = (source: SourceSpec, picks: ArtPick[], label: string) =>
+  invoke<ArtworkSet>("art_apply", { source, picks, label });
+
+export const artShrinkScan = (source: SourceSpec) => invoke<ShrinkItem[]>("art_shrink_scan", { source });
+
+export const artShrinkApply = (source: SourceSpec, locations: string[]) =>
+  invoke<ArtworkSet>("art_shrink_apply", { source, locations });
+
+/** Artwork changes, newest first. */
+export const artHistory = () => invoke<ArtworkSet[]>("art_history");
+
+export const artUndo = (source: SourceSpec, dir: string) => invoke<ArtUndone>("art_undo", { source, dir });
+
+/** Save the tracks one artwork change set changed as an M3U8 playlist, to
+ * select in Rekordbox and "Reload Tag". Returns how many it lists. */
+export const artExportPlaylist = (dir: string, dest: string) =>
+  invoke<number>("art_export_playlist", { dir, dest });

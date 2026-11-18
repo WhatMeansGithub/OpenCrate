@@ -9,5 +9,5 @@
 pub mod matching;
 pub mod query;
 
-pub use matching::{Candidate, Confidence, judge};
+pub use matching::{Candidate, Confidence, judge, same_album};
 pub use query::{Query, build};

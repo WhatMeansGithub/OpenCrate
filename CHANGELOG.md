@@ -1,5 +1,23 @@
 # What's new in OpenCrate
 
+## 0.1.26
+
+### New
+- **Tidy finds missing album art.** The new Artwork section lists tracks whose
+  file has no cover and searches iTunes, MusicBrainz and the Cover Art
+  Archive for it by artist and title. Sure matches (**Exact**) are ticked,
+  uncertain ones (**Maybe**) wait for you. Covers are shrunk to a baseline
+  JPEG of at most 800 pixels and embedded in the file; each file is backed
+  up first and every change can be undone. Engine DJ's library is updated
+  too. For Rekordbox, select the tracks and choose Reload Tag to show the
+  new cover (tested for tracks that had none; replacing an existing cover
+  isn't confirmed yet). Only artist and title text is sent online.
+- **Add artwork found online without asking** (Settings, Tidy & backups): off
+  by default; adds only Exact matches by itself, still backed up and
+  undoable.
+- **Shrink artwork** replaces covers that are too big, PNG, CMYK or
+  progressive with a small baseline JPEG that players can read.
+
 ## 0.1.25
 
 ### Fixed

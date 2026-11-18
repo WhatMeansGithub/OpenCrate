@@ -79,6 +79,14 @@ fn artist_match(a: &str, b: &str) -> ArtistMatch {
     }
 }
 
+/// Whether the result is from the album the track's tags name (when both
+/// say). Used to rank results: the same song is on singles, albums and
+/// compilations, each with its own cover.
+pub fn same_album(q: &Query, c: &Candidate) -> bool {
+    let (a, b) = (norm(&q.album), norm(&c.album));
+    !a.is_empty() && !b.is_empty() && (a == b || a.starts_with(&b) || b.starts_with(&a))
+}
+
 /// Judge one result against the query.
 pub fn judge(q: &Query, c: &Candidate) -> Confidence {
     // The result's title may carry a mix part too; compare base titles.
@@ -86,10 +94,15 @@ pub fn judge(q: &Query, c: &Candidate) -> Confidence {
     if q.title.is_empty() || norm(&q.title) != norm(&result.title) {
         return Confidence::No;
     }
-    let mix_differs = match (&q.mix, &result.mix) {
-        (Some(a), Some(b)) => norm(a) != norm(b),
-        _ => false,
+    // "Original Mix" is what a title without a mix means.
+    let mix_of = |m: &Option<String>| {
+        m.as_deref()
+            .map(norm)
+            .filter(|m| m != "original mix" && m != "original")
     };
+    // A mix on only one side counts as different: a plain "Title" is not
+    // its "(12 Mix)", and their covers often differ.
+    let mix_differs = mix_of(&q.mix) != mix_of(&result.mix);
     match artist_match(&q.artist, &c.artist) {
         ArtistMatch::Different => Confidence::No,
         ArtistMatch::Same if !mix_differs => Confidence::Exact,
@@ -133,6 +146,27 @@ mod tests {
     fn different_artist_same_title_is_no() {
         let q = build("Foo", "Bar", "");
         assert_eq!(judge(&q, &cand("Someone Else", "Bar")), Confidence::No);
+    }
+
+    #[test]
+    fn plain_title_is_not_exact_for_a_mix() {
+        let q = build("Foo", "Bar", "");
+        assert_eq!(judge(&q, &cand("Foo", "Bar (12 Mix)")), Confidence::Maybe);
+        // "Original Mix" means the same as no mix.
+        assert_eq!(
+            judge(&q, &cand("Foo", "Bar (Original Mix)")),
+            Confidence::Exact
+        );
+    }
+
+    #[test]
+    fn album_match_is_recognised() {
+        let q = build("Foo", "Bar", "Discovery (Deluxe)");
+        let mut c = cand("Foo", "Bar");
+        c.album = "Discovery".into();
+        assert!(same_album(&q, &c));
+        c.album = "Other".into();
+        assert!(!same_album(&q, &c));
     }
 
     #[test]

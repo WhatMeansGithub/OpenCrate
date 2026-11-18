@@ -65,7 +65,14 @@ impl LookupClient {
         }
 
         // Stable sort, best confidence first (Exact > Maybe).
-        results.sort_by_key(|r| std::cmp::Reverse(r.confidence));
+        // Best confidence first; within it, results from the album the track's
+        // tags name (stable sort: otherwise the service's own order stays).
+        results.sort_by_key(|r| {
+            (
+                std::cmp::Reverse(r.confidence),
+                std::cmp::Reverse(krate_core::lookup::same_album(q, &r.candidate)),
+            )
+        });
         results.truncate(MAX_RESULTS);
         Ok(results)
     }
@@ -332,5 +339,51 @@ mod tests {
     #[test]
     fn percent_encoding() {
         assert_eq!(percent_encode("a b&é"), "a%20b%26%C3%A9");
+    }
+}
+
+/// Live check against the real services (needs internet), run by hand:
+/// `cargo test -p krate --lib live_lookup -- --ignored --nocapture`
+#[cfg(test)]
+mod live {
+    use super::*;
+    use krate_core::lookup::build;
+
+    #[tokio::test]
+    #[ignore = "uses the network"]
+    async fn live_lookup() {
+        let client = LookupClient::new().unwrap();
+        for (artist, title) in [
+            ("Daft Punk", "01 - One More Time [www.site.com]"),
+            ("Moderat", "A New Error (Extended Mix)"),
+            ("", "Bicep - Glue"),
+            ("Nobody At All", "Zzzxqv Unfindable Song"),
+        ] {
+            let q = build(artist, title, "");
+            let t = std::time::Instant::now();
+            let r = client.find_art(&q).await;
+            println!(
+                "\n{artist:?} / {title:?} -> query {:?} / {:?} ({} ms)",
+                q.artist,
+                q.title,
+                t.elapsed().as_millis()
+            );
+            match r {
+                Ok(list) if list.is_empty() => println!("  no results"),
+                Ok(list) => {
+                    for a in list {
+                        println!(
+                            "  {:?} {} | {} - {} | {}",
+                            a.confidence,
+                            a.source,
+                            a.candidate.artist,
+                            a.candidate.title,
+                            a.image_url
+                        );
+                    }
+                }
+                Err(e) => println!("  ERROR {e}"),
+            }
+        }
     }
 }

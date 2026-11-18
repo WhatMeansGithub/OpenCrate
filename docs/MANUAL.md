@@ -806,6 +806,57 @@ type a new name and click **Preview** to rename or merge them (e.g.
 "Deep house", "Deep-House" → "Deep House"). Leave the name empty to remove
 it from those tracks.
 
+### Artwork
+
+Finds and fixes cover art. Like the rest of Tidy it works on Rekordbox's
+or Engine DJ's library on this computer (not Rekordbox XML, not USB sticks),
+and you see everything before anything is written.
+
+**Missing artwork.** OpenCrate lists tracks whose audio file has no cover
+picture and searches for one online by artist and title. For searching, the
+text is cleaned the same way Smart fixes cleans it: promo text, web
+addresses, track numbers, mix names and "feat." parts are ignored. Each
+candidate image is shown with a badge:
+
+- **Exact** (ticked for you): artist and title agree with the track,
+  ignoring capitals, accents and "&".
+- **Maybe** (not ticked): a different mix (including a plain title against a
+  named mix), extra artists, or the track has no artist to compare. Look at
+  the picture and tick it if it's right.
+
+When the track has an album tag, results from that album are listed first,
+because the same song can be on a single, an album and a compilation, each
+with its own cover.
+
+Covers are shrunk to at most 800 pixels as a baseline JPEG (the kind every
+player can read) and embedded as the front cover. Other pictures in the file
+are kept; for M4A files all covers are replaced. Each file is backed up
+first (tags and artwork, or the whole file, as set in
+[Settings](#settings)), and every change can be undone: the file goes back
+byte for byte.
+
+Engine DJ's library is updated too when **Keep Engine DJ's library in step**
+is on (Engine DJ must be closed). Rekordbox's own artwork is not written:
+select the changed tracks in Rekordbox and choose **Reload Tag** (one action
+for a whole selection) to show the new cover. **Save playlist for
+Rekordbox** (after applying) writes the changed tracks as a playlist you can
+import there and select all. This worked in a test for a track whose cover
+Rekordbox didn't have; whether Reload Tag also replaces a cover Rekordbox
+already shows isn't confirmed yet.
+
+To skip the checking, turn on **Add artwork found online without asking**
+in Settings. Then only Exact matches are added by themselves; Maybe ones
+still wait for you. Those are backed up and can be undone too.
+
+**Shrink artwork.** Finds the covers that Health flags (too big, PNG or
+unknown format, CMYK, progressive JPEG) and replaces them with a baseline
+JPEG of up to 800 pixels. Backups, undo and Engine DJ work as above.
+
+Searching contacts iTunes Search, MusicBrainz and the Cover Art Archive. Only
+the artist and title text is sent; no files are uploaded. OpenCrate keeps to
+MusicBrainz's limit of one request per second, so a long list takes a
+while, and you need an internet connection.
+
 ### Health
 
 **Check all files** reads every audio file (nothing is changed) and reports
@@ -1144,6 +1195,9 @@ Settings are grouped in a sidebar:
   - **Where Tidy writes its changes:** write into Rekordbox's library, and
     keep Engine DJ's library in step (both on by default). The same switches
     are on the Tidy screen.
+  - **Missing artwork:** **Add artwork found online without asking** (off by
+    default). Only Exact matches are added by themselves, and they are
+    backed up and can be undone.
   - **Before changing audio files, back up…** **Tags and artwork only**
     (recommended: small backups, and undo still restores the exact original
     file) or **The entire file** (a full copy of every file before it's
@@ -1199,8 +1253,9 @@ Planned, but not available in this version:
 - Exporting to a USB stick from Engine DJ's library or an XML export
 - Importing tracks from a stick that your library doesn't have yet
 - Cleaning old copies of music off a stick
-- Looking up track info and album art online, and shrinking artwork for
-  players
+- Looking up track info (genre, year, album, label) online, identifying
+  songs by their sound (AcoustID) and Discogs lookup; writing Rekordbox's own
+  artwork
 - Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
 

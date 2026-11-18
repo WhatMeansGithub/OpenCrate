@@ -10,6 +10,7 @@
 import { appliedEntries } from "$lib/api";
 import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, tidyRekordboxCloudSync, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
+  import ArtworkView from "./ArtworkView.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
   import UsbCheck from "./UsbCheck.svelte";
@@ -22,7 +23,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "usb";
+  type Tab = "health" | "genres" | "artists" | "files" | "artwork" | "usb";
   let tab: Tab = $state("health");
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
@@ -211,6 +212,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
+      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
       <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
     {#if tab !== "usb" && settings}
@@ -367,6 +369,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <ValueCleanup {source} field="genre" noun="genre" onapply={apply} applyLabel="Apply" {applyDisabled} />
     {:else if tab === "artists"}
       <ValueCleanup {source} field="artist" noun="artist" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else if tab === "artwork"}
+      <ArtworkView {source} {onchanged} />
     {:else}
       <FileCheck {source} />
     {/if}

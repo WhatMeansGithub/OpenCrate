@@ -248,6 +248,7 @@ pub fn run() {
             features::artwork::art_shrink_apply,
             features::artwork::art_history,
             features::artwork::art_undo,
+            features::artwork::art_export_playlist,
             // tidy
             features::tidy::cleanup_scan,
             features::tidy::tidy_pending,

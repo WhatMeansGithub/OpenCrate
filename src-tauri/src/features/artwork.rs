@@ -352,6 +352,32 @@ pub async fn art_history(app: AppHandle) -> CmdResult<Vec<ArtworkSet>> {
     blocking(move || Ok(artwork_apply::list(&tag_backups_root(&app)?)?)).await
 }
 
+/// Save an M3U8 playlist of the tracks one artwork change set changed
+/// (by its folder), to import into Rekordbox: select them all there and
+/// use "Reload Tag" to show the new covers. Returns how many it lists.
+#[tauri::command]
+pub async fn art_export_playlist(app: AppHandle, dir: String, dest: String) -> CmdResult<usize> {
+    blocking(move || {
+        let set = artwork_apply::list(&tag_backups_root(&app)?)?
+            .into_iter()
+            .find(|s| s.dir == Path::new(&dir))
+            .ok_or_else(|| CommandError("that change set no longer exists".into()))?;
+        let locations: Vec<String> = set
+            .entries
+            .iter()
+            .filter(|e| e.applied())
+            .map(|e| e.location.clone())
+            .collect();
+        krate_core::cleanup::apply::write_m3u8(
+            Path::new(&dest),
+            "OpenCrate - Reload Tag (artwork)",
+            &locations,
+        )?;
+        Ok(locations.len())
+    })
+    .await
+}
+
 /// Undo one artwork change set (by its folder): files restored byte for
 /// byte, Engine DJ pointed at the restored covers.
 #[tauri::command]
