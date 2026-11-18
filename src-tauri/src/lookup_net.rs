@@ -45,6 +45,9 @@ const MAX_RESULTS: usize = 8;
 const MB_GAP: Duration = Duration::from_millis(1100);
 /// Deezer: stay well under its limit (about 5 requests a second).
 const DEEZER_GAP: Duration = Duration::from_millis(200);
+/// About three requests a second to iTunes (Apple documents far fewer, but
+/// this pace has worked); keeps parallel lookups from bursting.
+const ITUNES_GAP: Duration = Duration::from_millis(330);
 /// Discogs allows 60 requests a minute with a token.
 const DISCOGS_GAP: Duration = Duration::from_millis(1100);
 /// How long to wait before the single retry after a 429 / 503.
@@ -84,9 +87,26 @@ struct Tally {
     last_error: String,
 }
 
+/// What one source did over a lookup run, to help choose which to use.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct SourceStat {
+    pub source: String,
+    /// Tracks this source was asked about (it only runs when the sources
+    /// before it found no exact match).
+    pub asked: u32,
+    pub exact: u32,
+    pub maybe: u32,
+    pub none: u32,
+    pub failed: u32,
+    /// Total time spent waiting on it, in milliseconds.
+    pub total_ms: u64,
+}
+
 pub struct LookupClient {
+    stats: std::sync::Mutex<Vec<SourceStat>>,
     http: reqwest::Client,
     mb: Limiter,
+    itunes: Limiter,
     deezer: Limiter,
     discogs: Limiter,
 }
@@ -104,11 +124,51 @@ impl LookupClient {
             .build()
             .map_err(|e| format!("network: {e}"))?;
         Ok(Self {
+            stats: std::sync::Mutex::new(Vec::new()),
             http,
             mb: Limiter::new(MB_GAP),
+            itunes: Limiter::new(ITUNES_GAP),
             deezer: Limiter::new(DEEZER_GAP),
             discogs: Limiter::new(DISCOGS_GAP),
         })
+    }
+
+    fn record(
+        &self,
+        source: &str,
+        started: std::time::Instant,
+        res: &Result<Vec<ArtResult>, String>,
+    ) {
+        let Ok(mut stats) = self.stats.lock() else {
+            return;
+        };
+        let at = match stats.iter().position(|s| s.source == source) {
+            Some(i) => i,
+            None => {
+                stats.push(SourceStat {
+                    source: source.to_string(),
+                    ..Default::default()
+                });
+                stats.len() - 1
+            }
+        };
+        let s = &mut stats[at];
+        s.asked += 1;
+        s.total_ms += started.elapsed().as_millis() as u64;
+        match res {
+            Err(_) => s.failed += 1,
+            Ok(r) if r.iter().any(|a| a.confidence == Confidence::Exact) => s.exact += 1,
+            Ok(r) if !r.is_empty() => s.maybe += 1,
+            Ok(_) => s.none += 1,
+        }
+    }
+
+    /// The per-source numbers since the last call, then start again.
+    pub fn take_stats(&self) -> Vec<SourceStat> {
+        self.stats
+            .lock()
+            .map(|mut s| std::mem::take(&mut *s))
+            .unwrap_or_default()
     }
 
     /// Cover candidates for a track, best first; only plausible matches, at
@@ -122,21 +182,29 @@ impl LookupClient {
         let has_exact = |r: &[ArtResult]| r.iter().any(|r| r.confidence == Confidence::Exact);
 
         if sources.itunes {
+            let started = std::time::Instant::now();
             let res = self.itunes(q).await;
+            self.record("itunes", started, &res);
             collect("iTunes", q, res, &mut results, &mut tally);
         }
         if sources.deezer && !has_exact(&results) {
+            let started = std::time::Instant::now();
             let res = self.deezer(q).await;
+            self.record("deezer", started, &res);
             collect("Deezer", q, res, &mut results, &mut tally);
         }
         if let Some(token) = sources.discogs_token.as_deref()
             && !has_exact(&results)
         {
+            let started = std::time::Instant::now();
             let res = self.discogs(q, token).await;
+            self.record("discogs", started, &res);
             collect("Discogs", q, res, &mut results, &mut tally);
         }
         if sources.musicbrainz && !has_exact(&results) {
+            let started = std::time::Instant::now();
             let res = self.musicbrainz(q).await;
+            self.record("musicbrainz", started, &res);
             collect("MusicBrainz", q, res, &mut results, &mut tally);
         }
 
@@ -235,10 +303,12 @@ impl LookupClient {
             if status == StatusCode::UNAUTHORIZED && auth.is_some() {
                 return Err("Discogs rejected the token".into());
             }
+            // 403 without a token is how iTunes says "slow down".
             if matches!(
                 status,
                 StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-            ) {
+            ) || (status == StatusCode::FORBIDDEN && auth.is_none())
+            {
                 if attempt == 0 {
                     tokio::time::sleep(RETRY_WAIT).await;
                     continue;
@@ -264,7 +334,7 @@ impl LookupClient {
             "https://itunes.apple.com/search?term={}&entity=song&limit=10",
             percent_encode(&q.terms())
         );
-        let Some(bytes) = self.get_bytes(&url).await? else {
+        let Some(bytes) = self.fetch(&url, Some(&self.itunes), None).await? else {
             return Ok(Vec::new());
         };
         parse_itunes(&bytes, q)

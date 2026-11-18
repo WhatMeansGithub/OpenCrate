@@ -46,11 +46,18 @@ fn main() -> krate_core::Result<()> {
         if let Some(best) = found.first() {
             filled += 1;
             *by_source
-                .entry(format!("{} ({:?}{})", best.source, best.confidence, if best.low_resolution { ", low res" } else { "" }))
+                .entry(format!(
+                    "{} ({:?}{})",
+                    best.source,
+                    best.confidence,
+                    if best.low_resolution { ", low res" } else { "" }
+                ))
                 .or_default() += 1;
         }
     }
-    println!("{checked} files checked, {no_art} without an embedded cover, {filled} could be filled locally");
+    println!(
+        "{checked} files checked, {no_art} without an embedded cover, {filled} could be filled locally"
+    );
     for (k, v) in by_source {
         println!("  {v:>4}  best source: {k}");
     }

@@ -29,7 +29,9 @@
   computer first (a cover picture in the album folder, other tracks of the same
   album, Rekordbox's and Engine DJ's own copies), then iTunes, Deezer, Discogs
   (with your own free token, in Settings) and MusicBrainz. Each cover says
-  where it came from, and each source can be switched off.
+  where it came from. This computer, iTunes and Deezer are on by default (the
+  fast ones); Discogs and MusicBrainz are slower, so you switch them on. Four
+  tracks are looked up at once, and the screen shows what each source matched.
 - **Add artwork found online without asking** (Settings, Tidy & backups): off
   by default; adds only Exact matches by itself, still backed up and
   undoable.

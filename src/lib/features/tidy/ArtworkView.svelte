@@ -55,6 +55,10 @@
   const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
   const imgOf = (o: { preview: string | null; image_url: string }) => o.preview ?? o.image_url;
   let lookingIn = $state("");
+  // What each source did in the last lookup (art-find-stats), to help decide
+  // which sources are worth having on.
+  interface SourceStat { source: string; asked: number; exact: number; maybe: number; none: number; failed: number; total_ms: number }
+  let lookupStats = $state<SourceStat[]>([]);
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const fmtDate = (s: number) => new Date(s * 1000).toLocaleString();
 
@@ -238,6 +242,9 @@
       if (busy !== "find") return;
       progress = e.payload;
       setActivityText(`Looking up artwork… ${e.payload.done} of ${e.payload.total}`, progressOf(e.payload.done, e.payload.total));
+    }).then((u) => unlisteners.push(u));
+    listen<SourceStat[]>("art-find-stats", (e) => {
+      lookupStats = e.payload;
     }).then((u) => unlisteners.push(u));
     listen<ArtMatch>("art-find-result", (e) => {
       if (busy === "find") storeMatch(e.payload);
@@ -575,6 +582,12 @@
         {:else}
           <button onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
           {#if lookingIn}<span class="muted">{lookingIn}</span>{/if}
+          {#if lookupStats.length}
+            <span class="muted" title="Each source is only asked about tracks the ones before it didn't match exactly.">
+              Last lookup:
+              {#each lookupStats as st, i}{i ? " · " : " "}{sourceName(st.source)} matched {st.exact}{st.maybe ? ` (+${st.maybe} maybe)` : ""} of {st.asked} asked{st.failed ? `, ${st.failed} failed` : ""}{/each}
+            </span>
+          {/if}
         {/if}
       {/if}
       {#if gaps && gaps.length > 0}

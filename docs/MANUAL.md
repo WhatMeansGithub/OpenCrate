@@ -881,9 +881,14 @@ as soon as one gives an Exact match: (1) your own computer: a `cover.jpg`
 same album that already has a cover, and the cover Rekordbox or Engine DJ
 already keep for the track (Engine's is a small 256 px copy, marked "low
 resolution"); then (2) iTunes, (3) Deezer, (4) Discogs, if you added your
-own token, and (5) MusicBrainz with the Cover Art Archive. Each cover in the
-list says where it came from. Settings → Tidy & backups → Missing artwork
-lets you switch any of them off, and add a **Discogs token** (create a free
+own token, and (5) MusicBrainz with the Cover Art Archive. To keep lookups
+quick, only this computer, iTunes and Deezer are on to start with; Discogs
+and MusicBrainz are slower (one request a second each) and you switch them
+on yourself. Four tracks are looked up at the same time. After a lookup the
+screen shows what each source matched, so you can see which are worth
+having on. Each cover in the list says where it came from. Settings → Tidy &
+backups → Missing artwork lets you choose the sources, and add a **Discogs
+token** (create a free
 one at discogs.com → Settings → Developers → Generate new token; **Test
 token** checks it). Discogs is the best source for vinyl and underground
 releases. The token is only sent to Discogs.

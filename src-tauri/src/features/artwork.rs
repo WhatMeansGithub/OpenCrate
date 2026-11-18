@@ -270,24 +270,101 @@ pub fn art_find_stop() {
     FIND_STOP.store(true, Ordering::SeqCst);
 }
 
-/// Look up covers for `wanted`, one track at a time (the services' rate
-/// limits apply). Emits `art-find-progress` {done,total} before each track
-/// and `art-find-result` (an `ArtMatch`) as soon as each track is done, so
-/// the list can fill while the search runs. Returns every result at the end.
+/// How many tracks are looked up at the same time. Each online service has
+/// its own limiter (MusicBrainz and Discogs one request a second, shared by
+/// all of these), so more tracks in flight only keeps them all busy.
+const LOOKUPS_AT_ONCE: usize = 4;
+
+/// Look up covers for one track: first this computer, then (unless an
+/// exact full-size match was found there) the online sources.
+async fn lookup_one(
+    w: ArtWanted,
+    client: &'static LookupClient,
+    sources: &Sources,
+    local: &Option<LocalIndexes>,
+    cand_dir: &Path,
+) -> ArtMatch {
+    let query = lookup::build(&w.artist, &w.title, &w.album);
+    let mut options: Vec<ArtOption> = Vec::new();
+    if let Some(indexes) = local {
+        let (indexes, location, album) = (indexes.clone(), w.location.clone(), w.album.clone());
+        let found = blocking(move || {
+            Ok(local::find_local(
+                Path::new(&location),
+                &album,
+                indexes.0.as_ref(),
+                indexes.1.as_ref(),
+            ))
+        })
+        .await
+        .unwrap_or_default();
+        for l in found {
+            let Some(path) = save_candidate(cand_dir, &l.image) else {
+                continue;
+            };
+            options.push(ArtOption {
+                source: l.source.to_string(),
+                artist: w.artist.clone(),
+                title: w.title.clone(),
+                album: w.album.clone(),
+                image_url: path,
+                confidence: l.confidence,
+                preview: artwork_apply::preview_data_url(&l.image, 600),
+                label: Some(l.label),
+                low_resolution: l.low_resolution,
+            });
+        }
+    }
+    // A full-size exact match on this computer needs no network.
+    let settled = options
+        .iter()
+        .any(|o| o.confidence == Confidence::Exact && !o.low_resolution);
+    let mut error = None;
+    if !settled {
+        match client.find_art(&query, sources).await {
+            Ok(results) => options.extend(results.into_iter().map(|r| ArtOption {
+                source: r.source.to_string(),
+                artist: r.candidate.artist,
+                title: r.candidate.title,
+                album: r.candidate.album,
+                image_url: r.image_url,
+                confidence: r.confidence,
+                preview: None,
+                label: None,
+                low_resolution: false,
+            })),
+            // Only an error when nothing on this computer helped either.
+            Err(e) if options.is_empty() => error = Some(e),
+            Err(_) => {}
+        }
+    }
+    ArtMatch {
+        location: w.location,
+        options,
+        error,
+    }
+}
+
+/// Look up covers for `wanted`, several tracks at a time (the services'
+/// rate limits apply to all of them together). Emits `art-find-progress`
+/// {done,total} as tracks finish and `art-find-result` (an `ArtMatch`) as
+/// soon as each track is done, so the list can fill while the search runs
+/// (in no particular order). Returns every result at the end, and emits
+/// `art-find-stats` (what each source did) when the run is over.
 #[tauri::command]
 pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<ArtMatch>> {
     let client = client()?;
     FIND_STOP.store(false, Ordering::SeqCst);
     let settings = get_settings(app.state::<AppState>())?;
     let off = |name: &str| settings.art_sources_off.iter().any(|s| s == name);
-    let sources = Sources {
+    let sources = Arc::new(Sources {
         itunes: !off("itunes"),
         deezer: !off("deezer"),
         // Discogs only with the user's own token.
         discogs_token: Some(settings.discogs_token.0.trim().to_string())
             .filter(|t| !t.is_empty() && !off("discogs")),
         musicbrainz: !off("musicbrainz"),
-    };
+    });
     // Covers already on this computer: pictures in the album folder, other
     // tracks of the same album, Rekordbox's and Engine DJ's own copies.
     // Indexes are read once for the whole run.
@@ -298,75 +375,65 @@ pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<A
         let _ = std::fs::remove_dir_all(&cand_dir);
         Some(blocking(load_local_indexes).await?)
     };
+    client.take_stats(); // start the numbers from zero
+    let started = std::time::Instant::now();
     let total = wanted.len();
-    let mut out = Vec::with_capacity(total);
-    for (i, w) in wanted.into_iter().enumerate() {
-        if FIND_STOP.load(Ordering::SeqCst) {
-            break;
-        }
-        progress(&app, "art-find-progress", i, total);
-        let query = lookup::build(&w.artist, &w.title, &w.album);
-        let mut options: Vec<ArtOption> = Vec::new();
-        if let Some(indexes) = &local {
-            let (indexes, location, album) = (indexes.clone(), w.location.clone(), w.album.clone());
-            let found = blocking(move || {
-                Ok(local::find_local(
-                    Path::new(&location),
-                    &album,
-                    indexes.0.as_ref(),
-                    indexes.1.as_ref(),
-                ))
+    let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+        wanted,
+    )));
+    let results = Arc::new(std::sync::Mutex::new(Vec::with_capacity(total)));
+    let done = Arc::new(AtomicUsize::new(0));
+    // A small pool of workers, each taking the next track from the queue.
+    let workers: Vec<_> = (0..LOOKUPS_AT_ONCE.min(total.max(1)))
+        .map(|_| {
+            let (app, queue, results, done) =
+                (app.clone(), queue.clone(), results.clone(), done.clone());
+            let (sources, local, cand_dir) = (sources.clone(), local.clone(), cand_dir.clone());
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    if FIND_STOP.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let next = queue.lock().ok().and_then(|mut q| q.pop_front());
+                    let Some(w) = next else { break };
+                    let found = lookup_one(w, client, &sources, &local, &cand_dir).await;
+                    let _ = app.emit("art-find-result", &found);
+                    if let Ok(mut r) = results.lock() {
+                        r.push(found);
+                    }
+                    let n = done.fetch_add(1, Ordering::SeqCst) + 1;
+                    progress(&app, "art-find-progress", n, total);
+                }
             })
-            .await
-            .unwrap_or_default();
-            for l in found {
-                let Some(path) = save_candidate(&cand_dir, &l.image) else {
-                    continue;
-                };
-                options.push(ArtOption {
-                    source: l.source.to_string(),
-                    artist: w.artist.clone(),
-                    title: w.title.clone(),
-                    album: w.album.clone(),
-                    image_url: path,
-                    confidence: l.confidence,
-                    preview: artwork_apply::preview_data_url(&l.image, 600),
-                    label: Some(l.label),
-                    low_resolution: l.low_resolution,
-                });
-            }
-        }
-        // A full-size exact match on this computer needs no network.
-        let settled = options
-            .iter()
-            .any(|o| o.confidence == Confidence::Exact && !o.low_resolution);
-        let mut error = None;
-        if !settled {
-            match client.find_art(&query, &sources).await {
-                Ok(results) => options.extend(results.into_iter().map(|r| ArtOption {
-                    source: r.source.to_string(),
-                    artist: r.candidate.artist,
-                    title: r.candidate.title,
-                    album: r.candidate.album,
-                    image_url: r.image_url,
-                    confidence: r.confidence,
-                    preview: None,
-                    label: None,
-                    low_resolution: false,
-                })),
-                // Only an error when nothing on this computer helped either.
-                Err(e) if options.is_empty() => error = Some(e),
-                Err(_) => {}
-            }
-        }
-        let found = ArtMatch {
-            location: w.location,
-            options,
-            error,
-        };
-        let _ = app.emit("art-find-result", &found);
-        out.push(found);
+        })
+        .collect();
+    for w in workers {
+        let _ = w.await;
     }
+    let out = results
+        .lock()
+        .map(|mut r| std::mem::take(&mut *r))
+        .unwrap_or_default();
+    // What each source contributed, to help choose which to use.
+    let stats = client.take_stats();
+    for s in &stats {
+        log::info!(
+            "artwork lookup, {}: asked {}, exact {}, maybe {}, none {}, failed {}, avg {} ms",
+            s.source,
+            s.asked,
+            s.exact,
+            s.maybe,
+            s.none,
+            s.failed,
+            s.total_ms / u64::from(s.asked.max(1))
+        );
+    }
+    log::info!(
+        "artwork lookup: {} of {total} tracks in {:.1} s",
+        out.len(),
+        started.elapsed().as_secs_f64()
+    );
+    let _ = app.emit("art-find-stats", &stats);
     progress(&app, "art-find-progress", out.len(), total);
     Ok(out)
 }

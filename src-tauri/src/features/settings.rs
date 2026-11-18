@@ -117,7 +117,13 @@ pub(crate) const WRITE_ENGINE_DB: &str = "write_engine_db";
 
 pub(crate) const ART_AUTO_APPLY: &str = "art_auto_apply";
 pub(crate) const DISCOGS_TOKEN: &str = "discogs_token";
-pub(crate) const ART_SOURCES_OFF: &str = "art_sources_off";
+/// The artwork sources that are on, comma separated. Unset = the fast ones:
+/// this computer, iTunes and Deezer. MusicBrainz and Discogs are slower and
+/// opt-in. (Replaces an older "switched off" list that started as everything
+/// on.)
+pub(crate) const ART_SOURCES_ON: &str = "art_sources_on";
+const ART_SOURCES_ALL: [&str; 5] = ["local", "itunes", "deezer", "discogs", "musicbrainz"];
+const ART_SOURCES_DEFAULT: &str = "local,itunes,deezer";
 
 /// The imported library (source id) whose edits made in OpenCrate also go
 /// straight into the other libraries; "" = none, edits stay in the library
@@ -218,12 +224,13 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     // Off unless turned on.
     let art_auto_apply = lib.setting(ART_AUTO_APPLY)?.as_deref() == Some("1");
     let discogs_token = Secret(lib.setting(DISCOGS_TOKEN)?.unwrap_or_default());
-    let art_sources_off: Vec<String> = lib
-        .setting(ART_SOURCES_OFF)?
-        .unwrap_or_default()
-        .split(',')
-        .filter(|k| !k.is_empty())
-        .map(str::to_string)
+    let on = lib
+        .setting(ART_SOURCES_ON)?
+        .unwrap_or_else(|| ART_SOURCES_DEFAULT.to_string());
+    let art_sources_off: Vec<String> = ART_SOURCES_ALL
+        .iter()
+        .filter(|k| !on.split(',').any(|o| o == **k))
+        .map(|k| k.to_string())
         .collect();
     let update_mode = lib
         .setting(UPDATE_MODE)?
@@ -420,7 +427,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
     lib.set_setting(ART_AUTO_APPLY, flag(settings.art_auto_apply))?;
     lib.set_setting(DISCOGS_TOKEN, settings.discogs_token.0.trim())?;
-    lib.set_setting(ART_SOURCES_OFF, &settings.art_sources_off.join(","))?;
+    let on: Vec<&str> = ART_SOURCES_ALL
+        .iter()
+        .copied()
+        .filter(|k| !settings.art_sources_off.iter().any(|o| o == k))
+        .collect();
+    lib.set_setting(ART_SOURCES_ON, &on.join(","))?;
     lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
     lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
     lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;
