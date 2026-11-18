@@ -3,6 +3,7 @@
 
 mod display_rate;
 mod features;
+mod lookup_net;
 mod pull;
 mod push;
 mod state;
