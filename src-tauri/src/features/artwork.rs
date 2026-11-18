@@ -5,14 +5,15 @@
 //! (it picks up a new cover through "Reload Tag").
 
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use krate_core::audio::artwork;
 use krate_core::cleanup::apply::EngineTarget;
 use krate_core::cleanup::artwork_apply::{self, ArtworkSet, Job};
 use krate_core::convert;
 use krate_core::lookup::{self, Confidence};
+use krate_core::model::ParsedLibrary;
 use krate_core::parsers::SourceSpec;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -42,6 +43,30 @@ fn client() -> CmdResult<&'static LookupClient> {
 
 fn progress(app: &AppHandle, event: &str, done: usize, total: usize) {
     let _ = app.emit(event, serde_json::json!({ "done": done, "total": total }));
+}
+
+/// The library to work on: `Some` = a Rekordbox / Engine DJ library (as Tidy
+/// sees it), `None` = OpenCrate's own library (every song once, whichever
+/// app it came from).
+fn tracks_of(app: &AppHandle, source: &Option<SourceSpec>) -> CmdResult<Arc<ParsedLibrary>> {
+    match source {
+        Some(s) => Ok(load_for_tidy(app, s)?.0),
+        None => {
+            // Take the library lock only for this call (never while calling
+            // something else that locks).
+            let own = locked(&app.state::<AppState>())?.own_parsed()?;
+            Ok(Arc::new(own))
+        }
+    }
+}
+
+/// Where Engine DJ's library is, for updating its covers: the one being
+/// worked on, else this computer's default.
+fn engine_dir_of(source: &Option<SourceSpec>) -> Option<std::path::PathBuf> {
+    match source {
+        Some(s) => engine_for(s),
+        None => engine_for(&SourceSpec::EngineDj { path: None }),
+    }
 }
 
 /// A local audio file we may change (never one on a USB stick).
@@ -77,14 +102,14 @@ pub struct ArtGap {
 /// search with). Reads each file's tags; changes nothing. Emits
 /// `art-scan-progress`.
 #[tauri::command]
-pub async fn art_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<ArtGap>> {
-    if matches!(source, SourceSpec::RekordboxXml { .. }) {
+pub async fn art_scan(app: AppHandle, source: Option<SourceSpec>) -> CmdResult<Vec<ArtGap>> {
+    if matches!(source, Some(SourceSpec::RekordboxXml { .. })) {
         return Err(CommandError(
             "Artwork lookup doesn't change Rekordbox XML libraries".into(),
         ));
     }
     blocking(move || {
-        let (library, _) = load_for_tidy(&app, &source)?;
+        let library = tracks_of(&app, &source)?;
         let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
         let total = tracks.len();
         let mut out = Vec::new();
@@ -207,7 +232,7 @@ pub struct ArtPick {
 #[tauri::command]
 pub async fn art_apply(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     picks: Vec<ArtPick>,
     label: String,
 ) -> CmdResult<ArtworkSet> {
@@ -262,9 +287,12 @@ pub struct ShrinkItem {
 /// shrinking would make of them. Reads files; changes nothing. Emits
 /// `art-scan-progress`.
 #[tauri::command]
-pub async fn art_shrink_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<ShrinkItem>> {
+pub async fn art_shrink_scan(
+    app: AppHandle,
+    source: Option<SourceSpec>,
+) -> CmdResult<Vec<ShrinkItem>> {
     blocking(move || {
-        let (library, _) = load_for_tidy(&app, &source)?;
+        let library = tracks_of(&app, &source)?;
         let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
         let total = tracks.len();
         let mut out = Vec::new();
@@ -301,7 +329,7 @@ pub async fn art_shrink_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Ve
 #[tauri::command]
 pub async fn art_shrink_apply(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     locations: Vec<String>,
 ) -> CmdResult<ArtworkSet> {
     blocking(move || {
@@ -328,7 +356,7 @@ pub async fn art_shrink_apply(
 /// Blocking.
 fn apply_jobs(
     app: &AppHandle,
-    source: &SourceSpec,
+    source: &Option<SourceSpec>,
     jobs: Vec<Job>,
     label: &str,
 ) -> CmdResult<ArtworkSet> {
@@ -337,7 +365,7 @@ fn apply_jobs(
     let root = tag_backups_root(app)?;
     let backups = backups_root(app)?;
     let engine_dir = if settings.write_engine_db {
-        engine_for(source)
+        engine_dir_of(source)
     } else {
         None
     };
@@ -414,7 +442,7 @@ pub async fn art_export_playlist(app: AppHandle, dir: String, dest: String) -> C
 #[tauri::command]
 pub async fn art_undo(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     dir: String,
 ) -> CmdResult<artwork_apply::Undone> {
     blocking(move || {
@@ -424,7 +452,7 @@ pub async fn art_undo(
             .find(|s| s.dir == Path::new(&dir))
             .ok_or_else(|| CommandError("that change set no longer exists".into()))?;
         let backups = backups_root(&app)?;
-        let engine_dir = engine_for(&source);
+        let engine_dir = engine_dir_of(&source);
         if let Some(d) = &engine_dir {
             let files: Vec<String> = set.entries.iter().map(|e| e.location.clone()).collect();
             if convert::engine_dj::count_tracks(d, &files).unwrap_or(0) > 0

@@ -225,7 +225,7 @@ export interface ArtUndone {
 }
 
 /** Tracks without an embedded cover. Emits `art-scan-progress` ({done,total}). */
-export const artScan = (source: SourceSpec) => invoke<ArtGap[]>("art_scan", { source });
+export const artScan = (source: SourceSpec | null) => invoke<ArtGap[]>("art_scan", { source });
 
 /** Look covers up online, one track at a time. Emits `art-find-progress`
  * ({done,total}) before each track and `art-find-result` (an ArtMatch) after. */
@@ -235,18 +235,18 @@ export const artFind = (wanted: ArtWanted[]) => invoke<ArtMatch[]>("art_find", {
 export const artFindStop = () => invoke<void>("art_find_stop");
 
 /** Put the chosen covers into the files and Engine DJ. Emits `apply-progress`. */
-export const artApply = (source: SourceSpec, picks: ArtPick[], label: string) =>
+export const artApply = (source: SourceSpec | null, picks: ArtPick[], label: string) =>
   invoke<ArtworkSet>("art_apply", { source, picks, label });
 
-export const artShrinkScan = (source: SourceSpec) => invoke<ShrinkItem[]>("art_shrink_scan", { source });
+export const artShrinkScan = (source: SourceSpec | null) => invoke<ShrinkItem[]>("art_shrink_scan", { source });
 
-export const artShrinkApply = (source: SourceSpec, locations: string[]) =>
+export const artShrinkApply = (source: SourceSpec | null, locations: string[]) =>
   invoke<ArtworkSet>("art_shrink_apply", { source, locations });
 
 /** Artwork changes, newest first. */
 export const artHistory = () => invoke<ArtworkSet[]>("art_history");
 
-export const artUndo = (source: SourceSpec, dir: string) => invoke<ArtUndone>("art_undo", { source, dir });
+export const artUndo = (source: SourceSpec | null, dir: string) => invoke<ArtUndone>("art_undo", { source, dir });
 
 /** Save the tracks one artwork change set changed as an M3U8 playlist, to
  * select in Rekordbox and "Reload Tag". Returns how many it lists. */

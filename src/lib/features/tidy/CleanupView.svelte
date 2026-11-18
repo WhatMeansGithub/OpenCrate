@@ -61,6 +61,24 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // by the next export. Fix the computer's library, then re-export/sync.
   const onExternalDrive = $derived(path !== null && /^\/Volumes\//.test(path));
 
+  // Artwork tab only: work on OpenCrate's own library (source null) or a DJ app's.
+  const ART_KEY = "tidy.artwork.library";
+  let artLib: "own" | "app" = $state("own");
+  try {
+    if (localStorage.getItem(ART_KEY) === "app") artLib = "app";
+  } catch {
+    /* no storage: keep the default */
+  }
+  function setArtLib(v: "own" | "app") {
+    artLib = v;
+    try {
+      localStorage.setItem(ART_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  }
+  const artOwn = $derived((tab as Tab) === "artwork" && artLib === "own");
+
   const source: SourceSpec | null = $derived(
     app && path && !onExternalDrive ? ({ kind: app, path } as SourceSpec) : null,
   );
@@ -206,7 +224,17 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 
 <div class="cleanup">
   <header>
-    <div class="picker" class:hidden={tab === "usb"}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
+    {#if tab === "artwork"}
+      <div class="artlib">
+        <span class="muted">Library:</span>
+        <select value={artLib} onchange={(e) => setArtLib(e.currentTarget.value as "own" | "app")}>
+          <option value="own">OpenCrate library (all songs)</option>
+          <option value="app">A DJ app library (Rekordbox / Engine DJ)</option>
+        </select>
+        {#if artLib === "own"}<span class="muted">Works on every song in OpenCrate's library, once, wherever it came from.</span>{/if}
+      </div>
+    {/if}
+    <div class="picker" class:hidden={tab === "usb" || artOwn}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
     <nav class="subnav">
       <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
@@ -219,9 +247,13 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
+        {#if tab === "artwork"}
+          <span class="muted" title="Rekordbox's library isn't written for covers: use Reload Tag in Rekordbox afterwards.">Rekordbox: use Reload Tag</span>
+        {:else}
         <label title="Write changes straight into Rekordbox's library (backed up first; Rekordbox must be closed). Off: use Reload Tag in Rekordbox.">
           <input type="checkbox" checked={writeRekordbox} onchange={(e) => setTarget("write_rekordbox_db", e.currentTarget.checked)} /> Rekordbox
         </label>
+        {/if}
         <label title="Keep Engine DJ's library in step (backed up first; Engine DJ must be closed).">
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
@@ -354,6 +386,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   <div class="body" class:split={tab === "health" && source !== null}>
     {#if tab === "usb"}
       <UsbCheck />
+    {:else if artOwn}
+      <ArtworkView source={null} {onchanged} />
     {:else if onExternalDrive}
       <div class="banner warn">
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
@@ -393,6 +427,16 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     font-size: 13px;
+  }
+  .artlib {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+  }
+  .artlib select {
+    font: inherit;
   }
   .picker {
     flex: 1 1 420px;

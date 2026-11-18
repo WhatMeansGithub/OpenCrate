@@ -24,7 +24,8 @@
   } from "./api";
 
   interface Props {
-    source: SourceSpec;
+    /** null = OpenCrate's own library (every song once). */
+    source: SourceSpec | null;
     /** Called after files/Engine changed, so imported libraries refresh. */
     onchanged: () => void;
   }
@@ -693,8 +694,8 @@
               <input type="checkbox" bind:checked={shrinkSel[r.location]} aria-label="Shrink this cover" />
               <span class="t" title={r.location}>{r.display || name(r.location)}</span>
               <span class="t" title={REASONS[r.reason] ?? r.reason}>{REASONS[r.reason] ?? r.reason}</span>
-              <span class="t">{r.before} · {fmtBytes(r.before_bytes)}</span>
-              <span class="t after">{r.after} · {fmtBytes(r.after_bytes)}{r.after_bytes >= r.before_bytes ? " (bigger)" : ""}{#if saving(r) > 0.02} <b class="save">−{Math.round(saving(r) * 100)}%</b>{/if}</span>
+              <span class="t cell">{r.before}</span>
+              <span class="t cell after">{r.after}{r.after_bytes >= r.before_bytes ? " (bigger)" : ""}{#if saving(r) > 0.02} <b class="save">−{Math.round(saving(r) * 100)}%</b>{/if}</span>
             </div>
           {/each}
         </div>
@@ -964,7 +965,7 @@
   .srow,
   .shead {
     display: grid;
-    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.7fr) 200px 270px;
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.7fr) 290px 340px;
     align-items: center;
     gap: 8px;
     padding: 0 10px;
@@ -974,7 +975,7 @@
     font-size: 12px;
     color: var(--muted);
   }
-  .srow > .after {
+  .srow > .cell {
     white-space: nowrap;
     overflow: visible;
     text-overflow: clip;

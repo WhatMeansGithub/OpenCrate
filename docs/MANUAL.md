@@ -808,8 +808,9 @@ it from those tracks.
 
 ### Artwork
 
-Finds and fixes cover art. Like the rest of Tidy it works on Rekordbox's
-or Engine DJ's library on this computer (not Rekordbox XML, not USB sticks),
+Finds and fixes cover art. By default it works on **OpenCrate's own library** (every song once,
+whichever app it came from); you can instead choose a Rekordbox or Engine DJ
+library on this computer (not Rekordbox XML, not USB sticks),
 and you see everything before anything is written.
 
 **Missing artwork.** OpenCrate lists tracks whose audio file has no cover

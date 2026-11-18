@@ -60,7 +60,8 @@ impl Library {
         let mut index: HashMap<i64, usize> = HashMap::new();
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, title, artist, location, duration_ms, file_size_bytes
+                "SELECT id, title, artist, location, duration_ms, file_size_bytes,
+                        album, date_added
                  FROM tracks WHERE source_id = ?1 ORDER BY id",
             )?;
             let rows = stmt.query_map([source.id], |r| {
@@ -72,6 +73,8 @@ impl Library {
                         location: r.get(3)?,
                         duration_ms: r.get(4)?,
                         file_size_bytes: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+                        album: r.get(6)?,
+                        date_added: r.get(7)?,
                         ..Default::default()
                     },
                 ))
