@@ -235,11 +235,14 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {#if tab === "artwork"}
       <div class="artlib">
         <span class="muted">Library:</span>
-        <select value={artLib} onchange={(e) => setArtLib(e.currentTarget.value as "own" | "app")}>
-          <option value="own">OpenCrate library (all songs)</option>
-          <option value="app">A DJ app library (Rekordbox / Engine DJ)</option>
+        <select
+          value={artLib}
+          onchange={(e) => setArtLib(e.currentTarget.value as "own" | "app")}
+          title="OpenCrate library: every song in OpenCrate's library, once, wherever it came from. DJ app library: only the tracks of one Rekordbox or Engine DJ library."
+        >
+          <option value="own">OpenCrate library</option>
+          <option value="app">DJ app library…</option>
         </select>
-        {#if artLib === "own"}<span class="muted">Works on every song in OpenCrate's library, once, wherever it came from.</span>{/if}
       </div>
     {/if}
     <div class="picker" class:hidden={tab === "usb" || artOwn}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
@@ -429,17 +432,16 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     font-size: 13px;
   }
   .artlib {
-    flex: 1 1 100%;
+    flex: none;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 2px 10px;
+    gap: 6px;
   }
   .artlib select {
     font: inherit;
   }
   .picker {
-    flex: 1 1 420px;
+    flex: 1 1 300px;
     min-width: 0;
     max-width: 640px;
   }
