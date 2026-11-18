@@ -90,8 +90,8 @@
     </label>
   {/each}
   <h4>Discogs token</h4>
-  <div class="option">
-    <span>
+  <div class="token">
+    <div class="token-row">
       <input
         type={showToken ? "text" : "password"}
         bind:value={draft}
@@ -103,12 +103,12 @@
       />
       <button type="button" onclick={() => (showToken = !showToken)}>{showToken ? "Hide" : "Show"}</button>
       <button type="button" onclick={testToken} disabled={testing || draft.trim() === ""}>{testing ? "Testing…" : "Test token"}</button>
-      {#if testNote}<span class="desc" role="status">{testNote}</span>{/if}
-      <span class="desc">
-        Create a free token at discogs.com → Settings → Developers → Generate new token. OpenCrate only sends it to
-        Discogs. Discogs is useful for vinyl and underground releases.
-      </span>
-    </span>
+      {#if testNote}<span class="test-note" role="status">{testNote}</span>{/if}
+    </div>
+    <p class="desc">
+      Create a free token at discogs.com → Settings → Developers → Generate new token. OpenCrate only sends it to
+      Discogs. Discogs is useful for vinyl and underground releases.
+    </p>
   </div>
 </section>
 <h3>Before changing audio files, back up…</h3>
@@ -131,3 +131,25 @@
     </span>
   </label>
 </section>
+
+<style>
+  .token {
+    padding: 4px 0 8px;
+  }
+  .token-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .token-row input {
+    width: min(100%, 360px);
+  }
+  .token .desc {
+    margin: 6px 0 0;
+    max-width: 70ch;
+  }
+  .test-note {
+    font-size: 13px;
+  }
+</style>
