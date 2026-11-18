@@ -1308,7 +1308,8 @@ Planned, but not available in this version:
 - Importing tracks from a stick that your library doesn't have yet
 - Cleaning old copies of music off a stick
 - Looking up track info (genre, year, album, label) online, identifying
-  songs by their sound (AcoustID) and Discogs lookup; writing Rekordbox's own
+  songs by their sound (AcoustID) and Discogs for track info (it is used for
+  covers only); writing Rekordbox's own
   artwork
 - Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
