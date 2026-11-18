@@ -278,6 +278,8 @@ pub struct ShrinkItem {
     pub after: String,
     pub before_bytes: usize,
     pub after_bytes: usize,
+    /// Shrinking also turns it into a baseline JPEG every player can show.
+    pub fixes_compatibility: bool,
     pub reason: artwork_apply::ShrinkReason,
     /// Tick it by default (see `ShrinkPlan::recommended`).
     pub recommended: bool,
@@ -314,6 +316,7 @@ pub async fn art_shrink_scan(
                     after: job.after,
                     before_bytes: plan.before_bytes,
                     after_bytes: plan.after_bytes,
+                    fixes_compatibility: plan.fixes_compatibility,
                     reason: plan.reason,
                     recommended: plan.recommended,
                 });

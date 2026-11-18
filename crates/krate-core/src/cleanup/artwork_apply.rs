@@ -57,6 +57,9 @@ pub struct ShrinkPlan {
     pub reason: ShrinkReason,
     pub before_bytes: usize,
     pub after_bytes: usize,
+    /// The cover isn't a plain baseline JPEG today (progressive, CMYK, PNG
+    /// or unknown), so shrinking also makes it show on every player.
+    pub fixes_compatibility: bool,
     /// Worth doing without asking: the result is smaller, or the cover is
     /// one players can't show. Re-encoding a JPEG is lossy, so a cover
     /// that is only progressive (or a small PNG) and wouldn't get smaller
@@ -193,6 +196,7 @@ pub fn shrink_plan(location: &str, display: &str) -> Result<Option<(Job, ShrinkP
             reason,
             before_bytes: info.bytes,
             after_bytes,
+            fixes_compatibility: info.format != ImageFormat::Jpeg || info.progressive || info.cmyk,
             recommended,
         },
     )))

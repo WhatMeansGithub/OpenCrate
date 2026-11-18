@@ -870,8 +870,10 @@ are too big and get smaller, covers in a format players can't show (CMYK,
 unknown), and progressive JPEGs or PNGs that shrink by at least a fifth.
 The rest stay listed but unticked, because turning a JPEG into a new JPEG
 loses a little quality and often doesn't make the file smaller; tick them
-yourself if you know a player of yours needs it. Backups, undo and Engine DJ
-work as above.
+yourself if you know a player of yours needs it. Next to the **Shrink**
+button OpenCrate shows how much space the ticked covers free up and how many
+of them will now show on every player (CMYK, PNG and progressive covers become
+plain JPEGs). Backups, undo and Engine DJ work as above.
 
 Searching contacts iTunes Search, MusicBrainz and the Cover Art Archive. Only
 the artist and title text is sent; no files are uploaded. OpenCrate keeps to

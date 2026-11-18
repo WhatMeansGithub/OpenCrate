@@ -176,6 +176,17 @@
   const saving = (r: ShrinkItem) => (r.before_bytes > 0 ? (r.before_bytes - r.after_bytes) / r.before_bytes : 0);
   const recommendedCount = $derived(shrinkRows.filter((r) => r.recommended).length);
   const shrinkCount = $derived(shrinkRows.filter((r) => shrinkSel[r.location]).length);
+  const shrinkChosen = $derived(shrinkRows.filter((r) => shrinkSel[r.location]));
+  // Net change in file size over the ticked covers (negative = bigger).
+  const shrinkSaved = $derived(shrinkChosen.reduce((n, r) => n + (r.before_bytes - r.after_bytes), 0));
+  const shrinkCompat = $derived(shrinkChosen.filter((r) => r.fixes_compatibility).length);
+  /** Totals: also GB, and the sign is dropped (the text says more/less). */
+  function fmtTotal(n: number): string {
+    const a = Math.abs(n);
+    if (a >= 1024 * 1024 * 1024) return `${(a / 1024 ** 3).toFixed(1)} GB`;
+    if (a >= 1024 * 1024) return `${(a / 1024 ** 2).toFixed(1)} MB`;
+    return `${Math.round(a / 1024)} KB`;
+  }
 
   // ---- History ----
   let history: ArtworkSet[] = $state([]);
@@ -700,8 +711,16 @@
           {/each}
         </div>
       </div>
-      <div class="row">
-        <button class="primary" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
+      <div class="row shrink-row">
+        <button class="shrink-btn" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
+        {#if shrinkCount > 0}
+          <span class="shrink-sum">
+            {#if shrinkSaved >= 0}Frees up <b class="save">{fmtTotal(shrinkSaved)}</b>{:else}Uses <b>{fmtTotal(shrinkSaved)}</b> more{/if}
+            {#if shrinkCompat > 0}
+              · <b class="save">{plural(shrinkCompat, "cover", "covers")}</b> will now show on every player
+            {/if}
+          </span>
+        {/if}
       </div>
     {:else if shrinkItems}
       <p class="muted">No cover needs shrinking.</p>
@@ -914,6 +933,28 @@
     border-radius: 2px;
     overflow: hidden;
     max-width: 420px;
+  }
+  .shrink-row {
+    align-items: center;
+    gap: 14px;
+  }
+  .shrink-btn {
+    background: var(--accent);
+    color: var(--accent-text);
+    border: none;
+    border-radius: 8px;
+    padding: 11px 22px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .shrink-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .shrink-sum {
+    font-size: 14px;
   }
   .bar > div {
     height: 100%;

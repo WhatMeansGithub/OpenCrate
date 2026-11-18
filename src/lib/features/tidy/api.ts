@@ -192,6 +192,8 @@ export interface ShrinkItem {
   after: string;
   before_bytes: number;
   after_bytes: number;
+  /** Shrinking also makes it a baseline JPEG every player can show. */
+  fixes_compatibility: boolean;
   reason: ShrinkReason;
   /** Worth doing: ticked by default. */
   recommended: boolean;
