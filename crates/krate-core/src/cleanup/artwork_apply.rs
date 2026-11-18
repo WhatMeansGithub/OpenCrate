@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::apply::{EngineOutcome, EngineTarget};
+use crate::audio::artwork::{self, ImageFormat, ImageInfo};
 use crate::audio::artwork_write;
 use crate::backup::files::{self, FileSnapshot, Mode};
 use crate::backup::{self, Target, write_atomically};
@@ -74,6 +75,81 @@ impl ArtworkSet {
     pub fn applied_count(&self) -> usize {
         self.entries.iter().filter(|e| e.applied()).count()
     }
+}
+
+/// Longest side of a cover we write: sharp on a player's screen, small in
+/// the file (a baseline JPEG this size is typically 50-150 KB).
+pub const COVER_PX: u32 = 800;
+
+/// Same limits as Health's artwork checks.
+const LARGE_BYTES: usize = 1024 * 1024;
+const LARGE_PIXELS: u32 = 1500;
+
+/// "1400x1400 JPEG, 1.2 MB" - for previews and the history.
+pub fn describe(info: &ImageInfo) -> String {
+    let format = match info.format {
+        ImageFormat::Jpeg if info.progressive => "progressive JPEG",
+        ImageFormat::Jpeg if info.cmyk => "CMYK JPEG",
+        ImageFormat::Jpeg => "JPEG",
+        ImageFormat::Png => "PNG",
+        ImageFormat::Other => "unknown format",
+    };
+    let size = if info.bytes >= 1024 * 1024 {
+        format!("{:.1} MB", info.bytes as f64 / 1_048_576.0)
+    } else {
+        format!("{} KB", info.bytes / 1024)
+    };
+    format!("{}x{} {format}, {size}", info.width, info.height)
+}
+
+/// Whether a cover is one of the things Health flags: too big, not a
+/// plain JPEG, or a progressive one.
+pub fn needs_shrink(info: &ImageInfo) -> bool {
+    info.bytes > LARGE_BYTES
+        || info.width > LARGE_PIXELS
+        || info.height > LARGE_PIXELS
+        || info.format != ImageFormat::Jpeg
+        || info.progressive
+        || info.cmyk
+}
+
+/// The job that repairs `location`'s embedded cover, or `None` when it
+/// has none or needs nothing. Reads the file; changes nothing.
+pub fn shrink_job(location: &str, display: &str) -> Result<Option<Job>> {
+    let Some(current) = artwork::embedded(Path::new(location)) else {
+        return Ok(None);
+    };
+    let info = artwork::inspect(&current);
+    if !needs_shrink(&info) {
+        return Ok(None);
+    }
+    let jpeg = artwork_write::shrink_cover(&current, COVER_PX)?;
+    let after = describe(&artwork::inspect(&jpeg));
+    Ok(Some(Job {
+        location: location.to_string(),
+        display: display.to_string(),
+        jpeg,
+        before: describe(&info),
+        after,
+    }))
+}
+
+/// The job that gives `location` a cover downloaded from `image` (any
+/// JPEG or PNG; it is shrunk to [`COVER_PX`] first).
+pub fn new_cover_job(location: &str, display: &str, image: &[u8]) -> Result<Job> {
+    let before = match artwork::embedded(Path::new(location)) {
+        Some(c) => describe(&artwork::inspect(&c)),
+        None => "no artwork".to_string(),
+    };
+    let jpeg = artwork_write::shrink_cover(image, COVER_PX)?;
+    let after = describe(&artwork::inspect(&jpeg));
+    Ok(Job {
+        location: location.to_string(),
+        display: display.to_string(),
+        jpeg,
+        before,
+        after,
+    })
 }
 
 fn root_of(tag_backups_root: &Path) -> PathBuf {
