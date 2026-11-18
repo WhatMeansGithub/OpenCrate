@@ -133,6 +133,39 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
+## Status and handoff (2026-11-19)
+
+**Branch `metadata-lookup`** (26 commits off `main` at 0.1.25-alpha, last ff1e3bc): built, **not merged, not pushed**; the developer decides when it merges. `docs/MANUAL.md` and `CHANGELOG.md` (`## 0.1.26`) are already updated. The previous handoff (0.1.25, push/pull, "keep everything in step") is on branch `handoff-2026-11-18`; the developer's feedback on that is still pending.
+
+### Built on the branch
+
+- **Tidy → Artwork** (`ArtworkView.svelte`, `src-tauri/src/features/artwork.rs`, core `lookup/`, `cleanup/artwork_apply.rs`, `audio/artwork_write.rs`): find tracks without an embedded cover, look up online, review (virtualised list, Maybe first, sort, preview panel, "Search for…" per track), apply, undo; "Add artwork found online without asking" (setting, exact matches only). Works on **OpenCrate's own library by default**, or a Rekordbox/Engine library. Writes the cover into the audio file (tags+artwork backup, byte-exact undo) and Engine's `AlbumArt`; **Rekordbox's art is not written** (Reload Tag; "Save playlist for Rekordbox").
+- **Sources** in order, each stage only without an Exact so far: this computer (album folder picture, same-album tracks, Rekordbox/Engine own covers), iTunes, Deezer, Discogs (user token in Settings, never logged), MusicBrainz+CAA. On by default: this computer, iTunes, Deezer. 4 tracks at once; per-service limiters; per-source results shown after a lookup and logged.
+- **Shrink artwork**: only ticks covers that get smaller or that players can't show; shows space saved and how many become playable everywhere.
+- **Backups tab**: sizes, delete library backups / undo records (confirmation), keep newest N; Tidy and artwork prune old Engine/Rekordbox backups.
+- **Analysis**: "Songs analysed at once", default/max from the machine (`krate_core::hardware`: fast cores + memory, `sysinfo`, macOS `sysctl` for performance cores; each worker ~0.8 GB; on a base M5 4 workers ≈ 2x, 8 slower than 1). Dev tool: `examples/analysis_workers.rs`.
+- Other: scans run on all cores (`parallel_filter_map` in `features/artwork.rs`), Tidy header compact with tabs first, `docs` for all of it.
+
+### Not tested by hand / known limits
+
+- Multi-worker analysis inside the app (only the benchmark tool), Windows hardware detection and Windows in general, Deezer/Discogs under real load, the Rekordbox art index (manual ignored test only), the new Artwork screen layout after the last few CSS passes.
+- Local sources filled only 1 of 168 art-less tracks on the developer's library; the online sources are what matters. Run a lookup with the per-source stats on to decide which sources earn their place.
+- Rekordbox: whether Reload Tag *replaces* an existing cover is unknown (it fills an empty one).
+- Installed 0.1.25 crashed once (SIGSEGV, tokio worker, seconds after "remote library: started") while a dev app ran too; not reproduced; the developer said to leave it.
+
+### Gotchas
+
+- `npm run tauri dev` restarts the app on every Rust change (looks like a crash). The dev app uses a copy of the installed settings but the **live libraries**; its startup sync can write to them (backed up first).
+- Never script `rm -rf` on `~/Library/Pioneer/rekordbox` in test steps (a re-run deleted the real library on 2026-11-18; recovered from a copy made beforehand).
+- `Settings` derives `Debug`: secrets go in the `Secret` wrapper.
+
+### Next, in the developer's order of interest
+
+1. **Test the branch by hand** (lookup with the default sources, then with Discogs/MusicBrainz on; apply 2-3 covers; Engine; undo; the Backups deletions; analysis with 2 workers), fix what turns up, then ask the developer for the merge go (`--no-ff` into `main`); a release (0.1.26-alpha) follows the CLAUDE.md steps.
+2. The 0.1.25 feedback still pending (push/pull, Rekordbox sync, stick export).
+3. Smaller follow-ups: OpenCrate-library choice for Smart fixes / Genres / Artists / Health, parallel Health check (reuse `parallel_filter_map`, move it to core), tag lookup (genre/year/label/album; per-field preview, never clear fields the lookup lacks), a per-theme border for the action buttons, a Stop button for apply/shrink.
+4. Then the roadmap below in order (M1-M4 leftovers, M5 conversion, M6 sticks/devices, ...); AcoustID needs a Chromaprint module.
+
 ## Status and handoff (2026-10-27)
 
 **Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
@@ -684,8 +717,8 @@ its own. Start with a short plan and wait for approval.
 ### M7 — Library health, round two
 - [x] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
 - [x] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
-- [ ] Online lookup: AcoustID + MusicBrainz + Cover Art Archive, Discogs (user token), iTunes artwork; respect rate limits
-- [ ] Shrink embedded artwork for players
+- [~] Online lookup: **cover art done** on branch `metadata-lookup` (this computer, iTunes, Deezer, Discogs with the user's token, MusicBrainz + Cover Art Archive; rate limits kept). Still to do: tag lookup (genre/year/album/label), AcoustID fingerprinting (needs a Chromaprint module)
+- [x] Shrink embedded artwork for players (Tidy → Artwork → Shrink; branch `metadata-lookup`)
 - [ ] Relink missing files (fingerprint when available, metadata otherwise)
 - [ ] Duplicate detection by audio fingerprint
 - [ ] Rename and organize files by template, with preview
