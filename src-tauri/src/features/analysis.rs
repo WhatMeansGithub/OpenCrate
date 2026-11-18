@@ -312,10 +312,10 @@ fn work(app: &AppHandle) -> Result<usize, String> {
                     }
                 };
                 log::info!("analysis worker {n} started with {}", program.display());
-                if let Err(e) = worker_loop(app, &mut model, claimed, done, last_refresh) {
-                    if let Ok(mut f) = failure.lock() {
-                        f.get_or_insert(e);
-                    }
+                if let Err(e) = worker_loop(app, &mut model, claimed, done, last_refresh)
+                    && let Ok(mut f) = failure.lock()
+                {
+                    f.get_or_insert(e);
                 }
             });
         }
