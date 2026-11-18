@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod app;
+pub mod artwork;
 pub mod backups;
 pub mod edit;
 pub mod library;

@@ -65,7 +65,7 @@ impl LookupClient {
         }
 
         // Stable sort, best confidence first (Exact > Maybe).
-        results.sort_by(|a, b| b.confidence.cmp(&a.confidence));
+        results.sort_by_key(|r| std::cmp::Reverse(r.confidence));
         results.truncate(MAX_RESULTS);
         Ok(results)
     }

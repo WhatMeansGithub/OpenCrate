@@ -1,0 +1,391 @@
+//! Artwork feature (Tidy → Artwork): find tracks without a cover and look
+//! one up online, shrink oversized covers, undo either. The work is in
+//! `krate_core::lookup` / `cleanup::artwork_apply`; the network clients are
+//! in `crate::lookup_net`. Rekordbox's own copy of the art is not touched
+//! (it picks up a new cover through "Reload Tag").
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use krate_core::audio::artwork;
+use krate_core::cleanup::apply::EngineTarget;
+use krate_core::cleanup::artwork_apply::{self, ArtworkSet, Job};
+use krate_core::convert;
+use krate_core::lookup::{self, Confidence};
+use krate_core::parsers::SourceSpec;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::features::settings::get_settings;
+use crate::lookup_net::LookupClient;
+use crate::state::*;
+use crate::tag_apply::{KEEP_GOING, engine_for};
+
+use super::tidy::load_for_tidy;
+
+/// Largest image we download (covers are a few hundred KB; this only
+/// guards against a wrong URL).
+const MAX_DOWNLOAD: usize = 15 * 1024 * 1024;
+
+const AUDIO_EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "flac"];
+
+/// The one client, so MusicBrainz's 1 request/second limit holds across calls.
+fn client() -> CmdResult<&'static LookupClient> {
+    static CLIENT: OnceLock<LookupClient> = OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c);
+    }
+    let made = LookupClient::new().map_err(CommandError)?;
+    Ok(CLIENT.get_or_init(|| made))
+}
+
+fn progress(app: &AppHandle, event: &str, done: usize, total: usize) {
+    let _ = app.emit(event, serde_json::json!({ "done": done, "total": total }));
+}
+
+/// A local audio file we may change (never one on a USB stick).
+fn changeable(location: &str) -> bool {
+    !location.starts_with("/Volumes/")
+        && Path::new(location)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        && Path::new(location).is_file()
+}
+
+fn display(artist: &str, title: &str) -> String {
+    match (artist.is_empty(), title.is_empty()) {
+        (false, false) => format!("{artist} - {title}"),
+        (true, false) => title.to_string(),
+        _ => artist.to_string(),
+    }
+}
+
+#[derive(Serialize)]
+pub struct ArtGap {
+    pub location: String,
+    pub display: String,
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+}
+
+/// Tracks of `source` whose file has no embedded cover (and enough tags to
+/// search with). Reads each file's tags; changes nothing. Emits
+/// `art-scan-progress`.
+#[tauri::command]
+pub async fn art_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<ArtGap>> {
+    if matches!(source, SourceSpec::RekordboxXml { .. }) {
+        return Err(CommandError(
+            "Artwork lookup doesn't change Rekordbox XML libraries".into(),
+        ));
+    }
+    blocking(move || {
+        let (library, _) = load_for_tidy(&app, &source)?;
+        let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
+        let total = tracks.len();
+        let mut out = Vec::new();
+        for (i, t) in tracks.into_iter().enumerate() {
+            if i % 25 == 0 {
+                progress(&app, "art-scan-progress", i, total);
+            }
+            if !changeable(&t.location) || artwork::embedded(Path::new(&t.location)).is_some() {
+                continue;
+            }
+            if !lookup::build(&t.artist, &t.title, &t.album).is_usable() {
+                continue;
+            }
+            out.push(ArtGap {
+                location: t.location.clone(),
+                display: display(&t.artist, &t.title),
+                artist: t.artist.clone(),
+                title: t.title.clone(),
+                album: t.album.clone(),
+            });
+        }
+        progress(&app, "art-scan-progress", total, total);
+        Ok(out)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+pub struct ArtWanted {
+    pub location: String,
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+}
+
+#[derive(Serialize)]
+pub struct ArtOption {
+    pub source: String,
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+    pub image_url: String,
+    pub confidence: Confidence,
+}
+
+#[derive(Serialize)]
+pub struct ArtMatch {
+    pub location: String,
+    /// Best first; empty when nothing matched.
+    pub options: Vec<ArtOption>,
+    /// Why the search failed (network), if it did.
+    pub error: Option<String>,
+}
+
+/// Look up covers for `wanted`, one track at a time (the services' rate
+/// limits apply). Emits `art-find-progress`.
+#[tauri::command]
+pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<ArtMatch>> {
+    let client = client()?;
+    let total = wanted.len();
+    let mut out = Vec::with_capacity(total);
+    for (i, w) in wanted.into_iter().enumerate() {
+        progress(&app, "art-find-progress", i, total);
+        let query = lookup::build(&w.artist, &w.title, &w.album);
+        let (options, error) = match client.find_art(&query).await {
+            Ok(results) => (
+                results
+                    .into_iter()
+                    .map(|r| ArtOption {
+                        source: r.source.to_string(),
+                        artist: r.candidate.artist,
+                        title: r.candidate.title,
+                        album: r.candidate.album,
+                        image_url: r.image_url,
+                        confidence: r.confidence,
+                    })
+                    .collect(),
+                None,
+            ),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        out.push(ArtMatch {
+            location: w.location,
+            options,
+            error,
+        });
+    }
+    progress(&app, "art-find-progress", total, total);
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+pub struct ArtPick {
+    pub location: String,
+    pub display: String,
+    pub image_url: String,
+}
+
+/// Download the chosen covers and put them into the files (backed up
+/// first) and Engine DJ. Emits `apply-progress`.
+#[tauri::command]
+pub async fn art_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    picks: Vec<ArtPick>,
+    label: String,
+) -> CmdResult<ArtworkSet> {
+    let client = client()?;
+    let mut jobs = Vec::new();
+    let mut failed = Vec::new();
+    for p in picks {
+        if !changeable(&p.location) {
+            failed.push(p.display);
+            continue;
+        }
+        let made = match client.download(&p.image_url, MAX_DOWNLOAD).await {
+            Ok(bytes) => artwork_apply::new_cover_job(&p.location, &p.display, &bytes)
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        match made {
+            Ok(job) => jobs.push(job),
+            Err(e) => {
+                log::warn!("artwork for {}: {e}", p.display);
+                failed.push(p.display);
+            }
+        }
+    }
+    if jobs.is_empty() {
+        return Err(CommandError(format!(
+            "No artwork could be downloaded{}",
+            if failed.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} failed)", failed.len())
+            }
+        )));
+    }
+    blocking(move || apply_jobs(&app, &source, jobs, &label)).await
+}
+
+#[derive(Serialize)]
+pub struct ShrinkItem {
+    pub location: String,
+    pub display: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Covers that Health flags (too big, PNG, CMYK, progressive) and what
+/// shrinking would make of them. Reads files; changes nothing. Emits
+/// `art-scan-progress`.
+#[tauri::command]
+pub async fn art_shrink_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<ShrinkItem>> {
+    blocking(move || {
+        let (library, _) = load_for_tidy(&app, &source)?;
+        let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
+        let total = tracks.len();
+        let mut out = Vec::new();
+        for (i, t) in tracks.into_iter().enumerate() {
+            if i % 25 == 0 {
+                progress(&app, "art-scan-progress", i, total);
+            }
+            if !changeable(&t.location) {
+                continue;
+            }
+            // A cover that can't be decoded is skipped here; Health lists it.
+            if let Ok(Some(job)) =
+                artwork_apply::shrink_job(&t.location, &display(&t.artist, &t.title))
+            {
+                out.push(ShrinkItem {
+                    location: job.location,
+                    display: job.display,
+                    before: job.before,
+                    after: job.after,
+                });
+            }
+        }
+        progress(&app, "art-scan-progress", total, total);
+        Ok(out)
+    })
+    .await
+}
+
+/// Shrink the covers of `locations` (from `art_shrink_scan`).
+#[tauri::command]
+pub async fn art_shrink_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    locations: Vec<String>,
+) -> CmdResult<ArtworkSet> {
+    blocking(move || {
+        let jobs: Vec<Job> = locations
+            .iter()
+            .filter(|l| changeable(l))
+            .filter_map(|l| {
+                let name = Path::new(l)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                artwork_apply::shrink_job(l, &name).ok().flatten()
+            })
+            .collect();
+        if jobs.is_empty() {
+            return Err(CommandError("Nothing to shrink".into()));
+        }
+        apply_jobs(&app, &source, jobs, "Shrink artwork")
+    })
+    .await
+}
+
+/// Write `jobs` into the files and Engine DJ (if it should follow).
+/// Blocking.
+fn apply_jobs(
+    app: &AppHandle,
+    source: &SourceSpec,
+    jobs: Vec<Job>,
+    label: &str,
+) -> CmdResult<ArtworkSet> {
+    let state = app.state::<AppState>();
+    let settings = get_settings(app.state::<AppState>())?;
+    let root = tag_backups_root(app)?;
+    let backups = backups_root(app)?;
+    let engine_dir = if settings.write_engine_db {
+        engine_for(source)
+    } else {
+        None
+    };
+    // Refuse before changing any file if Engine has these tracks but is
+    // open: the files and Engine must not end up out of step.
+    if let Some(dir) = &engine_dir {
+        let locations: Vec<String> = jobs.iter().map(|j| j.location.clone()).collect();
+        if convert::engine_dj::count_tracks(dir, &locations).unwrap_or(0) > 0
+            && convert::engine_dj::is_engine_running()
+        {
+            return Err(CommandError(
+                "Engine DJ is open. Close it so OpenCrate can update it too, then apply again."
+                    .into(),
+            ));
+        }
+    }
+    let stop = state.apply_stop.clone();
+    stop.store(KEEP_GOING, std::sync::atomic::Ordering::SeqCst);
+    let mut last = std::time::Instant::now();
+    let set = artwork_apply::apply(
+        &jobs,
+        label,
+        settings.file_backup_mode,
+        &root,
+        engine_dir.as_deref().map(|dir| EngineTarget {
+            library_dir: dir,
+            backups_root: &backups,
+        }),
+        |done, total| {
+            if done == total || last.elapsed().as_millis() >= 100 {
+                last = std::time::Instant::now();
+                progress(app, "apply-progress", done, total);
+            }
+        },
+        || stop.load(std::sync::atomic::Ordering::SeqCst) != KEEP_GOING,
+    )?;
+    Ok(set)
+}
+
+/// Artwork change sets, newest first.
+#[tauri::command]
+pub async fn art_history(app: AppHandle) -> CmdResult<Vec<ArtworkSet>> {
+    blocking(move || Ok(artwork_apply::list(&tag_backups_root(&app)?)?)).await
+}
+
+/// Undo one artwork change set (by its folder): files restored byte for
+/// byte, Engine DJ pointed at the restored covers.
+#[tauri::command]
+pub async fn art_undo(
+    app: AppHandle,
+    source: SourceSpec,
+    dir: String,
+) -> CmdResult<artwork_apply::Undone> {
+    blocking(move || {
+        let root = tag_backups_root(&app)?;
+        let set = artwork_apply::list(&root)?
+            .into_iter()
+            .find(|s| s.dir == Path::new(&dir))
+            .ok_or_else(|| CommandError("that change set no longer exists".into()))?;
+        let backups = backups_root(&app)?;
+        let engine_dir = engine_for(&source);
+        if let Some(d) = &engine_dir {
+            let files: Vec<String> = set.entries.iter().map(|e| e.location.clone()).collect();
+            if convert::engine_dj::count_tracks(d, &files).unwrap_or(0) > 0
+                && convert::engine_dj::is_engine_running()
+            {
+                return Err(CommandError(
+                    "Engine DJ is open. Close it so OpenCrate can update it too, then undo again."
+                        .into(),
+                ));
+            }
+        }
+        Ok(artwork_apply::undo(
+            &set,
+            engine_dir.as_deref().map(|d| EngineTarget {
+                library_dir: d,
+                backups_root: &backups,
+            }),
+        )?)
+    })
+    .await
+}

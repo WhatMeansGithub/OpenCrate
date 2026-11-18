@@ -27,6 +27,19 @@
     </span>
   </label>
 </section>
+<h3>Missing artwork</h3>
+<section>
+  <label class="option">
+    <input type="checkbox" checked={settings.art_auto_apply} onchange={(e) => save({ ...settings, art_auto_apply: e.currentTarget.checked })} />
+    <span>
+      <b>Add artwork found online without asking</b>
+      <span class="desc">
+        Only when the artist and title match exactly; anything less certain still waits for you to confirm. Each file is
+        backed up first and every change can be undone. Off by default.
+      </span>
+    </span>
+  </label>
+</section>
 <h3>Before changing audio files, back up…</h3>
 <section>
   <label class="option">

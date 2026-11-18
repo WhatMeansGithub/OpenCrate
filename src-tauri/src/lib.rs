@@ -240,6 +240,14 @@ pub fn run() {
             features::backups::backup_changes,
             features::backups::list_change_sets,
             features::backups::undo_change_set,
+            // artwork (Tidy)
+            features::artwork::art_scan,
+            features::artwork::art_find,
+            features::artwork::art_apply,
+            features::artwork::art_shrink_scan,
+            features::artwork::art_shrink_apply,
+            features::artwork::art_history,
+            features::artwork::art_undo,
             // tidy
             features::tidy::cleanup_scan,
             features::tidy::tidy_pending,
