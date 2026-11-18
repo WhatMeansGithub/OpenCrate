@@ -1,5 +1,6 @@
 //! Analysis feature: finds the tempo and beatgrid of tracks added to
-//! OpenCrate's own library, in the background, one track at a time.
+//! OpenCrate's own library, in the background (one or more tracks at a
+//! time: Settings → Analysis).
 //!
 //! The listening is `krate_core::analysis::analyse` (the Beat This! model
 //! in the beat analysis module, a separate program); this file runs it:
@@ -12,7 +13,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use krate_core::analysis::analyse::{self, ModuleModel};
 use serde::Serialize;
@@ -30,6 +31,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 /// Settings → Analysis. Stored under these keys in OpenCrate's database.
 const AUTO_KEY: &str = "analysis_auto";
 const BATTERY_KEY: &str = "analysis_pause_on_battery";
+const WORKERS_KEY: &str = "analysis_workers";
 
 /// What the Analysis settings page shows.
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
@@ -38,12 +40,36 @@ pub struct AnalysisSettings {
     pub auto: bool,
     /// While auto analysis is on, wait for the power adapter.
     pub pause_on_battery: bool,
+    /// How many songs are analysed at once (each in its own process).
+    #[serde(default = "default_workers")]
+    pub workers: usize,
+}
+
+/// One at a time, as before: each worker uses about 0.8 GB (measured), and
+/// memory use ranks above speed.
+fn default_workers() -> usize {
+    1
+}
+
+/// The most workers that help: measured on 10 cores, 4 workers were ~2x
+/// faster than 1, but 8 were slower than 1 (memory pressure, and each
+/// process already uses several threads). So never more than 6, nor more
+/// than the cores.
+fn max_workers() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get().min(6))
 }
 
 fn read_settings(lib: &krate_core::library::Library) -> AnalysisSettings {
     AnalysisSettings {
         auto: lib.setting(AUTO_KEY).ok().flatten().as_deref() != Some("0"),
         pause_on_battery: lib.setting(BATTERY_KEY).ok().flatten().as_deref() == Some("1"),
+        workers: lib
+            .setting(WORKERS_KEY)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or_else(default_workers)
+            .clamp(1, max_workers()),
     }
 }
 
@@ -174,39 +200,64 @@ pub fn kick(app: AppHandle) {
     });
 }
 
-/// Analyse what's waiting; returns how many tracks were done.
-fn work(app: &AppHandle) -> Result<usize, String> {
+/// The next track no worker has claimed yet, and how many are waiting in
+/// all (including those being analysed right now: `claimed`). Takes the
+/// library lock only for this call.
+fn next_track(
+    app: &AppHandle,
+    claimed: &Mutex<HashSet<i64>>,
+) -> Result<(Option<krate_core::library::PendingTrack>, usize), String> {
     let state = app.state::<AppState>();
-    // The next track to analyse and how many are allowed now: all that
-    // wait when automatic analysis is on (and the power is right), else
-    // only the ones the user asked for.
-    let next = || -> Result<(Option<krate_core::library::PendingTrack>, usize), String> {
-        let lib = state
-            .library
-            .lock()
-            .map_err(|_| "the library is unavailable".to_string())?;
-        let settings = read_settings(&lib);
-        let everything = settings.auto && !(settings.pause_on_battery && on_battery());
-        if everything {
-            let first = lib.own_pending_analysis(1).map_err(|e| e.to_string())?;
-            let count = lib.own_pending_count().map_err(|e| e.to_string())?;
-            return Ok((first.into_iter().next(), count));
-        }
+    let lib = state
+        .library
+        .lock()
+        .map_err(|_| "the library is unavailable".to_string())?;
+    let settings = read_settings(&lib);
+    let in_flight = claimed.lock().map_err(|_| "busy".to_string())?.clone();
+    // Allowed now: all that wait when automatic analysis is on (and the
+    // power is right), else only the ones the user asked for.
+    let everything = settings.auto && !(settings.pause_on_battery && on_battery());
+    let (candidates, count) = if everything {
+        // Enough rows to get past the ones other workers hold.
+        let rows = lib
+            .own_pending_analysis(in_flight.len() + 1)
+            .map_err(|e| e.to_string())?;
+        let count = lib.own_pending_count().map_err(|e| e.to_string())?;
+        (rows, count)
+    } else {
         let asked = ASKED.lock().map_err(|_| "busy".to_string())?;
         let Some(asked) = asked.as_ref().filter(|a| !a.is_empty()) else {
             return Ok((None, 0));
         };
-        let waiting: Vec<_> = lib
+        let rows: Vec<_> = lib
             .own_pending_analysis(100_000)
             .map_err(|e| e.to_string())?
             .into_iter()
             .filter(|t| asked.contains(&t.id))
             .collect();
-        let count = waiting.len();
-        Ok((waiting.into_iter().next(), count))
+        let count = rows.len();
+        (rows, count)
     };
-    if next()?.0.is_none() {
+    let next = candidates.into_iter().find(|t| !in_flight.contains(&t.id));
+    if let Some(t) = &next
+        && let Ok(mut claimed) = claimed.lock()
+    {
+        claimed.insert(t.id);
+    }
+    Ok((next, count))
+}
+
+/// Analyse what's waiting, with the number of workers from the settings
+/// (each its own analysis process and track); returns how many tracks were
+/// done.
+fn work(app: &AppHandle) -> Result<usize, String> {
+    let claimed: Mutex<HashSet<i64>> = Mutex::new(HashSet::new());
+    if next_track(app, &claimed)?.0.is_none() {
         return Ok(0);
+    }
+    // That call claimed a track only to look: let it go again.
+    if let Ok(mut c) = claimed.lock() {
+        c.clear();
     }
     // Not packaged for download yet (ROADMAP M3b), so without the module
     // nothing is analysed and nothing is said: the tracks stay queued.
@@ -214,36 +265,99 @@ fn work(app: &AppHandle) -> Result<usize, String> {
         log::debug!("analysis skipped: the Analysis module isn't installed");
         return Ok(0);
     };
-    let mut model = ModuleModel::start(&program, Some(&model_file)).map_err(|e| e.to_string())?;
-    log::info!("analysis started with {}", program.display());
-    let (mut done, mut last_refresh) = (0usize, std::time::Instant::now());
-    loop {
-        let (track, waiting) = next()?;
-        let Some(track) = track else { break };
-        if STOP.load(Ordering::SeqCst) {
-            let mut lib = state
-                .library
-                .lock()
-                .map_err(|_| "the library is unavailable".to_string())?;
-            // Everything that was waiting, asked for or not, leaves the queue.
-            lib.own_skip_pending("stopped by you")
-                .map_err(|e| e.to_string())?;
-            if let Ok(mut asked) = ASKED.lock() {
-                *asked = None;
-            }
-            break;
+    let workers = {
+        let state = app.state::<AppState>();
+        let lib = state
+            .library
+            .lock()
+            .map_err(|_| "the library is unavailable".to_string())?;
+        read_settings(&lib).workers
+    };
+    let started = std::time::Instant::now();
+    let done = AtomicUsize::new(0);
+    let failure: Mutex<Option<String>> = Mutex::new(None);
+    let last_refresh = Mutex::new(std::time::Instant::now());
+    std::thread::scope(|scope| {
+        for n in 0..workers {
+            let (claimed, done, failure, last_refresh) = (&claimed, &done, &failure, &last_refresh);
+            let (program, model_file) = (&program, &model_file);
+            scope.spawn(move || {
+                let mut model = match ModuleModel::start(program, Some(model_file)) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        // A failed extra worker only means fewer workers.
+                        log::warn!("analysis worker {n} couldn't start: {e}");
+                        if n == 0
+                            && let Ok(mut f) = failure.lock()
+                        {
+                            *f = Some(e.to_string());
+                        }
+                        return;
+                    }
+                };
+                log::info!("analysis worker {n} started with {}", program.display());
+                if let Err(e) = worker_loop(app, &mut model, claimed, done, last_refresh) {
+                    if let Ok(mut f) = failure.lock() {
+                        f.get_or_insert(e);
+                    }
+                }
+            });
         }
-        let total = done + waiting;
+    });
+    let finished = done.load(Ordering::SeqCst);
+    log::info!(
+        "analysis run: {finished} tracks in {:.1} s with {workers} worker(s)",
+        started.elapsed().as_secs_f64()
+    );
+    // Stopped by the user: everything that was waiting leaves the queue
+    // (after the workers finished, so none of them was mid-track).
+    if STOP.load(Ordering::SeqCst) {
+        let state = app.state::<AppState>();
+        let mut lib = state
+            .library
+            .lock()
+            .map_err(|_| "the library is unavailable".to_string())?;
+        lib.own_skip_pending("stopped by you")
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut asked) = ASKED.lock() {
+            *asked = None;
+        }
+    }
+    let _ = app.emit("analysis-changed", ());
+    match failure.into_inner().ok().flatten() {
+        Some(e) => Err(e),
+        None => Ok(finished),
+    }
+}
+
+/// One worker: take the next unclaimed track, analyse it, save it, repeat.
+fn worker_loop(
+    app: &AppHandle,
+    model: &mut ModuleModel,
+    claimed: &Mutex<HashSet<i64>>,
+    done: &AtomicUsize,
+    last_refresh: &Mutex<std::time::Instant>,
+) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    loop {
+        if STOP.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let (track, waiting) = next_track(app, claimed)?;
+        let Some(track) = track else {
+            return Ok(());
+        };
+        let total = done.load(Ordering::SeqCst) + waiting;
         let _ = app.emit(
             "analysis-progress",
             Progress {
-                done,
+                done: done.load(Ordering::SeqCst),
                 total,
                 title: track.title.clone(),
             },
         );
         let started = std::time::Instant::now();
-        let result = analyse::analyse(std::path::Path::new(&track.location), &mut model);
+        let result = analyse::analyse(std::path::Path::new(&track.location), model);
         {
             let mut lib = state
                 .library
@@ -288,27 +402,30 @@ fn work(app: &AppHandle) -> Result<usize, String> {
             ),
             Err(e) => log::warn!("couldn't analyse {:?}: {e}", track.title),
         }
-        done += 1;
+        done.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut c) = claimed.lock() {
+            c.remove(&track.id);
+        }
         if let Ok(mut asked) = ASKED.lock()
             && let Some(asked) = asked.as_mut()
         {
             asked.remove(&track.id);
         }
         // The lists show the new tempo; not after every single track.
-        if last_refresh.elapsed().as_secs() >= 2 {
-            last_refresh = std::time::Instant::now();
+        if let Ok(mut last) = last_refresh.lock()
+            && last.elapsed().as_secs() >= 2
+        {
+            *last = std::time::Instant::now();
             let _ = app.emit("analysis-changed", ());
         }
-        // The module stopping (killed, crashed) ends the run: the rest
-        // stays queued for the next one.
+        // The module stopping (killed, crashed) ends this worker: the rest
+        // stays queued for the next run.
         if let Err(e) = &result
             && e.to_string().contains("beat analysis module stopped")
         {
             return Err(e.to_string());
         }
     }
-    let _ = app.emit("analysis-changed", ());
-    Ok(done)
 }
 
 /// Analyse these tracks (again). Only tracks in OpenCrate's own library;
@@ -354,11 +471,16 @@ pub fn analysis_set_settings(app: AppHandle, settings: AnalysisSettings) -> CmdR
             BATTERY_KEY,
             if settings.pause_on_battery { "1" } else { "0" },
         )?;
+        lib.set_setting(
+            WORKERS_KEY,
+            &settings.workers.clamp(1, max_workers()).to_string(),
+        )?;
     }
     log::info!(
-        "analysis settings: auto {}, pause on battery {}",
+        "analysis settings: auto {}, pause on battery {}, {} at once",
         settings.auto,
-        settings.pause_on_battery
+        settings.pause_on_battery,
+        settings.workers.clamp(1, max_workers())
     );
     kick(app);
     Ok(())

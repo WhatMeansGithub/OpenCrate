@@ -16,6 +16,9 @@
   then not found; sortable by name or date added), live progress with Stop, a
   big preview of the cover beside the list, an option to tick the uncertain
   matches too, and a per-track "Search for…" for bootlegs.
+- **Analyse several songs at once** (Settings → Analysis → Songs analysed at
+  once). Default 1, as before; 2 is about 1.5× faster and 4 about 2× faster
+  but each uses about 0.8 GB of memory, so it's your choice.
 - **Delete backups to free space.** The Backups tab shows each backup's size
   and the total, and lets you delete library backups and undo records (after
   asking), or keep only the newest few. Tidy and artwork changes now also trim

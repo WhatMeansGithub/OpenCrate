@@ -1104,6 +1104,11 @@ Settings are grouped in a sidebar:
   **Wait for the power adapter** pauses automatic analysis while the
   computer runs on battery and carries on once it's plugged in. Analyze
   always works, and the ✕ in the status bar stops a running analysis.
+  **Songs analysed at once** (default 1, up to 6) runs several analyses side by
+  side. Each uses about 0.8 GB of memory. In a test on a 10-core Mac, 2 at
+  once was about 1.5× faster and 4 about 2× faster; beyond that it stopped
+  helping (8 was slower than 1). Leave it at 1 if you play out of Rekordbox or
+  Engine DJ while OpenCrate analyses.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Accent colour:** pick any colour (click the square for a
