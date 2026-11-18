@@ -145,14 +145,16 @@
   const counts = $derived.by(() => {
     let maybe = 0,
       exact = 0,
-      none = 0;
+      none = 0,
+      pendingCount = 0;
     for (const g of rows) {
+      if (!(g.location in matches)) pendingCount++;
       const r = rank(g.location);
       if (r === 0) maybe++;
       else if (r === 1) exact++;
       else none++;
     }
-    return { maybe, exact, none };
+    return { maybe, exact, none: none - pendingCount, pending: pendingCount };
   });
   const win = $derived(windowOf(scrollTop, viewH, ROW_H, sorted.length));
   const hasOptions = (loc: string) => (matches[loc]?.options.length ?? 0) > 0;
@@ -169,6 +171,8 @@
   let shrinkResult: ArtworkSet | null = $state(null);
   const shrinkRows: ShrinkItem[] = $derived(shrinkItems ?? []);
   const sWin = $derived(windowOf(sScrollTop, sViewH, SROW_H, shrinkRows.length));
+  // Fraction saved by shrinking (negative if the result is bigger).
+  const saving = (r: ShrinkItem) => (r.before_bytes > 0 ? (r.before_bytes - r.after_bytes) / r.before_bytes : 0);
   const recommendedCount = $derived(shrinkRows.filter((r) => r.recommended).length);
   const shrinkCount = $derived(shrinkRows.filter((r) => shrinkSel[r.location]).length);
 
@@ -566,7 +570,7 @@
           </select>
         </label>
         <button onclick={() => (sortDesc = !sortDesc)} aria-label="Reverse the order" title="Reverse the order">{sortDesc ? "↓ Descending" : "↑ Ascending"}</button>
-        <span class="muted">{counts.maybe.toLocaleString()} maybe · {counts.exact.toLocaleString()} exact · {counts.none.toLocaleString()} no match</span>
+        <span class="muted">{counts.maybe.toLocaleString()} maybe · {counts.exact.toLocaleString()} exact · {counts.none.toLocaleString()} no match{counts.pending > 0 ? ` · ${counts.pending.toLocaleString()} not yet searched` : ""}</span>
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="scroller" tabindex="0" role="listbox" aria-label="Tracks without a cover" bind:this={scrollerEl} bind:clientHeight={viewH} onkeydown={onListKey} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
@@ -665,7 +669,7 @@
     {/if}
   </section>
 
-  <section class="narrow">
+  <section>
     <h3>Shrink artwork</h3>
     <div class="row">
       <button class="primary" onclick={shrinkScan} disabled={busy !== ""}>{shrinkItems ? "Check again" : "Check covers"}</button>
@@ -685,12 +689,12 @@
       <div class="scroller" bind:clientHeight={sViewH} onscroll={(e) => (sScrollTop = e.currentTarget.scrollTop)}>
         <div class="spacer" style:height="{shrinkRows.length * SROW_H}px">
           {#each shrinkRows.slice(sWin.first, sWin.last) as r, i (r.location)}
-            <div class="srow" class:bigger={r.after_bytes >= r.before_bytes} style:top="{(sWin.first + i) * SROW_H}px" style:height="{SROW_H}px">
+            <div class="srow" class:bigger={r.after_bytes >= r.before_bytes} class:smaller={saving(r) > 0.02} style:top="{(sWin.first + i) * SROW_H}px" style:height="{SROW_H}px">
               <input type="checkbox" bind:checked={shrinkSel[r.location]} aria-label="Shrink this cover" />
               <span class="t" title={r.location}>{r.display || name(r.location)}</span>
               <span class="t" title={REASONS[r.reason] ?? r.reason}>{REASONS[r.reason] ?? r.reason}</span>
               <span class="t">{r.before} · {fmtBytes(r.before_bytes)}</span>
-              <span class="t">{r.after} · {fmtBytes(r.after_bytes)}{r.after_bytes >= r.before_bytes ? " (bigger)" : ""}</span>
+              <span class="t after">{r.after} · {fmtBytes(r.after_bytes)}{r.after_bytes >= r.before_bytes ? " (bigger)" : ""}{#if saving(r) > 0.02} <b class="save">−{Math.round(saving(r) * 100)}%</b>{/if}</span>
             </div>
           {/each}
         </div>
@@ -960,7 +964,7 @@
   .srow,
   .shead {
     display: grid;
-    grid-template-columns: 24px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr);
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.7fr) 200px 270px;
     align-items: center;
     gap: 8px;
     padding: 0 10px;
@@ -970,8 +974,19 @@
     font-size: 12px;
     color: var(--muted);
   }
+  .srow > .after {
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
   .srow.bigger > :nth-child(5) {
     color: var(--warn-text);
+  }
+  .srow.smaller > :nth-child(5) {
+    color: var(--ok);
+  }
+  .save {
+    font-weight: 600;
   }
   .sortbar select,
   .sortbar button {

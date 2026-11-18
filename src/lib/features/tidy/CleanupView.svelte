@@ -387,16 +387,52 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   header {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 8px 24px;
-    padding: 14px 20px 6px;
+    align-items: center;
+    gap: 6px 20px;
+    padding: 8px 20px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     font-size: 13px;
   }
   .picker {
-    width: 380px;
-    max-width: 100%;
+    flex: 1 1 420px;
+    min-width: 0;
+    max-width: 640px;
+  }
+  /* LibraryPicker is shared; here its select and the path sit on one line. */
+  .picker :global(.picker) {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+  }
+  .picker :global(.row) {
+    flex: none;
+    grid-template-columns: auto 190px;
+    gap: 8px;
+  }
+  .picker :global(.location) {
+    margin: 0;
+    flex: 1 1 140px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .picker :global(.found) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .picker :global(.links) {
+    margin: 0;
+    flex: none;
+    white-space: nowrap;
+  }
+  .picker :global(.link) {
+    margin-right: 8px;
+  }
+  .subnav {
     flex: none;
   }
   .cloud {
@@ -406,13 +442,13 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     color: var(--warn, #e0a030);
   }
   .targets {
-    flex-basis: 100%;
+    flex: 0 1 auto;
+    margin-left: auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 16px;
     font-size: 12px;
-    margin-bottom: 4px;
   }
   .targets label {
     display: inline-flex;
@@ -430,7 +466,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     color: var(--ok);
   }
   .picker.hidden {
-    visibility: hidden;
+    display: none;
   }
   .body {
     flex: 1;
