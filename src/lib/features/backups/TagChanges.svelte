@@ -6,15 +6,28 @@
   import { ask } from "@tauri-apps/plugin-dialog";
   import { type ChangeSet, type Field } from "$lib/api";
 import { appliedEntries, beforeText } from "$lib/api";
-import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
+import {
+    artworkSets,
+    deleteHistory,
+    formatBytes,
+    historySizes,
+    listChangeSets,
+    undoChangeSet,
+    type ArtworkSetInfo,
+  } from "$lib/features/backups/api";
 
   interface Props {
     /** Called after an undo, so imported libraries can refresh. */
     onchanged: () => void;
+    /** Called with the total size of all undo records after each load. */
+    onsized?: (bytes: number) => void;
   }
-  let { onchanged }: Props = $props();
+  let { onchanged, onsized }: Props = $props();
 
   let sets: ChangeSet[] = $state([]);
+  let artSets: ArtworkSetInfo[] = $state([]);
+  let sizes: Record<string, number> = $state({});
+  let checked: string[] = $state([]);
   let loading = $state(true);
   let selectedDir: string | null = $state(null);
   let busy = $state(false);
@@ -23,6 +36,76 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
   let filter = $state("");
 
   const selected = $derived(sets.find((s) => s.dir === selectedDir) ?? null);
+  const selectedArt = $derived(artSets.find((s) => s.dir === selectedDir) ?? null);
+
+  interface Row {
+    dir: string;
+    created_at: number;
+    label: string;
+    count: number;
+    unit: string;
+    undone: boolean;
+    note: string;
+  }
+  /** Tidy tag changes and artwork changes together, newest first. */
+  const rows = $derived<Row[]>(
+    [
+      ...sets.map((s) => ({
+        dir: s.dir,
+        created_at: s.created_at,
+        label: s.label,
+        count: appliedEntries(s).length,
+        unit: "files",
+        undone: !!s.undone_at,
+        note: s.stopped && !s.undone_at ? "Stopped early" : "",
+      })),
+      ...artSets.map((s) => ({
+        dir: s.dir,
+        created_at: s.created_at,
+        label: s.label,
+        count: s.entries.length,
+        unit: "covers",
+        undone: !!s.undone_at,
+        note: s.stopped && !s.undone_at ? "Stopped early" : "",
+      })),
+    ].sort((a, b) => b.created_at - a.created_at),
+  );
+  const rowWhen = (r: Row) => new Date(r.created_at * 1000).toLocaleString();
+  const rowBytes = (r: Row) => sizes[r.dir] ?? 0;
+  const totalBytes = $derived(rows.reduce((n, r) => n + rowBytes(r), 0));
+  const undoneRows = $derived(rows.filter((r) => r.undone));
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  function toggle(dir: string) {
+    checked = checked.includes(dir) ? checked.filter((d) => d !== dir) : [...checked, dir];
+  }
+
+  /** Ask, then delete these undo records through the delete_history command. */
+  async function removeRecords(dirs: string[]) {
+    const items = rows.filter((r) => dirs.includes(r.dir));
+    if (items.length === 0) return;
+    const bytes = items.reduce((n, r) => n + rowBytes(r), 0);
+    const pending = items.filter((r) => !r.undone).length;
+    const ok = await ask(
+      `${plural(items.length, "undo record")} will be deleted for good, freeing ${formatBytes(bytes)}. The changes themselves stay, but you will no longer be able to undo them${pending < items.length ? ` (${items.length - pending} already undone)` : ""}. This can't be brought back.`,
+      { title: "Delete undo records?", kind: "warning", okLabel: "Delete" },
+    );
+    if (!ok) return;
+    busy = true;
+    error = "";
+    notice = "";
+    try {
+      const r = await track("Deleting undo records…", deleteHistory(items.map((i) => i.dir)));
+      notice = `Deleted ${plural(r.removed, "record")}, freed ${formatBytes(r.freed_bytes)}.`;
+      if (r.failed.length) error = `Couldn't delete: ${r.failed.join("; ")}`;
+      checked = [];
+      if (selectedDir && items.some((i) => i.dir === selectedDir)) selectedDir = null;
+      await refresh();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
   const fieldLabel: Record<Field, string> = {
     title: "Title",
     artist: "Artist",
@@ -37,8 +120,12 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
 
   async function refresh() {
     try {
-      sets = await listChangeSets();
-      if (!selected) selectedDir = sets[0]?.dir ?? null;
+      [sets, artSets] = await Promise.all([listChangeSets(), artworkSets()]);
+      const sz = await historySizes();
+      sizes = Object.fromEntries(sz.map((x) => [x.dir, x.bytes]));
+      onsized?.(sz.reduce((n, x) => n + x.bytes, 0));
+      checked = checked.filter((d) => rows.some((r) => r.dir === d));
+      if (!selected && !selectedArt) selectedDir = rows[0]?.dir ?? null;
     } catch (e) {
       error = String(e);
     } finally {
@@ -90,18 +177,29 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
     <p class="hint">Every time Tidy writes into your audio files. Each file was backed up first{sets[0] ? "" : ""}.</p>
     {#if loading}
       <p class="muted">Loading…</p>
-    {:else if sets.length === 0}
+    {:else if rows.length === 0}
       <p class="muted">No tag changes yet. They appear here after you apply fixes in Tidy.</p>
+    {:else}
+      <p class="summary">{plural(rows.length, "record")} · {formatBytes(totalBytes)}</p>
+      <div class="bulk">
+        <button class="small" disabled={busy || checked.length === 0} onclick={() => removeRecords(checked)}>
+          Delete selected{checked.length ? ` (${checked.length})` : ""}…
+        </button>
+        <button class="small" disabled={busy || undoneRows.length === 0} onclick={() => removeRecords(undoneRows.map((r) => r.dir))}>
+          Delete undone records…
+        </button>
+      </div>
     {/if}
     <ul>
-      {#each sets as s (s.dir)}
+      {#each rows as r (r.dir)}
         <li>
-          <button class:on={s.dir === selectedDir} onclick={() => (selectedDir = s.dir)}>
+          <input type="checkbox" checked={checked.includes(r.dir)} onchange={() => toggle(r.dir)} aria-label="Select record" />
+          <button class:on={r.dir === selectedDir} onclick={() => (selectedDir = r.dir)}>
             <span class="top">
-              <span class="name">{s.label}</span>
-              {#if s.undone_at}<span class="badge undone">Undone</span>{:else if s.stopped}<span class="badge undone">Stopped early</span>{/if}
+              <span class="name">{r.label}</span>
+              {#if r.undone}<span class="badge undone">Undone</span>{:else if r.note}<span class="badge undone">{r.note}</span>{/if}
             </span>
-            <span class="line">{when(s)} · {appliedEntries(s).length} files</span>
+            <span class="line">{rowWhen(r)} · {r.count} {r.unit} · {formatBytes(rowBytes(r))}</span>
           </button>
         </li>
       {/each}
@@ -111,13 +209,28 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
   <section>
     {#if error}<p class="banner error">{error}</p>{/if}
     {#if notice}<p class="banner ok">{notice}</p>{/if}
-    {#if selected}
+    {#if selectedArt}
+      <header>
+        <div>
+          <h2>{selectedArt.label}</h2>
+          <dl>
+            <dt>When</dt><dd>{new Date(selectedArt.created_at * 1000).toLocaleString()}</dd>
+            <dt>Covers</dt><dd>{selectedArt.entries.length}</dd>
+            <dt>Disk use</dt><dd>{formatBytes(sizes[selectedArt.dir] ?? 0)}</dd>
+          </dl>
+          <p class="hint">
+            {selectedArt.undone_at ? `Undone on ${new Date(selectedArt.undone_at * 1000).toLocaleString()}.` : "Artwork changes are undone in Tidy → Artwork."}
+          </p>
+        </div>
+      </header>
+    {:else if selected}
       <header>
         <div>
           <h2>{selected.label}</h2>
           <dl>
             <dt>When</dt><dd>{when(selected)}</dd>
             <dt>Files</dt><dd>{appliedEntries(selected).length} changed{selected.entries.length > appliedEntries(selected).length ? `, ${selected.entries.length - appliedEntries(selected).length} failed` : ""}</dd>
+            <dt>Disk use</dt><dd>{formatBytes(sizes[selected.dir] ?? 0)}</dd>
             <dt>Backups</dt><dd>{selected.mode === "full" ? "full copies of each file" : "tags and artwork of each file (restores the exact original)"}</dd>
             <dt>Rekordbox</dt>
             <dd>
@@ -170,6 +283,36 @@ import { listChangeSets, undoChangeSet } from "$lib/features/backups/api";
     background: var(--panel);
     padding: 12px;
     overflow-y: auto;
+  }
+  aside li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  aside li button {
+    flex: 1;
+    min-width: 0;
+  }
+  .summary {
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+  .bulk {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  aside button.small {
+    display: inline-block;
+    width: auto;
+    padding: 3px 9px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    color: var(--danger);
+  }
+  aside button.small:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   aside ul {
     list-style: none;

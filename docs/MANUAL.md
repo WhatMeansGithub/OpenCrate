@@ -1051,14 +1051,23 @@ how many tracks changed since. Select one to see exactly which tracks were
 added, removed or changed since then. **Restore** puts the library back
 exactly as it was; the current state is backed up first, so a restore can
 be undone too. The DJ app must be closed. OpenCrate keeps the 20 most recent
-backups per library.
+backups per library. Each backup shows its size (an Engine DJ library backup
+is typically 50 MB), and the tab shows how much space all backups use. To free
+space, tick backups and choose **Delete selected…**, or use **Keep newest…**
+to delete everything older than the newest few of a library. OpenCrate asks
+first and tells you how much space it frees. A deleted backup can't be
+restored or brought back.
 
 ### Tag changes
 
 Every time Tidy changed audio files: what changed in which file, and
 whether Rekordbox and Engine DJ were updated. **Undo these changes**
 restores the files exactly as they were (byte for byte) and puts the old
-values back in Rekordbox and Engine DJ.
+values back in Rekordbox and Engine DJ. Artwork changes (Tidy → Artwork) are
+listed here too; undo those in Tidy → Artwork. Each record shows how much disk
+space its backups use. **Delete selected…** (or **Delete undone records…**)
+removes records and their backups to free space, after asking; those changes
+can then no longer be undone.
 
 ---
 

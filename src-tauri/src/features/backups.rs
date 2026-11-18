@@ -143,3 +143,142 @@ pub async fn undo_change_set(
     })
     .await
 }
+
+/// Total size of the files under `dir`, in bytes (0 if unreadable).
+fn dir_size(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => dir_size(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+#[derive(Serialize)]
+pub struct Deleted {
+    pub removed: usize,
+    pub freed_bytes: u64,
+    /// Items that couldn't be removed, with the reason.
+    pub failed: Vec<String>,
+}
+
+/// Delete library backups (each Engine DJ / Rekordbox copy). Only folders
+/// that OpenCrate itself lists as backups can be deleted - the caller's
+/// strings are matched against that list, never used as paths. This can't
+/// be undone, and a deleted backup can't be restored; the app asks first.
+#[tauri::command]
+pub async fn delete_backups(app: AppHandle, dirs: Vec<String>) -> CmdResult<Deleted> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        let known = backup::list(&root)?;
+        let mut out = Deleted {
+            removed: 0,
+            freed_bytes: 0,
+            failed: Vec::new(),
+        };
+        for d in &dirs {
+            let Some(info) = known.iter().find(|b| b.dir.as_os_str() == d.as_str()) else {
+                out.failed.push(format!("{d}: not a backup"));
+                continue;
+            };
+            let size = dir_size(&info.dir);
+            match std::fs::remove_dir_all(&info.dir) {
+                Ok(()) => {
+                    out.removed += 1;
+                    out.freed_bytes += size;
+                }
+                Err(e) => out.failed.push(format!("{d}: {e}")),
+            }
+        }
+        log::info!(
+            "deleted {} library backup(s), freed {} MB",
+            out.removed,
+            out.freed_bytes / 1_000_000
+        );
+        Ok(out)
+    })
+    .await
+}
+
+/// One undo record in `tag-backups` (a Tidy change set or an artwork change
+/// set) with the disk space its file backups use.
+#[derive(Serialize)]
+pub struct HistorySize {
+    pub dir: String,
+    pub bytes: u64,
+}
+
+/// How much disk space each undo record uses (Tidy and artwork).
+#[tauri::command]
+pub async fn history_sizes(app: AppHandle) -> CmdResult<Vec<HistorySize>> {
+    let root = tag_backups_root(&app)?;
+    blocking(move || {
+        let mut out: Vec<HistorySize> = krate_core::cleanup::apply::list(&root)?
+            .into_iter()
+            .map(|s| HistorySize {
+                bytes: dir_size(&s.dir),
+                dir: s.dir.to_string_lossy().into_owned(),
+            })
+            .collect();
+        out.extend(
+            krate_core::cleanup::artwork_apply::list(&root)?
+                .into_iter()
+                .map(|s| HistorySize {
+                    bytes: dir_size(&s.dir),
+                    dir: s.dir.to_string_lossy().into_owned(),
+                }),
+        );
+        Ok(out)
+    })
+    .await
+}
+
+/// Delete undo records (Tidy and artwork change sets) and their file
+/// backups. After this those changes can't be undone any more; the app
+/// asks first. Only folders listed as change sets can be deleted.
+#[tauri::command]
+pub async fn delete_history(app: AppHandle, dirs: Vec<String>) -> CmdResult<Deleted> {
+    let root = tag_backups_root(&app)?;
+    blocking(move || {
+        let mut known: Vec<std::path::PathBuf> = krate_core::cleanup::apply::list(&root)?
+            .into_iter()
+            .map(|s| s.dir)
+            .collect();
+        known.extend(
+            krate_core::cleanup::artwork_apply::list(&root)?
+                .into_iter()
+                .map(|s| s.dir),
+        );
+        let mut out = Deleted {
+            removed: 0,
+            freed_bytes: 0,
+            failed: Vec::new(),
+        };
+        for d in &dirs {
+            let Some(dir) = known.iter().find(|k| k.as_os_str() == d.as_str()) else {
+                out.failed.push(format!("{d}: not an undo record"));
+                continue;
+            };
+            let size = dir_size(dir);
+            match std::fs::remove_dir_all(dir) {
+                Ok(()) => {
+                    out.removed += 1;
+                    out.freed_bytes += size;
+                }
+                Err(e) => out.failed.push(format!("{d}: {e}")),
+            }
+        }
+        log::info!(
+            "deleted {} undo record(s), freed {} MB",
+            out.removed,
+            out.freed_bytes / 1_000_000
+        );
+        Ok(out)
+    })
+    .await
+}

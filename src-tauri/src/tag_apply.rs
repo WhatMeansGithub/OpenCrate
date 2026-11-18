@@ -180,6 +180,19 @@ pub(crate) fn apply(
         set.note_stale(stale)?;
     }
     log::info!("Tidy \"{label}\": {} files changed", set.entries.len());
+    // Keep the number of library backups in check, as other writes do.
+    if let Some(dir) = &engine_dir {
+        let target = krate_core::backup::Target::EngineDj {
+            library_dir: dir.clone(),
+        };
+        let _ = krate_core::backup::prune(&target, &backups, BACKUPS_TO_KEEP);
+    }
+    if let Some(db) = &rekordbox_db {
+        let target = krate_core::backup::Target::RekordboxDb {
+            db_path: db.clone(),
+        };
+        let _ = krate_core::backup::prune(&target, &backups, BACKUPS_TO_KEEP);
+    }
     if queue_engine || queue_rekordbox {
         let updates: Vec<convert::engine_dj::MetadataUpdate> = set
             .entries

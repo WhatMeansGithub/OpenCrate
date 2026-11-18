@@ -16,6 +16,10 @@
   then not found; sortable by name or date added), live progress with Stop, a
   big preview of the cover beside the list, an option to tick the uncertain
   matches too, and a per-track "Search for…" for bootlegs.
+- **Delete backups to free space.** The Backups tab shows each backup's size
+  and the total, and lets you delete library backups and undo records (after
+  asking), or keep only the newest few. Tidy and artwork changes now also trim
+  old library backups like other changes do.
 - **Add artwork found online without asking** (Settings, Tidy & backups): off
   by default; adds only Exact matches by itself, still backed up and
   undoable.

@@ -405,6 +405,13 @@ fn apply_jobs(
         },
         || stop.load(std::sync::atomic::Ordering::SeqCst) != KEEP_GOING,
     )?;
+    // Keep the number of Engine DJ backups in check, as other writes do.
+    if let Some(dir) = &engine_dir {
+        let target = krate_core::backup::Target::EngineDj {
+            library_dir: dir.clone(),
+        };
+        let _ = krate_core::backup::prune(&target, &backups, BACKUPS_TO_KEEP);
+    }
     Ok(set)
 }
 

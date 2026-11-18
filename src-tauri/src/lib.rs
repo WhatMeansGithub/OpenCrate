@@ -240,6 +240,9 @@ pub fn run() {
             features::backups::backup_changes,
             features::backups::list_change_sets,
             features::backups::undo_change_set,
+            features::backups::delete_backups,
+            features::backups::history_sizes,
+            features::backups::delete_history,
             // artwork (Tidy)
             features::artwork::art_scan,
             features::artwork::art_find,
