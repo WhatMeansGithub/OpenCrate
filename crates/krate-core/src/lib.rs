@@ -18,6 +18,7 @@ pub mod convert;
 pub mod datadir;
 pub mod diff;
 pub mod error;
+pub mod hardware;
 pub mod health;
 pub mod library;
 pub mod logging;

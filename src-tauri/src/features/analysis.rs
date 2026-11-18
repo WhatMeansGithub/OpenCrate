@@ -45,18 +45,24 @@ pub struct AnalysisSettings {
     pub workers: usize,
 }
 
-/// One at a time, as before: each worker uses about 0.8 GB (measured), and
-/// memory use ranks above speed.
-fn default_workers() -> usize {
-    1
+fn hardware() -> &'static krate_core::hardware::Hardware {
+    static HARDWARE: std::sync::OnceLock<krate_core::hardware::Hardware> =
+        std::sync::OnceLock::new();
+    HARDWARE.get_or_init(krate_core::hardware::detect)
 }
 
-/// The most workers that help: measured on 10 cores, 4 workers were ~2x
-/// faster than 1, but 8 were slower than 1 (memory pressure, and each
-/// process already uses several threads). So never more than 6, nor more
-/// than the cores.
+fn default_workers() -> usize {
+    hardware().recommended
+}
+
 fn max_workers() -> usize {
-    std::thread::available_parallelism().map_or(2, |n| n.get().min(6))
+    hardware().max
+}
+
+/// What this computer can do, for the Analysis settings page.
+#[tauri::command]
+pub fn analysis_hardware() -> krate_core::hardware::Hardware {
+    hardware().clone()
 }
 
 fn read_settings(lib: &krate_core::library::Library) -> AnalysisSettings {
@@ -272,6 +278,16 @@ fn work(app: &AppHandle) -> Result<usize, String> {
             .lock()
             .map_err(|_| "the library is unavailable".to_string())?;
         read_settings(&lib).workers
+    };
+    // Never more than fit in the memory that is free right now.
+    let workers = match krate_core::hardware::workers_that_fit_now() {
+        Some(fit) if fit < workers => {
+            log::info!(
+                "analysis: only {fit} worker(s) fit in the free memory (asked for {workers})"
+            );
+            fit
+        }
+        _ => workers,
     };
     let started = std::time::Instant::now();
     let done = AtomicUsize::new(0);

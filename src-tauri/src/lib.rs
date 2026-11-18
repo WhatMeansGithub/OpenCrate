@@ -155,6 +155,7 @@ pub fn run() {
             features::versions::versions_merge,
             features::analysis::analysis_queue,
             features::analysis::analysis_stop,
+            features::analysis::analysis_hardware,
             features::analysis::analysis_get_settings,
             features::analysis::analysis_set_settings,
             // library

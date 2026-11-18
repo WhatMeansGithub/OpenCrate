@@ -1104,11 +1104,15 @@ Settings are grouped in a sidebar:
   **Wait for the power adapter** pauses automatic analysis while the
   computer runs on battery and carries on once it's plugged in. Analyze
   always works, and the ✕ in the status bar stops a running analysis.
-  **Songs analysed at once** (default 1, up to 6) runs several analyses side by
-  side. Each uses about 0.8 GB of memory. In a test on a 10-core Mac, 2 at
-  once was about 1.5× faster and 4 about 2× faster; beyond that it stopped
-  helping (8 was slower than 1). Leave it at 1 if you play out of Rekordbox or
-  Engine DJ while OpenCrate analyses.
+  **Songs analysed at once** runs several analyses side by side. The
+  starting value and the limit depend on your computer: OpenCrate looks at how
+  many fast cores and how much memory it has (on a Mac with 4 fast cores and
+  16 GB, it starts at 2 and allows up to 6; a bigger chip gets more, a small
+  laptop fewer). Each one uses about 0.8 GB of memory. In a test on that Mac, 2
+  at once was about 1.5× faster and 4 about 2×; beyond the number of fast cores
+  it stopped helping (8 was slower than 1). If there isn't enough free memory
+  when analysis starts, OpenCrate uses fewer. Lower it if you play out of
+  Rekordbox or Engine DJ while OpenCrate analyses.
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Accent colour:** pick any colour (click the square for a
