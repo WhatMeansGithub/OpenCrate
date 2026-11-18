@@ -980,7 +980,7 @@
     background: var(--accent);
     color: var(--accent-text);
     border: none;
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 11px 22px;
     font: inherit;
     font-size: 15px;
