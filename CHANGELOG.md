@@ -16,7 +16,9 @@
   by default; adds only Exact matches by itself, still backed up and
   undoable.
 - **Shrink artwork** replaces covers that are too big, PNG, CMYK or
-  progressive with a small baseline JPEG that players can read.
+  progressive with a small baseline JPEG that players can read. It only ticks
+  the ones that really get smaller or that players can't show; the rest are
+  listed, unticked, with the reason.
 
 ## 0.1.25
 

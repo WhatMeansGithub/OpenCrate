@@ -35,6 +35,35 @@ pub struct Job {
     pub after: String,
 }
 
+/// Why a cover is on the shrink list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShrinkReason {
+    /// More pixels or bytes than players need.
+    TooBig,
+    /// A CMYK JPEG: many players show nothing or wrong colours.
+    Cmyk,
+    /// Not a JPEG or PNG we know.
+    UnknownFormat,
+    /// A PNG of normal size: players mostly cope, JPEG is just smaller.
+    Png,
+    /// A progressive JPEG of normal size: only a few older players mind.
+    Progressive,
+}
+
+/// What shrinking a cover would do, for the preview.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ShrinkPlan {
+    pub reason: ShrinkReason,
+    pub before_bytes: usize,
+    pub after_bytes: usize,
+    /// Worth doing without asking: the result is smaller, or the cover is
+    /// one players can't show. Re-encoding a JPEG is lossy, so a cover
+    /// that is only progressive (or a small PNG) and wouldn't get smaller
+    /// is left to the user.
+    pub recommended: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub location: String,
@@ -111,6 +140,62 @@ pub fn needs_shrink(info: &ImageInfo) -> bool {
         || info.format != ImageFormat::Jpeg
         || info.progressive
         || info.cmyk
+}
+
+/// Why `info` needs shrinking, most serious first. `None` if it doesn't.
+pub fn shrink_reason(info: &ImageInfo) -> Option<ShrinkReason> {
+    if !needs_shrink(info) {
+        return None;
+    }
+    Some(if info.cmyk {
+        ShrinkReason::Cmyk
+    } else if info.format == ImageFormat::Other {
+        ShrinkReason::UnknownFormat
+    } else if info.bytes > LARGE_BYTES || info.width > LARGE_PIXELS || info.height > LARGE_PIXELS {
+        ShrinkReason::TooBig
+    } else if info.format == ImageFormat::Png {
+        ShrinkReason::Png
+    } else {
+        ShrinkReason::Progressive
+    })
+}
+
+/// [`shrink_job`] plus what the preview needs to say whether it's worth it.
+pub fn shrink_plan(location: &str, display: &str) -> Result<Option<(Job, ShrinkPlan)>> {
+    let Some(current) = artwork::embedded(Path::new(location)) else {
+        return Ok(None);
+    };
+    let info = artwork::inspect(&current);
+    let Some(reason) = shrink_reason(&info) else {
+        return Ok(None);
+    };
+    let jpeg = artwork_write::shrink_cover(&current, COVER_PX)?;
+    let after_bytes = jpeg.len();
+    let recommended = match reason {
+        // Players can't show these properly: always worth fixing.
+        ShrinkReason::Cmyk | ShrinkReason::UnknownFormat => true,
+        ShrinkReason::TooBig => after_bytes < info.bytes,
+        // Re-encoding a JPEG is lossy, so only when it clearly pays off
+        // (resized, at least 20% smaller). Same size and a few KB more, as
+        // for most progressive JPEGs, is left to the user.
+        ShrinkReason::Png | ShrinkReason::Progressive => after_bytes * 5 < info.bytes * 4,
+    };
+    let job = Job {
+        location: location.to_string(),
+        display: display.to_string(),
+        before: describe(&info),
+        after: describe(&artwork::inspect(&jpeg)),
+        jpeg,
+    };
+    Ok(Some((
+        job,
+        ShrinkPlan {
+            reason,
+            before_bytes: info.bytes,
+            after_bytes,
+            recommended,
+        },
+    )))
 }
 
 /// The job that repairs `location`'s embedded cover, or `None` when it
@@ -339,6 +424,37 @@ pub fn undo(set: &ArtworkSet, engine: Option<EngineTarget<'_>>) -> Result<Undone
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn info(
+        format: ImageFormat,
+        px: u32,
+        bytes: usize,
+        progressive: bool,
+        cmyk: bool,
+    ) -> ImageInfo {
+        ImageInfo {
+            format,
+            width: px,
+            height: px,
+            bytes,
+            progressive,
+            cmyk,
+        }
+    }
+
+    #[test]
+    fn shrink_reasons() {
+        let big = info(ImageFormat::Jpeg, 1600, 300_000, false, false);
+        assert_eq!(shrink_reason(&big), Some(ShrinkReason::TooBig));
+        let prog = info(ImageFormat::Jpeg, 600, 50_000, true, false);
+        assert_eq!(shrink_reason(&prog), Some(ShrinkReason::Progressive));
+        let png = info(ImageFormat::Png, 225, 3_000, false, false);
+        assert_eq!(shrink_reason(&png), Some(ShrinkReason::Png));
+        let cmyk = info(ImageFormat::Jpeg, 600, 50_000, false, true);
+        assert_eq!(shrink_reason(&cmyk), Some(ShrinkReason::Cmyk));
+        let fine = info(ImageFormat::Jpeg, 600, 50_000, false, false);
+        assert_eq!(shrink_reason(&fine), None);
+    }
 
     #[test]
     fn failed_write_leaves_file_and_can_be_undone() {

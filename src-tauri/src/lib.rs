@@ -243,6 +243,7 @@ pub fn run() {
             // artwork (Tidy)
             features::artwork::art_scan,
             features::artwork::art_find,
+            features::artwork::art_find_stop,
             features::artwork::art_apply,
             features::artwork::art_shrink_scan,
             features::artwork::art_shrink_apply,

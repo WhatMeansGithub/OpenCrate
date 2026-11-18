@@ -6,6 +6,7 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use krate_core::audio::artwork;
 use krate_core::cleanup::apply::EngineTarget;
@@ -64,6 +65,8 @@ fn display(artist: &str, title: &str) -> String {
 #[derive(Serialize)]
 pub struct ArtGap {
     pub location: String,
+    /// ISO date the track was added to the library, if the app says.
+    pub date_added: Option<String>,
     pub display: String,
     pub artist: String,
     pub title: String,
@@ -97,6 +100,7 @@ pub async fn art_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<ArtGa
             }
             out.push(ArtGap {
                 location: t.location.clone(),
+                date_added: t.date_added.clone(),
                 display: display(&t.artist, &t.title),
                 artist: t.artist.clone(),
                 title: t.title.clone(),
@@ -136,14 +140,30 @@ pub struct ArtMatch {
     pub error: Option<String>,
 }
 
+/// Set by `art_find_stop`; `art_find` looks at it between tracks.
+static FIND_STOP: AtomicBool = AtomicBool::new(false);
+
+/// Ask a running `art_find` to stop after the current track. What it has
+/// found so far was already sent.
+#[tauri::command]
+pub fn art_find_stop() {
+    FIND_STOP.store(true, Ordering::SeqCst);
+}
+
 /// Look up covers for `wanted`, one track at a time (the services' rate
-/// limits apply). Emits `art-find-progress`.
+/// limits apply). Emits `art-find-progress` {done,total} before each track
+/// and `art-find-result` (an `ArtMatch`) as soon as each track is done, so
+/// the list can fill while the search runs. Returns every result at the end.
 #[tauri::command]
 pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<ArtMatch>> {
     let client = client()?;
+    FIND_STOP.store(false, Ordering::SeqCst);
     let total = wanted.len();
     let mut out = Vec::with_capacity(total);
     for (i, w) in wanted.into_iter().enumerate() {
+        if FIND_STOP.load(Ordering::SeqCst) {
+            break;
+        }
         progress(&app, "art-find-progress", i, total);
         let query = lookup::build(&w.artist, &w.title, &w.album);
         let (options, error) = match client.find_art(&query).await {
@@ -163,13 +183,15 @@ pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<A
             ),
             Err(e) => (Vec::new(), Some(e)),
         };
-        out.push(ArtMatch {
+        let found = ArtMatch {
             location: w.location,
             options,
             error,
-        });
+        };
+        let _ = app.emit("art-find-result", &found);
+        out.push(found);
     }
-    progress(&app, "art-find-progress", total, total);
+    progress(&app, "art-find-progress", out.len(), total);
     Ok(out)
 }
 
@@ -229,6 +251,11 @@ pub struct ShrinkItem {
     pub display: String,
     pub before: String,
     pub after: String,
+    pub before_bytes: usize,
+    pub after_bytes: usize,
+    pub reason: artwork_apply::ShrinkReason,
+    /// Tick it by default (see `ShrinkPlan::recommended`).
+    pub recommended: bool,
 }
 
 /// Covers that Health flags (too big, PNG, CMYK, progressive) and what
@@ -249,14 +276,18 @@ pub async fn art_shrink_scan(app: AppHandle, source: SourceSpec) -> CmdResult<Ve
                 continue;
             }
             // A cover that can't be decoded is skipped here; Health lists it.
-            if let Ok(Some(job)) =
-                artwork_apply::shrink_job(&t.location, &display(&t.artist, &t.title))
+            if let Ok(Some((job, plan))) =
+                artwork_apply::shrink_plan(&t.location, &display(&t.artist, &t.title))
             {
                 out.push(ShrinkItem {
                     location: job.location,
                     display: job.display,
                     before: job.before,
                     after: job.after,
+                    before_bytes: plan.before_bytes,
+                    after_bytes: plan.after_bytes,
+                    reason: plan.reason,
+                    recommended: plan.recommended,
                 });
             }
         }

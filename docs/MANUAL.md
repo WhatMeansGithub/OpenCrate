@@ -824,6 +824,12 @@ candidate image is shown with a badge:
   named mix), extra artists, or the track has no artist to compare. Look at
   the picture and tick it if it's right.
 
+The list is one scrollable list, in review order: **Maybe** first (the ones
+that need your eye), then **Exact**, then tracks where nothing was found.
+You can also sort alphabetically or by date added, ascending or descending.
+Results appear as the search goes, so you can start reviewing before it
+finishes, and **Stop** keeps what was found so far.
+
 When the track has an album tag, results from that album are listed first,
 because the same song can be on a single, an album and a compilation, each
 with its own cover.
@@ -848,9 +854,15 @@ To skip the checking, turn on **Add artwork found online without asking**
 in Settings. Then only Exact matches are added by themselves; Maybe ones
 still wait for you. Those are backed up and can be undone too.
 
-**Shrink artwork.** Finds the covers that Health flags (too big, PNG or
-unknown format, CMYK, progressive JPEG) and replaces them with a baseline
-JPEG of up to 800 pixels. Backups, undo and Engine DJ work as above.
+**Shrink artwork.** Lists the covers that Health flags (too big, PNG or
+unknown format, CMYK, progressive JPEG) and shows each one's size before and
+after, with the reason. Only the ones worth changing are ticked: covers that
+are too big and get smaller, covers in a format players can't show (CMYK,
+unknown), and progressive JPEGs or PNGs that shrink by at least a fifth.
+The rest stay listed but unticked, because turning a JPEG into a new JPEG
+loses a little quality and often doesn't make the file smaller; tick them
+yourself if you know a player of yours needs it. Backups, undo and Engine DJ
+work as above.
 
 Searching contacts iTunes Search, MusicBrainz and the Cover Art Archive. Only
 the artist and title text is sent; no files are uploaded. OpenCrate keeps to

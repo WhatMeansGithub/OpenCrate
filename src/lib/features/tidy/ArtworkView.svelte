@@ -10,6 +10,7 @@
     artApply,
     artExportPlaylist,
     artFind,
+    artFindStop,
     artHistory,
     artScan,
     artShrinkApply,
@@ -19,6 +20,7 @@
     type ArtMatch,
     type ArtworkSet,
     type ShrinkItem,
+    type ShrinkReason,
   } from "./api";
 
   interface Props {
@@ -28,8 +30,23 @@
   }
   let { source, onchanged }: Props = $props();
 
-  const PAGE = 50;
-  const CHUNK = 20;
+  const ROW_H = 72; // missing-artwork row height (px)
+  const SROW_H = 36; // shrink row height (px)
+  const BUFFER = 6; // extra rows rendered above/below the visible ones
+  const REASONS: Record<ShrinkReason, string> = {
+    too_big: "Too big",
+    cmyk: "CMYK colours (many players can't show it)",
+    unknown_format: "Unknown format",
+    png: "PNG",
+    progressive: "Progressive JPEG",
+  };
+  const fmtBytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  /** First/last (exclusive) row index to render for a scroll position. */
+  function windowOf(scrollTop: number, height: number, rowH: number, n: number) {
+    const first = Math.max(0, Math.floor(scrollTop / rowH) - BUFFER);
+    const last = Math.min(n, Math.ceil((scrollTop + height) / rowH) + BUFFER);
+    return { first, last };
+  }
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const fmtDate = (s: number) => new Date(s * 1000).toLocaleString();
 
@@ -43,26 +60,69 @@
   let matches: Record<string, ArtMatch> = $state({});
   let ticked: Record<string, boolean> = $state({});
   let chosen: Record<string, number> = $state({});
-  let page = $state(0);
+  let sortKey = $state<"review" | "alpha" | "date">("review");
+  let sortDesc = $state(false);
+  let scrollTop = $state(0);
+  let viewH = $state(400);
   let stopRequested = false;
   let looked = $state(false);
   let addResult: ArtworkSet | null = $state(null);
   let autoNote = $state("");
 
   const rows: ArtGap[] = $derived(gaps ?? []);
-  const pageRows = $derived(rows.slice(page * PAGE, (page + 1) * PAGE));
-  const pages = $derived(Math.max(1, Math.ceil(rows.length / PAGE)));
+  const label = (g: ArtGap) => (g.display || `${g.artist} - ${g.title}`).toLowerCase();
+  // Review order: Maybe, then Exact, then No match / not searched yet.
+  const rank = (loc: string) => {
+    const c = matches[loc]?.options[0]?.confidence;
+    return c === "maybe" ? 0 : c === "exact" ? 1 : 2;
+  };
+  const sorted = $derived.by(() => {
+    const list = [...rows];
+    const alpha = (a: ArtGap, b: ArtGap) => label(a).localeCompare(label(b));
+    if (sortKey === "alpha") list.sort(alpha);
+    else if (sortKey === "date") {
+      // Newest first when descending; tracks without a date stay last.
+      list.sort((a, b) => {
+        if (a.date_added === b.date_added) return alpha(a, b);
+        if (!a.date_added) return 1;
+        if (!b.date_added) return -1;
+        return a.date_added < b.date_added ? -1 : 1;
+      });
+    } else list.sort((a, b) => rank(a.location) - rank(b.location) || alpha(a, b));
+    if (sortDesc) {
+      if (sortKey === "date") {
+        const dated = list.filter((g) => g.date_added).reverse();
+        return [...dated, ...list.filter((g) => !g.date_added)];
+      }
+      list.reverse();
+    }
+    return list;
+  });
+  const counts = $derived.by(() => {
+    let maybe = 0,
+      exact = 0,
+      none = 0;
+    for (const g of rows) {
+      const r = rank(g.location);
+      if (r === 0) maybe++;
+      else if (r === 1) exact++;
+      else none++;
+    }
+    return { maybe, exact, none };
+  });
+  const win = $derived(windowOf(scrollTop, viewH, ROW_H, sorted.length));
   const hasOptions = (loc: string) => (matches[loc]?.options.length ?? 0) > 0;
   const tickedCount = $derived(rows.filter((g) => ticked[g.location] && hasOptions(g.location)).length);
 
   // ---- Shrink ----
   let shrinkItems: ShrinkItem[] | null = $state(null);
   let shrinkSel: Record<string, boolean> = $state({});
-  let shrinkPage = $state(0);
+  let sScrollTop = $state(0);
+  let sViewH = $state(400);
   let shrinkResult: ArtworkSet | null = $state(null);
   const shrinkRows: ShrinkItem[] = $derived(shrinkItems ?? []);
-  const shrinkPageRows = $derived(shrinkRows.slice(shrinkPage * PAGE, (shrinkPage + 1) * PAGE));
-  const shrinkPages = $derived(Math.max(1, Math.ceil(shrinkRows.length / PAGE)));
+  const sWin = $derived(windowOf(sScrollTop, sViewH, SROW_H, shrinkRows.length));
+  const recommendedCount = $derived(shrinkRows.filter((r) => r.recommended).length);
   const shrinkCount = $derived(shrinkRows.filter((r) => shrinkSel[r.location]).length);
 
   // ---- History ----
@@ -78,20 +138,32 @@
       .then((s) => (autoApply = s.art_auto_apply))
       .catch(() => {});
     loadHistory();
-    for (const [event, label] of [
+    for (const [event, text] of [
       ["art-scan-progress", "Checking covers"],
-      ["art-find-progress", "Looking up covers"],
       ["apply-progress", "Changing covers"],
     ] as const) {
       listen<{ done: number; total: number }>(event, (e) => {
-        // Lookup progress is tracked per chunk in findAll(); ignore its events.
-        if (event === "art-find-progress" || !progress) return;
+        if (!progress) return;
         progress = e.payload;
-        setActivityText(`${label}… ${e.payload.done} / ${e.payload.total}`, progressOf(e.payload.done, e.payload.total));
+        setActivityText(`${text}… ${e.payload.done} / ${e.payload.total}`, progressOf(e.payload.done, e.payload.total));
       }).then((u) => unlisteners.push(u));
     }
+    listen<{ done: number; total: number }>("art-find-progress", (e) => {
+      if (busy !== "find") return;
+      progress = e.payload;
+      setActivityText(`Looking up artwork… ${e.payload.done} of ${e.payload.total}`, progressOf(e.payload.done, e.payload.total));
+    }).then((u) => unlisteners.push(u));
+    listen<ArtMatch>("art-find-result", (e) => {
+      if (busy === "find") storeMatch(e.payload);
+    }).then((u) => unlisteners.push(u));
   });
   onDestroy(() => unlisteners.forEach((u) => u()));
+
+  function storeMatch(m: ArtMatch) {
+    matches[m.location] = m;
+    chosen[m.location] = 0;
+    ticked[m.location] = m.options[0]?.confidence === "exact";
+  }
 
   // A different library: start over.
   $effect(() => {
@@ -116,7 +188,7 @@
     ticked = {};
     chosen = {};
     looked = false;
-    page = 0;
+    scrollTop = 0;
     busy = "scan";
     progress = { done: 0, total: 0 };
     try {
@@ -129,7 +201,8 @@
     }
   }
 
-  /** Look up every track without a cover, 20 at a time, so Stop works. */
+  /** Look up every track not yet searched. Results arrive as events while
+   * the call runs; Stop ends it after the current track. */
   async function findAll() {
     if (!gaps) return;
     error = "";
@@ -140,17 +213,9 @@
     const todo = gaps.filter((g) => !matches[g.location]);
     progress = { done: 0, total: todo.length };
     try {
-      for (let i = 0; i < todo.length && !stopRequested; i += CHUNK) {
-        const chunk = todo.slice(i, i + CHUNK);
-        const found = await artFind(chunk.map(({ location, artist, title, album }) => ({ location, artist, title, album })));
-        for (const m of found) {
-          matches[m.location] = m;
-          chosen[m.location] = 0;
-          ticked[m.location] = m.options[0]?.confidence === "exact";
-        }
-        progress = { done: Math.min(i + CHUNK, todo.length), total: todo.length };
-        setActivityText(`Looking up covers… ${progress.done} / ${progress.total}`, progressOf(progress.done, progress.total));
-      }
+      const wanted = todo.map(({ location, artist, title, album }) => ({ location, artist, title, album }));
+      const found = await track(`Looking up artwork… 0 of ${todo.length}`, artFind(wanted));
+      for (const m of found) if (!matches[m.location]) storeMatch(m);
       looked = true;
     } catch (e) {
       error = String(e);
@@ -163,6 +228,7 @@
 
   function stopFind() {
     stopRequested = true;
+    artFindStop().catch(() => {});
   }
 
   /** Put the ticked covers in. `auto`: only exact matches, no questions. */
@@ -195,7 +261,6 @@
       addResult = set;
       const done = new Set(set.entries.filter((e) => !e.error).map((e) => e.location));
       gaps = gaps.filter((g) => !done.has(g.location));
-      if (page >= Math.ceil(gaps.length / PAGE)) page = Math.max(0, Math.ceil(gaps.length / PAGE) - 1);
       if (auto) {
         const left = gaps;
         const maybe = left.filter((g) => matches[g.location]?.options.length).length;
@@ -215,13 +280,13 @@
   async function shrinkScan() {
     error = "";
     shrinkResult = null;
-    shrinkPage = 0;
+    sScrollTop = 0;
     busy = "shrinkscan";
     progress = { done: 0, total: 0 };
     try {
       const items = await track("Checking covers…", artShrinkScan(source));
       shrinkItems = items;
-      shrinkSel = Object.fromEntries(items.map((i) => [i.location, true]));
+      shrinkSel = Object.fromEntries(items.map((i) => [i.location, i.recommended]));
     } catch (e) {
       error = String(e);
     } finally {
@@ -230,8 +295,8 @@
     }
   }
 
-  function selectAllShrink(on: boolean) {
-    for (const r of shrinkRows) shrinkSel[r.location] = on;
+  function selectShrink(mode: "all" | "recommended" | "none") {
+    for (const r of shrinkRows) shrinkSel[r.location] = mode === "all" ? true : mode === "recommended" ? r.recommended : false;
   }
 
   async function shrinkApply() {
@@ -336,7 +401,7 @@
   {#if busy && progress}
     <div class="run">
       <span>
-        {#if busy === "find"}Looking up covers… {progress.done} / {progress.total}
+        {#if busy === "find"}Looking up artwork… {progress.done} of {progress.total}
         {:else if busy === "apply" || busy === "shrink"}Changing covers… {progress.done} / {progress.total}
         {:else}Checking covers… {progress.done} / {progress.total}{/if}
       </span>
@@ -369,48 +434,54 @@
     {#if addResult}{@render outcome(addResult, "Added")}{/if}
 
     {#if gaps && gaps.length > 0}
-      <div class="list">
-        {#each pageRows as g (g.location)}
-          {@const m = matches[g.location]}
-          {@const opts = m?.options ?? []}
-          {@const o = opts[chosen[g.location] ?? 0]}
-          <div class="item" class:dim={looked && m && !opts.length}>
-            {#if m && opts.length}
-              <input type="checkbox" bind:checked={ticked[g.location]} aria-label="Add this cover" />
-              <img src={o.image_url} alt="" loading="lazy" width="56" height="56" />
-            {:else}
-              <input type="checkbox" disabled aria-label="No cover to add" />
-              <div class="noimg"></div>
-            {/if}
-            <div class="info">
-              <div class="t" title={g.location}>{g.display || name(g.location)}</div>
-              {#if o}
-                <div class="muted found">
-                  {o.artist} - {o.title}{o.album ? ` - ${o.album}` : ""} · {o.source}
-                </div>
-              {:else if m}
-                <div class="muted found">{m.error ? `Lookup failed: ${m.error}` : "No match"}</div>
-              {:else}
-                <div class="muted found">{g.album || "Not looked up yet"}</div>
-              {/if}
-              {#if opts.length > 1}
-                <select bind:value={chosen[g.location]} onchange={() => (ticked[g.location] = true)} aria-label="Choose another cover">
-                  {#each opts as op, i}<option value={i}>{op.artist} - {op.title}{op.album ? ` - ${op.album}` : ""} ({op.source}, {badge(op.confidence)})</option>{/each}
-                </select>
-              {/if}
-            </div>
-            {#if o}<span class="badge {o.confidence}">{badge(o.confidence)}</span>{/if}
-          </div>
-        {/each}
+      <div class="row sortbar">
+        <label>Sort by
+          <select bind:value={sortKey} onchange={() => (scrollTop = 0)}>
+            <option value="review">Review order</option>
+            <option value="alpha">Alphabetical</option>
+            <option value="date">Date added</option>
+          </select>
+        </label>
+        <button onclick={() => (sortDesc = !sortDesc)} aria-label="Reverse the order" title="Reverse the order">{sortDesc ? "↓ Descending" : "↑ Ascending"}</button>
+        <span class="muted">{counts.maybe.toLocaleString()} maybe · {counts.exact.toLocaleString()} exact · {counts.none.toLocaleString()} no match</span>
       </div>
-      {#if pages > 1}
-        <div class="pager">
-          <button onclick={() => (page = Math.max(0, page - 1))} disabled={page === 0}>Previous</button>
-          <span class="muted">Page {page + 1} of {pages}</span>
-          <button onclick={() => (page = Math.min(pages - 1, page + 1))} disabled={page >= pages - 1}>Next</button>
+      <div class="scroller" bind:clientHeight={viewH} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+        <div class="spacer" style:height="{sorted.length * ROW_H}px">
+          {#each sorted.slice(win.first, win.last) as g, i (g.location)}
+            {@const m = matches[g.location]}
+            {@const opts = m?.options ?? []}
+            {@const o = opts[chosen[g.location] ?? 0]}
+            <div class="item" class:dim={m && !opts.length} style:top="{(win.first + i) * ROW_H}px" style:height="{ROW_H}px">
+              {#if m && opts.length}
+                <input type="checkbox" bind:checked={ticked[g.location]} aria-label="Add this cover" />
+                <img src={o.image_url} alt="" loading="lazy" width="56" height="56" />
+              {:else}
+                <input type="checkbox" disabled aria-label="No cover to add" />
+                <div class="noimg"></div>
+              {/if}
+              <div class="info">
+                <div class="t" title={g.location}>{g.display || name(g.location)}</div>
+                {#if o}
+                  <div class="muted found">
+                    {o.artist} - {o.title}{o.album ? ` - ${o.album}` : ""} · {o.source}
+                  </div>
+                {:else if m}
+                  <div class="muted found">{m.error ? `Lookup failed: ${m.error}` : "No match"}</div>
+                {:else}
+                  <div class="muted found">{g.album || "Not looked up yet"}</div>
+                {/if}
+                {#if opts.length > 1}
+                  <select bind:value={chosen[g.location]} onchange={() => (ticked[g.location] = true)} aria-label="Choose another cover">
+                    {#each opts as op, i}<option value={i}>{op.artist} - {op.title}{op.album ? ` - ${op.album}` : ""} ({op.source}, {badge(op.confidence)})</option>{/each}
+                  </select>
+                {/if}
+              </div>
+              {#if o}<span class="badge {o.confidence}">{badge(o.confidence)}</span>{/if}
+            </div>
+          {/each}
         </div>
-      {/if}
-      {#if looked}
+      </div>
+      {#if tickedCount > 0 || looked}
         <div class="row">
           <button class="primary" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
           <span class="muted">Exact matches are ticked; check "Maybe" ones before adding them.</span>
@@ -425,34 +496,32 @@
     <h3>Shrink artwork</h3>
     <div class="row">
       <button class="primary" onclick={shrinkScan} disabled={busy !== ""}>{shrinkItems ? "Check again" : "Check covers"}</button>
-      {#if shrinkItems}<span class="muted">{plural(shrinkItems.length, "cover is", "covers are")} larger than players need.</span>{/if}
+      {#if shrinkItems && shrinkItems.length > 0}<span class="muted">{plural(shrinkItems.length, "cover", "covers")} could be changed; {recommendedCount.toLocaleString()} {recommendedCount === 1 ? "is" : "are"} worth shrinking (they get smaller or players can't show them). The rest are listed but not ticked.</span>{/if}
     </div>
     {#if !shrinkItems}
       <p class="muted">Big covers can make players slow or fail to load a track. This makes them smaller (the music is not touched).</p>
     {/if}
     {#if shrinkResult}{@render outcome(shrinkResult, "Shrunk")}{/if}
     {#if shrinkItems && shrinkItems.length > 0}
-      <label class="all"><input type="checkbox" checked={shrinkCount === shrinkRows.length} onchange={(e) => selectAllShrink(e.currentTarget.checked)} /> Select all</label>
-      <table>
-        <thead><tr><th></th><th>Track</th><th>Before</th><th>After</th></tr></thead>
-        <tbody>
-          {#each shrinkPageRows as r (r.location)}
-            <tr>
-              <td><input type="checkbox" bind:checked={shrinkSel[r.location]} aria-label="Shrink this cover" /></td>
-              <td title={r.location}>{r.display || name(r.location)}</td>
-              <td>{r.before}</td>
-              <td>{r.after}</td>
-            </tr>
+      <div class="row">
+        <button onclick={() => selectShrink("all")}>Select all</button>
+        <button onclick={() => selectShrink("recommended")}>Select recommended</button>
+        <button onclick={() => selectShrink("none")}>Select none</button>
+      </div>
+      <div class="shead"><span></span><span>Track</span><span>Why</span><span>Before</span><span>After</span></div>
+      <div class="scroller" bind:clientHeight={sViewH} onscroll={(e) => (sScrollTop = e.currentTarget.scrollTop)}>
+        <div class="spacer" style:height="{shrinkRows.length * SROW_H}px">
+          {#each shrinkRows.slice(sWin.first, sWin.last) as r, i (r.location)}
+            <div class="srow" class:bigger={r.after_bytes >= r.before_bytes} style:top="{(sWin.first + i) * SROW_H}px" style:height="{SROW_H}px">
+              <input type="checkbox" bind:checked={shrinkSel[r.location]} aria-label="Shrink this cover" />
+              <span class="t" title={r.location}>{r.display || name(r.location)}</span>
+              <span class="t" title={REASONS[r.reason] ?? r.reason}>{REASONS[r.reason] ?? r.reason}</span>
+              <span class="t">{r.before} · {fmtBytes(r.before_bytes)}</span>
+              <span class="t">{r.after} · {fmtBytes(r.after_bytes)}{r.after_bytes >= r.before_bytes ? " (bigger)" : ""}</span>
+            </div>
           {/each}
-        </tbody>
-      </table>
-      {#if shrinkPages > 1}
-        <div class="pager">
-          <button onclick={() => (shrinkPage = Math.max(0, shrinkPage - 1))} disabled={shrinkPage === 0}>Previous</button>
-          <span class="muted">Page {shrinkPage + 1} of {shrinkPages}</span>
-          <button onclick={() => (shrinkPage = Math.min(shrinkPages - 1, shrinkPage + 1))} disabled={shrinkPage >= shrinkPages - 1}>Next</button>
         </div>
-      {/if}
+      </div>
       <div class="row">
         <button class="primary" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
       </div>
@@ -568,21 +637,48 @@
     max-height: 160px;
     overflow-y: auto;
   }
-  .list {
-    display: flex;
-    flex-direction: column;
+  .scroller {
+    height: max(320px, calc(100vh - 380px));
+    overflow-y: auto;
     border: 1px solid var(--border);
     border-radius: 6px;
+  }
+  .spacer {
+    position: relative;
+  }
+  .item,
+  .srow {
+    position: absolute;
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--border);
   }
   .item {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--border);
+    padding: 0 10px;
   }
-  .item:last-child {
-    border-bottom: none;
+  .srow,
+  .shead {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr);
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .shead {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .srow.bigger > :nth-child(5) {
+    color: var(--warn-text);
+  }
+  .sortbar select,
+  .sortbar button {
+    font: inherit;
   }
   .item.dim {
     opacity: 0.55;
@@ -628,26 +724,6 @@
   .badge.maybe {
     background: var(--warn-bg);
     color: var(--warn-text);
-  }
-  .pager {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  table {
-    border-collapse: collapse;
-    width: 100%;
-  }
-  th,
-  td {
-    text-align: left;
-    padding: 4px 8px;
-    border-bottom: 1px solid var(--border);
-  }
-  .all {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
   }
   .history {
     list-style: none;

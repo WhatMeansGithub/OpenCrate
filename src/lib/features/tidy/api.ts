@@ -147,6 +147,8 @@ export interface ArtGap {
   artist: string;
   title: string;
   album: string;
+  /** ISO date the track was added, if known. */
+  date_added: string | null;
 }
 
 export interface ArtWanted {
@@ -181,11 +183,18 @@ export interface ArtPick {
   image_url: string;
 }
 
+export type ShrinkReason = "too_big" | "cmyk" | "unknown_format" | "png" | "progressive";
+
 export interface ShrinkItem {
   location: string;
   display: string;
   before: string;
   after: string;
+  before_bytes: number;
+  after_bytes: number;
+  reason: ShrinkReason;
+  /** Worth doing: ticked by default. */
+  recommended: boolean;
 }
 
 export interface ArtworkEntry {
@@ -218,8 +227,12 @@ export interface ArtUndone {
 /** Tracks without an embedded cover. Emits `art-scan-progress` ({done,total}). */
 export const artScan = (source: SourceSpec) => invoke<ArtGap[]>("art_scan", { source });
 
-/** Look covers up online. Emits `art-find-progress` ({done,total}). */
+/** Look covers up online, one track at a time. Emits `art-find-progress`
+ * ({done,total}) before each track and `art-find-result` (an ArtMatch) after. */
 export const artFind = (wanted: ArtWanted[]) => invoke<ArtMatch[]>("art_find", { wanted });
+
+/** Stop a running lookup after the current track; `artFind` then resolves. */
+export const artFindStop = () => invoke<void>("art_find_stop");
 
 /** Put the chosen covers into the files and Engine DJ. Emits `apply-progress`. */
 export const artApply = (source: SourceSpec, picks: ArtPick[], label: string) =>
