@@ -21,6 +21,7 @@ pub mod error;
 pub mod health;
 pub mod library;
 pub mod logging;
+pub mod lookup;
 pub mod model;
 pub mod modules;
 pub mod parsers;
