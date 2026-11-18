@@ -661,8 +661,8 @@
         </div>
       </div>
       {#if tickedCount > 0 || looked}
-        <div class="row">
-          <button class="primary" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
+        <div class="row shrink-row">
+          <button class="action-btn" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
           <span class="muted">Exact matches are ticked; check "Maybe" ones before adding them.</span>
         </div>
       {/if}
@@ -750,7 +750,7 @@
         </div>
       </div>
       <div class="row shrink-row">
-        <button class="shrink-btn" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
+        <button class="action-btn" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
         {#if shrinkCount > 0}
           <span class="shrink-sum">
             {#if shrinkSaved >= 0}Frees up <b class="save">{fmtTotal(shrinkSaved)}</b>{:else}Uses <b>{fmtTotal(shrinkSaved)}</b> more{/if}
@@ -976,7 +976,7 @@
     align-items: center;
     gap: 14px;
   }
-  .shrink-btn {
+  .action-btn {
     background: var(--accent);
     color: var(--accent-text);
     border: none;
@@ -987,7 +987,7 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .shrink-btn:disabled {
+  .action-btn:disabled {
     opacity: 0.45;
     cursor: default;
   }
