@@ -165,7 +165,13 @@ export interface ArtOption {
   artist: string;
   title: string;
   album: string;
+  /** A web URL, or (for covers found on this computer) a file path: show `preview ?? image_url`. */
   image_url: string;
+  /** Small inline data:image/jpeg for local covers. */
+  preview: string | null;
+  /** Where a local cover came from, e.g. "cover.jpg in the track's folder". */
+  label: string | null;
+  low_resolution: boolean;
   confidence: ArtConfidence;
 }
 
@@ -228,6 +234,9 @@ export interface ArtUndone {
 
 /** Tracks without an embedded cover. Emits `art-scan-progress` ({done,total}). */
 export const artScan = (source: SourceSpec | null) => invoke<ArtGap[]>("art_scan", { source });
+
+/** Check a Discogs token; resolves to the Discogs user name, rejects with a message. */
+export const artTestDiscogsToken = (token: string) => invoke<string>("art_test_discogs_token", { token });
 
 /** Look covers up online, one track at a time. Emits `art-find-progress`
  * ({done,total}) before each track and `art-find-result` (an ArtMatch) after. */

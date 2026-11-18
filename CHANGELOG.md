@@ -25,6 +25,11 @@
   and the total, and lets you delete library backups and undo records (after
   asking), or keep only the newest few. Tidy and artwork changes now also trim
   old library backups like other changes do.
+- **More places to find covers.** Artwork lookup now also checks your own
+  computer first (a cover picture in the album folder, other tracks of the same
+  album, Rekordbox's and Engine DJ's own copies), then iTunes, Deezer, Discogs
+  (with your own free token, in Settings) and MusicBrainz. Each cover says
+  where it came from, and each source can be switched off.
 - **Add artwork found online without asking** (Settings, Tidy & backups): off
   by default; adds only Exact matches by itself, still backed up and
   undoable.

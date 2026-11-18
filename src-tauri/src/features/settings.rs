@@ -5,6 +5,23 @@ use tauri::State;
 
 use crate::state::*;
 
+/// A secret (an online service's token). Behaves as a plain string over IPC
+/// and in the database, but prints as "<hidden>" so it can't end up in a log
+/// through `{:?}`.
+#[derive(Clone, Default, Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_empty() {
+            "<none>"
+        } else {
+            "<hidden>"
+        })
+    }
+}
+
 /// App settings, as shown on the Settings screen.
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Settings {
@@ -22,6 +39,11 @@ pub struct Settings {
     /// Put artwork found online into the files without asking, for exact
     /// matches only (off by default; every change is backed up and undoable).
     pub art_auto_apply: bool,
+    /// The user's Discogs token for artwork lookups ("" = Discogs not used).
+    pub discogs_token: Secret,
+    /// Artwork sources the user switched off: "local", "itunes", "deezer",
+    /// "discogs", "musicbrainz".
+    pub art_sources_off: Vec<String>,
     /// "auto" (install updates), "notify" (ask) or "off" (don't check).
     pub update_mode: String,
     /// An update version the user chose to skip ("" = none).
@@ -94,6 +116,8 @@ pub(crate) const WRITE_REKORDBOX_DB: &str = "write_rekordbox_db";
 pub(crate) const WRITE_ENGINE_DB: &str = "write_engine_db";
 
 pub(crate) const ART_AUTO_APPLY: &str = "art_auto_apply";
+pub(crate) const DISCOGS_TOKEN: &str = "discogs_token";
+pub(crate) const ART_SOURCES_OFF: &str = "art_sources_off";
 
 /// The imported library (source id) whose edits made in OpenCrate also go
 /// straight into the other libraries; "" = none, edits stay in the library
@@ -193,6 +217,14 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
     // Off unless turned on.
     let art_auto_apply = lib.setting(ART_AUTO_APPLY)?.as_deref() == Some("1");
+    let discogs_token = Secret(lib.setting(DISCOGS_TOKEN)?.unwrap_or_default());
+    let art_sources_off: Vec<String> = lib
+        .setting(ART_SOURCES_OFF)?
+        .unwrap_or_default()
+        .split(',')
+        .filter(|k| !k.is_empty())
+        .map(str::to_string)
+        .collect();
     let update_mode = lib
         .setting(UPDATE_MODE)?
         .filter(|m| UPDATE_MODES.contains(&m.as_str()))
@@ -271,6 +303,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         write_rekordbox_db,
         write_engine_db,
         art_auto_apply,
+        discogs_token,
+        art_sources_off,
         update_mode,
         skipped_update,
         waveform_style,
@@ -385,6 +419,8 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     lib.set_setting(WRITE_REKORDBOX_DB, flag(settings.write_rekordbox_db))?;
     lib.set_setting(WRITE_ENGINE_DB, flag(settings.write_engine_db))?;
     lib.set_setting(ART_AUTO_APPLY, flag(settings.art_auto_apply))?;
+    lib.set_setting(DISCOGS_TOKEN, settings.discogs_token.0.trim())?;
+    lib.set_setting(ART_SOURCES_OFF, &settings.art_sources_off.join(","))?;
     lib.set_setting(UPDATE_MODE, &settings.update_mode)?;
     lib.set_setting(SKIPPED_UPDATE, &settings.skipped_update)?;
     lib.set_setting(WAVEFORM_STYLE, &settings.waveform_style)?;

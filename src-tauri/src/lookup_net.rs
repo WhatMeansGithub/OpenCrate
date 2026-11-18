@@ -1,8 +1,9 @@
-//! Online cover-art lookup: iTunes Search first, then MusicBrainz + Cover
-//! Art Archive. No scraping, no accounts. The JSON handling is in small pure
+//! Online cover-art lookup: iTunes Search, Deezer, Discogs (with a user
+//! token), then MusicBrainz + Cover Art Archive. No scraping, no accounts. The JSON handling is in small pure
 //! functions (tested below); the network code only fetches bytes.
 
-use krate_core::lookup::{Candidate, Confidence, Query, judge};
+use krate_core::lookup::{Candidate, Confidence, Query, judge, same_album};
+use reqwest::header::{AUTHORIZATION, HeaderValue};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -11,22 +12,83 @@ use tokio::time::Instant;
 /// One possible cover for a track.
 #[derive(Debug, Clone)]
 pub struct ArtResult {
-    /// "itunes" or "musicbrainz".
+    /// "itunes", "deezer", "discogs" or "musicbrainz".
     pub source: &'static str,
     pub candidate: Candidate,
     pub image_url: String,
     pub confidence: Confidence,
 }
 
-const MAX_RESULTS: usize = 5;
+/// Which cover sources `find_art` may ask.
+#[derive(Debug, Clone)]
+pub struct Sources {
+    pub itunes: bool,
+    pub deezer: bool,
+    /// The user's Discogs token; `None` switches Discogs off.
+    pub discogs_token: Option<String>,
+    pub musicbrainz: bool,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            itunes: true,
+            deezer: true,
+            discogs_token: None,
+            musicbrainz: true,
+        }
+    }
+}
+
+const MAX_RESULTS: usize = 8;
 /// MusicBrainz allows 1 request per second.
 const MB_GAP: Duration = Duration::from_millis(1100);
+/// Deezer: stay well under its limit (about 5 requests a second).
+const DEEZER_GAP: Duration = Duration::from_millis(200);
+/// Discogs allows 60 requests a minute with a token.
+const DISCOGS_GAP: Duration = Duration::from_millis(1100);
+/// How long to wait before the single retry after a 429 / 503.
+const RETRY_WAIT: Duration = Duration::from_secs(2);
+
+/// Spaces out requests to one service: `wait()` returns once at least `gap`
+/// has passed since the previous caller was let through.
+struct Limiter {
+    /// When the next request may start. A tokio `Mutex` (not std's) because
+    /// we hold it across an `.await` while sleeping.
+    next: Mutex<Instant>,
+    gap: Duration,
+}
+
+impl Limiter {
+    fn new(gap: Duration) -> Self {
+        Self {
+            next: Mutex::new(Instant::now()),
+            gap,
+        }
+    }
+
+    async fn wait(&self) {
+        let mut next = self.next.lock().await;
+        if *next > Instant::now() {
+            tokio::time::sleep_until(*next).await;
+        }
+        *next = Instant::now() + self.gap;
+    }
+}
+
+/// Which sources ran and how many of those failed.
+#[derive(Default)]
+struct Tally {
+    ran: u32,
+    failed: u32,
+    last_error: String,
+}
 
 pub struct LookupClient {
     http: reqwest::Client,
-    /// When the next MusicBrainz request may start. A tokio `Mutex` (not
-    /// std's) because we hold it across an `.await` while sleeping.
-    mb_next: Mutex<Instant>,
+    mb: Limiter,
+    deezer: Limiter,
+    discogs: Limiter,
 }
 
 impl LookupClient {
@@ -43,38 +105,76 @@ impl LookupClient {
             .map_err(|e| format!("network: {e}"))?;
         Ok(Self {
             http,
-            mb_next: Mutex::new(Instant::now()),
+            mb: Limiter::new(MB_GAP),
+            deezer: Limiter::new(DEEZER_GAP),
+            discogs: Limiter::new(DISCOGS_GAP),
         })
     }
 
     /// Cover candidates for a track, best first; only plausible matches, at
-    /// most five. A failing source is logged and skipped.
-    pub async fn find_art(&self, q: &Query) -> Result<Vec<ArtResult>, String> {
-        let mut results = Vec::new();
+    /// most `MAX_RESULTS`. Sources run in order (iTunes, Deezer, Discogs,
+    /// MusicBrainz) and later ones are skipped once an exact match is found.
+    /// A failing source is logged and skipped; only if every source that ran
+    /// failed is this an error.
+    pub async fn find_art(&self, q: &Query, sources: &Sources) -> Result<Vec<ArtResult>, String> {
+        let mut results: Vec<ArtResult> = Vec::new();
+        let mut tally = Tally::default();
+        let has_exact = |r: &[ArtResult]| r.iter().any(|r| r.confidence == Confidence::Exact);
 
-        match self.itunes(q).await {
-            Ok(r) => results.extend(r),
-            Err(e) => log::warn!("iTunes lookup for {} - {}: {e}", q.artist, q.title),
+        if sources.itunes {
+            let res = self.itunes(q).await;
+            collect("iTunes", q, res, &mut results, &mut tally);
+        }
+        if sources.deezer && !has_exact(&results) {
+            let res = self.deezer(q).await;
+            collect("Deezer", q, res, &mut results, &mut tally);
+        }
+        if let Some(token) = sources.discogs_token.as_deref()
+            && !has_exact(&results)
+        {
+            let res = self.discogs(q, token).await;
+            collect("Discogs", q, res, &mut results, &mut tally);
+        }
+        if sources.musicbrainz && !has_exact(&results) {
+            let res = self.musicbrainz(q).await;
+            collect("MusicBrainz", q, res, &mut results, &mut tally);
         }
 
-        if !results.iter().any(|r| r.confidence == Confidence::Exact) {
-            match self.musicbrainz(q).await {
-                Ok(r) => results.extend(r),
-                Err(e) => log::warn!("MusicBrainz lookup for {} - {}: {e}", q.artist, q.title),
-            }
+        if tally.ran > 0 && tally.failed == tally.ran {
+            return Err(format!(
+                "Could not reach any cover source ({})",
+                tally.last_error
+            ));
         }
 
-        // Stable sort, best confidence first (Exact > Maybe).
-        // Best confidence first; within it, results from the album the track's
-        // tags name (stable sort: otherwise the service's own order stays).
+        // The same cover often comes from several sources: keep the first.
+        let mut seen = std::collections::HashSet::new();
+        results.retain(|r| seen.insert(r.image_url.clone()));
+        // Best confidence first (Exact > Maybe); within it, results from the
+        // album the track's tags name. The sort is stable, so otherwise the
+        // order of the sources stays.
         results.sort_by_key(|r| {
             (
                 std::cmp::Reverse(r.confidence),
-                std::cmp::Reverse(krate_core::lookup::same_album(q, &r.candidate)),
+                std::cmp::Reverse(same_album(q, &r.candidate)),
             )
         });
         results.truncate(MAX_RESULTS);
         Ok(results)
+    }
+
+    /// Check a Discogs token; returns the account's user name.
+    pub async fn test_discogs_token(&self, token: &str) -> Result<String, String> {
+        let auth = discogs_auth(token)?;
+        let bytes = self
+            .fetch(
+                "https://api.discogs.com/oauth/identity",
+                Some(&self.discogs),
+                Some(&auth),
+            )
+            .await?
+            .ok_or("Discogs did not answer")?;
+        parse_discogs_identity(&bytes)
     }
 
     /// Download an image over https, refusing anything bigger than `max_bytes`.
@@ -108,21 +208,55 @@ impl LookupClient {
         Ok(data)
     }
 
-    async fn get_bytes(&self, url: &str) -> Result<Option<Vec<u8>>, String> {
-        let resp = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| format!("network: {e}"))?;
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(None);
+    /// GET a URL. `Ok(None)` means 404. Waits on `limiter` before each
+    /// attempt; on 429 / 503 waits a little and tries once more, then gives
+    /// up with an error. 401 is reported as a rejected token (only Discogs
+    /// sends an `Authorization` header). `auth` is never logged.
+    async fn fetch(
+        &self,
+        url: &str,
+        limiter: Option<&Limiter>,
+        auth: Option<&HeaderValue>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        use reqwest::StatusCode;
+        for attempt in 0..2 {
+            if let Some(l) = limiter {
+                l.wait().await;
+            }
+            let mut req = self.http.get(url);
+            if let Some(a) = auth {
+                req = req.header(AUTHORIZATION, a.clone());
+            }
+            let resp = req.send().await.map_err(|e| format!("network: {e}"))?;
+            let status = resp.status();
+            if status == StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            if status == StatusCode::UNAUTHORIZED && auth.is_some() {
+                return Err("Discogs rejected the token".into());
+            }
+            if matches!(
+                status,
+                StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+            ) {
+                if attempt == 0 {
+                    tokio::time::sleep(RETRY_WAIT).await;
+                    continue;
+                }
+                return Err("the service is busy, try again later".into());
+            }
+            let resp = resp
+                .error_for_status()
+                .map_err(|e| format!("network: {e}"))?;
+            let bytes = resp.bytes().await.map_err(|e| format!("network: {e}"))?;
+            return Ok(Some(bytes.to_vec()));
         }
-        let resp = resp
-            .error_for_status()
-            .map_err(|e| format!("network: {e}"))?;
-        let bytes = resp.bytes().await.map_err(|e| format!("network: {e}"))?;
-        Ok(Some(bytes.to_vec()))
+        // Not reachable: the second attempt always returns above.
+        Err("the service is busy, try again later".into())
+    }
+
+    async fn get_bytes(&self, url: &str) -> Result<Option<Vec<u8>>, String> {
+        self.fetch(url, None, None).await
     }
 
     async fn itunes(&self, q: &Query) -> Result<Vec<ArtResult>, String> {
@@ -136,13 +270,43 @@ impl LookupClient {
         parse_itunes(&bytes, q)
     }
 
+    async fn deezer(&self, q: &Query) -> Result<Vec<ArtResult>, String> {
+        let url = format!(
+            "https://api.deezer.com/search?q={}&limit=10",
+            percent_encode(&deezer_query(q))
+        );
+        let Some(bytes) = self.fetch(&url, Some(&self.deezer), None).await? else {
+            return Ok(Vec::new());
+        };
+        parse_deezer(&bytes, q)
+    }
+
+    async fn discogs(&self, q: &Query, token: &str) -> Result<Vec<ArtResult>, String> {
+        let auth = discogs_auth(token)?;
+        let mut out = Vec::new();
+        // First by artist + track; if that finds no exact match and the track
+        // has an album tag, also by artist + release title.
+        let mut searches = vec![discogs_url(q, false)];
+        if !q.album.is_empty() {
+            searches.push(discogs_url(q, true));
+        }
+        for url in searches {
+            if let Some(bytes) = self.fetch(&url, Some(&self.discogs), Some(&auth)).await? {
+                out.extend(parse_discogs(&bytes, q)?);
+            }
+            if out.iter().any(|r| r.confidence == Confidence::Exact) {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     async fn musicbrainz(&self, q: &Query) -> Result<Vec<ArtResult>, String> {
         let url = format!(
             "https://musicbrainz.org/ws/2/recording?query={}&fmt=json&limit=5",
             percent_encode(&mb_query(q))
         );
-        self.mb_wait().await;
-        let Some(bytes) = self.get_bytes(&url).await? else {
+        let Some(bytes) = self.fetch(&url, Some(&self.mb), None).await? else {
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
@@ -169,15 +333,62 @@ impl LookupClient {
         }
         Ok(out)
     }
+}
 
-    /// Wait until at least a second has passed since the last MusicBrainz request.
-    async fn mb_wait(&self) {
-        let mut next = self.mb_next.lock().await;
-        let now = Instant::now();
-        if *next > now {
-            tokio::time::sleep_until(*next).await;
+/// Add one source's outcome to the running results and tally.
+fn collect(
+    name: &str,
+    q: &Query,
+    res: Result<Vec<ArtResult>, String>,
+    results: &mut Vec<ArtResult>,
+    tally: &mut Tally,
+) {
+    tally.ran += 1;
+    match res {
+        Ok(r) => results.extend(r),
+        Err(e) => {
+            log::warn!("{name} lookup for {} - {}: {e}", q.artist, q.title);
+            tally.failed += 1;
+            tally.last_error = format!("{name}: {e}");
         }
-        *next = Instant::now() + MB_GAP;
+    }
+}
+
+/// The `Authorization` header for Discogs. Marked sensitive so reqwest never
+/// prints its value in debug output.
+fn discogs_auth(token: &str) -> Result<HeaderValue, String> {
+    let mut v = HeaderValue::from_str(&format!("Discogs token={}", token.trim()))
+        .map_err(|_| "the Discogs token has invalid characters".to_string())?;
+    v.set_sensitive(true);
+    Ok(v)
+}
+
+fn discogs_url(q: &Query, by_album: bool) -> String {
+    let mut url = String::from("https://api.discogs.com/database/search?type=release");
+    if !q.artist.is_empty() {
+        url.push_str(&format!("&artist={}", percent_encode(&q.artist)));
+    }
+    if by_album {
+        url.push_str(&format!("&release_title={}", percent_encode(&q.album)));
+    } else {
+        url.push_str(&format!("&track={}", percent_encode(&q.title)));
+    }
+    url.push_str("&per_page=8");
+    url
+}
+
+/// Deezer search text: `artist:"A" track:"T"`, or plain terms without artist.
+fn deezer_query(q: &Query) -> String {
+    // Quotes would end the quoted part early.
+    let clean = |s: &str| s.replace('"', " ");
+    if q.artist.is_empty() {
+        clean(&q.title)
+    } else {
+        format!(
+            "artist:\"{}\" track:\"{}\"",
+            clean(&q.artist),
+            clean(&q.title)
+        )
     }
 }
 
@@ -287,6 +498,113 @@ fn parse_musicbrainz(json: &[u8]) -> Result<Vec<(Candidate, String)>, String> {
     Ok(out)
 }
 
+/// Deezer search JSON -> plausible results with a large cover URL.
+fn parse_deezer(json: &[u8], q: &Query) -> Result<Vec<ArtResult>, String> {
+    let v: Value = serde_json::from_slice(json).map_err(|e| format!("Deezer reply: {e}"))?;
+    if let Some(err) = v.get("error") {
+        return Err(format!("Deezer: {}", str_field(err, "message")));
+    }
+    let mut out = Vec::new();
+    for item in v
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let album = item.get("album").unwrap_or(&Value::Null);
+        let art = [str_field(album, "cover_xl"), str_field(album, "cover_big")]
+            .into_iter()
+            // Deezer's "no cover" URLs have an empty id ("/cover//").
+            .find(|u| u.starts_with("https://") && !u.contains("/cover//"));
+        let Some(image_url) = art else { continue };
+        let candidate = Candidate {
+            artist: item
+                .get("artist")
+                .map(|a| str_field(a, "name"))
+                .unwrap_or_default(),
+            title: str_field(item, "title"),
+            album: str_field(album, "title"),
+        };
+        let confidence = judge(q, &candidate);
+        if confidence == Confidence::No {
+            continue;
+        }
+        out.push(ArtResult {
+            source: "deezer",
+            candidate,
+            image_url,
+            confidence,
+        });
+    }
+    Ok(out)
+}
+
+/// Discogs names a second artist of the same name "Name (2)": drop that.
+fn strip_discogs_suffix(name: &str) -> &str {
+    if let Some(rest) = name.strip_suffix(')')
+        && let Some((head, num)) = rest.rsplit_once(" (")
+        && !num.is_empty()
+        && num.bytes().all(|b| b.is_ascii_digit())
+    {
+        return head;
+    }
+    name
+}
+
+/// Discogs release search JSON -> results. Discogs searches releases, not
+/// songs, so only the artist and album are judged: the candidate carries the
+/// queried title. At most `Maybe`, unless the release is the track's own
+/// album and the artist matches exactly.
+fn parse_discogs(json: &[u8], q: &Query) -> Result<Vec<ArtResult>, String> {
+    let v: Value = serde_json::from_slice(json).map_err(|e| format!("Discogs reply: {e}"))?;
+    let mut out = Vec::new();
+    for item in v
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let image_url = str_field(item, "cover_image");
+        // No cover: Discogs sends a ".../spacer.gif" placeholder.
+        if !image_url.starts_with("https://") || image_url.contains("spacer.gif") {
+            continue;
+        }
+        // "Artist - Release title".
+        let full = str_field(item, "title");
+        let Some((artist, album)) = full.split_once(" - ") else {
+            continue;
+        };
+        let candidate = Candidate {
+            artist: strip_discogs_suffix(artist.trim()).to_string(),
+            title: q.title.clone(),
+            album: album.trim().to_string(),
+        };
+        let confidence = match judge(q, &candidate) {
+            Confidence::No => continue,
+            Confidence::Exact if same_album(q, &candidate) => Confidence::Exact,
+            _ => Confidence::Maybe,
+        };
+        out.push(ArtResult {
+            source: "discogs",
+            candidate,
+            image_url,
+            confidence,
+        });
+    }
+    Ok(out)
+}
+
+/// `/oauth/identity` JSON -> the user name.
+fn parse_discogs_identity(json: &[u8]) -> Result<String, String> {
+    let v: Value = serde_json::from_slice(json).map_err(|e| format!("Discogs reply: {e}"))?;
+    let name = str_field(&v, "username");
+    if name.is_empty() {
+        Err("Discogs did not return a user name".into())
+    } else {
+        Ok(name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,6 +645,63 @@ mod tests {
     }
 
     #[test]
+    fn deezer_parses_and_skips_missing_covers() {
+        let json = br#"{"data":[
+          {"title":"One More Time","artist":{"name":"Daft Punk"},
+           "album":{"title":"Discovery","cover_big":"https://cdn/big.jpg","cover_xl":"https://cdn/xl.jpg"}},
+          {"title":"One More Time","artist":{"name":"Daft Punk"},
+           "album":{"title":"No cover","cover_xl":"https://cdn/images/cover//1000x1000.jpg"}},
+          {"title":"One More Time","artist":{"name":"Other"},
+           "album":{"title":"X","cover_xl":"https://cdn/o.jpg"}}]}"#;
+        let r = parse_deezer(json, &query()).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].source, "deezer");
+        assert_eq!(r[0].image_url, "https://cdn/xl.jpg");
+        assert_eq!(r[0].confidence, Confidence::Exact);
+        assert!(parse_deezer(br#"{"error":{"message":"busy"}}"#, &query()).is_err());
+    }
+
+    #[test]
+    fn deezer_query_forms() {
+        assert_eq!(
+            deezer_query(&query()),
+            "artist:\"Daft Punk\" track:\"One More Time\""
+        );
+        let q = krate_core::lookup::build("", "Some Song", "Alb");
+        assert_eq!(deezer_query(&q), "Some Song");
+    }
+
+    #[test]
+    fn discogs_exact_only_for_same_album() {
+        let json = br#"{"results":[
+          {"title":"Daft Punk - Discovery","cover_image":"https://i.discogs.com/a.jpg","thumb":"https://i.discogs.com/t.jpg"},
+          {"title":"Daft Punk (2) - Singles","cover_image":"https://i.discogs.com/b.jpg"},
+          {"title":"Daft Punk - Nocover","cover_image":"https://st.discogs.com/x/images/spacer.gif"},
+          {"title":"Somebody - Discovery","cover_image":"https://i.discogs.com/c.jpg"},
+          {"title":"no separator","cover_image":"https://i.discogs.com/d.jpg"}]}"#;
+        let r = parse_discogs(json, &query()).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].confidence, Confidence::Exact);
+        assert_eq!(r[0].candidate.album, "Discovery");
+        assert_eq!(r[1].confidence, Confidence::Maybe);
+        assert_eq!(r[1].candidate.artist, "Daft Punk");
+        assert_eq!(r[1].source, "discogs");
+    }
+
+    #[test]
+    fn discogs_identity_and_url() {
+        assert_eq!(
+            parse_discogs_identity(br#"{"id":1,"username":"dj"}"#).unwrap(),
+            "dj"
+        );
+        assert!(parse_discogs_identity(b"{}").is_err());
+        let u = discogs_url(&query(), true);
+        assert!(u.contains("artist=Daft%20Punk") && u.contains("release_title=Discovery"));
+        assert!(!u.contains("token"));
+        assert!(discogs_auth("abc").is_ok());
+    }
+
+    #[test]
     fn lucene_query_escapes_quotes() {
         let mut q = query();
         q.title = "Say \"Hi\"".into();
@@ -361,7 +736,7 @@ mod live {
         ] {
             let q = build(artist, title, "");
             let t = std::time::Instant::now();
-            let r = client.find_art(&q).await;
+            let r = client.find_art(&q, &Sources::default()).await;
             println!(
                 "\n{artist:?} / {title:?} -> query {:?} / {:?} ({} ms)",
                 q.artist,

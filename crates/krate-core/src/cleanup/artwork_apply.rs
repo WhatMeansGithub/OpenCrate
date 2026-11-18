@@ -145,6 +145,18 @@ pub fn needs_shrink(info: &ImageInfo) -> bool {
         || info.cmyk
 }
 
+/// A cover as a small `data:` URL for the screen (a baseline JPEG, longest
+/// side `max_px`), for pictures that are files or database rows rather than
+/// web addresses. `None` if the image can't be decoded.
+pub fn preview_data_url(image: &[u8], max_px: u32) -> Option<String> {
+    use base64::Engine as _;
+    let jpeg = artwork_write::shrink_cover(image, max_px).ok()?;
+    Some(format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(jpeg)
+    ))
+}
+
 /// Why `info` needs shrinking, most serious first. `None` if it doesn't.
 pub fn shrink_reason(info: &ImageInfo) -> Option<ShrinkReason> {
     if !needs_shrink(info) {

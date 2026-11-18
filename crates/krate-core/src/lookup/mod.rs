@@ -6,6 +6,7 @@
 //! The network calls live in `src-tauri`; nothing here touches the network
 //! or any file.
 
+pub mod local;
 pub mod matching;
 pub mod query;
 

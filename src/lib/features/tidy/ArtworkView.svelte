@@ -48,6 +48,13 @@
     const last = Math.min(n, Math.ceil((scrollTop + height) / rowH) + BUFFER);
     return { first, last };
   }
+  const SOURCE_NAMES: Record<string, string> = {
+    album: "Same album", folder: "Picture in folder", rekordbox: "Rekordbox", engine: "Engine DJ",
+    itunes: "iTunes", deezer: "Deezer", discogs: "Discogs", musicbrainz: "MusicBrainz",
+  };
+  const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
+  const imgOf = (o: { preview: string | null; image_url: string }) => o.preview ?? o.image_url;
+  let lookingIn = $state("");
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const fmtDate = (s: number) => new Date(s * 1000).toLocaleString();
 
@@ -195,11 +202,27 @@
     history = await artHistory().catch(() => []);
   }
 
+  function refreshSettings() {
+    getSettings()
+      .then((s) => {
+        autoApply = s.art_auto_apply;
+        const off = s.art_sources_off ?? [];
+        const on = (k: string) => !off.includes(k);
+        const names = [
+          on("local") && "this computer",
+          on("itunes") && "iTunes",
+          on("deezer") && "Deezer",
+          on("discogs") && s.discogs_token.trim() !== "" && "Discogs",
+          on("musicbrainz") && "MusicBrainz",
+        ].filter(Boolean);
+        lookingIn = names.length ? `Looking in: ${names.join(", ")}` : "No sources switched on (Settings → Tidy & backups)";
+      })
+      .catch(() => {});
+  }
+
   const unlisteners: UnlistenFn[] = [];
   onMount(() => {
-    getSettings()
-      .then((s) => (autoApply = s.art_auto_apply))
-      .catch(() => {});
+    refreshSettings();
     loadHistory();
     for (const [event, text] of [
       ["art-scan-progress", "Checking covers"],
@@ -550,7 +573,8 @@
         {#if busy === "find"}
           <button onclick={stopFind}>Stop</button>
         {:else}
-          <button onclick={findAll} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+          <button onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+          {#if lookingIn}<span class="muted">{lookingIn}</span>{/if}
         {/if}
       {/if}
       {#if gaps && gaps.length > 0}
@@ -595,7 +619,7 @@
             <div class="item" class:dim={m && !opts.length} class:sel={selected === g.location} onclick={() => select(g.location)} style:top="{(win.first + i) * ROW_H}px" style:height="{ROW_H}px">
               {#if m && opts.length}
                 <input type="checkbox" bind:checked={ticked[g.location]} onchange={() => userTouched(g.location)} aria-label="Add this cover" />
-                <img src={o.image_url} alt="" loading="lazy" width="56" height="56" />
+                <img src={imgOf(o)} alt="" loading="lazy" width="56" height="56" />
               {:else}
                 <input type="checkbox" disabled aria-label="No cover to add" />
                 <div class="noimg"></div>
@@ -604,7 +628,7 @@
                 <div class="t" title={g.location}>{g.display || name(g.location)}</div>
                 {#if o}
                   <div class="muted found">
-                    {o.artist} - {o.title}{o.album ? ` - ${o.album}` : ""} · {o.source}
+                    {o.artist} - {o.title}{o.album ? ` - ${o.album}` : ""} · {sourceName(o.source)}{o.low_resolution ? " · low resolution" : ""}
                   </div>
                 {:else if m}
                   <div class="muted found">{m.error ? `Lookup failed: ${m.error}` : "No match"}</div>
@@ -613,7 +637,7 @@
                 {/if}
                 {#if opts.length > 1}
                   <select bind:value={chosen[g.location]} onchange={() => { ticked[g.location] = true; userTouched(g.location); imgSize = ""; }} aria-label="Choose another cover">
-                    {#each opts as op, i}<option value={i}>{op.artist} - {op.title}{op.album ? ` - ${op.album}` : ""} ({op.source}, {badge(op.confidence)})</option>{/each}
+                    {#each opts as op, i}<option value={i}>{op.artist} - {op.title}{op.album ? ` - ${op.album}` : ""} ({sourceName(op.source)}{op.low_resolution ? ", low resolution" : ""}, {badge(op.confidence)})</option>{/each}
                   </select>
                 {/if}
               </div>
@@ -635,20 +659,21 @@
           <div class="mine"><span class="muted">Your track</span><strong>{selGap.display || name(selGap.location)}</strong>{#if selGap.album}<span class="muted">{selGap.album}</span>{/if}</div>
           {#if selOpt}
             <div class="frame">
-              {#key selOpt.image_url}
-                <img src={selOpt.image_url} alt="Cover found online" onload={(e) => { const i = e.currentTarget as HTMLImageElement; imgSize = `${i.naturalWidth} × ${i.naturalHeight} px`; }} />
+              {#key imgOf(selOpt)}
+                <img src={imgOf(selOpt)} alt="Cover found"  onload={(e) => { const i = e.currentTarget as HTMLImageElement; imgSize = `${i.naturalWidth} × ${i.naturalHeight} px`; }} />
               {/key}
             </div>
             <div class="cap">
               <div><strong>{selOpt.artist} - {selOpt.title}</strong></div>
               {#if selOpt.album}<div>{selOpt.album}</div>{/if}
-              <div class="muted">{selOpt.source} · <span class="badge {selOpt.confidence}">{badge(selOpt.confidence)}</span>{#if imgSize} · {imgSize}{/if}</div>
+              {#if selOpt.label}<div class="muted">{selOpt.label}</div>{/if}
+              <div class="muted">{sourceName(selOpt.source)} · <span class="badge {selOpt.confidence}">{badge(selOpt.confidence)}</span>{#if imgSize} · {imgSize}{/if}{#if selOpt.low_resolution} · low resolution (small copy){/if}</div>
             </div>
             {#if (selMatch?.options.length ?? 0) > 1}
               <div class="thumbs">
                 {#each selMatch?.options ?? [] as op, i}
-                  <button type="button" class="thumb" class:on={(chosen[selGap.location] ?? 0) === i} onclick={() => chooseOption(selGap.location, i)} title="{op.artist} - {op.title} ({op.source}, {badge(op.confidence)})">
-                    <img src={op.image_url} alt="Option {i + 1}" loading="lazy" />
+                  <button type="button" class="thumb" class:on={(chosen[selGap.location] ?? 0) === i} onclick={() => chooseOption(selGap.location, i)} title="{op.artist} - {op.title} ({sourceName(op.source)}{op.low_resolution ? ", low resolution" : ""}, {badge(op.confidence)})">
+                    <img src={imgOf(op)} alt="Option {i + 1}" loading="lazy" />
                   </button>
                 {/each}
               </div>

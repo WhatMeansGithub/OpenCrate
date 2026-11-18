@@ -875,8 +875,21 @@ button OpenCrate shows how much space the ticked covers free up and how many
 of them will now show on every player (CMYK, PNG and progressive covers become
 plain JPEGs). Backups, undo and Engine DJ work as above.
 
-Searching contacts iTunes Search, MusicBrainz and the Cover Art Archive. Only
-the artist and title text is sent; no files are uploaded. OpenCrate keeps to
+**Where it looks.** For each track OpenCrate tries, in this order, stopping
+as soon as one gives an Exact match: (1) your own computer: a `cover.jpg`
+(or `folder.jpg`, `front.jpg`...) in the track's folder, another track of the
+same album that already has a cover, and the cover Rekordbox or Engine DJ
+already keep for the track (Engine's is a small 256 px copy, marked "low
+resolution"); then (2) iTunes, (3) Deezer, (4) Discogs, if you added your
+own token, and (5) MusicBrainz with the Cover Art Archive. Each cover in the
+list says where it came from. Settings → Tidy & backups → Missing artwork
+lets you switch any of them off, and add a **Discogs token** (create a free
+one at discogs.com → Settings → Developers → Generate new token; **Test
+token** checks it). Discogs is the best source for vinyl and underground
+releases. The token is only sent to Discogs.
+
+Searching the online services sends only the artist and title text (and the
+album, if the track has one); no files are uploaded. OpenCrate keeps to
 MusicBrainz's limit of one request per second, so a long list takes a
 while, and you need an internet connection.
 

@@ -12,14 +12,14 @@ use krate_core::audio::artwork;
 use krate_core::cleanup::apply::EngineTarget;
 use krate_core::cleanup::artwork_apply::{self, ArtworkSet, Job};
 use krate_core::convert;
-use krate_core::lookup::{self, Confidence};
+use krate_core::lookup::{self, Confidence, local};
 use krate_core::model::ParsedLibrary;
 use krate_core::parsers::SourceSpec;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::features::settings::get_settings;
-use crate::lookup_net::LookupClient;
+use crate::lookup_net::{LookupClient, Sources};
 use crate::state::*;
 use crate::tag_apply::{KEEP_GOING, engine_for};
 
@@ -200,8 +200,38 @@ pub struct ArtOption {
     pub artist: String,
     pub title: String,
     pub album: String,
+    /// A web address, or (for covers found on this computer) the path of a
+    /// candidate file OpenCrate saved for `art_apply`.
     pub image_url: String,
     pub confidence: Confidence,
+    /// A small inline picture for the screen, for covers that aren't web
+    /// addresses (found on this computer).
+    pub preview: Option<String>,
+    /// Where on this computer a local cover came from ("cover.jpg in the
+    /// track's folder"), for the screen.
+    pub label: Option<String>,
+    /// A small picture (Engine DJ keeps 256 px covers).
+    pub low_resolution: bool,
+}
+
+/// Folder for covers found on this computer while a lookup runs: the
+/// screen shows them, and `art_apply` reads the chosen one from here.
+fn candidates_dir(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
+    Ok(data_dir(app)?.join("art-candidates"))
+}
+
+/// Save a local cover's bytes as a candidate file (named by its content,
+/// so identical covers share a file); returns its path.
+fn save_candidate(dir: &Path, image: &[u8]) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    image.hash(&mut h);
+    let path = dir.join(format!("{:016x}-{}.img", h.finish(), image.len()));
+    if !path.exists() {
+        std::fs::create_dir_all(dir).ok()?;
+        std::fs::write(&path, image).ok()?;
+    }
+    Some(path.to_string_lossy().into_owned())
 }
 
 #[derive(Serialize)]
@@ -211,6 +241,23 @@ pub struct ArtMatch {
     pub options: Vec<ArtOption>,
     /// Why the search failed (network), if it did.
     pub error: Option<String>,
+}
+
+type LocalIndexes = Arc<(
+    Option<local::RekordboxArtIndex>,
+    Option<local::EngineArtIndex>,
+)>;
+
+/// Read Rekordbox's and Engine DJ's cover lists once (either may be missing:
+/// the app isn't installed, or its library can't be read).
+fn load_local_indexes() -> CmdResult<LocalIndexes> {
+    let rekordbox = krate_core::parsers::rekordbox_db::detect().and_then(|l| {
+        let share = l.db_path.parent()?.join("share");
+        local::RekordboxArtIndex::load(&l.db_path, &share).ok()
+    });
+    let engine = krate_core::parsers::engine_dj::detect()
+        .and_then(|dir| local::EngineArtIndex::load(&dir).ok());
+    Ok(Arc::new((rekordbox, engine)))
 }
 
 /// Set by `art_find_stop`; `art_find` looks at it between tracks.
@@ -231,6 +278,26 @@ pub fn art_find_stop() {
 pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<ArtMatch>> {
     let client = client()?;
     FIND_STOP.store(false, Ordering::SeqCst);
+    let settings = get_settings(app.state::<AppState>())?;
+    let off = |name: &str| settings.art_sources_off.iter().any(|s| s == name);
+    let sources = Sources {
+        itunes: !off("itunes"),
+        deezer: !off("deezer"),
+        // Discogs only with the user's own token.
+        discogs_token: Some(settings.discogs_token.0.trim().to_string())
+            .filter(|t| !t.is_empty() && !off("discogs")),
+        musicbrainz: !off("musicbrainz"),
+    };
+    // Covers already on this computer: pictures in the album folder, other
+    // tracks of the same album, Rekordbox's and Engine DJ's own copies.
+    // Indexes are read once for the whole run.
+    let cand_dir = candidates_dir(&app)?;
+    let local = if off("local") {
+        None
+    } else {
+        let _ = std::fs::remove_dir_all(&cand_dir);
+        Some(blocking(load_local_indexes).await?)
+    };
     let total = wanted.len();
     let mut out = Vec::with_capacity(total);
     for (i, w) in wanted.into_iter().enumerate() {
@@ -239,23 +306,59 @@ pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<A
         }
         progress(&app, "art-find-progress", i, total);
         let query = lookup::build(&w.artist, &w.title, &w.album);
-        let (options, error) = match client.find_art(&query).await {
-            Ok(results) => (
-                results
-                    .into_iter()
-                    .map(|r| ArtOption {
-                        source: r.source.to_string(),
-                        artist: r.candidate.artist,
-                        title: r.candidate.title,
-                        album: r.candidate.album,
-                        image_url: r.image_url,
-                        confidence: r.confidence,
-                    })
-                    .collect(),
-                None,
-            ),
-            Err(e) => (Vec::new(), Some(e)),
-        };
+        let mut options: Vec<ArtOption> = Vec::new();
+        if let Some(indexes) = &local {
+            let (indexes, location, album) = (indexes.clone(), w.location.clone(), w.album.clone());
+            let found = blocking(move || {
+                Ok(local::find_local(
+                    Path::new(&location),
+                    &album,
+                    indexes.0.as_ref(),
+                    indexes.1.as_ref(),
+                ))
+            })
+            .await
+            .unwrap_or_default();
+            for l in found {
+                let Some(path) = save_candidate(&cand_dir, &l.image) else {
+                    continue;
+                };
+                options.push(ArtOption {
+                    source: l.source.to_string(),
+                    artist: w.artist.clone(),
+                    title: w.title.clone(),
+                    album: w.album.clone(),
+                    image_url: path,
+                    confidence: l.confidence,
+                    preview: artwork_apply::preview_data_url(&l.image, 600),
+                    label: Some(l.label),
+                    low_resolution: l.low_resolution,
+                });
+            }
+        }
+        // A full-size exact match on this computer needs no network.
+        let settled = options
+            .iter()
+            .any(|o| o.confidence == Confidence::Exact && !o.low_resolution);
+        let mut error = None;
+        if !settled {
+            match client.find_art(&query, &sources).await {
+                Ok(results) => options.extend(results.into_iter().map(|r| ArtOption {
+                    source: r.source.to_string(),
+                    artist: r.candidate.artist,
+                    title: r.candidate.title,
+                    album: r.candidate.album,
+                    image_url: r.image_url,
+                    confidence: r.confidence,
+                    preview: None,
+                    label: None,
+                    low_resolution: false,
+                })),
+                // Only an error when nothing on this computer helped either.
+                Err(e) if options.is_empty() => error = Some(e),
+                Err(_) => {}
+            }
+        }
         let found = ArtMatch {
             location: w.location,
             options,
@@ -266,6 +369,30 @@ pub async fn art_find(app: AppHandle, wanted: Vec<ArtWanted>) -> CmdResult<Vec<A
     }
     progress(&app, "art-find-progress", out.len(), total);
     Ok(out)
+}
+
+/// Check a Discogs token (Settings → Tidy → Missing artwork): returns the
+/// Discogs user name it belongs to. The token is only sent to Discogs.
+#[tauri::command]
+pub async fn art_test_discogs_token(token: String) -> CmdResult<String> {
+    client()?
+        .test_discogs_token(token.trim())
+        .await
+        .map_err(CommandError)
+}
+
+/// The bytes of a candidate file saved by `art_find`. Refuses any path
+/// outside the candidates folder.
+fn read_candidate(app: &AppHandle, path: &str) -> Result<Vec<u8>, String> {
+    let dir = candidates_dir(app)
+        .map_err(|e| e.0)?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let file = Path::new(path).canonicalize().map_err(|e| e.to_string())?;
+    if !file.starts_with(&dir) {
+        return Err("not a saved candidate cover".into());
+    }
+    std::fs::read(&file).map_err(|e| e.to_string())
 }
 
 #[derive(Deserialize)]
@@ -292,7 +419,14 @@ pub async fn art_apply(
             failed.push(p.display);
             continue;
         }
-        let made = match client.download(&p.image_url, MAX_DOWNLOAD).await {
+        let bytes = if p.image_url.starts_with("https://") {
+            client.download(&p.image_url, MAX_DOWNLOAD).await
+        } else {
+            // A cover found on this computer: only files OpenCrate saved as
+            // candidates can be read this way (never an arbitrary path).
+            read_candidate(&app, &p.image_url)
+        };
+        let made = match bytes {
             Ok(bytes) => artwork_apply::new_cover_job(&p.location, &p.display, &bytes)
                 .map_err(|e| e.to_string()),
             Err(e) => Err(e),
