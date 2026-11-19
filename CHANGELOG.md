@@ -3,6 +3,7 @@
 ## 0.1.30
 
 ### New
+- **Deck EQ knobs run low to high:** LOW is now on the left and HI on the right (they were the other way round). What each knob does is unchanged.
 - **More preferences, like Engine DJ's:** Settings → **Analysis** has a BPM
   range, key notation (Sharps, Flats, Open Key or Camelot) and **Find missing
   keys**. Settings → **Audio → Sound format** sets sample rate, buffer size
