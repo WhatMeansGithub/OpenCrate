@@ -21,6 +21,15 @@
   memory (2 on a 4-fast-core Mac with 16 GB; more on bigger chips, fewer on
   small laptops), and fewer are used if memory is short. Two at once is about
   1.5× faster and four about 2×, at about 0.8 GB of memory each.
+- **Tag lookup** (Tidy → Tag lookup) fills in album, year, label and genre
+  from iTunes, Discogs and MusicBrainz. Only empty fields are filled by
+  default, titles and artists are never touched, nothing is cleared, and you
+  see every field before applying (undo in Backups).
+- **Tidy works on OpenCrate's own library**, the default on every tab (Smart
+  fixes, Genres, Artists, Health, Artwork, Tag lookup), or on a Rekordbox or
+  Engine DJ library as before. Undo restores OpenCrate's own library too.
+- **Faster Health check** (uses all CPU cores), and a **Stop** button while
+  covers are being applied or shrunk.
 - **Delete backups to free space.** The Backups tab shows each backup's size
   and the total, and lets you delete library backups and undo records (after
   asking), or keep only the newest few. Tidy and artwork changes now also trim

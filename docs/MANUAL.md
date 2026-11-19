@@ -742,8 +742,13 @@ Tidy finds and fixes problems in track info and files: broken characters,
 spam in comments, "ALL CAPS" titles, files that crash imports on players,
 and so on. You always see every change before anything is written.
 
-**Library** (top left) chooses which library's tracks to check. **Changes
-go to** shows where fixes are written:
+**Library** chooses which tracks to check: **OpenCrate library** (the
+default: every song in OpenCrate's library once, wherever it came from) or
+**DJ app library…** (one Rekordbox or Engine DJ library on this computer).
+With OpenCrate's library, fixes are written into the audio files, into the
+other libraries ticked below, and into OpenCrate's own library, and Undo
+(in Backups) puts all of them back. **Changes go to** shows where fixes are
+written:
 
 - **Audio files** – always. Each file is backed up before it's changed.
 - **Rekordbox** – if ticked, the fixes go straight into Rekordbox's library
@@ -913,7 +918,30 @@ problems, grouped by how serious they are:
 - **Good to know:** very long paths, high sample rates (above 48 kHz /
   24-bit), missing artwork, progressive JPEG artwork, duplicate tracks.
 
-Click a group to see its tracks.
+Click a group to see its tracks. The check uses all your computer's cores, so
+a big library is read quickly.
+
+### Tag lookup
+
+Fills in **album, year, label and genre** from online services (iTunes, and
+Discogs and MusicBrainz if you switched them on in Settings → Tidy & backups
+→ Missing artwork; labels come only from Discogs). Choose which of the four
+fields to fill, then **Find tracks** (tracks missing at least one of them,
+unless you untick that) and **Look up online**. Results appear as they come
+in, in one list: tracks where only a likely match was found (**Maybe**) are
+at the top for you to check, sure matches (**Exact**) are ticked, and tracks
+with no match are at the end. Every change is shown field by field (for
+example "Genre: — → Dance"), and you can untick single fields.
+
+Rules that keep your library safe: **titles and artists are never touched**
+(they are what OpenCrate searches by) and **nothing is ever cleared**. By
+default only empty fields are filled; **Replace differing values too**
+also overwrites existing ones. For the year, OpenCrate uses the original
+release year, not a compilation's or a reissue's. Applying works like the
+other Tidy tabs: the audio files, Engine DJ and Rekordbox are updated (each
+backed up first), and Undo in Backups puts everything back. If a song is on
+several albums you see the one OpenCrate picked before you apply, and can
+untick it.
 
 ### USB stick
 
