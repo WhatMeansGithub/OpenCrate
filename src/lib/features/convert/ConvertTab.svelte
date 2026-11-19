@@ -1,7 +1,7 @@
 <script lang="ts">
   // Convert: scan the library (or playlists), then convert what fits.
   // Originals are never touched; each new file is added next to its original.
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { listPlaylists, listSources, type PlaylistRow, type Source } from "$lib/api";
   import type { TabProps } from "$lib/features/types";
@@ -127,7 +127,8 @@
   // A new scope or format makes an old scan stale.
   $effect(() => {
     void sourceId; void format; void wholeSource; void chosen;
-    if (!busy) scan = null;
+    // `busy` is read untracked: the scan finishing must not clear its own result.
+    if (!untrack(() => busy)) scan = null;
   });
 
   async function loadHistory() {
