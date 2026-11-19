@@ -44,6 +44,13 @@
       </select>
     </div>
     <label class="option">
+      <input type="checkbox" checked={c.auto_convert} onchange={(e) => save({ ...c, auto_convert: e.currentTarget.checked })} />
+      <span>
+        <b>Convert new songs automatically when they are added to OpenCrate</b>
+        <span class="desc">Drag in some FLAC files and they become the default format, then get analysed. Songs that can't be converted without losing quality are added as they are.</span>
+      </span>
+    </label>
+    <label class="option">
       <input type="checkbox" checked={c.switch_libraries} onchange={(e) => save({ ...c, switch_libraries: e.currentTarget.checked })} />
       <span>
         <b>Switch libraries to the converted file (OpenCrate, Rekordbox, Engine DJ; backed up, undoable)</b>

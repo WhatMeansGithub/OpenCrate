@@ -1010,6 +1010,15 @@ converter (FFmpeg) is part of OpenCrate; there is nothing to install.
 
 **Choose your default format** in Settings → Convert (AIFF to begin with).
 
+**Convert new songs automatically.** Tick **Convert new songs automatically
+when they are added to OpenCrate** in Settings → Convert (off to begin with).
+After that, songs you drag into OpenCrate (or into a playlist) or add with
+**Add music** are converted to your default format first, the library points at
+the converted file, and only then are they analysed. Songs that can't be
+converted without losing quality, or that already have a converted copy beside
+them, are added as they are. The status bar shows the progress and a
+**Cancel** button.
+
 **Convert some tracks.** Select them in the Library and choose **Convert to
 AIFF** (or your default format) from the track menu. It starts at once; the
 status bar shows the progress and a **Cancel** button. Afterwards a message

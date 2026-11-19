@@ -20,6 +20,8 @@ pub struct OwnAdded {
     pub added: usize,
     /// Files that were already in the OpenCrate library (left as they are).
     pub already_there: usize,
+    /// Ids of the tracks that were new to OpenCrate.
+    pub new_ids: Vec<i64>,
     /// The playlist the tracks went into, if one was asked for.
     pub playlist_id: Option<i64>,
 }
@@ -362,7 +364,9 @@ impl Library {
                     t.date_added,
                 ],
             )?;
-            ids.push(tx.last_insert_rowid());
+            let new_id = tx.last_insert_rowid();
+            ids.push(new_id);
+            out.new_ids.push(new_id);
             out.added += 1;
         }
         if let Some(name) = playlist {

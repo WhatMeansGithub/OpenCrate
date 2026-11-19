@@ -60,6 +60,8 @@ export interface ConvertRunResult {
 export interface ConvertSettings {
   format: Format;
   switch_libraries: boolean;
+  /** Convert songs to the default format as they are added to OpenCrate. */
+  auto_convert: boolean;
 }
 
 export interface ScanScope {
@@ -112,5 +114,8 @@ export const onScanProgress = (cb: (p: ScanProgress) => void): Promise<UnlistenF
   listen<ScanProgress>("convert-scan-progress", (e) => cb(e.payload));
 export const switchHistory = () => invoke<SwitchSummary[]>("switch_history");
 export const switchUndo = (id: string) => invoke<SwitchSummary>("switch_undo", { id });
+/** Progress of the conversion that runs when music is added (setting). */
+export const onAutoConvertProgress = (cb: (p: ConvertProgress) => void): Promise<UnlistenFn> =>
+  listen<ConvertProgress>("convert-auto-progress", (e) => cb(e.payload));
 export const onConvertProgress = (cb: (p: ConvertProgress) => void): Promise<UnlistenFn> =>
   listen<ConvertProgress>("convert-progress", (e) => cb(e.payload));

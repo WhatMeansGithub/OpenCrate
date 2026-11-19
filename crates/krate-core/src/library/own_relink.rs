@@ -318,4 +318,22 @@ mod track_refs_tests {
             .unwrap();
         assert_eq!(lib.track_refs(None, Some(pid)).unwrap().len(), 2);
     }
+
+    #[test]
+    fn own_add_reports_only_the_new_ids() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let t = |p: &str| Track {
+            location: p.into(),
+            title: "T".into(),
+            ..Track::default()
+        };
+        let first = lib.own_add(&[t("/m/a.flac")], None).unwrap();
+        assert_eq!(first.new_ids.len(), 1);
+        let second = lib
+            .own_add(&[t("/m/a.flac"), t("/m/b.flac")], None)
+            .unwrap();
+        assert_eq!(second.already_there, 1);
+        assert_eq!(second.new_ids.len(), 1);
+        assert_ne!(second.new_ids[0], first.new_ids[0]);
+    }
 }

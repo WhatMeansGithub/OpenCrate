@@ -424,6 +424,9 @@
         parts.push(intoPlaylist ? `${r.added.toLocaleString()} new to OpenCrate` : `${r.already_there.toLocaleString()} were already there`);
       }
       if (r.playlists.length) parts.push(`playlists: ${r.playlists.join(", ")}`);
+      if (r.converted) parts.push(`${r.converted.toLocaleString()} converted`);
+      if (r.convert_skipped) parts.push(`${r.convert_skipped.toLocaleString()} left as they were`);
+      if (r.convert_error) parts.push(`not converted: ${r.convert_error}`);
       notice = parts.join("; ") + (total === 0 ? ". No music files found." : ".");
     } catch (e) {
       error = `Couldn't add music: ${e}`;

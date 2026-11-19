@@ -11,6 +11,9 @@
   and artwork kept. The converter is built in. OpenCrate never upconverts: a
   lossy file can't become lossless or get a higher bit rate, and lossless
   files keep their bit depth. Originals are never changed or deleted.
+- **Convert new songs automatically.** A new setting in Settings → Convert
+  converts songs to your default format as you add them to OpenCrate (drag
+  FLAC files into a playlist, say); they are then analysed as usual.
 - **Switch to the converted file.** After converting, OpenCrate points the
   tracks in OpenCrate, Rekordbox and Engine DJ at the new files (cues,
   loops, grids, ratings and playlists are kept; each library is backed up

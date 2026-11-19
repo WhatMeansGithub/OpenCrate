@@ -93,11 +93,15 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 
 const FORMAT_KEY: &str = "convert_format";
 const SWITCH_KEY: &str = "convert_switch_libraries";
+const AUTO_KEY: &str = "convert_auto";
 
 #[derive(Serialize, Deserialize)]
 pub struct ConvertSettings {
     pub format: Format,
     pub switch_libraries: bool,
+    /// Convert songs to the default format as they are added to OpenCrate.
+    #[serde(default)]
+    pub auto_convert: bool,
 }
 
 fn format_name(f: Format) -> String {
@@ -122,10 +126,30 @@ fn read_convert_settings(lib: &krate_core::library::Library) -> ConvertSettings 
         .flatten()
         .map(|v| v != "0")
         .unwrap_or(true);
+    let auto_convert = lib
+        .setting(AUTO_KEY)
+        .ok()
+        .flatten()
+        .is_some_and(|v| v == "1");
     ConvertSettings {
         format,
         switch_libraries,
+        auto_convert,
     }
+}
+
+/// Is "convert new songs as they're added" on?
+pub fn auto_convert_enabled(app: &AppHandle) -> bool {
+    locked(&app.state::<AppState>())
+        .map(|l| read_convert_settings(&l).auto_convert)
+        .unwrap_or(false)
+}
+
+/// File extension of the default format.
+pub fn default_extension(app: &AppHandle) -> String {
+    locked(&app.state::<AppState>())
+        .map(|l| read_convert_settings(&l).format.extension().to_string())
+        .unwrap_or_else(|_| "aiff".into())
 }
 
 #[tauri::command]
@@ -145,11 +169,13 @@ pub fn convert_settings_set(app: AppHandle, settings: ConvertSettings) -> CmdRes
             SWITCH_KEY,
             if settings.switch_libraries { "1" } else { "0" },
         )?;
+        lib.set_setting(AUTO_KEY, if settings.auto_convert { "1" } else { "0" })?;
     }
     log::info!(
-        "convert settings: {}, switch libraries {}",
+        "convert settings: {}, switch libraries {}, auto convert {}",
         settings.format.extension(),
-        settings.switch_libraries
+        settings.switch_libraries,
+        settings.auto_convert
     );
     Ok(())
 }
@@ -500,6 +526,27 @@ pub async fn convert_run(
     switch_libraries: Option<bool>,
 ) -> CmdResult<ConvertRunResult> {
     blocking(move || {
+        convert_blocking(
+            &app,
+            track_ids,
+            format,
+            switch_libraries,
+            "convert-progress",
+        )
+    })
+    .await
+}
+
+/// Convert these songs (and switch the libraries) on the calling thread.
+/// Progress goes out as `progress_event`.
+pub fn convert_blocking(
+    app: &AppHandle,
+    track_ids: Vec<i64>,
+    format: Option<Format>,
+    switch_libraries: Option<bool>,
+    progress_event: &str,
+) -> CmdResult<ConvertRunResult> {
+    {
         CANCEL.store(false, Ordering::SeqCst);
         let (format, switch_libraries) = {
             let state = app.state::<AppState>();
@@ -509,19 +556,19 @@ pub async fn convert_run(
                 switch_libraries.unwrap_or(saved.switch_libraries),
             )
         };
-        let ffmpeg_exe = ffmpeg::find(&modules_root(&app)?).ok_or_else(|| {
+        let ffmpeg_exe = ffmpeg::find(&modules_root(app)?).ok_or_else(|| {
             CommandError("FFmpeg is missing from this installation; reinstall OpenCrate".into())
         })?;
         // Copy the locations out so the library lock isn't held while converting.
         let infos = locked(&app.state::<AppState>())?.track_infos(&track_ids)?;
-        let backups = backups_root(&app)?;
+        let backups = backups_root(app)?;
         let rekordbox_db_path = if switch_libraries {
-            enabled_rekordbox(&app)?
+            enabled_rekordbox(app)?
         } else {
             None
         };
         let engine_dir = if switch_libraries {
-            enabled_engine(&app)?
+            enabled_engine(app)?
         } else {
             None
         };
@@ -567,7 +614,7 @@ pub async fn convert_run(
                 .map(|t| format!("{} - {}", t.artist, t.title))
                 .unwrap_or_default();
             let _ = app.emit(
-                "convert-progress",
+                progress_event,
                 serde_json::json!({ "done": i, "total": total, "current": current }),
             );
             let result = match info {
@@ -595,7 +642,7 @@ pub async fn convert_run(
             });
         }
         let _ = app.emit(
-            "convert-progress",
+            progress_event,
             serde_json::json!({ "done": total, "total": total, "current": "" }),
         );
         log::info!(
@@ -636,7 +683,7 @@ pub async fn convert_run(
                     let state = app.state::<AppState>();
                     let mut lib = locked(&state)?;
                     Ok(switch_run::run(
-                        &switch_sets_root(&app)?,
+                        &switch_sets_root(app)?,
                         &format!("Convert to {}", format.extension()),
                         pairs,
                         targets,
@@ -659,8 +706,7 @@ pub async fn convert_run(
             switch: summary,
             cancelled,
         })
-    })
-    .await
+    }
 }
 
 #[tauri::command]

@@ -6,7 +6,7 @@ import type { FeatureUI } from "$lib/features/types";
 import { flash, progressOf, setBackgroundActivity } from "$lib/status.svelte";
 import ConvertTab from "./ConvertTab.svelte";
 import ConvertSettings from "./ConvertSettings.svelte";
-import { convertCancel, convertRun, convertSettings, FORMATS, onConvertProgress, type ConvertRunResult, type ConvertSettings as Cfg } from "./api";
+import { convertCancel, convertRun, convertSettings, FORMATS, onAutoConvertProgress, onConvertProgress, type ConvertRunResult, type ConvertSettings as Cfg } from "./api";
 
 let format: Cfg["format"] = "flac";
 let busy = false;
@@ -62,6 +62,15 @@ const convert: FeatureUI = {
       const d = (e as CustomEvent<Cfg>).detail;
       if (d) format = d.format;
       else void load();
+    });
+    // Songs converted as they're added (setting): show it like a manual run.
+    void onAutoConvertProgress((p) => {
+      if (p.done >= p.total) return setBackgroundActivity("");
+      setBackgroundActivity(
+        `Converting new songs ${p.done} of ${p.total}${p.current ? `: ${p.current}` : ""}`,
+        () => void convertCancel(),
+        progressOf(p.done, p.total),
+      );
     });
     addTrackActions({
       label: () => `Convert to ${formatName()}`,
