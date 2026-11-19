@@ -121,7 +121,7 @@
     chosen = new Set();
     wholeSource = true;
     playlists = [];
-    if (id !== null) listPlaylists(id).then((p) => { if (id === sourceId) playlists = p; }).catch((e) => (error = String(e)));
+    if (id !== null) listPlaylists(id).then((p) => { if (id === sourceId) { playlists = p; collapsed = new Set(p.filter((x) => x.is_folder).map((x) => x.id)); } }).catch((e) => (error = String(e)));
   });
 
   // A new scope or format makes an old scan stale.
