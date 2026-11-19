@@ -133,7 +133,43 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-11-19)
+## Status and handoff (2026-11-19, evening)
+
+**Released: 0.1.27-alpha and 0.1.28-alpha** (Apple Silicon only, `scripts/release.sh`). **`main` is ahead of the last release** with branch `ui-fixes` merged (`136a5dc`, `--no-ff`, on the developer's go); its `CHANGELOG.md` section `## 0.1.29` is written but the versions are still 0.1.28 and nothing is tagged. The 0.1.27 branch `file-conversion` is merged too.
+
+### Built since the 0.1.26 handoff
+
+- **M5 file conversion** (`crates/krate-core/src/audio/ffmpeg.rs`, `convert/{relink,rekordbox_relink,engine_relink,switch_run,scan}.rs`, `library/own_relink.rs`, `src-tauri/src/features/convert.rs`, `src/lib/features/convert/`): FFmpeg 9.0.2 static LGPL bundled as a Tauri sidecar (`scripts/fetch-ffmpeg.sh`, mirror in `OpenCrate-releases` release `ffmpeg-9.0.2-3`; installer budget raised to 50 MB, DMG 33.5 MB). Formats FLAC, WAV, AIFF, ALAC, AAC, MP3. **Never upconverts** (`ffmpeg::check`): lossless to anything keeps bit depth, lossy only to lossy at no higher bit rate. Originals are never touched. After converting, OpenCrate, Rekordbox `master.db` and Engine DJ are **switched** to the new file (backup first, app-running check, integrity check; cues/loops/grids/ratings/playlists kept; Engine MP3 offsets recomputed) and **undoable** (`switch-sets/`).
+- UX: track menu "Convert to <default format>" runs at once (status-bar progress + Cancel); Settings → Convert (default format, switch libraries, **convert new songs automatically** when added: `add_music` converts before analysis, `auto_convert` in `features/library.rs`); Convert tab scans the library or ticked playlists (collapsible folder tree, folders start collapsed) and converts what fits.
+- **Status bar cancel for every task** (`src/lib/status.svelte.ts`): `track(text, work, stop)` and `trackRead` (read-only, ✕ abandons the result, `isCancelled`). Progress is shown only in the status bar (no inline bars).
+- **Tabs stay mounted** once opened (`+page.svelte`, `visited`), so a task keeps its state while another tab is open.
+- **Uniform design language** (rules in CLAUDE.md "Design language"): shared button classes in `src/lib/themes.css` (`primary`, `secondary`, `danger`, `big`, `compact`), `.subnav` for parts of a screen, one-step "Find covers" / "Find tags" (Tidy → Artwork has sub-tabs Missing / Shrink / Undo).
+- Bug fixes: Convert scan result was cleared by its own effect (fixed in 0.1.28); Settings rows without a checkbox (Analysis, Convert) now use `.field`.
+
+### Not verified / open
+
+- **`ui-fixes` has not been hand-tested** (only `npm run check`): button sizes in headers/banners, the Artwork sub-tabs, the status-bar ✕ on each task, tabs staying alive, layout not moving.
+- Not hand-tested: the auto-convert on add; the Rekordbox/Engine switch on the **live** libraries (only copies and synthetic data); cue timing on converted MP3s on real players; whether Rekordbox accepts a switched library (ANLZ untouched, `djmdContent.Length` not updated); the Windows and Intel FFmpeg builds (pinned in the fetch script, unchecked). Cancel stops only between songs. Outbox payloads may still hold old file locations.
+- **"The app auto-updates instead of asking" (developer, unresolved):** setting is `notify` in both databases and the code only downloads in `auto`. `/Applications/OpenCrate.app` is still 0.1.25; a copy at `target/aarch64-apple-darwin/release/bundle/macos/OpenCrate.app` (rebuilt in place by every `release.sh`) was running as 0.1.28 and is the likely explanation. Asked the developer which copy they open; no answer yet.
+- Still pending from before: the 0.1.26/0.1.25 hand tests listed in the previous handoff below.
+- Left inconsistent on purpose: Stick export footer buttons (own style), `.link` buttons (about 15 local copies), Sync/Backups repeat their name as a heading; Player and Settings screens were not reviewed for the button rules.
+
+### Gotchas
+
+- Svelte 5: an `$effect` that reads `busy` (a `$derived`) re-runs when it changes; read it with `untrack` if the effect must not fire (this wiped the scan result). A function named `state` shadows `$state`.
+- `.settings-content .option` is a two-column grid (checkbox + text); a row without a checkbox must use `.field`.
+- Svelte scoped styles beat the global button classes: don't define `.primary` etc. inside a component.
+- `scripts/release.sh` needs a clean, pushed `main` and the tag on HEAD; it runs `npm ci` (stop the dev app first) and rebuilds the app inside `target/`.
+- User-level agents (trial, 2026-11-19): `~/.claude/agents/Explore.md` and `claude-code-guide.md` use Haiku; delete them to go back to the built-in ones. `general-purpose` is built in (override with a file of the same name, or `CLAUDE_CODE_SUBAGENT_MODEL`).
+
+### Next
+
+1. Hand-test `ui-fixes` and the auto-convert; then merge-ready: bump to 0.1.29, tag `v0.1.29-alpha`, `scripts/release.sh`.
+2. Resolve the auto-update question with the developer.
+3. Convert on a real library copy end to end (Rekordbox + Engine), cue timing on MP3s; check the Windows and Intel FFmpeg builds.
+4. Then the 2026-11-19 (morning) list below and the roadmap.
+
+## Status and handoff (2026-11-19, morning: 0.1.26)
 
 **Version 0.1.26-alpha**: branch `metadata-lookup` (about 35 commits) merged into `main` with `--no-ff` on the developer's go, then released with `scripts/release.sh` (see the end of this section for how the release went). `docs/MANUAL.md` and `CHANGELOG.md` (`## 0.1.26`) are up to date. The previous handoff (0.1.25, push/pull, "keep everything in step") is on branch `handoff-2026-11-18`; the developer's feedback on that is still pending.
 
