@@ -193,7 +193,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     progress = { done: 0, total: chosen.length };
     stopping = null;
     try {
-      result = await track(`Writing tags… 0 / ${chosen.length} files`, cleanupApply(source, chosen, label));
+      result = await track(`Writing tags… 0 / ${chosen.length} files`, cleanupApply(source, chosen, label), () => void stop(false));
       onchanged();
       await loadPending();
       return result;
@@ -287,20 +287,6 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {/if}
   </header>
 
-  {#if progress}
-    <div class="status running">
-      <div class="run">
-        <span>
-          {#if stopping === "undo"}Stopping and undoing…{:else if stopping === "stop"}Stopping after this file…{:else}Writing tags… {progress.done} / {progress.total} files{/if}
-        </span>
-        <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
-      </div>
-      {#if !stopping}
-        <button class="secondary" onclick={() => stop(false)} title="Stop after the current file; files already changed stay changed">Stop</button>
-        <button class="secondary" onclick={() => stop(true)} title="Stop, and restore every file changed so far">Stop and undo</button>
-      {/if}
-    </div>
-  {/if}
   {#if applyError}
     <div class="status error">
       <span>{applyError}</span>
@@ -560,27 +546,6 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     border-bottom: 1px solid var(--border);
     line-height: 1.5;
   }
-  .status.running {
-    align-items: center;
-  }
-  .run {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .bar {
-    height: 4px;
-    background: var(--border);
-    border-radius: 2px;
-    overflow: hidden;
-    max-width: 420px;
-  }
-  .bar > div {
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
-  }
   .status.warnbg {
     background: var(--warn-bg);
   }
@@ -603,15 +568,6 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     align-items: center;
     gap: 8px;
     margin: 6px 0 2px;
-  }
-  .secondary {
-    background: none;
-    border: 1px solid var(--warn-border);
-    color: inherit;
-    border-radius: 6px;
-    padding: 3px 10px;
-    font: inherit;
-    cursor: pointer;
   }
   .steps {
     margin: 4px 0;

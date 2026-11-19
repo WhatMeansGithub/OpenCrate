@@ -187,20 +187,6 @@
     gap: 12px;
     margin-top: 12px;
   }
-  .primary {
-    padding: 8px 20px;
-    border: none;
-    border-radius: 3px;
-    background: var(--accent);
-    color: var(--accent-text);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
   .small {
     font-size: 12px;
   }

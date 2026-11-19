@@ -2,7 +2,7 @@
   // Sync one DJ library into another: choose source, target and options,
   // preview exactly what will change, then sync. A verified backup of the
   // target is always taken first.
-  import { track } from "$lib/status.svelte";
+  import { isCancelled, track, trackRead } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { djApps, getSettings, type AppId, type AppInfo, type Settings, type SourceSpec, type SyncSummary } from "$lib/api";
@@ -260,18 +260,18 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     ownResult = null;
     try {
       if (toOwn) {
-        ownPreview = await track("Preparing the import preview…", ownImportPreview(ownSources, ownOptions));
+        ownPreview = await trackRead("Preparing the import preview…", ownImportPreview(ownSources, ownOptions));
         return;
       }
       if (!source) return;
       if (toRekordbox) {
-        preview = await track("Preparing sync preview…", syncRekordboxPreview(toPath, mode === "rewrite"));
+        preview = await trackRead("Preparing sync preview…", syncRekordboxPreview(toPath, mode === "rewrite"));
         return;
       }
-      preview = await track("Preparing sync preview…", syncPreview(source, fromOwn, toPath, options));
+      preview = await trackRead("Preparing sync preview…", syncPreview(source, fromOwn, toPath, options));
       running = await engineRunning();
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
     }
@@ -547,7 +547,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         </p>
         {#if runs[0]?.undoable}
           <div class="actions">
-            <button onclick={() => undo(runs[0])} disabled={busy !== ""}>Undo this sync</button>
+            <button class="secondary" onclick={() => undo(runs[0])} disabled={busy !== ""}>Undo this sync</button>
           </div>
         {/if}
       </div>
@@ -813,19 +813,6 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   }
   .actions {
     margin: 18px 0 10px;
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 8px 16px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .results {
     padding: 16px 24px;

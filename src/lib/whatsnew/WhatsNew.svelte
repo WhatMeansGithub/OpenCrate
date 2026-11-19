@@ -137,13 +137,4 @@
     justify-content: space-between;
     padding: 10px 18px 14px;
   }
-  .primary {
-    font: inherit;
-    padding: 6px 18px;
-    border: none;
-    border-radius: 6px;
-    background: var(--accent);
-    color: var(--accent-text);
-    cursor: pointer;
-  }
 </style>

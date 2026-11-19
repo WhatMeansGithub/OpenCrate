@@ -235,14 +235,14 @@
     {#if view?.missing.length}
       <p class="banner">
         {placeName} has no {view.missing.map((m) => FILE_NAMES[m] ?? m).join(", ")} settings file{view.missing.length === 1 ? "" : "s"} yet ({view.missing.join(", ")}).
-        <button onclick={() => run("Creating settings files…", () => prefsRekordboxReplace(target, { from: "Defaults" }))} disabled={busy}>Create with Rekordbox's defaults</button>
+        <button class="secondary" onclick={() => run("Creating settings files…", () => prefsRekordboxReplace(target, { from: "Defaults" }))} disabled={busy}>Create with Rekordbox's defaults</button>
       </p>
     {/if}
     {#if view?.differs_from_computer?.length}
       <p class="banner">
         {view.differs_from_computer.length} setting{view.differs_from_computer.length === 1 ? "" : "s"} differ from Rekordbox's own on this computer ({view.differs_from_computer.slice(0, 3).join(", ")}{view.differs_from_computer.length > 3 ? "…" : ""}).
         Rekordbox will ask whether to update the device.
-        <button onclick={takeComputers} disabled={busy}>Use Rekordbox's settings</button>
+        <button class="secondary" onclick={takeComputers} disabled={busy}>Use Rekordbox's settings</button>
       </p>
     {/if}
     {#if view}
@@ -257,15 +257,15 @@
         <span class="grow"></span>
         {#if !onMenus}
         <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""}</button>
-        <button onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
+        <button class="secondary" onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
         {#if others.length}
           <select bind:value={copyFrom} disabled={busy} aria-label="Copy settings from">
             <option value="">Copy from…</option>
             {#each others as s (s.root)}<option value={s.root}>{s.name}</option>{/each}
           </select>
-          <button onclick={copyFromStick} disabled={busy || !copyFrom}>Copy</button>
+          <button class="secondary" onclick={copyFromStick} disabled={busy || !copyFrom}>Copy</button>
         {/if}
-        <button onclick={reset} disabled={busy}>Reset…</button>
+        <button class="secondary" onclick={reset} disabled={busy}>Reset…</button>
         {/if}
       </div>
     {/if}

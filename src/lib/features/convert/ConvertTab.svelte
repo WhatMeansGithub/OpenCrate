@@ -5,6 +5,7 @@
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { listPlaylists, listSources, type PlaylistRow, type Source } from "$lib/api";
   import type { TabProps } from "$lib/features/types";
+  import { progressOf, setActivityText, track } from "$lib/status.svelte";
   import {
     convertCancel, convertRun, convertScan, convertSettings, convertStatus, FORMATS, onConvertProgress, onScanProgress,
     switchHistory, switchUndo,
@@ -111,7 +112,16 @@
       error = String(e);
     }
     void loadHistory();
-    unlisten = [await onConvertProgress((p) => (progress = p)), await onScanProgress((p) => (scanProgress = p))];
+    unlisten = [
+      await onConvertProgress((p) => {
+        progress = p;
+        if (running) setActivityText(`Converting ${p.done} of ${p.total}${p.current ? `: ${p.current}` : ""}`, progressOf(p.done, p.total));
+      }),
+      await onScanProgress((p) => {
+        scanProgress = p;
+        if (scanning) setActivityText(`Scanning ${p.done} of ${p.total}`, progressOf(p.done, p.total));
+      }),
+    ];
   });
   onDestroy(() => unlisten.forEach((u) => u()));
 
@@ -173,7 +183,7 @@
     scanProgress = null;
     try {
       const ids = !wholeSource && sourceId !== null ? [...chosen] : [];
-      const r = await convertScan({ source_id: sourceId, playlist_ids: ids }, format);
+      const r = await track("Scanning library…", convertScan({ source_id: sourceId, playlist_ids: ids }, format), () => void convertCancel());
       scan = r;
       scrollTop = 0;
     } catch (e) {
@@ -193,7 +203,7 @@
     lastSwitch = null;
     progress = { done: 0, total: list.length, current: "" };
     try {
-      const r = await convertRun(list, format, switchOn);
+      const r = await track(`Converting 0 of ${list.length}…`, convertRun(list, format, switchOn), () => void convertCancel());
       results = r.rows;
       lastSwitch = r.switch;
       wasCancelled = r.cancelled;
@@ -277,9 +287,9 @@
       </div>
     {/if}
     <div class="actions">
-      <button class="apply" disabled={busy || (!wholeSource && sourceId !== null && !chosen.size)} onclick={doScan}>{scanning ? "Scanning…" : "Scan"}</button>
+      <button class="primary" style:min-width="120px" disabled={busy || (!wholeSource && sourceId !== null && !chosen.size)} onclick={doScan}>{scanning ? "Scanning…" : "Scan"}</button>
       {#if scanning}
-        <button onclick={() => void convertCancel()}>Cancel</button>
+        <button class="secondary" onclick={() => void convertCancel()}>Cancel</button>
         {#if scanProgress}
           <progress value={scanProgress.done} max={Math.max(1, scanProgress.total)}></progress>
           <span class="muted">{scanProgress.done} of {scanProgress.total}</span>
@@ -328,9 +338,9 @@
           the switch can be undone here. {#if rekordboxFound || engineFound}{[rekordboxFound ? "Rekordbox" : "", engineFound ? "Engine DJ" : ""].filter(Boolean).join(" and ")} must be closed.{/if}
         </p>
         <div class="actions">
-          <button class="apply" disabled={busy} onclick={run}>{running ? "Converting…" : `Convert ${cands.length} file${cands.length === 1 ? "" : "s"}`}</button>
+          <button class="primary big" style:min-width="190px" disabled={busy} onclick={run}>{running ? "Converting…" : `Convert ${cands.length} file${cands.length === 1 ? "" : "s"}`}</button>
           {#if running}
-            <button onclick={() => void convertCancel()}>Cancel</button>
+            <button class="secondary" onclick={() => void convertCancel()}>Cancel</button>
             {#if progress}
               <progress value={progress.done} max={Math.max(1, progress.total)}></progress>
               <span class="muted">{progress.done} of {progress.total}{progress.current ? `: ${progress.current}` : ""}</span>
@@ -358,7 +368,7 @@
       <h3>Switch{lastSwitch.undone ? " (undone)" : ""}</h3>
       {@render outcome(lastSwitch)}
       {#if !lastSwitch.undone}
-        <button class="apply" disabled={undoing !== null} onclick={() => lastSwitch && undo(lastSwitch.id)}>
+        <button class="secondary" disabled={undoing !== null} onclick={() => lastSwitch && undo(lastSwitch.id)}>
           {undoing === lastSwitch.id ? "Undoing…" : "Undo switch"}
         </button>
       {/if}
@@ -451,8 +461,6 @@
   .src { width: 120px; color: var(--muted); }
   .dst { width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
-  .apply { background: var(--accent); color: #fff; border: none; border-radius: 4px; padding: 6px 16px; cursor: pointer; }
-  .apply:disabled { opacity: 0.5; cursor: default; }
   progress { width: 220px; }
   .results { list-style: none; padding: 0; margin: 0; }
   .results li { display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--border); }

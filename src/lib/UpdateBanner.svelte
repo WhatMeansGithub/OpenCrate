@@ -27,11 +27,11 @@
     </div>
     <div class="actions">
       {#if updates.state === "available"}
-        <button class="primary" onclick={download}>Download update</button>
+        <button class="primary compact" onclick={download}>Download update</button>
         <button class="link" onclick={skipThisVersion}>Skip this version</button>
         <button class="link" onclick={() => (updates.dismissed = true)}>Later</button>
       {:else if updates.state === "ready"}
-        <button class="primary" onclick={installAndRestart} disabled={!!activity.text}>Restart and update</button>
+        <button class="primary compact" onclick={installAndRestart} disabled={!!activity.text}>Restart and update</button>
         <button class="link" onclick={() => (updates.dismissed = true)}>Later</button>
       {/if}
     </div>
@@ -58,18 +58,6 @@
     align-items: center;
     gap: 12px;
     flex: none;
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 5px 12px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
   }
   .notes {
     margin-left: 8px;

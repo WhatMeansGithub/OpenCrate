@@ -61,8 +61,3 @@
   {/if}
   {#if error}<p class="desc" role="alert">{error}</p>{/if}
 </section>
-
-<style>
-  .field { display: block; padding: 0.25rem 0 0.75rem; }
-  .field .desc { margin: 0.25rem 0 0.5rem; max-width: 60ch; }
-</style>

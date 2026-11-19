@@ -5,7 +5,7 @@
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getSettings, type SourceSpec } from "$lib/api";
-  import { progressOf, setActivityText, track } from "$lib/status.svelte";
+  import { isCancelled, progressOf, setActivityText, track, trackRead } from "$lib/status.svelte";
   import {
     artApply,
     artExportPlaylist,
@@ -62,6 +62,16 @@
   let lookupStats = $state<SourceStat[]>([]);
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const fmtDate = (s: number) => new Date(s * 1000).toLocaleString();
+
+  // Which part is showing. The state of all three stays while you switch.
+  type Sub = "missing" | "shrink" | "undo";
+  let sub = $state<Sub>("missing");
+  function showSub(next: Sub) {
+    sub = next;
+    // The lists are rebuilt when shown again, so start them at the top.
+    scrollTop = 0;
+    sScrollTop = 0;
+  }
 
   let autoApply = $state(false);
   let error = $state("");
@@ -356,9 +366,9 @@
     busy = "scan";
     progress = { done: 0, total: 0 };
     try {
-      gaps = await track("Checking covers…", artScan(source));
+      gaps = await trackRead("Checking covers…", artScan(source));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
       progress = null;
@@ -378,7 +388,7 @@
     progress = { done: 0, total: todo.length };
     try {
       const wanted = todo.map(({ location, artist, title, album }) => ({ location, artist, title, album }));
-      const found = await track(`Looking up artwork… 0 of ${todo.length}`, artFind(wanted));
+      const found = await track(`Looking up artwork… 0 of ${todo.length}`, artFind(wanted), stopFind);
       for (const m of found) if (!matches[m.location]) storeMatch(m);
       looked = true;
     } catch (e) {
@@ -388,6 +398,13 @@
       progress = null;
     }
     if (autoApply && !stopRequested && !error) await applyPicks(true);
+  }
+
+  /** The one button: list the tracks without a cover, then look them up. */
+  async function findCovers() {
+    refreshSettings();
+    await scan();
+    if (gaps && gaps.length > 0 && !error) await findAll();
   }
 
   /** Stop applying/shrinking after the file in progress (the same stop flag Tidy uses). */
@@ -426,7 +443,7 @@
         const o = m.options[auto ? 0 : (chosen[g.location] ?? 0)];
         return { location: g.location, display: g.display, image_url: o.image_url };
       });
-      const set = await track(`Adding covers… 0 / ${picks.length}`, artApply(source, picks, "Missing artwork"));
+      const set = await track(`Adding covers… 0 / ${picks.length}`, artApply(source, picks, "Missing artwork"), stopChanging);
       addResult = set;
       const done = new Set(set.entries.filter((e) => !e.error).map((e) => e.location));
       gaps = gaps.filter((g) => !done.has(g.location));
@@ -453,11 +470,11 @@
     busy = "shrinkscan";
     progress = { done: 0, total: 0 };
     try {
-      const items = await track("Checking covers…", artShrinkScan(source));
+      const items = await trackRead("Checking covers…", artShrinkScan(source));
       shrinkItems = items;
       shrinkSel = Object.fromEntries(items.map((i) => [i.location, i.recommended]));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
       progress = null;
@@ -480,7 +497,7 @@
     busy = "shrink";
     progress = { done: 0, total: locs.length };
     try {
-      const set = await track(`Shrinking covers… 0 / ${locs.length}`, artShrinkApply(source, locs));
+      const set = await track(`Shrinking covers… 0 / ${locs.length}`, artShrinkApply(source, locs), stopChanging);
       shrinkResult = set;
       const done = new Set(set.entries.filter((e) => !e.error).map((e) => e.location));
       shrinkItems = shrinkRows.filter((r) => !done.has(r.location));
@@ -548,7 +565,7 @@
       Engine DJ updated for {plural(set.engine.tracks_updated, "track", "tracks")}.
     {/if}
     Rekordbox: select these tracks and use <em>Reload Tag</em> to show the new artwork.
-    <button type="button" onclick={() => savePlaylist(set)}>Save playlist for Rekordbox…</button>
+    <button type="button" class="secondary" onclick={() => savePlaylist(set)}>Save playlist for Rekordbox…</button>
     {#if playlistNote}<span>{playlistNote}</span>{/if}
     {#if failures(set).length}
       <details>
@@ -567,29 +584,32 @@
     </div>
   {/if}
 
-  {#if busy && progress}
-    <div class="run">
-      <span>
-        {#if busy === "find"}Looking up artwork… {progress.done} of {progress.total}
-        {:else if busy === "apply" || busy === "shrink"}Changing covers… {progress.done} / {progress.total}
-        {:else}Checking covers… {progress.done} / {progress.total}{/if}
-      </span>
-      <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
-      {#if busy === "apply" || busy === "shrink"}
-        <button onclick={stopChanging} title="Finish the file in progress and stop. Covers already changed stay changed and can be undone from the list below.">Stop</button>
-      {/if}
-    </div>
-  {/if}
+  <div class="subnav" role="tablist" aria-label="Artwork">
+    <button role="tab" aria-selected={sub === "missing"} class:on={sub === "missing"} onclick={() => showSub("missing")}>
+      Missing covers{#if gaps && gaps.length}<span class="count">{gaps.length.toLocaleString()}</span>{/if}
+    </button>
+    <button role="tab" aria-selected={sub === "shrink"} class:on={sub === "shrink"} onclick={() => showSub("shrink")}>
+      Shrink covers{#if shrinkItems && shrinkItems.length}<span class="count">{shrinkItems.length.toLocaleString()}</span>{/if}
+    </button>
+    <button role="tab" aria-selected={sub === "undo"} class:on={sub === "undo"} onclick={() => showSub("undo")}>
+      Undo{#if history.length}<span class="count">{history.length.toLocaleString()}</span>{/if}
+    </button>
+  </div>
 
+  {#if sub === "missing"}
   <section>
-    <h3>Missing artwork</h3>
     <div class="row">
-      <button class="primary" onclick={scan} disabled={busy !== "" || searching}>{gaps ? "Check again" : "Find missing artwork"}</button>
+      <button class="primary" onclick={findCovers} disabled={busy !== "" || searching}>{gaps ? "Search again" : "Find covers"}</button>
+      {#if !gaps}
+        <button class="secondary" onclick={scan} disabled={busy !== "" || searching} title="Only list the tracks that have no cover; look them up later.">Just list them</button>
+      {/if}
       {#if gaps && gaps.length > 0}
         {#if busy === "find"}
-          <button onclick={stopFind}>Stop</button>
+          <button class="secondary" onclick={stopFind}>Stop</button>
         {:else}
-          <button onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+          {#if counts.pending > 0}
+            <button class="secondary" onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+          {/if}
           {#if lookingIn}<span class="muted">{lookingIn}</span>{/if}
           {#if lookupStats.length}
             <span class="muted" title="Each source is only asked about tracks the ones before it didn't match exactly.">
@@ -609,7 +629,7 @@
       </span>
     </div>
     {#if !gaps}
-      <p class="muted">Finds tracks whose audio file has no cover picture, then looks them up online. Nothing is changed until you apply.</p>
+      <p class="muted">Finds tracks whose audio file has no cover picture and looks them up online. Nothing is changed until you apply.</p>
     {/if}
 
     {#if autoNote}<div class="result">{autoNote}</div>{/if}
@@ -671,7 +691,7 @@
       </div>
       {#if tickedCount > 0 || looked}
         <div class="row shrink-row">
-          <button class="action-btn" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
+          <button class="primary big" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
           <span class="muted">Exact matches are ticked; check "Maybe" ones before adding them.</span>
         </div>
       {/if}
@@ -710,7 +730,7 @@
               <label>Album (optional) <input bind:value={sAlbum} /></label>
               <div class="row">
                 <button class="primary" type="submit" disabled={searching || busy !== "" || !(sArtist.trim() || sTitle.trim())}>{searching ? "Searching…" : "Search"}</button>
-                <button type="button" onclick={() => (searchLoc = null)}>Cancel</button>
+                <button type="button" class="secondary" onclick={() => (searchLoc = null)}>Cancel</button>
               </div>
               {#if searchNote}<div class="muted">{searchNote}</div>{/if}
               <small class="muted">Use this when the track has its own name online (e.g. a bootleg): search for the original, pick its cover; your track's title stays as it is.</small>
@@ -728,8 +748,10 @@
     {/if}
   </section>
 
+  {/if}
+
+  {#if sub === "shrink"}
   <section>
-    <h3>Shrink artwork</h3>
     <div class="row">
       <button class="primary" onclick={shrinkScan} disabled={busy !== ""}>{shrinkItems ? "Check again" : "Check covers"}</button>
       {#if shrinkItems && shrinkItems.length > 0}<span class="muted">{plural(shrinkItems.length, "cover", "covers")} could be changed; {recommendedCount.toLocaleString()} {recommendedCount === 1 ? "is" : "are"} worth shrinking (they get smaller or players can't show them). The rest are listed but not ticked.</span>{/if}
@@ -740,9 +762,9 @@
     {#if shrinkResult}{@render outcome(shrinkResult, "Shrunk")}{/if}
     {#if shrinkItems && shrinkItems.length > 0}
       <div class="row">
-        <button onclick={() => selectShrink("all")}>Select all</button>
-        <button onclick={() => selectShrink("recommended")}>Select recommended</button>
-        <button onclick={() => selectShrink("none")}>Select none</button>
+        <button class="secondary compact" onclick={() => selectShrink("all")}>Select all</button>
+        <button class="secondary compact" onclick={() => selectShrink("recommended")}>Select recommended</button>
+        <button class="secondary compact" onclick={() => selectShrink("none")}>Select none</button>
       </div>
       <div class="shead"><span></span><span>Track</span><span>Why</span><span>Before</span><span>After</span></div>
       <div class="scroller" bind:clientHeight={sViewH} onscroll={(e) => (sScrollTop = e.currentTarget.scrollTop)}>
@@ -759,7 +781,7 @@
         </div>
       </div>
       <div class="row shrink-row">
-        <button class="action-btn" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
+        <button class="primary big" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
         {#if shrinkCount > 0}
           <span class="shrink-sum">
             {#if shrinkSaved >= 0}Frees up <b class="save">{fmtTotal(shrinkSaved)}</b>{:else}Uses <b>{fmtTotal(shrinkSaved)}</b> more{/if}
@@ -774,8 +796,10 @@
     {/if}
   </section>
 
+  {/if}
+
+  {#if sub === "undo"}
   <section class="narrow">
-    <h3>Undo</h3>
     {#if undoNote}<div class="result">{undoNote}</div>{/if}
     {#if history.length === 0}
       <p class="muted">Nothing to undo yet. Cover changes made here show up in this list.</p>
@@ -787,13 +811,14 @@
             {#if s.undone_at}
               <span class="muted">Undone {fmtDate(s.undone_at)}</span>
             {:else}
-              <button onclick={() => undo(s)} disabled={busy !== ""}>Undo</button>
+              <button class="secondary" onclick={() => undo(s)} disabled={busy !== ""}>Undo</button>
             {/if}
           </li>
         {/each}
       </ul>
     {/if}
   </section>
+  {/if}
 </div>
 
 <style>
@@ -928,10 +953,6 @@
   .item.sel {
     background: var(--border);
   }
-  h3 {
-    margin: 0 0 8px;
-    font-size: 14px;
-  }
   section {
     display: flex;
     flex-direction: column;
@@ -969,44 +990,20 @@
     cursor: pointer;
     align-self: flex-start;
   }
-  .run {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .bar {
-    height: 4px;
-    background: var(--border);
-    border-radius: 2px;
-    overflow: hidden;
-    max-width: 420px;
-  }
   .shrink-row {
     align-items: center;
     gap: 14px;
   }
-  .action-btn {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 4px;
-    padding: 11px 22px;
-    font: inherit;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .action-btn:disabled {
-    opacity: 0.45;
-    cursor: default;
+  .count {
+    margin-left: 6px;
+    font-size: 11px;
+    background: var(--accent-bg);
+    color: var(--text);
+    border-radius: 9px;
+    padding: 0 7px;
   }
   .shrink-sum {
     font-size: 14px;
-  }
-  .bar > div {
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
   }
   .result {
     padding: 8px 12px;

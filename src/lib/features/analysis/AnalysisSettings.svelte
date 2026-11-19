@@ -51,9 +51,9 @@
         <span class="desc">Pauses automatic analysis while the computer runs on battery (it's heavy work) and carries on when it's plugged in. Tracks you pick with Analyze are always analysed.{#if !power.has_battery} This computer has no battery.{/if}</span>
       </span>
     </label>
-    <label class="option">
-      <span class="grow">
-        <b>Songs analysed at once</b>
+    <div class="field">
+      <b>Songs analysed at once</b>
+      <div>
         <span class="desc">
           Each one uses about {GB_EACH} GB of memory while it runs, so {current.workers} at once is about
           {(current.workers * GB_EACH).toFixed(1)} GB.
@@ -67,11 +67,11 @@
           memory when analysis starts, OpenCrate uses fewer. Lower it if you play out of Rekordbox or Engine DJ while
           OpenCrate analyses.
         </span>
-      </span>
+      </div>
       <select value={current.workers} onchange={(e) => current && save({ ...current, workers: Number(e.currentTarget.value) })}>
         {#each choices as n}<option value={n}>{n}</option>{/each}
       </select>
-    </label>
+    </div>
   {:else if !error}
     <p class="muted">Loading…</p>
   {/if}

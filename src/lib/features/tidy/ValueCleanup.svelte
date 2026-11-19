@@ -1,7 +1,7 @@
 <script lang="ts">
   // Genre / Artist cleanup: every value with its track count. Select one or
   // more, type the new name (empty = remove), preview, apply.
-  import { track } from "$lib/status.svelte";
+  import { isCancelled, trackRead } from "$lib/status.svelte";
   import { type Field, type SourceSpec } from "$lib/api";
 import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$lib/features/tidy/api";
   import ChangePreview from "./ChangePreview.svelte";
@@ -31,9 +31,9 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
     loading = true;
     error = "";
     try {
-      values = await track("Reading library…", cleanupValues(source, field));
+      values = await trackRead("Reading library…", cleanupValues(source, field));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       loading = false;
     }
@@ -242,27 +242,6 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
   }
   .hint {
     font-size: 12px;
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 7px 14px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-  }
-  .secondary {
-    background: none;
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 6px;
-    padding: 6px 12px;
-    font: inherit;
-    cursor: pointer;
   }
   .banner.error {
     background: var(--danger-bg);

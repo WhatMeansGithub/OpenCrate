@@ -1,5 +1,33 @@
 # What's new in OpenCrate
 
+## 0.1.29
+
+### New
+- **Tidy → Artwork has three parts** (Missing covers, Shrink covers, Undo)
+  with one list and one main button each, instead of two long lists on one
+  page. **Find covers** now lists the tracks without a cover and looks them
+  up online in one step. The main buttons are highlighted and larger.
+
+### Fixed
+- **Tag lookup works like Artwork:** one **Find tags** button lists the
+  tracks and looks them up online in one step.
+- **One look for buttons everywhere.** Main buttons, secondary buttons and
+  delete buttons now have the same size, shape and colour on every screen,
+  and Artwork's parts use the same tab style as the rest of the app.
+- **Every long task can be stopped from the status bar** (the ✕ at the bottom):
+  looking up covers or tags, checking and applying covers, scans and previews
+  in Tidy and Sync, and Convert. Stopping a read-only check just gives up
+  waiting for it; changes to your files are only ever stopped between files.
+- **Starting a task no longer moves the screen.** Progress is shown only in
+  the status bar at the bottom (with its ✕), not in extra bars on the page.
+  Tidy's tag writing lost its separate "Stop and undo" button: stop it with
+  the ✕, and undo it from Backups if you want the files back.
+- **Tabs keep working in the background.** Switching to another tab no longer
+  stops what a tab was doing, and its progress is still there when you
+  come back.
+- **Settings → Analysis and Convert:** text that was squeezed into a narrow
+  column now reads normally.
+
 ## 0.1.28
 
 ### Fixed

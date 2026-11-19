@@ -30,8 +30,12 @@
       .sort((a, b) => a.tab!.order - b.tab!.order),
   );
   const openTab = $derived(tabs.find((f) => f.id === view));
+  // Tabs stay mounted once opened (just hidden), so a task started in one
+  // keeps its state and progress while you look at another.
+  let visited = $state<string[]>([]);
   function show(tab: string, sec?: string) {
     view = tab;
+    if (tabs.some((f) => f.id === tab) && !visited.includes(tab)) visited = [...visited, tab];
     section = sec;
   }
 
@@ -463,8 +467,8 @@
         back to the standard folder (which holds your data as it was when you moved it away).
       </p>
       <p>
-        <button onclick={() => relaunch()}>Restart OpenCrate</button>
-        <button onclick={standardFolderInstead}>Use the standard folder</button>
+        <button class="secondary" onclick={() => relaunch()}>Restart OpenCrate</button>
+        <button class="secondary" onclick={standardFolderInstead}>Use the standard folder</button>
       </p>
       {#if dataMessage}<p class="hint">{dataMessage}</p>{/if}
     </div>
@@ -479,7 +483,7 @@
         so it has left it untouched.
       </p>
       <p>Install the latest OpenCrate and everything will be back. Your DJ libraries and music files weren't touched.</p>
-      <button onclick={() => openDownloads()}>Get the latest version</button>
+      <button class="secondary" onclick={() => openDownloads()}>Get the latest version</button>
     </div>
   </div>
 {:else}
@@ -502,12 +506,12 @@
     />
     <div class="actions">
       {#if detected.rekordbox_db}
-        <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
+        <button class="primary compact" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
           Import Rekordbox
         </button>
       {/if}
       {#if detected.engine_dj}
-        <button class="primary" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
+        <button class="primary compact" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
           Import Engine DJ
         </button>
       {/if}
@@ -529,8 +533,13 @@
     </div>
   {/if}
 
+  {#each tabs.filter((f) => visited.includes(f.id)) as f (f.id)}
+    {#if f.tab}
+      <div class="full" class:off={view !== f.id}><f.tab.component {ctx} {section} /></div>
+    {/if}
+  {/each}
   {#if openTab?.tab}
-    <div class="full"><openTab.tab.component {ctx} {section} /></div>
+    <!-- shown by the loop above -->
   {:else if view === "settings"}
     <div class="full"><SettingsView /></div>
   {:else}
@@ -576,12 +585,12 @@
           </p>
           <div class="welcome-actions">
             {#if detected.rekordbox_db}
-              <button class="primary" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
+              <button class="primary compact" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
                 Import Rekordbox library
               </button>
             {/if}
             {#if detected.engine_dj}
-              <button class="primary" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
+              <button class="primary compact" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
                 Import Engine DJ library
               </button>
             {/if}
@@ -611,7 +620,7 @@
 
 {#snippet otherImports(label: string)}
   <details class="menu">
-    <summary class="secondary">{label}</summary>
+    <summary class="secondary compact">{label}</summary>
     <div class="menu-items">
       <button onclick={importXml} disabled={busy !== ""}>Rekordbox XML file…</button>
       <button onclick={importEngineFolder} disabled={busy !== ""}>Engine Library folder…</button>
@@ -724,6 +733,9 @@
     flex: 1;
     min-height: 0;
   }
+  .full.off {
+    display: none;
+  }
   h1 {
     font-size: 16px;
     margin: 0 8px 0 0;
@@ -749,19 +761,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .secondary {
-    background: none;
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 6px 13px;
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-  .secondary:disabled {
-    opacity: 0.6;
   }
   .menu {
     position: relative;
@@ -801,20 +800,6 @@
   }
   .menu-items button:hover {
     background: var(--hover);
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 7px 14px;
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.6;
-    cursor: progress;
   }
   /* Top right on every screen (the battery). */
   .corner {

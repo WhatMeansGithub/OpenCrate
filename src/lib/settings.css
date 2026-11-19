@@ -174,6 +174,14 @@
   padding: 8px 0;
   cursor: pointer;
 }
+.settings-content .field {
+  display: block;
+  padding: 8px 0;
+}
+.settings-content .field .desc {
+  margin: 2px 0 8px;
+  max-width: 70ch;
+}
 .settings-content .desc {
   display: block;
   color: var(--muted);

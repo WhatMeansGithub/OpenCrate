@@ -10,7 +10,7 @@
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, editPlaylists, listSources, type Source, type SourceSpec } from "$lib/api";
-  import { flash, progressOf, setActivityText, track } from "$lib/status.svelte";
+  import { flash, isCancelled, progressOf, setActivityText, track, trackRead } from "$lib/status.svelte";
   import PlaylistPicker from "./PlaylistPicker.svelte";
   import {
     stickContents,
@@ -154,9 +154,9 @@
     error = "";
     imported = null;
     try {
-      importPlan = await track("Matching the stick's tracks…", stickImportPreview(stick, formats, target, toImport));
+      importPlan = await trackRead("Matching the stick's tracks…", stickImportPreview(stick, formats, target, toImport));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
     }
@@ -324,10 +324,10 @@
     result = null;
     try {
       removeStickOnly = false;
-      preview = await track("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, toRekordbox, toEngine));
+      preview = await trackRead("Preparing the stick export…", stickExportPreview(source ?? { kind: "rekordbox_db", path: null }, from === "opencrate", stick, chosen.paths, toRekordbox, toEngine));
       pending = from === "opencrate" ? await stickPendingAnalysis(chosen.paths) : null;
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
     }

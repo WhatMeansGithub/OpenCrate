@@ -2,7 +2,7 @@
   // Smart fixes: tick the fixes you want, scan once, review the combined result,
   // choose which changes to keep. After a scan, click a fix to show only
   // its changes. Both columns scroll independently.
-  import { track } from "$lib/status.svelte";
+  import { isCancelled, trackRead } from "$lib/status.svelte";
   import { untrack } from "svelte";
   import { type SourceSpec } from "$lib/api";
 import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
@@ -162,13 +162,13 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     }
     error = "";
     try {
-      const result = await track("Scanning library…", cleanupScan(source, chosenFixes()));
+      const result = await trackRead("Scanning library…", cleanupScan(source, chosenFixes()));
       if (id !== scanId) return; // a newer scan has started
       const skip = new Set(unticked);
       fixes = result;
       selected = new Set(keysOf(result).filter((k) => !skip.has(k)));
     } catch (e) {
-      if (id === scanId) error = String(e);
+      if (id === scanId && !isCancelled(e)) error = String(e);
     } finally {
       if (id === scanId) {
         loading = false;
@@ -455,20 +455,6 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
   }
   .scan {
     width: 100%;
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 8px 14px;
-    font: inherit;
-    cursor: pointer;
-    flex: none;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .applybar {
     display: flex;

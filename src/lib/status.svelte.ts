@@ -1,10 +1,21 @@
 // What OpenCrate is doing right now, shown in the status bar. Long-running
-// actions wrap themselves in `track("Doing x…", promise)`.
+// actions wrap themselves in `track("Doing x…", promise, stop)`.
+//
+// RULE: every long-running task must be stoppable from the status bar (✕).
+//  - Backend work that can stop (a flag checked between files): pass its stop
+//    function as the third argument of `track`; the call then resolves with
+//    what was done so far.
+//  - Read-only work with no backend stop (scans, previews): use `trackRead`;
+//    ✕ abandons the result (the call rejects with `Cancelled`, which callers
+//    ignore with `isCancelled`).
+//  - Work that changes files or libraries must only get a ✕ when the backend
+//    can stop between items safely; never abandon a write.
 
 /** `progress` is how far along (0-1), when known: the status bar then shows a bar with a percentage instead of a spinner. */
 export const activity = $state<{ text: string; cancel: (() => void) | null; progress: number | null }>({ text: "", cancel: null, progress: null });
 
-let running: { id: number; text: string; progress: number | null }[] = [];
+type Run = { id: number; text: string; progress: number | null; cancel: (() => void) | null };
+let running: Run[] = [];
 let nextId = 0;
 /** Work the app does by itself in the background (e.g. analysis): shown
  * when no action of the user's is running. */
@@ -30,21 +41,52 @@ export function setBackgroundActivity(text: string, cancel: (() => void) | null 
 /** The fraction `done` of `total` for the status bar's progress (null when unknown). */
 export const progressOf = fraction;
 
-/** Show `text` in the status bar until `work` settles; returns its result. */
-export async function track<T>(text: string, work: Promise<T>): Promise<T> {
+/** Show the newest running action, or the background work when none runs. */
+function show() {
+  const top = running.at(-1);
+  activity.text = top ? top.text : background;
+  activity.cancel = top ? top.cancel : backgroundCancel;
+  activity.progress = top ? top.progress : backgroundProgress;
+}
+
+/** Show `text` in the status bar until `work` settles; returns its result.
+ * With `stop`, the status bar offers ✕ that calls it. */
+export async function track<T>(text: string, work: Promise<T>, stop: (() => void) | null = null): Promise<T> {
   const id = nextId++;
-  running.push({ id, text, progress: null });
-  activity.text = text;
-  activity.cancel = null;
-  activity.progress = null;
+  running.push({ id, text, progress: null, cancel: stop });
+  show();
   try {
     return await work;
   } finally {
     running = running.filter((r) => r.id !== id);
-    activity.text = running.at(-1)?.text ?? background;
-    activity.cancel = running.length ? null : backgroundCancel;
-    activity.progress = running.length ? (running.at(-1)?.progress ?? null) : backgroundProgress;
+    show();
   }
+}
+
+/** What a stopped `trackRead` rejects with. */
+export class Cancelled extends Error {
+  constructor() {
+    super("Cancelled");
+  }
+}
+export const isCancelled = (e: unknown): boolean => e instanceof Cancelled;
+
+/** Like `track`, for read-only work the backend can't stop: ✕ gives up
+ * waiting (the result is thrown away and the call rejects with `Cancelled`).
+ * The backend may still finish the read; nothing is changed either way. */
+export function trackRead<T>(text: string, work: Promise<T>, stop: (() => void) | null = null): Promise<T> {
+  let giveUp: () => void = () => {};
+  const gate = new Promise<never>((_, reject) => {
+    giveUp = () => reject(new Cancelled());
+  });
+  return track(
+    text,
+    Promise.race([work, gate]),
+    () => {
+      stop?.();
+      giveUp();
+    },
+  );
 }
 
 /** Update the text of the most recent activity (e.g. progress counts). */
