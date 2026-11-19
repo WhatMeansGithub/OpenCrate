@@ -358,9 +358,13 @@ pub struct DupRemoveResult {
 /// DJ has no library on this computer.
 #[tauri::command]
 pub async fn engine_duplicates_preview(
+    app: AppHandle,
     items: Vec<krate_core::library::dupfiles::DupRemoval>,
 ) -> CmdResult<Option<krate_core::convert::engine_remove::EngineRemoveReport>> {
     blocking(move || {
+        if !engine_follows(&app)? {
+            return Ok(None);
+        }
         let Some(dir) = krate_core::parsers::engine_dj::detect() else {
             return Ok(None);
         };
@@ -369,6 +373,17 @@ pub async fn engine_duplicates_preview(
         )?))
     })
     .await
+}
+
+/// Whether Engine DJ's library is kept in step (Settings → "Where Tidy writes
+/// its changes", on by default): the same switch every Tidy tool follows.
+fn engine_follows(app: &AppHandle) -> CmdResult<bool> {
+    let state = app.state::<AppState>();
+    let lib = locked(&state)?;
+    Ok(lib
+        .setting(crate::features::settings::WRITE_ENGINE_DB)?
+        .as_deref()
+        != Some("0"))
 }
 
 fn dup_sets_root(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
@@ -383,7 +398,6 @@ fn dup_sets_root(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
 pub async fn remove_duplicate_files(
     app: AppHandle,
     items: Vec<krate_core::library::dupfiles::DupRemoval>,
-    engine: bool,
 ) -> CmdResult<DupRemoveResult> {
     use krate_core::backup::{self, Target};
     use krate_core::library::dupfiles;
@@ -395,7 +409,9 @@ pub async fn remove_duplicate_files(
         let folder = dup_sets_root(&app)?.join(stamp.to_string());
         let backups = backups_root(&app)?;
 
-        // 1. Engine DJ first (backed up, verified; refuses while it runs).
+        // 1. Engine DJ first, when it's kept in step (backed up, verified;
+        // refuses while it runs).
+        let engine = engine_follows(&app)?;
         let mut engine_report = None;
         let mut engine_record = serde_json::Value::Null;
         if engine && let Some(dir) = krate_core::parsers::engine_dj::detect() {

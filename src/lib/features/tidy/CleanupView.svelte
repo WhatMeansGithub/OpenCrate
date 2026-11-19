@@ -267,6 +267,16 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </div>
     {/if}
     <div class="picker" class:hidden={tab === "usb" || tab === "moved" || tab === "dups" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
+    {#if tab === "dups" && settings}
+      <div class="targets">
+        <span class="muted" title="Removing duplicates always changes OpenCrate's library, plus the libraries ticked here.">Changes go to:</span>
+        <span class="always">OpenCrate library</span>
+        <label title="Keep Engine DJ's library in step (backed up first; Engine DJ must be closed).">
+          <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
+        </label>
+        <span class="muted" title="Removing copies from Rekordbox's library isn't built yet: a file Rekordbox lists stays.">Rekordbox: not yet</span>
+      </div>
+    {/if}
     {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
@@ -418,7 +428,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {:else if tab === "tags"}
       <TagLookupView {source} {onchanged} onapply={applyForTags} />
     {:else if tab === "dups"}
-      <DuplicateFiles {onchanged} />
+      <DuplicateFiles {onchanged} engine={writeEngine} />
     {:else}
       <FileCheck {source} />
     {/if}

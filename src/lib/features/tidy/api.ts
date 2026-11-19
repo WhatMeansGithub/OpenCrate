@@ -440,8 +440,7 @@ export interface DupRemoveResult {
 }
 
 /** Remove duplicates from OpenCrate's library and move unused extra files to the Trash. */
-export const removeDuplicateFiles = (items: DupRemoval[], engine: boolean) =>
-  invoke<DupRemoveResult>("remove_duplicate_files", { items, engine });
+export const removeDuplicateFiles = (items: DupRemoval[]) => invoke<DupRemoveResult>("remove_duplicate_files", { items });
 /** What Engine DJ would change for these removals (null: no Engine DJ library here). */
 export const engineDuplicatesPreview = (items: DupRemoval[]) =>
   invoke<EngineRemoveReport | null>("engine_duplicates_preview", { items });

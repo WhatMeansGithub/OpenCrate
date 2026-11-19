@@ -26,8 +26,10 @@
   interface Props {
     /** Called after a library changed, so the app re-reads it. */
     onchanged?: () => void;
+    /** Engine DJ's library is kept in step (the Tidy "Changes go to" switch). */
+    engine?: boolean;
   }
-  let { onchanged }: Props = $props();
+  let { onchanged, engine = true }: Props = $props();
 
   let groups = $state<DupGroup[] | null>(null);
   let running = $state(false);
@@ -41,8 +43,7 @@
   let removing = $state(false);
 
   const keeper = (g: DupGroup) => keepOf[g.sha256] ?? g.keep;
-  /** Also remove from Engine DJ's library (backed up first; Engine DJ must be closed). */
-  let useEngine = $state(true);
+  const useEngine = $derived(engine);
   let last: LastRemoval | null = $state(null);
   let undone: string[] | null = $state(null);
   let enginePlan: EngineRemoveReport | null = $state(null);
@@ -122,7 +123,7 @@
     removing = true;
     error = "";
     try {
-      result = await track("Removing duplicate files…", removeDuplicateFiles(items, useEngine));
+      result = await track("Removing duplicate files…", removeDuplicateFiles(items));
       groups = null; // the list is out of date: search again
       undone = null;
       refreshLast();
@@ -234,13 +235,11 @@
       {/each}
     </ul>
     {#if groups.length > 300}<p class="muted">…and {groups.length - 300} more songs.</p>{/if}
-    {#if groups.some((g) => g.files.some((f) => inEngine(f)))}
-      <label class="eng" title="Also remove the extra copies from Engine DJ's library: playlist places move to the copy that stays, rating, hot cues, loops and beat grid fill gaps. Backed up first; Engine DJ must be closed.">
-        <input type="checkbox" bind:checked={useEngine} /> Also remove from Engine DJ's library
-        {#if enginePlan}
-          <span class="muted">— {enginePlan.removed + enginePlan.repointed} track{enginePlan.removed + enginePlan.repointed === 1 ? "" : "s"}, {enginePlan.playlists_moved} playlist place{enginePlan.playlists_moved === 1 ? "" : "s"} move{enginePlan.playlists_moved === 1 ? "s" : ""}, {enginePlan.ratings_carried} rating{enginePlan.ratings_carried === 1 ? "" : "s"} and {enginePlan.cues_carried} cue{enginePlan.cues_carried === 1 ? "" : "s"} carried over</span>
-        {/if}
-      </label>
+    {#if useEngine && enginePlan}
+      <p class="muted eng">
+        Engine DJ is kept in step: {enginePlan.removed + enginePlan.repointed} track{enginePlan.removed + enginePlan.repointed === 1 ? "" : "s"} merged there, {enginePlan.playlists_moved} playlist place{enginePlan.playlists_moved === 1 ? "" : "s"} moved,
+        {enginePlan.ratings_carried} rating{enginePlan.ratings_carried === 1 ? "" : "s"} and {enginePlan.cues_carried} cue{enginePlan.cues_carried === 1 ? "" : "s"} carried over. Engine DJ must be closed.
+      </p>
     {/if}
     <div class="row">
       <button class="primary big" onclick={removePicked} disabled={removing || pickedFiles === 0}>Remove {pickedFiles.toLocaleString()} {pickedFiles === 1 ? "copy" : "copies"}</button>

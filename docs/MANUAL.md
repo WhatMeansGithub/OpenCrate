@@ -980,8 +980,9 @@ while a file is unchanged. The ✕ in the status bar stops it.
 **Remove copies** (button at the top and bottom, usable once you've found
 duplicates): the extra copy's playlist places, cues, rating, tags and
 versions move to the copy that stays, and the extra entry leaves OpenCrate's
-library. Tick **Also remove from Engine DJ's library** (shown when Engine DJ
-holds extra copies) to do the same there: playlist places move to the copy
+library. If Engine DJ's library is kept in step (the **Changes go to** switch
+on this screen, the same one as the other Tidy tools; on by default) the same
+happens there: playlist places move to the copy
 that stays, and its rating, hot cues, loops and beat grid fill gaps (what the
 kept copy already has is never overwritten). Engine DJ must be closed, and
 its library is backed up first. If no library lists the extra file any more,
