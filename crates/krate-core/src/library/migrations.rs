@@ -287,6 +287,14 @@ const MIGRATIONS: &[&str] = &[
         position  INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX smart_playlists_source ON smart_playlists(source_id);",
+    // 20: content hashes of audio files (duplicate finder); a hash is reused
+    // while the file's size and modified time are the same
+    "CREATE TABLE file_hashes (
+        path_key TEXT PRIMARY KEY,
+        size     INTEGER NOT NULL,
+        mtime    INTEGER NOT NULL,
+        sha256   TEXT NOT NULL
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

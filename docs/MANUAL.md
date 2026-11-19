@@ -962,6 +962,50 @@ problems, grouped by how serious they are:
 Click a group to see its tracks. The check uses all your computer's cores, so
 a big library is read quickly.
 
+### Duplicate files
+
+**Tidy → Duplicate files → Find duplicates** looks for audio files that are
+exact copies of each other (the same bytes, for example `Song.aiff` and
+`Song-1.aiff`) across Rekordbox, Engine DJ and OpenCrate's own library on
+this computer. Finding only reads files. Click a song to see its copies,
+which libraries list each one, how many playlists and cues they carry, and
+which copy stays: a name without a copy suffix (`-1`, `(1)`, `copy`) first,
+then the one with more playlists, cues and rating, then the one added first.
+Click another copy to keep that one instead, or untick a song to leave it
+alone. Only identical files are listed, never the same song in another format
+or mix (use **Merge duplicate songs** for those). The first search reads every
+file that shares its size with another; later searches reuse what was read
+while a file is unchanged. The ✕ in the status bar stops it.
+
+**Remove copies** (button at the top and bottom, usable once you've found
+duplicates): the extra copy's playlist places, cues, rating, tags and
+versions move to the copy that stays, and the extra entry leaves OpenCrate's
+library. If Engine DJ's library is kept in step (the **Changes go to** switch
+on this screen, the same one as the other Tidy tools; on by default) the same
+happens there: playlist places move to the copy
+that stays, and its rating, hot cues, loops and beat grid fill gaps (what the
+kept copy already has is never overwritten). Engine DJ must be closed, and
+its library is backed up first. If no library lists the extra file any more,
+it goes to the **Trash** (Finder's / Explorer's *Put Back* brings it back); a
+file Rekordbox still lists stays where it is.
+
+If Rekordbox's library is kept in step too (the **Rekordbox** switch in the
+same row; Rekordbox must be closed, and its library is backed up first), every
+Rekordbox playlist that held the extra copy gets the copy that stays in its
+place (once, if it held both), and the rating is carried over if the kept copy
+has none. The extra **track itself stays in Rekordbox's collection** for now,
+so its file stays on disk too: select those tracks in Rekordbox and use
+*Remove from Collection*; the next time you run Find duplicates they are the
+only copies left. A pair is only changed in Rekordbox when the copy that stays
+is in Rekordbox as well.
+
+**Undo last removal** puts OpenCrate's, Engine DJ's and Rekordbox's libraries
+back to how they were. It refuses if either changed since (so nothing you did
+afterwards is lost) and says why. OpenCrate doesn't move files out of the
+Trash itself: it lists them so you can use Put Back. A record of each removal
+and a copy of OpenCrate's library from before it are kept in OpenCrate's data
+folder (`duplicate-sets`).
+
 ### Moved files
 
 If you moved or renamed music files outside OpenCrate, the songs show as
@@ -1481,8 +1525,9 @@ Planned, but not available in this version:
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
-- Smart playlists (rules that fill a playlist by themselves); tags in
-  Rekordbox's My Tags
+- Removing the extra duplicate tracks from Rekordbox's collection (Tidy →
+  Duplicate files moves their playlist places and rating, but the tracks stay
+  until you remove them in Rekordbox); tags in Rekordbox's My Tags
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially

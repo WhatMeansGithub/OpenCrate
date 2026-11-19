@@ -175,7 +175,7 @@ impl Library {
 
 /// Move what `gone` has into `keep`, then delete `gone` (the foreign keys
 /// cascade what is left). Returns how many playlists held `gone`.
-fn fold_into(tx: &Transaction, keep: i64, gone: i64) -> Result<usize> {
+pub(super) fn fold_into(tx: &Transaction, keep: i64, gone: i64) -> Result<usize> {
     // Playlists: `gone`'s place becomes `keep`'s, or goes when `keep` is
     // already there.
     let lists: Vec<i64> = {
@@ -239,9 +239,18 @@ fn fold_into(tx: &Transaction, keep: i64, gone: i64) -> Result<usize> {
             params![keep, cues, loops, grid],
         )?;
     }
-    // Tempo, key and previews the kept track lacks.
+    // Tags follow the song: the kept file gets the other file's tags too.
+    tx.execute(
+        "INSERT OR IGNORE INTO track_tags (path_key, tag_id)
+         SELECT tag_key((SELECT location FROM tracks WHERE id = ?1)), tag_id
+         FROM track_tags WHERE path_key = tag_key((SELECT location FROM tracks WHERE id = ?2))",
+        params![keep, gone],
+    )?;
+    // Tempo, key, rating and previews the kept track lacks.
     tx.execute(
         "UPDATE tracks SET
+           rating = CASE WHEN rating IS NULL OR rating = 0
+                         THEN (SELECT rating FROM tracks WHERE id = ?2) ELSE rating END,
            bpm = COALESCE(bpm, (SELECT bpm FROM tracks WHERE id = ?2)),
            musical_key = CASE WHEN musical_key IS NULL OR musical_key = ''
                               THEN (SELECT musical_key FROM tracks WHERE id = ?2) ELSE musical_key END,
