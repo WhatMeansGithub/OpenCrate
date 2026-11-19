@@ -133,6 +133,45 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
+## Status and handoff (2026-11-19)
+
+**Version 0.1.26-alpha**: branch `metadata-lookup` (about 35 commits) merged into `main` with `--no-ff` on the developer's go, then released with `scripts/release.sh` (see the end of this section for how the release went). `docs/MANUAL.md` and `CHANGELOG.md` (`## 0.1.26`) are up to date. The previous handoff (0.1.25, push/pull, "keep everything in step") is on branch `handoff-2026-11-18`; the developer's feedback on that is still pending.
+
+### Built in 0.1.26
+
+- **Tidy → Artwork** (`ArtworkView.svelte`, `src-tauri/src/features/artwork.rs`, core `lookup/`, `cleanup/artwork_apply.rs`, `audio/artwork_write.rs`): find tracks without an embedded cover, look up online, review (virtualised list, Maybe first, sort, preview panel, "Search for…" per track), apply (Stop button), undo; "Add artwork found online without asking" (setting, exact matches only). Writes the cover into the audio file (tags+artwork backup, byte-exact undo) and Engine's `AlbumArt`; **Rekordbox's art is not written** (Reload Tag; "Save playlist for Rekordbox").
+- **Cover sources** in order, each stage only without an Exact so far: this computer (album folder picture, same-album tracks, Rekordbox/Engine own covers), iTunes, Deezer, Discogs (user token in Settings, never logged), MusicBrainz+CAA. On by default: this computer, iTunes, Deezer (setting `art_sources_on`). 4 tracks at once, per-service limiters, per-source results shown and logged. The developer's test: MusicBrainz is slower but found 10 covers where the default sources found 7.
+- **Shrink artwork**: only ticks covers that get smaller or that players can't show; shows space saved and how many become playable everywhere.
+- **Tag lookup** (Tidy tab, `features/tags.rs`, core `lookup/tags.rs`, `TagLookupView.svelte`): fills album, year, label, genre from iTunes, Discogs, MusicBrainz; fill-empty by default, never clears, never touches title/artist; MusicBrainz gives the recording's original year and the track's own album; applies through the existing `cleanup_apply` (so backups and undo work).
+- **Tidy on OpenCrate's own library** on every tab (`source: None`; `own_parsed` has all fields; `own_apply_field_changes`; change sets carry `own_library` so undo restores OpenCrate's rows too). Default choice on every tab, DJ-app libraries still selectable.
+- **Health check** runs on all cores (`krate_core::parallel`).
+- **Backups tab**: sizes, delete library backups / undo records (confirmation), keep newest N; Tidy and artwork prune old Engine/Rekordbox backups (`BACKUPS_TO_KEEP` 20).
+- **Analysis**: "Songs analysed at once", default/max from the machine (`krate_core::hardware`: fast cores + memory, cross-platform via `sysinfo`; each worker ~0.8 GB; on a base M5 4 workers ≈ 2x, 8 slower than 1). Dev tool: `examples/analysis_workers.rs`.
+- Tidy header compact with tabs first; 4 px accent action buttons.
+
+### Not tested by hand / known limits
+
+- The newest parts have only had automated tests, no hand test: the Tag lookup tab, Tidy applying on OpenCrate's library (files + Engine + Rekordbox + OpenCrate rows) and its undo, multi-worker analysis inside the app (only the benchmark tool), Windows (hardware detection and everything else; Windows and Intel Macs are not built anyway), Deezer/Discogs under real load, the Rekordbox art index (manual ignored test only).
+- Local cover sources filled only 1 of 168 art-less tracks on the developer's library; the online sources do the work.
+- Rekordbox: whether Reload Tag *replaces* an existing cover is unknown (it fills an empty one).
+- `push_pending_to_rekordbox` still takes a `SourceSpec`, so "Write into Rekordbox now" is offered only for a DJ-app Rekordbox library.
+- Installed 0.1.25 crashed once (SIGSEGV, tokio worker, seconds after "remote library: started") while a dev app ran too; not reproduced; the developer said to leave it. Check `~/Library/Logs/DiagnosticReports` if it happens again.
+
+### Gotchas
+
+- `npm run tauri dev` restarts the app on every Rust change (looks like a crash). The dev app uses a copy of the installed settings but the **live libraries**; its startup sync can write to them (backed up first). `npm ci` (in the release script) deletes `node_modules`: stop the dev app first.
+- Never script `rm -rf` on `~/Library/Pioneer/rekordbox` in test steps (a re-run deleted the real library on 2026-11-18; recovered from a copy made beforehand).
+- `Settings` derives `Debug`: secrets go in the `Secret` wrapper.
+- Opening a WAL-mode `master.db` copy "read-only" with a throwaway tool can leave an empty `-wal` and a `-shm` file beside it, which makes `rekordbox_db_fixtures` fail ("-wal file created"). Delete 0-byte side files from the `test-libraries` copy (never from a real library).
+- CLAUDE.md (developer, 2026-11-19): when a job can be done faster with several agents, use them, always Sonnet 5, each with its own files, no commits by agents.
+
+### Next, in the developer's order of interest
+
+1. **Hand-test 0.1.26's new parts** (Tag lookup on a few tracks, Tidy on the OpenCrate library incl. Undo from Backups, analysis with 2 workers) and fix what turns up.
+2. The 0.1.25 feedback still pending (push/pull, Rekordbox sync, stick export).
+3. Smaller follow-ups: per-theme borders for the action buttons, "Write into Rekordbox now" for the OpenCrate source, a Stop for Tag lookup apply, labels from more sources, AcoustID (needs a Chromaprint module), writing Rekordbox's own artwork database (only after an experiment on a copy).
+4. Then the roadmap below in order (M1-M4 leftovers, M5 conversion, M6 sticks/devices, ...).
+
 ## Status and handoff (2026-10-27)
 
 **Released:** 0.1.20-alpha (2026-10-27; Apple Silicon only, built locally
@@ -684,8 +723,8 @@ its own. Start with a short plan and wait for approval.
 ### M7 — Library health, round two
 - [x] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
 - [x] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
-- [ ] Online lookup: AcoustID + MusicBrainz + Cover Art Archive, Discogs (user token), iTunes artwork; respect rate limits
-- [ ] Shrink embedded artwork for players
+- [~] Online lookup: **cover art done** on branch `metadata-lookup` (this computer, iTunes, Deezer, Discogs with the user's token, MusicBrainz + Cover Art Archive; rate limits kept). Still to do: tag lookup (genre/year/album/label), AcoustID fingerprinting (needs a Chromaprint module)
+- [x] Shrink embedded artwork for players (Tidy → Artwork → Shrink; branch `metadata-lookup`)
 - [ ] Relink missing files (fingerprint when available, metadata otherwise)
 - [ ] Duplicate detection by audio fingerprint
 - [ ] Rename and organize files by template, with preview

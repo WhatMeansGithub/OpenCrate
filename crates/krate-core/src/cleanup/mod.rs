@@ -3,6 +3,7 @@
 //! step that writes audio file tags and the Engine DJ database.
 
 pub mod apply;
+pub mod artwork_apply;
 pub mod text;
 
 use std::borrow::Cow;

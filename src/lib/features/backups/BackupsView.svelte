@@ -4,13 +4,24 @@
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { backupChanges, listBackups, restoreBackup, type BackupInfo, type LibraryDiff } from "$lib/features/backups/api";
+  import {
+    backupBytes,
+    backupChanges,
+    deleteBackups,
+    formatBytes,
+    listBackups,
+    restoreBackup,
+    type BackupInfo,
+    type LibraryDiff,
+  } from "$lib/features/backups/api";
 
   interface Props {
     /** Called after a restore, so imported libraries can refresh. */
     onrestored: () => void;
+    /** Called after backups were deleted or listed (disk summary). */
+    onsized?: (bytes: number) => void;
   }
-  let { onrestored }: Props = $props();
+  let { onrestored, onsized }: Props = $props();
 
   let backups: BackupInfo[] = $state([]);
   let loading = $state(true);
@@ -21,6 +32,8 @@
   let busy = $state(false);
   let error = $state("");
   let notice = $state("");
+  let checked: string[] = $state([]);
+  let keepN: Record<string, number> = $state({});
 
   const selected = $derived(backups.find((b) => b.dir === selectedDir) ?? null);
   /** True if no tracks or playlists differ. */
@@ -39,6 +52,8 @@
   async function refresh() {
     try {
       backups = await listBackups();
+      checked = checked.filter((d) => backups.some((b) => b.dir === d));
+      onsized?.(backups.reduce((n, b) => n + backupBytes(b), 0));
       if (!selected) selectedDir = backups[0]?.dir ?? null;
     } catch (e) {
       error = String(e);
@@ -70,9 +85,60 @@
   const location = (b: BackupInfo) =>
     b.manifest.target.kind === "engine_dj" ? b.manifest.target.library_dir : b.manifest.target.db_path;
   const when = (b: BackupInfo) => new Date(b.manifest.created_at * 1000).toLocaleString();
-  function size(b: BackupInfo) {
-    const bytes = b.manifest.files.reduce((n, f) => n + f.size, 0);
-    return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.round(bytes / 1e3)} KB`;
+  const size = (b: BackupInfo) => formatBytes(backupBytes(b));
+
+  /** Backups grouped per library, newest first. */
+  const groups = $derived.by(() => {
+    const map = new Map<string, BackupInfo[]>();
+    for (const b of backups) map.set(location(b), [...(map.get(location(b)) ?? []), b]);
+    return [...map.entries()].map(([loc, items]) => ({
+      loc,
+      app: appName(items[0]),
+      items: items.toSorted((a, b) => b.manifest.created_at - a.manifest.created_at),
+      bytes: items.reduce((n, b) => n + backupBytes(b), 0),
+    }));
+  });
+  const totalBytes = $derived(backups.reduce((n, b) => n + backupBytes(b), 0));
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+  function toggle(dir: string) {
+    checked = checked.includes(dir) ? checked.filter((d) => d !== dir) : [...checked, dir];
+  }
+
+  /** Ask, then delete these backups through the delete_backups command. */
+  async function removeBackups(dirs: string[]) {
+    const items = backups.filter((b) => dirs.includes(b.dir));
+    if (items.length === 0) return;
+    const bytes = items.reduce((n, b) => n + backupBytes(b), 0);
+    const ok = await ask(
+      `${plural(items.length, "backup")} will be deleted for good, freeing ${formatBytes(bytes)}. Deleted backups can't be restored and can't be brought back.${items.some((b) => b.is_current) ? "\n\nOne of them is identical to your library right now." : ""}`,
+      { title: "Delete backups?", kind: "warning", okLabel: "Delete" },
+    );
+    if (!ok) return;
+    busy = true;
+    error = "";
+    notice = "";
+    try {
+      const r = await track("Deleting backups…", deleteBackups(items.map((b) => b.dir)));
+      notice = `Deleted ${plural(r.removed, "backup")}, freed ${formatBytes(r.freed_bytes)}.`;
+      if (r.failed.length) error = `Couldn't delete: ${r.failed.join("; ")}`;
+      checked = [];
+      await refresh();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function keepNewest(g: { items: BackupInfo[] }) {
+    const n = Math.max(0, Math.floor(keepN[g.items[0] ? location(g.items[0]) : ""] ?? 5));
+    const older = g.items.slice(n).map((b) => b.dir);
+    if (older.length === 0) {
+      notice = `Nothing to delete: only ${plural(g.items.length, "backup")} in this library.`;
+      return;
+    }
+    return removeBackups(older);
   }
   /** One-line summary of what the sync after this backup did. */
   function syncLine(b: BackupInfo): string {
@@ -128,19 +194,41 @@
     {:else if backups.length === 0}
       <p class="muted">No backups yet. One is made automatically the first time you sync.</p>
     {/if}
-    <ul>
-      {#each backups as b (b.dir)}
-        <li>
-          <button class:on={b.dir === selectedDir} onclick={() => (selectedDir = b.dir)}>
-            <span class="top">
-              <span class="app">{appName(b)}{#if b.is_current}<span class="badge">Current</span>{/if}</span>
-              <span class="date">{when(b)}</span>
-            </span>
-            <span class="line">{syncLine(b) || b.manifest.reason}</span>
-          </button>
-        </li>
-      {/each}
-    </ul>
+    {#if backups.length}
+      <p class="summary">{plural(backups.length, "backup")} · {formatBytes(totalBytes)}</p>
+      <div class="bulk">
+        <button class="small danger-text" disabled={busy || checked.length === 0} onclick={() => removeBackups(checked)}>
+          Delete selected{checked.length ? ` (${checked.length})` : ""}…
+        </button>
+      </div>
+    {/if}
+    {#each groups as g (g.loc)}
+      <div class="group" title={g.loc}>
+        <div class="ghead">
+          <strong>{g.app}</strong>
+          <span class="muted">{plural(g.items.length, "backup")} · {formatBytes(g.bytes)}</span>
+        </div>
+        <div class="keep">
+          Keep newest
+          <input type="number" min="0" bind:value={keepN[g.loc]} placeholder="5" />
+          <button class="small danger-text" disabled={busy} onclick={() => keepNewest({ items: g.items })}>Delete older…</button>
+        </div>
+      </div>
+      <ul>
+        {#each g.items as b (b.dir)}
+          <li>
+            <input type="checkbox" checked={checked.includes(b.dir)} onchange={() => toggle(b.dir)} aria-label="Select backup" />
+            <button class:on={b.dir === selectedDir} onclick={() => (selectedDir = b.dir)}>
+              <span class="top">
+                <span class="app">{appName(b)}{#if b.is_current}<span class="badge">Current</span>{/if}</span>
+                <span class="date">{when(b)}</span>
+              </span>
+              <span class="line">{size(b)} · {syncLine(b) || b.manifest.reason}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/each}
   </aside>
 
   <section>
@@ -158,17 +246,20 @@
             <dt>Stored in</dt><dd class="path" title={selected.dir}>{selected.dir}</dd>
           </dl>
         </div>
-        {#if !selected.is_current}
-          <button class="danger" onclick={restore} disabled={busy || changes === null}>
-            {busy ? "Restoring…" : "Restore this backup"}
-          </button>
-        {/if}
+        <div class="actions">
+          {#if !selected.is_current}
+            <button class="danger" onclick={restore} disabled={busy || changes === null}>
+              {busy ? "Working…" : "Restore this backup"}
+            </button>
+          {/if}
+          <button class="plain" onclick={() => removeBackups([selected.dir])} disabled={busy}>Delete this backup…</button>
+        </div>
       </header>
 
       {#if selected.is_current}
         <div class="banner current">
           <strong>This is your current {appName(selected)} library.</strong>
-          The backup is identical to the library as it is now, so there's nothing to restore.
+          The backup is identical to the library as it is now, so there's nothing to restore. (You can still delete it.)
         </div>
       {/if}
 
@@ -399,6 +490,78 @@
     padding: 8px 14px;
     font: inherit;
     cursor: pointer;
+  }
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: stretch;
+  }
+  .plain {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--danger);
+    border-radius: 6px;
+    padding: 6px 14px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .plain:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  aside li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  aside li button {
+    flex: 1;
+    min-width: 0;
+  }
+  .summary {
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+  .group {
+    margin-top: 14px;
+    padding: 0 4px;
+  }
+  .ghead {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .keep {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .keep input {
+    width: 48px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font: inherit;
+  }
+  aside button.small {
+    display: inline-block;
+    width: auto;
+    padding: 3px 9px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+  }
+  aside button.small:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .danger-text {
+    color: var(--danger) !important;
   }
   .danger:disabled {
     opacity: 0.5;

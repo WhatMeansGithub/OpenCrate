@@ -3,6 +3,7 @@
 
 mod display_rate;
 mod features;
+mod lookup_net;
 mod pull;
 mod push;
 mod state;
@@ -154,6 +155,7 @@ pub fn run() {
             features::versions::versions_merge,
             features::analysis::analysis_queue,
             features::analysis::analysis_stop,
+            features::analysis::analysis_hardware,
             features::analysis::analysis_get_settings,
             features::analysis::analysis_set_settings,
             // library
@@ -239,6 +241,24 @@ pub fn run() {
             features::backups::backup_changes,
             features::backups::list_change_sets,
             features::backups::undo_change_set,
+            features::backups::delete_backups,
+            features::backups::history_sizes,
+            features::backups::delete_history,
+            // artwork (Tidy)
+            features::artwork::art_scan,
+            features::artwork::art_find,
+            features::artwork::art_find_stop,
+            features::artwork::art_test_discogs_token,
+            // tag lookup
+            features::tags::tags_scan,
+            features::tags::tags_find,
+            features::tags::tags_find_stop,
+            features::artwork::art_apply,
+            features::artwork::art_shrink_scan,
+            features::artwork::art_shrink_apply,
+            features::artwork::art_history,
+            features::artwork::art_undo,
+            features::artwork::art_export_playlist,
             // tidy
             features::tidy::cleanup_scan,
             features::tidy::tidy_pending,

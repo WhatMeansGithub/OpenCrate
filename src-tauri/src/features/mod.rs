@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod app;
+pub mod artwork;
 pub mod backups;
 pub mod edit;
 pub mod library;
@@ -15,6 +16,7 @@ pub mod prefs;
 pub mod remote;
 pub mod settings;
 pub mod sync;
+pub mod tags;
 pub mod tidy;
 pub mod usb;
 pub mod versions;

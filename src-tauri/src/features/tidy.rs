@@ -51,10 +51,54 @@ pub(crate) fn load_for_tidy(
     Ok((Arc::new(overlaid), pending))
 }
 
-/// Tracks whose files have changes from Tidy that `source` doesn't show yet.
+/// Like [`load_for_tidy`] for the library Tidy was asked to work on:
+/// `Some` = a Rekordbox / Engine DJ library, `None` = OpenCrate's own library
+/// (every song once, whichever app it came from). The own library is cheap to
+/// read, so it isn't cached.
+pub(crate) fn load_for_tidy_opt(
+    app: &AppHandle,
+    source: &Option<SourceSpec>,
+) -> CmdResult<(Arc<ParsedLibrary>, Vec<PendingTrack>)> {
+    match source {
+        Some(s) => load_for_tidy(app, s),
+        None => {
+            // Take the library lock only for this call.
+            let lib = Arc::new(locked(&app.state::<AppState>())?.own_parsed()?);
+            let pending = krate_core::cleanup::apply::pending(&tag_backups_root(app)?, &lib)?;
+            if pending.is_empty() {
+                return Ok((lib, pending));
+            }
+            let overlaid = krate_core::cleanup::apply::overlay(&lib, &pending);
+            Ok((Arc::new(overlaid), pending))
+        }
+    }
+}
+
+/// The tracks "waiting for Reload Tag" for `source`. For OpenCrate's own
+/// library that is about Rekordbox not showing the changes yet, so it is
+/// worked out against this computer's default Rekordbox library (empty if
+/// there is none).
+fn pending_of(app: &AppHandle, source: &Option<SourceSpec>) -> CmdResult<Vec<PendingTrack>> {
+    match source {
+        Some(s) => Ok(load_for_tidy(app, s)?.1),
+        None => {
+            let default = SourceSpec::RekordboxDb { path: None };
+            if rekordbox_for(&default).is_none() {
+                return Ok(Vec::new());
+            }
+            Ok(load_for_tidy(app, &default)?.1)
+        }
+    }
+}
+
+/// Tracks whose files have changes from Tidy that `source` doesn't show yet
+/// (`None`: OpenCrate's library, checked against the default Rekordbox).
 #[tauri::command]
-pub async fn tidy_pending(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<PendingTrack>> {
-    blocking(move || Ok(load_for_tidy(&app, &source)?.1)).await
+pub async fn tidy_pending(
+    app: AppHandle,
+    source: Option<SourceSpec>,
+) -> CmdResult<Vec<PendingTrack>> {
+    blocking(move || pending_of(&app, &source)).await
 }
 
 /// Save an M3U8 playlist of the tracks waiting for "Reload Tag", for
@@ -62,11 +106,11 @@ pub async fn tidy_pending(app: AppHandle, source: SourceSpec) -> CmdResult<Vec<P
 #[tauri::command]
 pub async fn export_pending_playlist(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     dest: String,
 ) -> CmdResult<usize> {
     blocking(move || {
-        let (_, pending) = load_for_tidy(&app, &source)?;
+        let pending = pending_of(&app, &source)?;
         let locations: Vec<String> = pending.into_iter().map(|p| p.location).collect();
         krate_core::cleanup::apply::write_m3u8(
             Path::new(&dest),
@@ -81,7 +125,9 @@ pub async fn export_pending_playlist(
 /// Whether the Rekordbox library Tidy writes into uses Cloud Library Sync
 /// (false without one). Read-only.
 #[tauri::command]
-pub async fn tidy_rekordbox_cloud_sync(source: SourceSpec) -> CmdResult<bool> {
+pub async fn tidy_rekordbox_cloud_sync(source: Option<SourceSpec>) -> CmdResult<bool> {
+    // `None` (OpenCrate's library) checks this computer's default Rekordbox.
+    let source = source.unwrap_or(SourceSpec::RekordboxDb { path: None });
     blocking(move || match rekordbox_for(&source) {
         Some(db) => Ok(convert::rekordbox_db::uses_cloud_library_sync(&db)?),
         None => Ok(false),
@@ -123,11 +169,11 @@ pub async fn push_pending_to_rekordbox(
 #[tauri::command]
 pub async fn cleanup_scan(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     fixes: Vec<Fix>,
 ) -> CmdResult<Vec<TrackFix>> {
     blocking(move || {
-        let (lib, _) = load_for_tidy(&app, &source)?;
+        let (lib, _) = load_for_tidy_opt(&app, &source)?;
         Ok(cleanup::scan_all(&fixes, &lib))
     })
     .await
@@ -137,11 +183,11 @@ pub async fn cleanup_scan(
 #[tauri::command]
 pub async fn cleanup_values(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     field: Field,
 ) -> CmdResult<Vec<ValueCount>> {
     blocking(move || {
-        let (lib, _) = load_for_tidy(&app, &source)?;
+        let (lib, _) = load_for_tidy_opt(&app, &source)?;
         Ok(cleanup::values(field, &lib))
     })
     .await
@@ -151,13 +197,13 @@ pub async fn cleanup_values(
 #[tauri::command]
 pub async fn cleanup_rename(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     field: Field,
     from: Vec<String>,
     to: String,
 ) -> CmdResult<Vec<TrackFix>> {
     blocking(move || {
-        let (lib, _) = load_for_tidy(&app, &source)?;
+        let (lib, _) = load_for_tidy_opt(&app, &source)?;
         Ok(cleanup::rename(field, &from, &to, &lib))
     })
     .await
@@ -171,9 +217,12 @@ pub(crate) struct Progress {
 
 /// Health check over a library's audio files. Emits `health-progress`.
 #[tauri::command]
-pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<HealthReport> {
+pub async fn health_check(app: AppHandle, source: Option<SourceSpec>) -> CmdResult<HealthReport> {
     blocking(move || {
-        let lib = load_cached(&app, &source)?;
+        let lib = match &source {
+            Some(s) => load_cached(&app, s)?,
+            None => load_for_tidy_opt(&app, &None)?.0,
+        };
         let mut last = std::time::Instant::now();
         Ok(health::check(&lib, |done, total| {
             // Throttle events to ~10/s; always send the final one.
@@ -192,11 +241,11 @@ pub async fn health_check(app: AppHandle, source: SourceSpec) -> CmdResult<Healt
 #[tauri::command]
 pub async fn cleanup_apply(
     app: AppHandle,
-    source: SourceSpec,
+    source: Option<SourceSpec>,
     fixes: Vec<TrackFix>,
     label: String,
 ) -> CmdResult<krate_core::cleanup::apply::ChangeSet> {
-    if matches!(source, SourceSpec::RekordboxXml { .. }) {
+    if matches!(source, Some(SourceSpec::RekordboxXml { .. })) {
         return Err(CommandError(
             "Tidy doesn't change Rekordbox XML libraries".into(),
         ));
@@ -205,18 +254,26 @@ pub async fn cleanup_apply(
         // The library may have changed since the preview (e.g. edited in
         // Rekordbox meanwhile): re-read it (free when unchanged) and leave
         // out changes whose previewed value it no longer shows.
-        let (now, _) = load_for_tidy(&app, &source)?;
-        crate::tag_apply::apply(
-            &app,
-            fixes,
-            &label,
-            crate::tag_apply::Context {
-                current: Some(now),
-                source_name: source_name(&source),
-                engine_dir: engine_for(&source),
-                rekordbox_db: rekordbox_for(&source),
-            },
-        )
+        let (now, _) = load_for_tidy_opt(&app, &source)?;
+        // `None` = OpenCrate's library: the DJ apps are their default
+        // libraries, and OpenCrate's own rows are updated too.
+        let spec = source
+            .clone()
+            .unwrap_or(SourceSpec::EngineDj { path: None });
+        let rb_spec = source
+            .clone()
+            .unwrap_or(SourceSpec::RekordboxDb { path: None });
+        let ctx = crate::tag_apply::Context {
+            current: Some(now),
+            source_name: source_name(&source),
+            engine_dir: engine_for(&spec),
+            rekordbox_db: rekordbox_for(&rb_spec),
+        };
+        if source.is_none() {
+            crate::tag_apply::apply_with_own(&app, fixes, &label, ctx)
+        } else {
+            crate::tag_apply::apply(&app, fixes, &label, ctx)
+        }
     })
     .await
 }
@@ -231,9 +288,10 @@ pub fn stop_apply(state: State<'_, AppState>, undo: bool) {
 }
 
 /// The app a Tidy source belongs to, for messages.
-fn source_name(source: &SourceSpec) -> &'static str {
+fn source_name(source: &Option<SourceSpec>) -> &'static str {
     match source {
-        SourceSpec::RekordboxDb { .. } | SourceSpec::RekordboxXml { .. } => "Rekordbox",
-        SourceSpec::EngineDj { .. } => "Engine DJ",
+        None => "OpenCrate",
+        Some(SourceSpec::RekordboxDb { .. } | SourceSpec::RekordboxXml { .. }) => "Rekordbox",
+        Some(SourceSpec::EngineDj { .. }) => "Engine DJ",
     }
 }

@@ -38,6 +38,9 @@ pub enum Error {
     #[error("tag problem: {0}")]
     Tags(String),
 
+    #[error("artwork problem: {0}")]
+    Artwork(String),
+
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 

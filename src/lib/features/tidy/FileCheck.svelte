@@ -8,7 +8,8 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
   import HealthReportView from "./HealthReportView.svelte";
 
   interface Props {
-    source: SourceSpec;
+    /** null = OpenCrate's own library; these views only show once a library is chosen. */
+    source: SourceSpec | null;
   }
   let { source }: Props = $props();
 

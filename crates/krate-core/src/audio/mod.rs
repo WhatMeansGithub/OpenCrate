@@ -2,6 +2,7 @@
 
 pub mod artwork;
 pub mod artwork_cache;
+pub mod artwork_write;
 pub mod decode;
 pub mod engine;
 pub mod eq;

@@ -11,6 +11,20 @@ export interface AnalysisSettings {
   auto: boolean;
   /** While automatic analysis is on, wait for the power adapter. */
   pause_on_battery: boolean;
+  /** How many songs are analysed at once. */
+  workers: number;
 }
 export const analysisGetSettings = () => invoke<AnalysisSettings>("analysis_get_settings");
 export const analysisSetSettings = (settings: AnalysisSettings) => invoke<void>("analysis_set_settings", { settings });
+
+/** What this computer can do, to size background analysis. */
+export interface AnalysisHardware {
+  fast_cores: number;
+  logical_cores: number;
+  memory_gb: number | null;
+  /** What to start with. */
+  recommended: number;
+  /** The most that makes sense. */
+  max: number;
+}
+export const analysisHardware = () => invoke<AnalysisHardware>("analysis_hardware");

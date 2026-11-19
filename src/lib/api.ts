@@ -344,6 +344,12 @@ export interface Settings {
   write_rekordbox_db: boolean;
   /** Keep Engine DJ's library in step with Tidy's changes. */
   write_engine_db: boolean;
+  /** Put exactly matched online artwork into files without asking. */
+  art_auto_apply: boolean;
+  /** The user's Discogs token for artwork lookups (empty = not used). */
+  discogs_token: string;
+  /** Artwork sources switched off: "local" | "itunes" | "deezer" | "discogs" | "musicbrainz". */
+  art_sources_off: string[];
   /** Install updates automatically, ask first, or don't check. */
   update_mode: UpdateMode;
   /** An update version the user chose to skip ("" = none). */

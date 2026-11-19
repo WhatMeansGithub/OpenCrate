@@ -7,7 +7,8 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
   import ChangePreview from "./ChangePreview.svelte";
 
   interface Props {
-    source: SourceSpec;
+    /** null = OpenCrate's own library; these views only show once a library is chosen. */
+    source: SourceSpec | null;
     field: Field;
     noun: string;
     onapply: (fixes: TrackFix[], selected: Set<string>, label: string) => Promise<void>;

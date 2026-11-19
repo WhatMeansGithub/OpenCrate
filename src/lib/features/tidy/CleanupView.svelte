@@ -10,6 +10,8 @@
 import { appliedEntries } from "$lib/api";
 import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, tidyRekordboxCloudSync, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
+  import ArtworkView from "./ArtworkView.svelte";
+  import TagLookupView from "./TagLookupView.svelte";
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
   import UsbCheck from "./UsbCheck.svelte";
@@ -22,7 +24,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "usb";
+  type Tab = "health" | "genres" | "artists" | "files" | "artwork" | "tags" | "usb";
   let tab: Tab = $state("health");
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
@@ -60,9 +62,36 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // by the next export. Fix the computer's library, then re-export/sync.
   const onExternalDrive = $derived(path !== null && /^\/Volumes\//.test(path));
 
-  const source: SourceSpec | null = $derived(
+  // Every tab except USB stick: work on OpenCrate's own library (source
+  // null) or a DJ app's. One remembered choice for all tabs.
+  const ART_KEY = "tidy.artwork.library";
+  let artLib: "own" | "app" = $state("own");
+  try {
+    if (localStorage.getItem(ART_KEY) === "app") artLib = "app";
+  } catch {
+    /* no storage: keep the default */
+  }
+  function setArtLib(v: "own" | "app") {
+    artLib = v;
+    try {
+      localStorage.setItem(ART_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  }
+  /** OpenCrate's own library is the one being worked on. */
+  const own = $derived((tab as Tab) !== "usb" && artLib === "own");
+
+  /** The chosen DJ app library (null = none chosen yet). */
+  const dbSource: SourceSpec | null = $derived(
     app && path && !onExternalDrive ? ({ kind: app, path } as SourceSpec) : null,
   );
+  /** What the backend is given: null for OpenCrate's library, else the DJ app's. */
+  const source: SourceSpec | null = $derived(own ? null : dbSource);
+  /** A library is chosen (OpenCrate's own, or a DJ app's), so views can run. */
+  const ready = $derived(own || dbSource !== null);
+  /** The DJ app in use (null for OpenCrate's library). */
+  const effApp = $derived(own ? null : app);
 
   const applyDisabled: string | null = null;
 
@@ -71,12 +100,13 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   let cloudSync = $state(false);
   $effect(() => {
     const src = source;
-    if (!src || !writeRekordbox) {
+    const isReady = ready;
+    if (!isReady || !writeRekordbox) {
       cloudSync = false;
       return;
     }
     tidyRekordboxCloudSync(src)
-      .then((on) => (cloudSync = on && source === src))
+      .then((on) => (cloudSync = on && source === src && ready === isReady))
       .catch(() => (cloudSync = false));
   });
 
@@ -84,8 +114,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // yet (Rekordbox until "Reload Tag"); scans treat them as fixed.
   let pending: PendingTrack[] = $state([]);
   async function loadPending() {
-    const s = source;
-    pending = s ? await tidyPending(s).catch(() => []) : [];
+    pending = ready ? await tidyPending(source).catch(() => []) : [];
   }
   $effect(() => {
     void source;
@@ -101,8 +130,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   let pushNotice = $state("");
   /** Write the waiting changes straight into Rekordbox. */
   async function pushPending() {
-    const s = source;
-    if (!s) return;
+    const s = dbSource;
+    if (!s || own) return;
     pushing = true;
     applyError = "";
     pushNotice = "";
@@ -119,7 +148,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     }
   }
 
-  const appName = $derived(apps.find((a) => a.id === app)?.name ?? "the library");
+  const appName = $derived(own ? "OpenCrate" : (apps.find((a) => a.id === app)?.name ?? "the library"));
   // Zero-width and direction marks are invisible; show their code instead.
   const visible = (s: string) =>
     s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, (c) => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
@@ -144,7 +173,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 
   /** Write the selected changes into the audio files (and Engine DJ). */
   async function apply(fixes: TrackFix[], selected: Set<string>, label: string) {
-    if (!source) return;
+    await applyChanges(fixes, selected, label);
+  }
+  /** Same, but hands back the result (null if cancelled or failed), so Tag lookup can drop what was applied. */
+  const applyForTags = applyChanges;
+  async function applyChanges(fixes: TrackFix[], selected: Set<string>, label: string): Promise<ChangeSet | null> {
+    if (!ready) return null;
     const chosen = fixes
       .map((f) => ({ ...f, changes: f.changes.filter((c) => selected.has(`${f.location}\u0000${c.field}`)) }))
       .filter((f) => f.changes.length > 0);
@@ -153,7 +187,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       `${changes} change${changes === 1 ? "" : "s"} will be written into ${chosen.length} audio file${chosen.length === 1 ? "" : "s"}, and into ${writeRekordbox ? "Rekordbox and Engine DJ" : "Engine DJ"} for tracks they have. Each file and library is backed up first, and you can undo this from the Backups tab.${writeRekordbox ? " Rekordbox must be closed." : ""}`,
       { title: "Apply changes?", kind: "warning", okLabel: "Apply" },
     );
-    if (!ok) return;
+    if (!ok) return null;
     applyError = "";
     result = null;
     progress = { done: 0, total: chosen.length };
@@ -162,8 +196,10 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       result = await track(`Writing tags… 0 / ${chosen.length} files`, cleanupApply(source, chosen, label));
       onchanged();
       await loadPending();
+      return result;
     } catch (e) {
       applyError = String(e);
+      return null;
     } finally {
       progress = null;
       stopping = null;
@@ -181,8 +217,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   /** Save the waiting tracks as a playlist to import into Rekordbox, so
    * they can all be selected and reloaded at once. */
   async function savePendingPlaylist() {
-    const s = source;
-    if (!s) return;
+    if (!ready) return;
     const dest = await save({
       title: "Save playlist for Rekordbox",
       defaultPath: "OpenCrate - Reload Tag.m3u8",
@@ -190,7 +225,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     });
     if (!dest) return;
     try {
-      const n = await exportPendingPlaylist(s, dest);
+      const n = await exportPendingPlaylist(source, dest);
       playlistSaved = `Saved ${n} track${n === 1 ? "" : "s"}.`;
     } catch (e) {
       applyError = String(e);
@@ -205,21 +240,40 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 
 <div class="cleanup">
   <header>
-    <div class="picker" class:hidden={tab === "usb"}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
     <nav class="subnav">
       <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
+      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
+      <button class:on={tab === "tags"} onclick={() => (tab = "tags")}>Tag lookup</button>
       <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
+    {#if tab !== "usb"}
+      <div class="artlib">
+        <span class="muted">Library:</span>
+        <select
+          value={artLib}
+          onchange={(e) => setArtLib(e.currentTarget.value as "own" | "app")}
+          title="OpenCrate library: every song in OpenCrate's library, once, wherever it came from. Changes also go into the audio files and the other libraries ticked here. DJ app library: only the tracks of one Rekordbox or Engine DJ library."
+        >
+          <option value="own">OpenCrate library</option>
+          <option value="app">DJ app library…</option>
+        </select>
+      </div>
+    {/if}
+    <div class="picker" class:hidden={tab === "usb" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
     {#if tab !== "usb" && settings}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
+        {#if tab === "artwork"}
+          <span class="muted" title="Rekordbox's library isn't written for covers: use Reload Tag in Rekordbox afterwards.">Rekordbox: use Reload Tag</span>
+        {:else}
         <label title="Write changes straight into Rekordbox's library (backed up first; Rekordbox must be closed). Off: use Reload Tag in Rekordbox.">
           <input type="checkbox" checked={writeRekordbox} onchange={(e) => setTarget("write_rekordbox_db", e.currentTarget.checked)} /> Rekordbox
         </label>
+        {/if}
         <label title="Keep Engine DJ's library in step (backed up first; Engine DJ must be closed).">
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
@@ -274,7 +328,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
           {:else if result.rekordbox.tracks_updated > 0}
             Rekordbox updated for {result.rekordbox.tracks_updated} track{result.rekordbox.tracks_updated === 1 ? "" : "s"}.
           {/if}
-        {:else if app === "rekordbox_db" && !result.undone_at}
+        {:else if effApp === "rekordbox_db" && !result.undone_at}
           In Rekordbox, select these tracks and choose <em>Reload Tag</em> to see the changes there.
         {/if}
         {#if result.stale?.length}
@@ -309,7 +363,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     <div class="status warnbg">
       <div>
         <strong>{pending.length} track{pending.length === 1 ? " has" : "s have"} changes in {pending.length === 1 ? "its file" : "their files"} that {appName} doesn't show yet.</strong>
-        {#if app === "rekordbox_db"}
+        {#if effApp === "rekordbox_db"}
           {#if writeRekordbox}
             OpenCrate can write them into Rekordbox now (Rekordbox must be closed). Until then, Tidy treats {pending.length === 1 ? "it" : "them"} as fixed.
             <div class="actions">
@@ -349,17 +403,17 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     </div>
   {/if}
 
-  <div class="body" class:split={tab === "health" && source !== null}>
+  <div class="body" class:split={tab === "health" && ready}>
     {#if tab === "usb"}
       <UsbCheck />
-    {:else if onExternalDrive}
+    {:else if !own && onExternalDrive}
       <div class="banner warn">
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
         directly would make the stick disagree with its own export database, and the next export would overwrite the
         fixes anyway. Tidy the library on this computer, then re-export or sync the stick. To check
         the stick itself, use <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.
       </div>
-    {:else if !source}
+    {:else if !ready}
       <p class="muted">Choose a library above.</p>
     {:else if tab === "health"}
       <HealthFixes {source} onapply={apply} applyLabel="Apply selected" {applyDisabled} />
@@ -367,6 +421,10 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <ValueCleanup {source} field="genre" noun="genre" onapply={apply} applyLabel="Apply" {applyDisabled} />
     {:else if tab === "artists"}
       <ValueCleanup {source} field="artist" noun="artist" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else if tab === "artwork"}
+      <ArtworkView {source} {onchanged} />
+    {:else if tab === "tags"}
+      <TagLookupView {source} {onchanged} onapply={applyForTags} />
     {:else}
       <FileCheck {source} />
     {/if}
@@ -383,16 +441,61 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   header {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 8px 24px;
-    padding: 14px 20px 6px;
+    align-items: center;
+    gap: 6px 20px;
+    padding: 8px 20px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     font-size: 13px;
   }
+  .artlib {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .artlib select {
+    font: inherit;
+  }
   .picker {
-    width: 380px;
-    max-width: 100%;
+    flex: 1 1 300px;
+    min-width: 0;
+    max-width: 640px;
+  }
+  /* LibraryPicker is shared; here its select and the path sit on one line. */
+  .picker :global(.picker) {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+  }
+  .picker :global(.row) {
+    flex: none;
+    grid-template-columns: auto 190px;
+    gap: 8px;
+  }
+  .picker :global(.location) {
+    margin: 0;
+    flex: 1 1 140px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .picker :global(.found) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .picker :global(.links) {
+    margin: 0;
+    flex: none;
+    white-space: nowrap;
+  }
+  .picker :global(.link) {
+    margin-right: 8px;
+  }
+  .subnav {
     flex: none;
   }
   .cloud {
@@ -402,13 +505,13 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     color: var(--warn, #e0a030);
   }
   .targets {
-    flex-basis: 100%;
+    flex: 0 1 auto;
+    margin-left: auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 16px;
     font-size: 12px;
-    margin-bottom: 4px;
   }
   .targets label {
     display: inline-flex;
@@ -426,7 +529,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     color: var(--ok);
   }
   .picker.hidden {
-    visibility: hidden;
+    display: none;
   }
   .body {
     flex: 1;

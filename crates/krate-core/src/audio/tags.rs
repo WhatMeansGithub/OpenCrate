@@ -316,7 +316,7 @@ fn set_id3_year(tag: &mut Id3v2Tag, year: &str) {
 /// write three zero bytes there, which lofty refuses to write back, failing
 /// the whole save. Replace invalid codes with "XXX", ID3's own code for
 /// "unknown language"; the text itself is untouched.
-fn repair_languages(tag: &mut Id3v2Tag) {
+pub(crate) fn repair_languages(tag: &mut Id3v2Tag) {
     let valid = |lang: &[u8; 3]| lang.iter().all(|b| b.is_ascii_alphabetic());
     tag.retain_mut(|frame| {
         match frame {

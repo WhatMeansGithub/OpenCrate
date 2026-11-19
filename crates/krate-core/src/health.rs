@@ -128,9 +128,16 @@ pub fn check(library: &ParsedLibrary, mut progress: impl FnMut(usize, usize)) ->
         }
     }
 
+    // The file checks are independent per track: run them on all cores.
+    // `progress` is an FnMut, so it is called from this thread only.
+    let file_issues = crate::parallel::map_parallel_polled(
+        &library.tracks,
+        |(_, t)| check_file(t),
+        |done| progress(done, total),
+    );
+
     let mut reported_entry = std::collections::HashSet::new();
-    for (i, (_, t)) in library.tracks.iter().enumerate() {
-        let mut issues = check_file(t);
+    for ((_, t), mut issues) in library.tracks.iter().zip(file_issues) {
         let key = t.location.to_lowercase();
         if by_location.get(&key).is_some_and(|n| *n > 1) && reported_entry.insert(key) {
             issues.push(issue(
@@ -170,7 +177,6 @@ pub fn check(library: &ParsedLibrary, mut progress: impl FnMut(usize, usize)) ->
                 issues,
             });
         }
-        progress(i + 1, total);
     }
     report
 }
@@ -403,5 +409,36 @@ mod tests {
         assert_eq!(report.counts.get(&IssueKind::AppleDouble), Some(&2));
         assert_eq!(report.counts.get(&IssueKind::UnsupportedFormat), Some(&2));
         assert_eq!(report.counts.get(&IssueKind::DuplicateEntry), Some(&1));
+    }
+
+    #[test]
+    fn parallel_check_matches_sequential_order_and_reports_progress() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut tracks = Vec::new();
+        for i in 0..60 {
+            let p = tmp.path().join(format!("t{i}.mp3"));
+            if i % 3 == 0 {
+                std::fs::write(&p, b"").unwrap(); // empty
+            } else if i % 3 == 1 {
+                std::fs::write(&p, b"x").unwrap(); // fine
+            } // else: missing
+            tracks.push(track(&p.to_string_lossy()));
+        }
+        let lib = ParsedLibrary {
+            tracks,
+            playlists: vec![],
+        };
+        let mut last = (0, 0);
+        let report = check(&lib, |d, t| last = (d, t));
+        assert_eq!(last, (60, 60));
+        // Expected: per-track issues in library order.
+        let expected: Vec<String> = lib
+            .tracks
+            .iter()
+            .filter(|(_, t)| !check_file(t).is_empty())
+            .map(|(_, t)| t.location.clone())
+            .collect();
+        let got: Vec<String> = report.tracks.iter().map(|t| t.location.clone()).collect();
+        assert_eq!(got, expected);
     }
 }

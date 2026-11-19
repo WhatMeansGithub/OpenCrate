@@ -42,8 +42,9 @@ export interface HealthReport {
   counts: Record<string, number>;
 }
 
+/** `source` null = OpenCrate's own library (every song once). */
 /** Changes the given fixes would make, applied in combination. */
-export const cleanupScan = (source: SourceSpec, fixes: Fix[]) =>
+export const cleanupScan = (source: SourceSpec | null, fixes: Fix[]) =>
   invoke<TrackFix[]>("cleanup_scan", { source, fixes });
 
 /** A track whose file holds Tidy changes its library doesn't show yet. */
@@ -54,29 +55,29 @@ export interface PendingTrack extends TrackFix {
 
 /** Tracks whose files have Tidy changes that `source` doesn't show yet
  * (Rekordbox until "Reload Tag"). Tidy's scans already account for them. */
-export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_pending", { source });
+export const tidyPending = (source: SourceSpec | null) => invoke<PendingTrack[]>("tidy_pending", { source });
 
 /** Save those tracks as an M3U8 playlist (for Rekordbox's Import Playlist). */
-export const exportPendingPlaylist = (source: SourceSpec, dest: string) =>
+export const exportPendingPlaylist = (source: SourceSpec | null, dest: string) =>
   invoke<number>("export_pending_playlist", { source, dest });
 
 /** Does the Rekordbox library Tidy writes into use Cloud Library Sync? */
-export const tidyRekordboxCloudSync = (source: SourceSpec) => invoke<boolean>("tidy_rekordbox_cloud_sync", { source });
+export const tidyRekordboxCloudSync = (source: SourceSpec | null) => invoke<boolean>("tidy_rekordbox_cloud_sync", { source });
 
 /** Write the changes waiting for Reload Tag straight into Rekordbox. */
 export const pushPendingToRekordbox = (source: SourceSpec) =>
   invoke<EngineOutcome>("push_pending_to_rekordbox", { source });
 
-export const cleanupValues = (source: SourceSpec, field: Field) =>
+export const cleanupValues = (source: SourceSpec | null, field: Field) =>
   invoke<ValueCount[]>("cleanup_values", { source, field });
 
-export const cleanupRename = (source: SourceSpec, field: Field, from: string[], to: string) =>
+export const cleanupRename = (source: SourceSpec | null, field: Field, from: string[], to: string) =>
   invoke<TrackFix[]>("cleanup_rename", { source, field, from, to });
 
-export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_check", { source });
+export const healthCheck = (source: SourceSpec | null) => invoke<HealthReport>("health_check", { source });
 
 /** Write the given (already filtered) changes into files and Engine DJ. */
-export const cleanupApply = (source: SourceSpec, fixes: TrackFix[], label: string) =>
+export const cleanupApply = (source: SourceSpec | null, fixes: TrackFix[], label: string) =>
   invoke<ChangeSet>("cleanup_apply", { source, fixes, label });
 
 /** Stop a running apply after the current file; `undo` also restores the
@@ -137,3 +138,177 @@ export const usbSticks = () => invoke<Stick[]>("usb_sticks");
 export const usbCheck = (root: string) => invoke<UsbReport>("usb_check", { root });
 
 export const usbRemoveJunk = (root: string, kinds: JunkKind[]) => invoke<Removed>("usb_remove_junk", { root, kinds });
+
+// ---- Artwork (Tidy → Artwork) ----
+
+/** A track whose file has no embedded cover. */
+export interface ArtGap {
+  location: string;
+  display: string;
+  artist: string;
+  title: string;
+  album: string;
+  /** ISO date the track was added, if known. */
+  date_added: string | null;
+}
+
+export interface ArtWanted {
+  location: string;
+  artist: string;
+  title: string;
+  album: string;
+}
+
+export type ArtConfidence = "exact" | "maybe" | "no";
+
+export interface ArtOption {
+  source: string;
+  artist: string;
+  title: string;
+  album: string;
+  /** A web URL, or (for covers found on this computer) a file path: show `preview ?? image_url`. */
+  image_url: string;
+  /** Small inline data:image/jpeg for local covers. */
+  preview: string | null;
+  /** Where a local cover came from, e.g. "cover.jpg in the track's folder". */
+  label: string | null;
+  low_resolution: boolean;
+  confidence: ArtConfidence;
+}
+
+export interface ArtMatch {
+  location: string;
+  /** Best first; empty when nothing matched. */
+  options: ArtOption[];
+  /** Why the search failed (network), if it did. */
+  error: string | null;
+}
+
+export interface ArtPick {
+  location: string;
+  display: string;
+  image_url: string;
+}
+
+export type ShrinkReason = "too_big" | "cmyk" | "unknown_format" | "png" | "progressive";
+
+export interface ShrinkItem {
+  location: string;
+  display: string;
+  before: string;
+  after: string;
+  before_bytes: number;
+  after_bytes: number;
+  /** Shrinking also makes it a baseline JPEG every player can show. */
+  fixes_compatibility: boolean;
+  reason: ShrinkReason;
+  /** Worth doing: ticked by default. */
+  recommended: boolean;
+}
+
+export interface ArtworkEntry {
+  location: string;
+  display: string;
+  before: string;
+  after: string;
+  snapshot: unknown | null;
+  error: string | null;
+}
+
+/** One artwork change (added or shrunk covers) that can be undone. */
+export interface ArtworkSet {
+  dir: string;
+  created_at: number;
+  mode: string;
+  label: string;
+  entries: ArtworkEntry[];
+  engine: EngineOutcome | null;
+  undone_at: number | null;
+  stopped: boolean;
+}
+
+export interface ArtUndone {
+  files_restored: number;
+  failed: [string, string][];
+  engine: EngineOutcome | null;
+}
+
+/** Tracks without an embedded cover. Emits `art-scan-progress` ({done,total}). */
+export const artScan = (source: SourceSpec | null) => invoke<ArtGap[]>("art_scan", { source });
+
+/** Check a Discogs token; resolves to the Discogs user name, rejects with a message. */
+export const artTestDiscogsToken = (token: string) => invoke<string>("art_test_discogs_token", { token });
+
+/** Look covers up online, one track at a time. Emits `art-find-progress`
+ * ({done,total}) before each track and `art-find-result` (an ArtMatch) after. */
+export const artFind = (wanted: ArtWanted[]) => invoke<ArtMatch[]>("art_find", { wanted });
+
+/** Stop a running lookup after the current track; `artFind` then resolves. */
+export const artFindStop = () => invoke<void>("art_find_stop");
+
+/** Put the chosen covers into the files and Engine DJ. Emits `apply-progress`. */
+export const artApply = (source: SourceSpec | null, picks: ArtPick[], label: string) =>
+  invoke<ArtworkSet>("art_apply", { source, picks, label });
+
+export const artShrinkScan = (source: SourceSpec | null) => invoke<ShrinkItem[]>("art_shrink_scan", { source });
+
+export const artShrinkApply = (source: SourceSpec | null, locations: string[]) =>
+  invoke<ArtworkSet>("art_shrink_apply", { source, locations });
+
+/** Artwork changes, newest first. */
+export const artHistory = () => invoke<ArtworkSet[]>("art_history");
+
+export const artUndo = (source: SourceSpec | null, dir: string) => invoke<ArtUndone>("art_undo", { source, dir });
+
+/** Save the tracks one artwork change set changed as an M3U8 playlist, to
+ * select in Rekordbox and "Reload Tag". Returns how many it lists. */
+export const artExportPlaylist = (dir: string, dest: string) =>
+  invoke<number>("art_export_playlist", { dir, dest });
+
+// ---- Tag lookup (Tidy → Tag lookup) ----
+
+export interface TagGap {
+  location: string;
+  display: string;
+  artist: string;
+  title: string;
+  album: string;
+  year: number | null;
+  genre: string;
+  label: string;
+}
+
+export type TagWanted = TagGap;
+
+export interface TagSuggestion {
+  source: string;
+  album: string;
+  year: number | null;
+  label: string;
+  genre: string;
+  exact: boolean;
+}
+
+export interface TagMatch {
+  location: string;
+  display: string;
+  suggestion: TagSuggestion | null;
+  changes: FieldChange[];
+  /** Only "probably the same song": show the changes but leave them unticked. */
+  needs_review: boolean;
+  error: string | null;
+}
+
+export type TagMode = "fill_empty" | "overwrite";
+
+/** Tracks that can be looked up (and, with `onlyMissing`, lack one of `fields`). */
+export const tagsScan = (source: SourceSpec | null, fields: Field[], onlyMissing: boolean) =>
+  invoke<TagGap[]>("tags_scan", { source, fields, onlyMissing });
+
+/** Look tags up online. Emits `tags-find-progress` ({done,total}), `tags-find-result`
+ * (a TagMatch per finished track, any order) and `tags-find-stats`. Changes nothing. */
+export const tagsFind = (wanted: TagWanted[], fields: Field[], mode: TagMode) =>
+  invoke<TagMatch[]>("tags_find", { wanted, fields, mode });
+
+/** Stop a running lookup after the current tracks; `tagsFind` then resolves. */
+export const tagsFindStop = () => invoke<void>("tags_find_stop");

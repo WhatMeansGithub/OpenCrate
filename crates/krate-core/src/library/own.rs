@@ -60,9 +60,14 @@ impl Library {
         let mut index: HashMap<i64, usize> = HashMap::new();
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, title, artist, location, duration_ms, file_size_bytes
+                "SELECT id, title, artist, location, duration_ms, file_size_bytes,
+                        album, date_added, genre, label, remixer, comment, file_kind,
+                        bpm, musical_key, year, rating, play_count, bitrate_kbps,
+                        sample_rate_hz
                  FROM tracks WHERE source_id = ?1 ORDER BY id",
             )?;
+            // `Option<i64>` -> narrower numbers: `try_from` gives None for
+            // values that don't fit instead of wrapping.
             let rows = stmt.query_map([source.id], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
@@ -72,6 +77,30 @@ impl Library {
                         location: r.get(3)?,
                         duration_ms: r.get(4)?,
                         file_size_bytes: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+                        album: r.get(6)?,
+                        date_added: r.get(7)?,
+                        genre: r.get(8)?,
+                        label: r.get(9)?,
+                        remixer: r.get(10)?,
+                        comment: r.get(11)?,
+                        file_kind: r.get(12)?,
+                        bpm: r.get(13)?,
+                        musical_key: r.get(14)?,
+                        year: r
+                            .get::<_, Option<i64>>(15)?
+                            .and_then(|n| i32::try_from(n).ok()),
+                        rating: r
+                            .get::<_, Option<i64>>(16)?
+                            .and_then(|n| u8::try_from(n).ok()),
+                        play_count: r
+                            .get::<_, Option<i64>>(17)?
+                            .and_then(|n| u32::try_from(n).ok()),
+                        bitrate_kbps: r
+                            .get::<_, Option<i64>>(18)?
+                            .and_then(|n| u32::try_from(n).ok()),
+                        sample_rate_hz: r
+                            .get::<_, Option<i64>>(19)?
+                            .and_then(|n| u32::try_from(n).ok()),
                         ..Default::default()
                     },
                 ))
@@ -615,6 +644,58 @@ impl Library {
     /// cues). Only OpenCrate's list changes: the audio files are never
     /// touched, and tracks of other libraries are ignored. Returns how many
     /// were removed.
+    /// Write text-field changes (the ones Tidy made to the files) into
+    /// OpenCrate's own rows, matched by file location, all in ONE
+    /// transaction (all or nothing). `Year` is a number, or NULL when empty.
+    /// Returns how many songs had a row updated.
+    pub fn own_apply_field_changes(
+        &mut self,
+        changes: &[(String, Vec<(crate::cleanup::Field, String)>)],
+    ) -> Result<usize> {
+        use crate::cleanup::Field;
+        let source = self.own_source()?;
+        // A transaction is rolled back automatically if dropped without
+        // `commit()` (e.g. when `?` returns early).
+        let tx = self.conn.transaction()?;
+        let mut changed = 0;
+        for (location, fields) in changes {
+            let mut touched = false;
+            for (field, value) in fields {
+                // `column` is one of these fixed names, never user input, so
+                // building the SQL text with it is safe.
+                let column = match field {
+                    Field::Title => "title",
+                    Field::Artist => "artist",
+                    Field::Album => "album",
+                    Field::Genre => "genre",
+                    Field::Label => "label",
+                    Field::Remixer => "remixer",
+                    Field::Comment => "comment",
+                    Field::Year => "year",
+                };
+                let n = if *field == Field::Year {
+                    tx.execute(
+                        "UPDATE tracks SET year = ?1 WHERE source_id = ?2 AND location = ?3",
+                        params![value.trim().parse::<i64>().ok(), source.id, location],
+                    )?
+                } else {
+                    tx.execute(
+                        &format!(
+                            "UPDATE tracks SET {column} = ?1 WHERE source_id = ?2 AND location = ?3"
+                        ),
+                        params![value, source.id, location],
+                    )?
+                };
+                touched |= n > 0;
+            }
+            if touched {
+                changed += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     /// Does OpenCrate's own library have a song at this file location?
     pub fn own_has_location(&self, location: &str) -> Result<bool> {
         Ok(self.conn.query_row(
@@ -1002,6 +1083,32 @@ mod tests {
             title: title.into(),
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn field_changes_update_own_rows_in_one_go() {
+        use crate::cleanup::Field;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3", "A"), track("/m/b.mp3", "B")], None)
+            .unwrap();
+        let n = lib
+            .own_apply_field_changes(&[
+                (
+                    "/m/a.mp3".into(),
+                    vec![(Field::Genre, "House".into()), (Field::Year, "2024".into())],
+                ),
+                ("/m/missing.mp3".into(), vec![(Field::Title, "X".into())]),
+                ("/m/b.mp3".into(), vec![(Field::Title, "B2".into())]),
+            ])
+            .unwrap();
+        assert_eq!(n, 2, "the unknown file doesn't count");
+        let own = lib.own_parsed().unwrap();
+        let a = &own.tracks[0].1;
+        assert_eq!((a.genre.as_str(), a.year), ("House", Some(2024)));
+        assert_eq!(own.tracks[1].1.title, "B2");
+        lib.own_apply_field_changes(&[("/m/a.mp3".into(), vec![(Field::Year, "".into())])])
+            .unwrap();
+        assert_eq!(lib.own_parsed().unwrap().tracks[0].1.year, None);
     }
 
     #[test]
