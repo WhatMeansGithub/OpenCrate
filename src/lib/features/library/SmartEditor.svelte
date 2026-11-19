@@ -5,7 +5,7 @@
   import { onMount, untrack } from "svelte";
   import { listPlaylists, type PlaylistRow } from "$lib/api";
   import { flash } from "$lib/status.svelte";
-  import { listTagsForRules, smartCount, smartCreate, smartUpdate, type SmartPlaylist, type SmartRule } from "./smartApi";
+  import { listTagsForRules, smartCount, smartValues, smartCreate, smartUpdate, type SmartPlaylist, type SmartRule } from "./smartApi";
 
   interface Props {
     sourceId: number;
@@ -77,6 +77,19 @@
   let rules: SmartRule[] = $state(start?.rules.length ? start.rules.map((r) => ({ ...r })) : [blank()]);
   let tags: { id: number; name: string }[] = $state([]);
   let playlists: { id: number; path: string }[] = $state([]);
+  /** Suggestions for text fields, read once per field (genre, artist, album, label). */
+  const SUGGESTED = ["genre", "artist", "album", "label"];
+  let suggestions: Record<string, string[]> = $state({});
+  $effect(() => {
+    for (const r of rules) {
+      if (SUGGESTED.includes(r.field) && !(r.field in untrack(() => suggestions))) {
+        suggestions[r.field] = [];
+        smartValues(sourceId, r.field)
+          .then((v) => (suggestions[r.field] = v))
+          .catch(() => {});
+      }
+    }
+  });
   let busy = $state(false);
   let count: number | null = $state(null);
   let countError = $state("");
@@ -228,12 +241,25 @@
               <input aria-label="Upper value" class="fill" type="text" inputmode="decimal" bind:value={r.value2} />
             {/if}
           {:else}
-            <input aria-label="Value" class="fill" type="text" placeholder={f.kind === "key" ? "e.g. 8A or Am" : ""} bind:value={r.value} />
+            <input
+              aria-label="Value"
+              class="fill"
+              type="text"
+              autocomplete="off"
+              list={SUGGESTED.includes(r.field) ? `smart-values-${r.field}` : undefined}
+              placeholder={f.kind === "key" ? "e.g. 8A or Am" : ""}
+              bind:value={r.value}
+            />
           {/if}
           <button class="close" aria-label="Remove rule" title="Remove rule" disabled={rules.length === 1} onclick={() => (rules = rules.filter((_, j) => j !== i))}>✕</button>
         </div>
       {/each}
     </div>
+    {#each SUGGESTED as field (field)}
+      <datalist id="smart-values-{field}">
+        {#each suggestions[field] ?? [] as v (v)}<option value={v}></option>{/each}
+      </datalist>
+    {/each}
     <button class="secondary compact add" onclick={() => (rules = [...rules, blank()])}>Add rule</button>
 
     <p class="count" class:error={countError !== ""}>

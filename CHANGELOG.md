@@ -17,7 +17,8 @@
 - **Smart playlists:** right-click a library → **New smart playlist…** and
   set rules (tag, BPM, key, rating, genre, year, date added, comment, in a
   playlist, …) matching all or any. The playlist fills itself, always up to
-  date, with a live "N songs match" while you edit.
+  date, with a live "N songs match" while you edit, suggestions for genre,
+  artist, album and label values, and the song count in the sidebar.
 
 ## 0.1.29
 

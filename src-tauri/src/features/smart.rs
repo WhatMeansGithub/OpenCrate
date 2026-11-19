@@ -52,3 +52,13 @@ pub fn smart_count(
 ) -> CmdResult<i64> {
     Ok(locked(&state)?.count_smart_matches(source_id, match_all, &rules)?)
 }
+
+/// Values a text field has in a library, for the rule editor's suggestions.
+#[tauri::command]
+pub fn smart_values(
+    state: State<'_, AppState>,
+    source_id: i64,
+    field: String,
+) -> CmdResult<Vec<String>> {
+    Ok(locked(&state)?.smart_field_values(source_id, &field)?)
+}

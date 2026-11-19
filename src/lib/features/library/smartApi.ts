@@ -15,6 +15,8 @@ export interface SmartPlaylist {
   match_all: boolean;
   rules: SmartRule[];
   position: number;
+  /** Songs matching right now. */
+  count: number;
 }
 
 export const smartList = (sourceId: number | null) => invoke<SmartPlaylist[]>("smart_list", { sourceId });
@@ -30,3 +32,6 @@ export const smartCount = (sourceId: number, matchAll: boolean, rules: SmartRule
 /** The user's own tags, for the "Tag" rule. (Features may not import each
  * other, so this calls the mytags command directly.) */
 export const listTagsForRules = () => invoke<{ id: number; name: string; count: number }[]>("mytags_list");
+
+/** Values a text field (genre, artist, album, label) has in a library, most used first. */
+export const smartValues = (sourceId: number, field: string) => invoke<string[]>("smart_values", { sourceId, field });
