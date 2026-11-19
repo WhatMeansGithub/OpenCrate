@@ -1,5 +1,12 @@
 # What's new in OpenCrate
 
+## 0.1.30
+
+### New
+- **Comment column:** the track list can show each song's comment (right-click
+  the column headers → Comment), and you can edit it in place like title or
+  artist.
+
 ## 0.1.29
 
 ### New

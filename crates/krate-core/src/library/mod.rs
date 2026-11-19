@@ -88,6 +88,7 @@ pub struct TrackRow {
     pub album: String,
     pub genre: String,
     pub label: String,
+    pub comment: String,
     pub location: String,
     pub file_kind: String,
     pub duration_ms: Option<f64>,
@@ -175,6 +176,7 @@ pub enum SortColumn {
     Format,
     Bitrate,
     Label,
+    Comment,
     /// Playlist order; only meaningful when filtering by playlist.
     Position,
 }
@@ -195,6 +197,7 @@ impl SortColumn {
             SortColumn::Format => "t.file_kind COLLATE NOCASE",
             SortColumn::Bitrate => "t.bitrate_kbps",
             SortColumn::Label => "t.label COLLATE NOCASE",
+            SortColumn::Comment => "t.comment COLLATE NOCASE",
             SortColumn::Position => "pt.position",
         }
     }
@@ -635,7 +638,7 @@ impl Library {
                     t.file_kind, t.duration_ms, t.bpm, t.musical_key, t.year, t.rating,
                     t.bitrate_kbps, t.date_added,
                     (SELECT COUNT(*) FROM cues c WHERE c.track_id = t.id), t.waveform, t.waveform_bands,
-                    {cues_from}, {grid_from}
+                    {cues_from}, {grid_from}, t.comment
              {from} {where_sql}
              ORDER BY {} {dir} NULLS LAST, t.id
              LIMIT {} OFFSET {}",
@@ -653,6 +656,7 @@ impl Library {
                 album: r.get(4)?,
                 genre: r.get(5)?,
                 label: r.get(6)?,
+                comment: r.get(23)?,
                 location: r.get(7)?,
                 file_kind: r.get(8)?,
                 duration_ms: r.get(9)?,
