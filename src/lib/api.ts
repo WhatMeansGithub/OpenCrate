@@ -101,6 +101,8 @@ export interface TrackRow {
   /** The same for the beatgrid. */
   grid_from: string | null;
   grid_label: string | null;
+  /** The user's own tags (names, sorted). */
+  tags: string[];
 }
 
 export type SortColumn =

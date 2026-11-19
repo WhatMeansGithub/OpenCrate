@@ -248,6 +248,18 @@ that in Settings → General.
   backed up first, and **Backups** can undo it. Rekordbox and Engine DJ must
   be closed. Songs from a USB stick or a Rekordbox XML export can't be
   edited (they're copies): edit the song on this computer, then export again.
+- **Your own tags:** right-click one or more tracks → **Tags ▸** to tick
+  the tags they should have (a dash means only some of the selected songs
+  have it), or **New tag…** to make one and put it on them. A tag belongs to
+  the *song* (the audio file), so it shows in Rekordbox, Engine DJ and
+  OpenCrate's own library alike, and stays when you read a library in again.
+  Type **#tagname** in the search box to find the songs with a tag (spaces in
+  a tag's name are written as `-`, and the start of a name is enough, so
+  `#warm` finds "Warm up"). Rename or delete tags in **Settings → Tags**;
+  deleting a tag never touches songs or files. The **Tags** column is hidden
+  at first (right-click the headers). Tags live in OpenCrate only: they aren't
+  written into Rekordbox, Engine DJ or the audio files. If you move or convert
+  a file outside OpenCrate, its tags don't follow it.
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.
@@ -1453,7 +1465,8 @@ Planned, but not available in this version:
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
-- Custom tags and smart playlists
+- Smart playlists (rules that fill a playlist by themselves); tags in
+  Rekordbox's My Tags
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially

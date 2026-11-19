@@ -5,6 +5,7 @@ import analysis from "./analysis/feature";
 import backups from "./backups/feature";
 import convert from "./convert/feature";
 import edit from "./edit/feature";
+import mytags from "./mytags/feature";
 import player from "./player/feature";
 import prefs from "./prefs/feature";
 import remote from "./remote/feature";
@@ -12,4 +13,4 @@ import sync from "./sync/feature";
 import tidy from "./tidy/feature";
 import versions from "./versions/feature";
 
-export const ALL_FEATURES: FeatureUI[] = [sync, convert, tidy, backups, prefs, player, analysis, versions, edit, remote];
+export const ALL_FEATURES: FeatureUI[] = [sync, convert, tidy, backups, prefs, player, analysis, versions, edit, remote, mytags];

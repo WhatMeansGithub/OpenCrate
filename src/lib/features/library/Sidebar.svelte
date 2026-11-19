@@ -441,6 +441,17 @@
     return () => window.removeEventListener("krate:new-playlist", onNew);
   });
 
+  // Other features can ask for a name in the same small box
+  // (`krate:ask-name`; `done` gets the trimmed, non-empty name).
+  $effect(() => {
+    const onAsk = (ev: Event) => {
+      const d = (ev as CustomEvent<{ x: number; y: number; title: string; value: string; done: (name: string) => void }>).detail;
+      nameBox = { x: d.x, y: d.y, title: d.title, value: d.value, done: d.done };
+    };
+    window.addEventListener("krate:ask-name", onAsk);
+    return () => window.removeEventListener("krate:ask-name", onAsk);
+  });
+
   function dropTracks(locations: string[], source: Source, path: string) {
     dropOver = "";
     if (!locations.length) return;

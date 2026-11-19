@@ -12,6 +12,7 @@ pub mod convert;
 pub mod edit;
 pub mod library;
 pub mod modules;
+pub mod mytags;
 pub mod player;
 pub mod prefs;
 pub mod relocate;

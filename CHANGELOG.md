@@ -1,5 +1,16 @@
 # What's new in OpenCrate
 
+## 0.1.30
+
+### New
+- **Your own tags:** right-click songs → **Tags ▸** to tick tags (or make a
+  new one). A tag belongs to the song, so it shows in Rekordbox, Engine DJ and
+  OpenCrate's own library alike. Type `#tagname` in the search box to find
+  songs with a tag. Rename or delete tags in Settings → Tags. The Tags column
+  in the track list is hidden at first (right-click the headers). Tags live in
+  OpenCrate only for now: they aren't written into Rekordbox, Engine DJ or
+  your files.
+
 ## 0.1.29
 
 ### New

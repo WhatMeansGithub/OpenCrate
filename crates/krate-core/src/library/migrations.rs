@@ -262,6 +262,21 @@ const MIGRATIONS: &[&str] = &[
         last_error  TEXT
     );
     CREATE INDEX outbox_target ON outbox(target_kind, target_path, what);",
+    // 18: the user's own tags (library::tags). A tag belongs to a song, told
+    // by its file (`path_key`, see `tags::path_key`), not to one library's
+    // copy: it shows in every library that has the file, and survives a
+    // library being read in again (which replaces the track rows).
+    "CREATE TABLE tags (
+        id       INTEGER PRIMARY KEY,
+        name     TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE track_tags (
+        path_key TEXT NOT NULL,
+        tag_id   INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (path_key, tag_id)
+    );
+    CREATE INDEX track_tags_tag ON track_tags(tag_id);",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

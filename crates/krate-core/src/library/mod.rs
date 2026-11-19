@@ -20,6 +20,7 @@ mod own;
 mod own_import;
 mod own_relink;
 mod remote;
+pub mod tags;
 mod takeover;
 pub mod versions;
 pub use merge::{DuplicateGroup, DuplicateTrack, Merge, MergeReport};
@@ -88,6 +89,8 @@ pub struct TrackRow {
     pub album: String,
     pub genre: String,
     pub label: String,
+    /// The user's own tags (names, sorted), see [`tags`].
+    pub tags: Vec<String>,
     pub location: String,
     pub file_kind: String,
     pub duration_ms: Option<f64>,
@@ -324,6 +327,7 @@ impl Library {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        tags::register(&conn)?;
         let mut lib = Library { conn };
         migrations::run(&mut lib.conn)?;
         Ok(lib)
@@ -601,6 +605,13 @@ impl Library {
             args.push(sid.into());
         }
         for word in q.search.split_whitespace() {
+            if let Some(tag) = word.strip_prefix('#').filter(|t| !t.is_empty()) {
+                // "#warm-up": songs with a tag whose name starts that way
+                // (spaces in a tag's name are written as "-").
+                wheres.push(tags::SEARCH_SQL);
+                args.push(format!("{}%", escape_like(&tags::name_key(tag))).into());
+                continue;
+            }
             wheres.push(
                 "(t.title LIKE ? ESCAPE '\\' OR t.artist LIKE ? ESCAPE '\\'
                   OR t.album LIKE ? ESCAPE '\\' OR t.genre LIKE ? ESCAPE '\\'
@@ -653,6 +664,7 @@ impl Library {
                 album: r.get(4)?,
                 genre: r.get(5)?,
                 label: r.get(6)?,
+                tags: Vec::new(),
                 location: r.get(7)?,
                 file_kind: r.get(8)?,
                 duration_ms: r.get(9)?,
@@ -671,10 +683,12 @@ impl Library {
                 grid_label: r.get(22)?,
             })
         })?;
+        let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        self.fill_tags(&mut rows)?;
         Ok(TrackPage {
             total,
             offset: q.offset.max(0),
-            rows: rows.collect::<rusqlite::Result<Vec<_>>>()?,
+            rows,
         })
     }
 }
