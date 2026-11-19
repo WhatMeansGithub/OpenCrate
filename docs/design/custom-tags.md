@@ -1,6 +1,6 @@
 # Design: custom tags and smart playlists
 
-Status: **draft, waiting for approval** (ROADMAP M4). Direction agreed in
+Status: **approved 2026-11-19; steps 1 and 2 built** (see "As built") (ROADMAP M4). Direction agreed in
 chat 2026-11-19: tags live in OpenCrate's own database first, one tag set
 across all libraries; mirroring into Rekordbox My Tags comes after.
 
@@ -127,3 +127,21 @@ Each step is its own branch and its own go.
    other apps ignore them. I'd skip it for now.
 3. Case: "Warm-up" and "warm up" merge or stay separate? Proposal: names
    are case-insensitive unique; no other normalisation.
+
+## As built (2026-11-19)
+
+- Tags are flat (no groups, colours or order yet) and keyed by the song's
+  file (`track_tags.path_key`, NFC, lower case), not by `linked_tracks`, so a
+  library being re-read never loses them. `Library::move_tags` re-keys them when
+  OpenCrate converts, relinks or restores a file.
+- Search words starting with `#` match tags (spaces in a name written `-`).
+- Smart playlists belong to one library (`smart_playlists.source_id`), rules are
+  one flat list matched with all/any (no nesting), evaluated in SQL by
+  `library/smart.rs`. Fields: title, artist, album, genre, label, comment, tag,
+  BPM, rating, year, key (also "compatible"), date added, in playlist. Last played
+  is not stored by OpenCrate, so it isn't offered.
+- Not built: "make a normal playlist from this" (use New playlist from selection),
+  tag groups/colours, sidebar Tags section, Rekordbox My Tags / smart list write-out,
+  Engine Smartlist, two-way sync of tags (steps 3 and 4).
+- Questions answered: no tag names into comments, no tags in audio files, tag
+  names are case-insensitive unique.

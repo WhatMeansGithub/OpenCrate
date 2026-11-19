@@ -20,6 +20,7 @@ mod own;
 mod own_import;
 mod own_relink;
 mod remote;
+pub mod smart;
 pub mod tags;
 mod takeover;
 pub mod versions;
@@ -208,6 +209,10 @@ impl SortColumn {
 pub struct TrackQuery {
     pub source_id: Option<i64>,
     pub playlist_id: Option<i64>,
+    /// A smart playlist to show (its source and rules); `playlist_id` is
+    /// then ignored.
+    #[serde(default)]
+    pub smart_id: Option<i64>,
     /// Free text; every word must match title, artist, album, genre,
     /// label or comment.
     #[serde(default)]
@@ -593,10 +598,20 @@ impl Library {
         // Build the WHERE clause from fixed fragments; all user-supplied
         // values go in as bound parameters (`?`), never into the SQL text.
         let mut from = String::from("FROM tracks t");
+        // Owned fragment of a smart playlist's rules (`wheres` borrows it).
+        let smart_sql: String;
         let mut wheres: Vec<&str> = Vec::new();
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
 
-        if let Some(pid) = q.playlist_id {
+        if let Some(smart_id) = q.smart_id {
+            let sp = self.smart_playlist(smart_id)?;
+            let (sql, rule_args) = smart::build_where(&self.conn, sp.match_all, &sp.rules)?;
+            smart_sql = sql;
+            wheres.push("t.source_id = ?");
+            args.push(sp.source_id.into());
+            wheres.push(&smart_sql);
+            args.extend(rule_args);
+        } else if let Some(pid) = q.playlist_id {
             from.push_str(" JOIN playlist_tracks pt ON pt.track_id = t.id");
             wheres.push("pt.playlist_id = ?");
             args.push(pid.into());
@@ -634,7 +649,9 @@ impl Library {
             |r| r.get(0),
         )?;
 
-        let sort = if q.sort == SortColumn::Position && q.playlist_id.is_none() {
+        let sort = if q.sort == SortColumn::Position
+            && (q.playlist_id.is_none() || q.smart_id.is_some())
+        {
             SortColumn::Title
         } else {
             q.sort

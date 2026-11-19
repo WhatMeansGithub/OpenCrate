@@ -124,6 +124,8 @@ export type SortColumn =
 export interface TrackQuery {
   source_id: number | null;
   playlist_id: number | null;
+  /** A smart playlist: its matching tracks (playlist_id is ignored). */
+  smart_id?: number | null;
   search: string;
   sort: SortColumn;
   descending: boolean;

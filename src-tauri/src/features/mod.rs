@@ -18,6 +18,7 @@ pub mod prefs;
 pub mod relocate;
 pub mod remote;
 pub mod settings;
+pub mod smart;
 pub mod sync;
 pub mod tags;
 pub mod tidy;

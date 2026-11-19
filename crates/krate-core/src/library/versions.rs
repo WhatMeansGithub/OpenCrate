@@ -1749,6 +1749,7 @@ mod tests {
                 .query_tracks(&TrackQuery {
                     source_id: Some(own),
                     playlist_id: None,
+                    smart_id: None,
                     search: String::new(),
                     sort: SortColumn::Title,
                     descending: false,

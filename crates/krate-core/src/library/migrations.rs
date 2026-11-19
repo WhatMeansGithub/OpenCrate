@@ -277,6 +277,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (path_key, tag_id)
     );
     CREATE INDEX track_tags_tag ON track_tags(tag_id);",
+    // 19: smart playlists (saved rules, evaluated live)
+    "CREATE TABLE smart_playlists (
+        id        INTEGER PRIMARY KEY,
+        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        name      TEXT NOT NULL,
+        match_all INTEGER NOT NULL DEFAULT 1,
+        rules     TEXT NOT NULL,
+        position  INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX smart_playlists_source ON smart_playlists(source_id);",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

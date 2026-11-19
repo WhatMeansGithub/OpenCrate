@@ -74,20 +74,60 @@ pub(super) fn register(conn: &Connection) -> Result<()> {
 fn clean_name(name: &str) -> Result<String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
-        return Err(Error::Unsupported("A tag needs a name".into()));
+        return Err(Error::Invalid("A tag needs a name".into()));
     }
     if name.chars().count() > MAX_NAME {
-        return Err(Error::Unsupported(format!(
+        return Err(Error::Invalid(format!(
             "A tag's name can have at most {MAX_NAME} characters"
         )));
     }
     if name.contains('#') {
-        return Err(Error::Unsupported("A tag's name can't contain #".into()));
+        return Err(Error::Invalid("A tag's name can't contain #".into()));
     }
     Ok(name)
 }
 
+/// Re-key the tags of songs whose file moved, inside a transaction the caller
+/// owns. `moves` are (old location, new location) pairs. Tags already on the
+/// new path stay (INSERT OR IGNORE merges); pairs with equal keys or without
+/// tags do nothing. Returns how many songs' tags moved.
+pub(super) fn move_tags_in(
+    tx: &rusqlite::Transaction,
+    moves: &[(String, String)],
+) -> Result<usize> {
+    let mut moved = 0;
+    for (old, new) in moves {
+        let (old, new) = (path_key(old), path_key(new));
+        if old == new {
+            continue;
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO track_tags (path_key, tag_id)
+             SELECT ?1, tag_id FROM track_tags WHERE path_key = ?2",
+            params![new, old],
+        )?;
+        // The number of deleted rows tells whether the old key had any tags.
+        if tx.execute("DELETE FROM track_tags WHERE path_key = ?1", [&old])? > 0 {
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
 impl Library {
+    /// Make tags follow files that changed location: `moves` are (old
+    /// location, new location) pairs. One transaction. Returns how many
+    /// songs' tags moved.
+    pub fn move_tags(&mut self, moves: &[(String, String)]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let moved = move_tags_in(&tx, moves)?;
+        tx.commit()?;
+        if moved > 0 {
+            log::info!("tags: {moved} song(s) kept their tags after their file moved");
+        }
+        Ok(moved)
+    }
+
     /// Every tag with its song count, by name.
     pub fn my_tags(&self) -> Result<Vec<TagInfo>> {
         // The subquery runs once: counts only songs that some library has.
@@ -136,9 +176,7 @@ impl Library {
             |r| r.get(0),
         )?;
         if taken {
-            return Err(Error::Unsupported(format!(
-                "There is already a tag {name:?}"
-            )));
+            return Err(Error::Invalid(format!("There is already a tag {name:?}")));
         }
         self.conn.execute(
             "UPDATE tags SET name = ?1, name_key = ?2 WHERE id = ?3",
@@ -407,5 +445,64 @@ mod tests {
         lib.delete_tag(tag.id).unwrap();
         assert_eq!(search(&lib, "#warm").total, 0);
         assert!(lib.tags_for_tracks(&[b]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn tags_move_with_their_file() {
+        let (mut lib, _) = library();
+        let a = lib.create_tag("a").unwrap().id;
+        let b = lib.create_tag("b").unwrap().id;
+        let keys = |lib: &Library, k: &str| -> Vec<i64> {
+            let mut stmt = lib
+                .conn
+                .prepare("SELECT tag_id FROM track_tags WHERE path_key = ?1 ORDER BY tag_id")
+                .unwrap();
+            stmt.query_map([k], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        let ins = |lib: &Library, k: &str, t: i64| {
+            lib.conn
+                .execute(
+                    "INSERT INTO track_tags (path_key, tag_id) VALUES (?1, ?2)",
+                    params![k, t],
+                )
+                .unwrap();
+        };
+        ins(&lib, "/m/a.mp3", a);
+        ins(&lib, "/m/a.mp3", b);
+        // Plain move.
+        let n = lib
+            .move_tags(&[("/m/a.mp3".into(), "/m/a.flac".into())])
+            .unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(keys(&lib, "/m/a.mp3"), Vec::<i64>::new());
+        assert_eq!(keys(&lib, "/m/a.flac"), vec![a, b]);
+        // Merge into a target that has its own tags.
+        ins(&lib, "/m/c.flac", a);
+        lib.move_tags(&[("/m/a.flac".into(), "/m/c.flac".into())])
+            .unwrap();
+        assert_eq!(keys(&lib, "/m/c.flac"), vec![a, b]);
+        assert!(keys(&lib, "/m/a.flac").is_empty());
+        // No-ops: no tags on the old path, and equal keys (case, separators, NFD).
+        assert_eq!(
+            lib.move_tags(&[("/m/none.mp3".into(), "/m/x.mp3".into())])
+                .unwrap(),
+            0
+        );
+        assert!(keys(&lib, "/m/x.mp3").is_empty());
+        assert_eq!(
+            lib.move_tags(&[("/M/C.flac".into(), "\\m\\c.flac".into())])
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            lib.move_tags(&[("/m/e\u{301}.flac".into(), "/m/\u{e9}.flac".into())])
+                .unwrap(),
+            0
+        );
+        assert_eq!(keys(&lib, "/m/c.flac"), vec![a, b]);
+        assert_eq!(lib.move_tags(&[]).unwrap(), 0);
     }
 }

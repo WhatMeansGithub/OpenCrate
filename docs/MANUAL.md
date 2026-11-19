@@ -258,8 +258,24 @@ that in Settings → General.
   `#warm` finds "Warm up"). Rename or delete tags in **Settings → Tags**;
   deleting a tag never touches songs or files. The **Tags** column is hidden
   at first (right-click the headers). Tags live in OpenCrate only: they aren't
-  written into Rekordbox, Engine DJ or the audio files. If you move or convert
-  a file outside OpenCrate, its tags don't follow it.
+  written into Rekordbox, Engine DJ or the audio files. When OpenCrate itself
+  converts or relinks a song (Convert, Tidy → Moved files, and their undo), its
+  tags follow the new file; if you move a file yourself outside OpenCrate, the
+  tags stay with the old place. The **Edit info…** dialog also has a **Tags**
+  row (chips with an ✕, and a box to add more); tag changes there are saved at
+  once, not with the dialog's Save button.
+- **Smart playlists:** right-click a library in the sidebar → **New smart
+  playlist…**. A smart playlist is a set of rules that fills itself: pick
+  **all** or **any** of the rules, then add rules such as *tag has Warm up*,
+  *BPM between 120 and 126*, *key is compatible with 8A*, *rating at least 4
+  stars*, *genre contains house*, *added in the last 30 days* or *is in
+  playlist …*. "N songs match" updates while you edit. It shows the songs of
+  that library that match **right now** (a copy is never stored), marked with
+  a ⚙ in the sidebar. Right-click it to edit the rules, rename or delete it
+  (deleting only removes the rules). You can't drop songs into a smart
+  playlist; to keep a fixed copy, select its songs and use **New playlist from
+  selection**. Smart playlists live in OpenCrate only: they aren't written to
+  Rekordbox or Engine DJ.
 - **Format** shows the file type (MP3, AIFF, WAV, FLAC, …). **Bitrate** and
   **Label** are hidden at first; turn them on with a right-click on the
   headers.

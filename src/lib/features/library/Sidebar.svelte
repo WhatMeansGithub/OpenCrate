@@ -20,15 +20,21 @@
   import { canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
   import { drag, dragSource, dropZone } from "$lib/drag.svelte";
   import { flash, track } from "$lib/status.svelte";
+  import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { ask } from "@tauri-apps/plugin-dialog";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { savePlaylistEdits } from "./playlistEdits";
+  import SmartEditor from "./SmartEditor.svelte";
+  import { smartDelete, smartList, smartUpdate, type SmartPlaylist } from "./smartApi";
 
   interface Props {
     sources: Source[];
     selectedSource: number | null;
     selectedPlaylist: number | null;
+    /** The open smart playlist (instead of a playlist). */
+    selectedSmart?: number | null;
+    onselectsmart?: (sourceId: number, smartId: number) => void;
     onselect: (sourceId: number, playlistId: number | null) => void;
     onremove: (source: Source) => void;
     /** Add music to OpenCrate's own library (file / folder pickers). */
@@ -38,7 +44,7 @@
     /** A stick's libraries were read, changed or went away. */
     ondevices?: () => void;
   }
-  let { sources, selectedSource, selectedPlaylist, onselect, onremove, onaddmusic, oncollapse, ondevices }: Props = $props();
+  let { sources, selectedSource, selectedPlaylist, selectedSmart = null, onselectsmart, onselect, onremove, onaddmusic, oncollapse, ondevices }: Props = $props();
 
   // ---- Devices (USB sticks), checked every few seconds while visible ----
 
@@ -161,6 +167,80 @@
       }
     }
   });
+
+  // ---- Smart playlists (saved rules; listed under their library's playlists) ----
+
+  let smarts = $state(new Map<number, SmartPlaylist[]>());
+  /** The editor: a new smart playlist for `sourceId`, or `existing` changed. */
+  let smartEditor: { sourceId: number; existing?: SmartPlaylist } | null = $state(null);
+
+  async function loadSmarts(sourceId: number) {
+    const rows = await smartList(sourceId).catch(() => null);
+    if (rows) smarts = new Map(smarts).set(sourceId, rows);
+  }
+  // Read for libraries as they are opened; again when something changed.
+  $effect(() => {
+    for (const s of libraries) if (expanded.has(`s${s.id}`) && !untrack(() => smarts.has(s.id))) void loadSmarts(s.id);
+  });
+  $effect(() => {
+    const reload = () => {
+      for (const id of smarts.keys()) void loadSmarts(id);
+    };
+    window.addEventListener("krate:libraries-changed", reload);
+    window.addEventListener("krate:smart-changed", reload);
+    return () => {
+      window.removeEventListener("krate:libraries-changed", reload);
+      window.removeEventListener("krate:smart-changed", reload);
+    };
+  });
+
+  function smartMenu(e: MouseEvent, sp: SmartPlaylist) {
+    e.preventDefault();
+    menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: "Edit rules…", action: () => (smartEditor = { sourceId: sp.source_id, existing: sp }) },
+        {
+          label: "Rename…",
+          action: () =>
+            askName(e, "Rename", sp.name, async (name) => {
+              try {
+                await smartUpdate(sp.id, name, sp.match_all, sp.rules);
+                await loadSmarts(sp.source_id);
+              } catch (err) {
+                flash(`Couldn't rename: ${err}`, 8000);
+              }
+            }),
+        },
+        { label: "Delete smart playlist…", action: () => void deleteSmart(sp) },
+      ],
+    };
+  }
+
+  async function deleteSmart(sp: SmartPlaylist) {
+    const ok = await ask(`Delete the smart playlist "${sp.name}"? Only its rules go; no tracks are touched.`, {
+      title: "Delete?",
+      kind: "warning",
+      okLabel: "Delete",
+    });
+    if (!ok) return;
+    try {
+      await smartDelete(sp.id);
+      await loadSmarts(sp.source_id);
+      if (selectedSmart === sp.id) onselect(sp.source_id, null);
+    } catch (e) {
+      flash(`Couldn't delete: ${e}`, 8000);
+    }
+  }
+
+  function smartSaved(sp: SmartPlaylist) {
+    expanded = new Set(expanded).add(`s${sp.source_id}`);
+    void loadSmarts(sp.source_id);
+    // An open list may have different rules now.
+    window.dispatchEvent(new Event("krate:tracks-changed"));
+    onselectsmart?.(sp.source_id, sp.id);
+  }
 
   // ---- Editing playlists (Rekordbox's own library and Engine DJ) ----
 
@@ -320,9 +400,11 @@
   }
 
   function sourceMenu(e: MouseEvent, source: Source) {
-    if (!editable(source)) return;
+    if (isDevice(source)) return;
     e.preventDefault();
-    menu = { x: e.clientX, y: e.clientY, items: createItems(e, source, "") };
+    const items = editable(source) ? createItems(e, source, "") : [];
+    items.push({ label: "New smart playlist…", action: () => (smartEditor = { sourceId: source.id }) });
+    menu = { x: e.clientX, y: e.clientY, items };
   }
 
   async function save(source: Source, edits: PathEdit[], what: string) {
@@ -508,7 +590,7 @@
       <div
         class="item"
         data-oc-drop={source.kind === "opencrate" ? "" : undefined}
-        class:selected={selectedSource === source.id && selectedPlaylist === null}
+        class:selected={selectedSource === source.id && selectedPlaylist === null && selectedSmart === null}
         class:drop={dropOver === `${source.id}:`}
         oncontextmenu={(e) => sourceMenu(e, source)}
         use:dropZone={{
@@ -550,6 +632,16 @@
       </div>
       {#if expanded.has(key)}
         {@render nodes(trees.get(source.id)?.nodes ?? [], source, 1, "")}
+        {#each smarts.get(source.id) ?? [] as sp (sp.id)}
+          <!-- Not a drop target: tracks can't be dragged into rules. -->
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="item smart" class:selected={selectedSmart === sp.id} style:padding-left="14px" oncontextmenu={(e) => smartMenu(e, sp)}>
+            <span class="twisty count" title="Smart playlist">⚙</span>
+            <button class="label" onclick={() => onselectsmart?.(source.id, sp.id)} title="{sp.name} (smart playlist)">
+              <span class="name">{sp.name}</span>
+            </button>
+          </div>
+        {/each}
       {/if}
     </div>
   {/snippet}
@@ -636,6 +728,9 @@
   {/each}
 {/snippet}
 
+{#if smartEditor}
+  <SmartEditor sourceId={smartEditor.sourceId} existing={smartEditor.existing} onclose={() => (smartEditor = null)} onsaved={smartSaved} />
+{/if}
 {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 {#if nameBox}
   {@const box = nameBox}

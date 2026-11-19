@@ -162,6 +162,12 @@ pub fn run() {
             features::mytags::mytags_delete,
             features::mytags::mytags_for_tracks,
             features::mytags::mytags_set,
+            // smart playlists
+            features::smart::smart_list,
+            features::smart::smart_create,
+            features::smart::smart_update,
+            features::smart::smart_delete,
+            features::smart::smart_count,
             // analysis
             features::versions::versions_song,
             features::versions::versions_choose,

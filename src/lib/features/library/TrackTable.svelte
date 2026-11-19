@@ -20,6 +20,8 @@
   interface Props {
     sourceId: number | null;
     playlistId: number | null;
+    /** A smart playlist is open: its list is read-only (no playlist edits, no reordering). */
+    smartId?: number | null;
     /** OpenCrate can edit the library's playlists (not XML or a stick). */
     editable: boolean;
     /** The open library is OpenCrate's own: its tracks can be removed from it. */
@@ -28,7 +30,7 @@
     /** Bumped when the library was re-imported, to reload rows. */
     revision: number;
   }
-  let { sourceId, playlistId, editable, own = false, search, revision }: Props = $props();
+  let { sourceId, playlistId, smartId = null, editable, own = false, search, revision }: Props = $props();
 
   // Row height comes from Settings → Appearance → Track list size.
   const ROW_HEIGHT = $derived(ui.rowHeight);
@@ -405,7 +407,7 @@
       void selectAll();
       return;
     }
-    if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && selected.size) {
+    if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && smartId === null && selected.size) {
       e.preventDefault();
       void removeFromLibrary([...pages.values()].flat().filter((x) => selected.has(x.id)));
       return;
@@ -448,7 +450,7 @@
   const loading = new Set<number>();
 
   function baseQuery(): Omit<TrackQuery, "offset" | "limit"> {
-    return { source_id: sourceId, playlist_id: playlistId, search, sort, descending };
+    return { source_id: sourceId, playlist_id: playlistId, smart_id: smartId, search, sort, descending };
   }
 
   // Re-run whenever the query inputs change: from scratch, except when the
@@ -606,7 +608,7 @@
       const these = selectionWith(t);
       items.push({
         label: these.length > 1 ? `Remove ${these.length} tracks from library` : "Remove from library",
-        ...(playlistId === null ? { hint: "⌫" } : {}),
+        ...(playlistId === null && smartId === null ? { hint: "⌫" } : {}),
         action: () => void removeFromLibrary(these),
       });
     }

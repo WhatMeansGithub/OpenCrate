@@ -9,7 +9,12 @@
   songs with a tag. Rename or delete tags in Settings → Tags. The Tags column
   in the track list is hidden at first (right-click the headers). Tags live in
   OpenCrate only for now: they aren't written into Rekordbox, Engine DJ or
-  your files.
+  your files. When OpenCrate converts or relinks a song, its tags follow the
+  new file, and the **Edit info…** dialog has a Tags row.
+- **Smart playlists:** right-click a library → **New smart playlist…** and
+  set rules (tag, BPM, key, rating, genre, year, date added, comment, in a
+  playlist, …) matching all or any. The playlist fills itself, always up to
+  date, with a live "N songs match" while you edit.
 
 ## 0.1.29
 

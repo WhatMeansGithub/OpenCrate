@@ -5,6 +5,8 @@ import type { MenuItem } from "$lib/ContextMenu.svelte";
 import type { FeatureUI } from "$lib/features/types";
 import { flash } from "$lib/status.svelte";
 import { mytagsCreate, mytagsForTracks, mytagsList, mytagsSet } from "./api";
+import { addEditSection } from "$lib/editSections";
+import TagsRow from "./TagsRow.svelte";
 import TagsSettings from "./TagsSettings.svelte";
 
 const changed = () => window.dispatchEvent(new Event("krate:libraries-changed"));
@@ -66,6 +68,7 @@ const mytags: FeatureUI = {
   id: "mytags",
   settingsPages: [{ id: "mytags", name: "Tags", hint: "Your own tags: rename, delete", order: 32, component: TagsSettings }],
   init: () => {
+    addEditSection({ id: "mytags", component: TagsRow });
     addTrackSubmenu({
       label: (ids) => (ids.length > 1 ? `Tags (${ids.length} songs)` : "Tags"),
       hint: () => "Your own tags (search for #tagname)",

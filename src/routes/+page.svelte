@@ -52,6 +52,8 @@
   let sources: Source[] = $state([]);
   let selectedSource: number | null = $state(null);
   let selectedPlaylist: number | null = $state(null);
+  /** An open smart playlist (never together with a playlist). */
+  let selectedSmart: number | null = $state(null);
   let searchInput = $state("");
   let search = $state("");
   let busy = $state("");
@@ -174,6 +176,7 @@
       const own = (s: Source) => s.kind === "opencrate";
       selectedSource = (sources.find((s) => !isDevice(s) && !own(s)) ?? sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
       selectedPlaylist = null;
+      selectedSmart = null;
     }
   }
 
@@ -288,6 +291,7 @@
       await loadSources();
       selectedSource = summary.source.id;
       selectedPlaylist = null;
+      selectedSmart = null;
       // Reload the list even when this library was already showing.
       revision += 1;
       // Don't offer a library that was just added.
@@ -416,6 +420,7 @@
       if (own && !intoPlaylist) {
         selectedSource = own.id;
         selectedPlaylist = null;
+      selectedSmart = null;
       }
       window.dispatchEvent(new Event("krate:playlists-reload"));
       revision += 1;
@@ -558,7 +563,9 @@
         {sources}
         {selectedSource}
         {selectedPlaylist}
-        onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p))}
+        {selectedSmart}
+        onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p), (selectedSmart = null))}
+        onselectsmart={(s, id) => ((selectedSource = s), (selectedPlaylist = null), (selectedSmart = id))}
         onremove={remove}
         onaddmusic={addMusic}
         oncollapse={() => setCollapsed(true)}
@@ -602,6 +609,7 @@
         <TrackTable
           sourceId={selectedSource}
           playlistId={selectedPlaylist}
+          smartId={selectedSmart}
           editable={sources.some((s) => s.id === selectedSource && canEditPlaylists(s))}
           own={sources.some((s) => s.id === selectedSource && s.kind === "opencrate")}
           {search}
