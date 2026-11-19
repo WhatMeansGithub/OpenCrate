@@ -174,6 +174,10 @@
     chosen = n;
   }
 
+  function pickAll(on: boolean) {
+    chosen = on ? new Set(folderless.map((p) => p.id)) : new Set();
+  }
+
   const bitrate = (k: number | null) => (k ? `${k} kbps` : "");
   const fmt = (f: Format | null) => (f ? f.toUpperCase() : "?");
   const label = (id: number) => {
@@ -220,6 +224,10 @@
         <label><input type="radio" checked={wholeSource} disabled={busy} onchange={() => (wholeSource = true)} /> Whole source</label>
         <label><input type="radio" checked={!wholeSource} disabled={busy} onchange={() => (wholeSource = false)} /> Chosen playlists ({chosen.size})</label>
         {#if !wholeSource}
+          <span class="muted">
+            <button class="link" disabled={busy} onclick={() => pickAll(true)}>Select all</button> ·
+            <button class="link" disabled={busy} onclick={() => pickAll(false)}>Select none</button>
+          </span>
           <div class="pls">
             {#each folderless as p (p.id)}
               <label><input type="checkbox" checked={chosen.has(p.id)} disabled={busy} onchange={() => togglePl(p.id)} /> {p.name} <span class="muted">({p.track_count})</span></label>
@@ -372,7 +380,9 @@
   .undone { width: 50px; }
   .skips { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
   .scope { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
-  .pls { width: 100%; max-height: 160px; overflow: auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 4px; padding: 6px; }
+  /* Playlists fill the width in columns and use most of the tab's height. */
+  .pls { width: 100%; max-height: max(260px, 55vh); overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 16px; align-content: start; border: 1px solid var(--border); border-radius: 4px; padding: 8px; }
+  .pls label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
   .table { overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; }
   .row { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 0 10px; box-sizing: border-box; border-bottom: 1px solid var(--border); }
