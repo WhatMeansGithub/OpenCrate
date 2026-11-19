@@ -1,5 +1,23 @@
 # What's new in OpenCrate
 
+## 0.1.27
+
+### New
+- **Convert audio files.** The new Convert tab turns tracks into FLAC, WAV,
+  AIFF, Apple Lossless, AAC or MP3, with tags and artwork kept. The
+  converter is built in. OpenCrate never upconverts: a lossy file can't
+  become lossless or get a higher bit rate, and lossless files keep their
+  bit depth. Originals are never changed or deleted.
+- **Switch to the converted file.** After converting, OpenCrate can point
+  the tracks in OpenCrate, Rekordbox and Engine DJ at the new files (cues,
+  loops, grids, ratings and playlists are kept; each library is backed up
+  first) and can undo it. Cue positions on converted MP3s haven't been
+  checked on real players yet.
+
+### Changed
+- The installer is bigger (about 11 MB) because it now contains the audio
+  converter.
+
 ## 0.1.26
 
 ### New

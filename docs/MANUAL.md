@@ -19,13 +19,14 @@ files so they work on every player.
 4. [Library: browsing your tracks](#library-browsing-your-tracks)
 5. [Sync: Rekordbox to Engine DJ](#sync-rekordbox-to-engine-dj)
 6. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
-7. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
-8. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
-9. [Backups: undoing changes](#backups-undoing-changes)
-10. [Settings](#settings)
-11. [The status bar](#the-status-bar)
-12. [Not in OpenCrate yet](#not-in-krate-yet)
-13. [Reporting problems](#reporting-problems)
+7. [Convert: changing audio formats](#convert-changing-audio-formats)
+8. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
+9. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
+10. [Backups: undoing changes](#backups-undoing-changes)
+11. [Settings](#settings)
+12. [The status bar](#the-status-bar)
+13. [Not in OpenCrate yet](#not-in-krate-yet)
+14. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -1002,6 +1003,45 @@ songs in OpenCrate's own library are shared, and only with players you allow.
 - Other programs on the network can see the shared library only after you
   allow their player; nothing is shared while the setting is off.
 
+## Convert: changing audio formats
+
+Converts tracks to FLAC, WAV, AIFF, Apple Lossless (ALAC), AAC or MP3. The
+converter (FFmpeg) is part of OpenCrate; there is nothing to install.
+
+1. In the Library, select the tracks and choose **Convert…** from the track
+   menu. OpenCrate opens the Convert tab with them.
+2. Pick the format. The table shows each track's current format and bit rate
+   and what it becomes, and where the new file goes (next to the original,
+   with the new extension; a number is added if the name is taken).
+3. Click **Convert**. The original is never changed or deleted. Tags and
+   embedded artwork are copied (WAV and AIFF files can't carry artwork).
+
+**OpenCrate never makes a file "better" than it is.** Tracks that would
+only get bigger are greyed out, with the reason, and can't be ticked:
+
+- a lossy file (MP3, AAC) can't become FLAC, WAV, AIFF or ALAC,
+- a lossy file can't be written at a higher bit rate than it has (a 192
+  kbit/s MP3 to AAC stays at 192), and converting an MP3 to MP3 at the same
+  rate is refused,
+- lossless files (FLAC, WAV, AIFF, ALAC) can become anything. They keep
+  their bit depth (24-bit stays 24-bit).
+
+**Switch tracks to the new files.** The option "Switch these tracks to the
+new files" (on by default) points the track in OpenCrate, Rekordbox and
+Engine DJ at the converted file instead of the original. Cues, loops,
+beatgrids, ratings and playlists stay with the track; Engine DJ's cue and
+beatgrid positions are adjusted for the difference in MP3 timing between the
+apps. Rekordbox and Engine DJ must be closed, and each library is backed up
+first. **Undo switch** (and the **Earlier switches** list below it) puts the
+libraries back on the original files. The original files stay on your disk
+either way; delete them yourself when you are happy.
+
+Cue positions on a converted MP3 haven't been checked against real players
+yet. After converting to MP3 or AAC, play a few cues to make sure they still
+land where they should, and undo the switch if they don't.
+
+---
+
 ## Player Preferences: settings on a USB stick
 
 The **Player Preferences** tab (in **Sync**, next to **Libraries** and **USB stick**) edits what a DJ player takes from a USB stick, the
@@ -1344,7 +1384,6 @@ Planned, but not available in this version:
   songs by their sound (AcoustID) and Discogs for track info (it is used for
   covers only); writing Rekordbox's own
   artwork
-- Converting audio files (e.g. to AIFF or MP3)
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially
