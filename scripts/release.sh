@@ -68,6 +68,8 @@ cargo build --release --locked -p krate-beats --target "$TARGET"
 mkdir -p src-tauri/resources/beat-analysis
 cp "target/$TARGET/release/krate-beats" src-tauri/resources/beat-analysis/krate-beats
 cp "$model" src-tauri/resources/beat-analysis/beat_this.onnx
+# FFmpeg sidecar (pinned, hash-checked; src-tauri/binaries/ is git-ignored).
+scripts/fetch-ffmpeg.sh "$TARGET"
 export TAURI_SIGNING_PRIVATE_KEY
 TAURI_SIGNING_PRIVATE_KEY=$(cat "$KEY")
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""

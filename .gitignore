@@ -22,7 +22,8 @@ src-tauri/gen/schemas
 !.env.example
 
 # Bundled FFmpeg binaries are downloaded per platform, not committed
-src-tauri/binaries/
+src-tauri/binaries/ffmpeg-[a-z0-9]*-*
+src-tauri/binaries/.ffmpeg-download.*
 
 # The beat analysis module staged for a release build (scripts/release.sh)
 src-tauri/resources/

@@ -152,6 +152,10 @@ jobs:
 
       - run: npm ci
 
+      # Bundled FFmpeg sidecar (pinned URL + SHA-256).
+      - run: scripts/fetch-ffmpeg.sh ${{ matrix.target }}
+        shell: bash
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
