@@ -977,15 +977,24 @@ or mix (use **Merge duplicate songs** for those). The first search reads every
 file that shares its size with another; later searches reuse what was read
 while a file is unchanged. The ✕ in the status bar stops it.
 
-**Remove copies** (for now, copies in OpenCrate's own library only): the
-extra copy's playlist places, cues, rating, tags and versions move to the copy
-that stays, and the extra entry leaves OpenCrate's library. If no library
-lists the extra file any more, it goes to the **Trash** (Finder's / Explorer's
-*Put Back* brings it back); a file Rekordbox or Engine DJ still lists stays
-where it is. Rekordbox and Engine DJ are not changed yet: copies only they
-list are left alone. Before each removal OpenCrate saves a copy of its library
-and a record of what was trashed in its data folder (`duplicate-sets`). There
-is no Undo button yet: put files back from the Trash if you change your mind.
+**Remove copies** (button at the top and bottom, usable once you've found
+duplicates): the extra copy's playlist places, cues, rating, tags and
+versions move to the copy that stays, and the extra entry leaves OpenCrate's
+library. Tick **Also remove from Engine DJ's library** (shown when Engine DJ
+holds extra copies) to do the same there: playlist places move to the copy
+that stays, and its rating, hot cues, loops and beat grid fill gaps (what the
+kept copy already has is never overwritten). Engine DJ must be closed, and
+its library is backed up first. If no library lists the extra file any more,
+it goes to the **Trash** (Finder's / Explorer's *Put Back* brings it back); a
+file Rekordbox still lists stays where it is. Rekordbox isn't changed yet:
+copies only it lists are left alone.
+
+**Undo last removal** puts OpenCrate's library and Engine DJ's library back
+to how they were. It refuses if either changed since (so nothing you did
+afterwards is lost) and says why. OpenCrate doesn't move files out of the
+Trash itself: it lists them so you can use Put Back. A record of each removal
+and a copy of OpenCrate's library from before it are kept in OpenCrate's data
+folder (`duplicate-sets`).
 
 ### Moved files
 
@@ -1506,9 +1515,8 @@ Planned, but not available in this version:
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
-- Removing duplicate files from Rekordbox's and Engine DJ's libraries (Tidy →
-  Duplicate files only cleans OpenCrate's own library so far); an Undo for it;
-  tags in Rekordbox's My Tags
+- Removing duplicate files from Rekordbox's library (Tidy → Duplicate files
+  cleans OpenCrate's own and Engine DJ's libraries so far); tags in Rekordbox's My Tags
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially

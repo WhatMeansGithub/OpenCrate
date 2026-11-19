@@ -20,10 +20,11 @@
   date, with a live "N songs match" while you edit.
 - **Tidy → Duplicate files** finds audio files that are exact copies of each
   other (like `Song.aiff` and `Song-1.aiff`) across Rekordbox, Engine DJ and
-  OpenCrate, shows which copy stays, and can remove the extras from
-  OpenCrate's library: their playlists, cues, rating and tags move to the copy
-  that stays, and files no library lists any more go to the Trash. Rekordbox
-  and Engine DJ aren't changed yet.
+  OpenCrate, shows which copy stays, and removes the extras from OpenCrate's
+  library and (optionally) Engine DJ's: their playlist places, cues, rating
+  and tags move to the copy that stays, and files no library lists any more go
+  to the Trash. **Undo last removal** restores the libraries. Rekordbox isn't
+  changed yet.
 
 ## 0.1.29
 

@@ -418,7 +418,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {:else if tab === "tags"}
       <TagLookupView {source} {onchanged} onapply={applyForTags} />
     {:else if tab === "dups"}
-      <DuplicateFiles />
+      <DuplicateFiles {onchanged} />
     {:else}
       <FileCheck {source} />
     {/if}

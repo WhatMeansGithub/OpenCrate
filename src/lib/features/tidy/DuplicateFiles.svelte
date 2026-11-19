@@ -15,6 +15,19 @@
     type DupRemoveResult,
   } from "$lib/features/tidy/api";
   import { track } from "$lib/status.svelte";
+  import {
+    engineDuplicatesPreview,
+    lastDuplicateRemoval,
+    undoDuplicateRemoval,
+    type EngineRemoveReport,
+    type LastRemoval,
+  } from "$lib/features/tidy/api";
+
+  interface Props {
+    /** Called after a library changed, so the app re-reads it. */
+    onchanged?: () => void;
+  }
+  let { onchanged }: Props = $props();
 
   let groups = $state<DupGroup[] | null>(null);
   let running = $state(false);
@@ -28,37 +41,92 @@
   let removing = $state(false);
 
   const keeper = (g: DupGroup) => keepOf[g.sha256] ?? g.keep;
+  /** Also remove from Engine DJ's library (backed up first; Engine DJ must be closed). */
+  let useEngine = $state(true);
+  let last: LastRemoval | null = $state(null);
+  let undone: string[] | null = $state(null);
+  let enginePlan: EngineRemoveReport | null = $state(null);
+
   const isOwn = (f: DupFile) => f.sources.includes("opencrate");
-  const others = (f: DupFile) => f.sources.filter((k) => k !== "opencrate");
-  /** The extra copies OpenCrate's library holds: only those can be removed for now. */
-  const actionable = (g: DupGroup) => g.files.some((f, i) => i !== keeper(g) && isOwn(f));
+  const inEngine = (f: DupFile) => f.sources.includes("engine_dj");
+  /** Libraries OpenCrate changes for this copy. */
+  const handled = (f: DupFile) => isOwn(f) || (useEngine && inEngine(f));
+  /** Libraries that still list it afterwards (the file then stays). */
+  const others = (f: DupFile) => f.sources.filter((k) => k !== "opencrate" && !(useEngine && k === "engine_dj"));
+  /** Extra copies that OpenCrate's or (ticked) Engine DJ's library hold: those can be removed for now. */
+  const actionable = (g: DupGroup) => g.files.some((f, i) => i !== keeper(g) && handled(f));
   const picked = $derived((groups ?? []).filter((g) => actionable(g) && !off[g.sha256]));
-  const pickedFiles = $derived(picked.reduce((n, g) => n + g.files.filter((f, i) => i !== keeper(g) && isOwn(f)).length, 0));
+  const pickedFiles = $derived(picked.reduce((n, g) => n + g.files.filter((f, i) => i !== keeper(g) && handled(f)).length, 0));
   const freeable = $derived(
-    picked.reduce((n, g) => n + g.size * g.files.filter((f, i) => i !== keeper(g) && others(f).length === 0).length, 0),
+    picked.reduce((n, g) => n + g.size * g.files.filter((f, i) => i !== keeper(g) && handled(f) && others(f).length === 0).length, 0),
   );
+  const engineExtras = $derived(
+    picked.reduce((n, g) => n + g.files.filter((f, i) => i !== keeper(g) && inEngine(f)).length, 0),
+  );
+
+  function itemsOf(): { keep_path: string; remove_paths: string[] }[] {
+    return picked.map((g) => ({
+      keep_path: g.files[keeper(g)].path,
+      remove_paths: g.files.filter((f, i) => i !== keeper(g) && handled(f)).map((f) => f.path),
+    }));
+  }
+
+  // What Engine DJ would change, worked out (reads only) whenever the selection changes.
+  $effect(() => {
+    enginePlan = null;
+    if (!useEngine || engineExtras === 0) return;
+    const items = itemsOf();
+    engineDuplicatesPreview(items).then((p) => (enginePlan = p)).catch(() => {});
+  });
+
+  function refreshLast() {
+    lastDuplicateRemoval().then((l) => (last = l)).catch(() => {});
+  }
+  refreshLast();
+
+  async function undo() {
+    const ok = await ask(
+      "Put OpenCrate's library" + (last?.engine ? " and Engine DJ's library" : "") + " back to how it was before the last removal?\n\nFiles that went to the Trash are not moved back by OpenCrate: put them back from the Trash (Finder: Put Back).",
+      { title: "Undo duplicate removal", kind: "warning", okLabel: "Undo" },
+    );
+    if (!ok) return;
+    removing = true;
+    error = "";
+    try {
+      undone = await track("Undoing duplicate removal…", undoDuplicateRemoval());
+      result = null;
+      groups = null;
+      refreshLast();
+      onchanged?.();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      removing = false;
+    }
+  }
 
   function outcome(g: DupGroup, f: DupFile, i: number): string {
     if (i === keeper(g)) return "Keep";
-    if (!isOwn(f)) return `Not yet (${names(others(f))})`;
-    return others(f).length ? `Out of OpenCrate; file stays (${names(others(f))} lists it)` : "Out of OpenCrate, file to the Trash";
+    if (!handled(f)) return `Not yet (${names(others(f))})`;
+    return others(f).length ? `Removed; file stays (${names(others(f))} lists it)` : "Removed, file to the Trash";
   }
 
   async function removePicked() {
-    const items = picked.map((g) => ({
-      keep_path: g.files[keeper(g)].path,
-      remove_paths: g.files.filter((f, i) => i !== keeper(g) && isOwn(f)).map((f) => f.path),
-    }));
+    const items = itemsOf();
+    const where = engineExtras > 0 && useEngine ? "OpenCrate's and Engine DJ's libraries" : "OpenCrate's library";
     const ok = await ask(
-      `Remove ${pickedFiles.toLocaleString()} extra ${pickedFiles === 1 ? "copy" : "copies"} from OpenCrate's library?\n\nTheir playlists, cues, rating and tags move to the copy that stays. Files no library lists any more go to the Trash (you can put them back from there). Rekordbox and Engine DJ are not changed.`,
+      `Remove ${pickedFiles.toLocaleString()} extra ${pickedFiles === 1 ? "copy" : "copies"} from ${where}?\n\nTheir playlists, cues, rating and tags move to the copy that stays. Files no library lists any more go to the Trash (you can put them back from there). Rekordbox is not changed. A backup is made first and Undo is available.`,
       { title: "Remove duplicate files", kind: "warning" },
     );
     if (!ok) return;
     removing = true;
     error = "";
     try {
-      result = await track("Removing duplicate files…", removeDuplicateFiles(items));
+      result = await track("Removing duplicate files…", removeDuplicateFiles(items, useEngine));
       groups = null; // the list is out of date: search again
+      undone = null;
+      refreshLast();
+      onchanged?.();
     } catch (e) {
       error = String(e);
     } finally {
@@ -108,6 +176,7 @@
 <div class="dups">
   <div class="top">
     <button class="primary" onclick={run} disabled={running || removing}>{groups ? "Find again" : "Find duplicates"}</button>
+    {#if last}<button class="secondary" onclick={undo} disabled={running || removing} title="Put the libraries back to how they were before the last removal">Undo last removal</button>{/if}
     <button class="danger" onclick={removePicked} disabled={running || removing || !groups || pickedFiles === 0}>Remove copies{pickedFiles ? ` (${pickedFiles.toLocaleString()})` : ""}</button>
     {#if groups && !running}
       {#if groups.length === 0}
@@ -120,18 +189,23 @@
     {/if}
   </div>
   {#if error}<p class="banner error">{error}</p>{/if}
+  {#if undone}
+    <p class="banner done">
+      Libraries restored.{#if undone.length} Put these {undone.length} file{undone.length === 1 ? "" : "s"} back from the Trash (Finder: Put Back): {undone.slice(0, 5).map((p) => fileName(p)).join(", ")}{undone.length > 5 ? ", …" : ""}.{/if}
+    </p>
+  {/if}
   {#if result}
     <p class="banner done">
-      {result.trashed.length.toLocaleString()} file{result.trashed.length === 1 ? "" : "s"} moved to the Trash ·
+      {#if result.engine}Engine DJ: {result.engine.removed + result.engine.repointed} track{result.engine.removed + result.engine.repointed === 1 ? "" : "s"} merged · {/if}{result.trashed.length.toLocaleString()} file{result.trashed.length === 1 ? "" : "s"} moved to the Trash ·
       {(result.entries_removed + result.entries_repointed).toLocaleString()} OpenCrate entr{result.entries_removed + result.entries_repointed === 1 ? "y" : "ies"} merged
       {#if result.skipped.length}· {result.skipped.length} left in place: {result.skipped.slice(0, 3).map(([p, why]) => `${fileName(p)} (${why})`).join("; ")}{/if}.
-      A copy of the library from before is in {result.record_folder}.
+      Use Undo last removal to go back.
     </p>
   {/if}
 
   {#if groups && groups.length}
     <p class="muted note">
-      The marked copy stays: a name without “-1” or “(1)”, then the one with more playlists, cues and rating, then the one added first. Click another copy to keep that one instead. For now only copies in OpenCrate's own library are removed; copies that only Rekordbox or Engine DJ list are left alone.
+      The marked copy stays: a name without “-1” or “(1)”, then the one with more playlists, cues and rating, then the one added first. Click another copy to keep that one instead. Copies are removed from OpenCrate's library and (optionally) Engine DJ's; copies only Rekordbox lists are left alone for now.
     </p>
     <ul class="groups">
       {#each groups.slice(0, 300) as g (g.sha256)}
@@ -160,6 +234,14 @@
       {/each}
     </ul>
     {#if groups.length > 300}<p class="muted">…and {groups.length - 300} more songs.</p>{/if}
+    {#if groups.some((g) => g.files.some((f) => inEngine(f)))}
+      <label class="eng" title="Also remove the extra copies from Engine DJ's library: playlist places move to the copy that stays, rating, hot cues, loops and beat grid fill gaps. Backed up first; Engine DJ must be closed.">
+        <input type="checkbox" bind:checked={useEngine} /> Also remove from Engine DJ's library
+        {#if enginePlan}
+          <span class="muted">— {enginePlan.removed + enginePlan.repointed} track{enginePlan.removed + enginePlan.repointed === 1 ? "" : "s"}, {enginePlan.playlists_moved} playlist place{enginePlan.playlists_moved === 1 ? "" : "s"} move{enginePlan.playlists_moved === 1 ? "s" : ""}, {enginePlan.ratings_carried} rating{enginePlan.ratings_carried === 1 ? "" : "s"} and {enginePlan.cues_carried} cue{enginePlan.cues_carried === 1 ? "" : "s"} carried over</span>
+        {/if}
+      </label>
+    {/if}
     <div class="row">
       <button class="primary big" onclick={removePicked} disabled={removing || pickedFiles === 0}>Remove {pickedFiles.toLocaleString()} {pickedFiles === 1 ? "copy" : "copies"}</button>
       <span class="muted">{picked.length.toLocaleString()} songs · {size(freeable)} to the Trash</span>
@@ -205,6 +287,10 @@
   }
   tr {
     cursor: pointer;
+  }
+  .eng {
+    display: block;
+    margin-top: 12px;
   }
   .banner.done {
     background: var(--hover, transparent);

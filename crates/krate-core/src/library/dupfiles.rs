@@ -274,6 +274,63 @@ impl Library {
             .optional()?)
     }
 
+    /// Take the tracks of the libraries of `kind` ("engine_dj", ...) at these
+    /// file paths out of OpenCrate's copy of them (after the DJ app's own
+    /// library was changed), so they no longer count as listing the file.
+    /// The next import of that library brings the real state.
+    pub fn forget_in_source(&mut self, kind: &str, paths: &[String]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare(
+                "DELETE FROM tracks WHERE tag_key(location) = ?1
+                   AND source_id IN (SELECT id FROM sources WHERE kind = ?2)",
+            )?;
+            for p in paths {
+                n += stmt.execute(params![path_key(p), kind])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// A fingerprint of what a duplicate removal touches (tracks, playlists,
+    /// tags, cues), to tell whether the library changed since.
+    pub fn removal_signature(&self) -> Result<String> {
+        let mut h = Sha256::new();
+        for sql in [
+            "SELECT id, source_id, location, COALESCE(rating,0), title, artist FROM tracks ORDER BY id",
+            "SELECT playlist_id, position, track_id FROM playlist_tracks ORDER BY playlist_id, position",
+            "SELECT path_key, tag_id FROM track_tags ORDER BY path_key, tag_id",
+            "SELECT track_id, COALESCE(slot,-1), position_ms FROM cues ORDER BY id",
+        ] {
+            let mut stmt = self.conn.prepare(sql)?;
+            let n = stmt.column_count();
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                for i in 0..n {
+                    let v: rusqlite::types::Value = r.get(i)?;
+                    h.update(format!("{v:?}|").as_bytes());
+                }
+                h.update(b"\n");
+            }
+            h.update(b"--");
+        }
+        Ok(format!("{:x}", h.finalize()))
+    }
+
+    /// Put the database back to a snapshot made by [`Library::snapshot_to`]
+    /// (the open connection stays valid).
+    pub fn restore_snapshot(&mut self, snapshot: &Path) -> Result<()> {
+        let src = rusqlite::Connection::open_with_flags(
+            snapshot,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let backup = rusqlite::backup::Backup::new(&src, &mut self.conn)?;
+        backup.run_to_completion(500, std::time::Duration::from_millis(0), None)?;
+        Ok(())
+    }
+
     /// Copy the database to `dest` (a consistent snapshot, safe while open).
     pub fn snapshot_to(&self, dest: &Path) -> Result<()> {
         if let Some(dir) = dest.parent() {
@@ -711,5 +768,38 @@ mod remove_tests {
             .unwrap();
         assert!(r.unused.is_empty());
         assert_eq!(r.still_listed, vec!["/m/a-1.aiff".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use crate::model::Track;
+
+    #[test]
+    fn snapshot_restores_and_signature_tracks_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open_in_memory().unwrap();
+        let t = |l: &str| Track {
+            title: l.into(),
+            artist: "A".into(),
+            location: l.into(),
+            ..Default::default()
+        };
+        lib.own_add(&[t("/m/a.aiff"), t("/m/a-1.aiff")], None)
+            .unwrap();
+        let snap = dir.path().join("before.db");
+        lib.snapshot_to(&snap).unwrap();
+        let before = lib.removal_signature().unwrap();
+        lib.remove_duplicates_in_own(&[DupRemoval {
+            keep_path: "/m/a.aiff".into(),
+            remove_paths: vec!["/m/a-1.aiff".into()],
+        }])
+        .unwrap();
+        let after = lib.removal_signature().unwrap();
+        assert_ne!(before, after);
+        assert_eq!(after, lib.removal_signature().unwrap()); // stable
+        lib.restore_snapshot(&snap).unwrap();
+        assert_eq!(lib.removal_signature().unwrap(), before);
     }
 }

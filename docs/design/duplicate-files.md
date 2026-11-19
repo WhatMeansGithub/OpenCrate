@@ -1,6 +1,6 @@
 # Design: removing duplicate files
 
-Status: **approved 2026-11-19** (OS Trash, cues/rating carried over, default keeper rule, steps 1-2 first, exact copies only). Steps 1 (find) and 2 (OpenCrate's library + Trash, no Undo button yet: a library copy and a record are kept in `duplicate-sets/`) built on this branch; 3-5 aren't. This one
+Status: **approved 2026-11-19** (OS Trash, cues/rating carried over, default keeper rule, steps 1-2 first, exact copies only). Steps 1 (find), 2 (OpenCrate's library + Trash) and 3 (Engine DJ writer, `convert::engine_remove`, with Undo for the libraries) are built; 4-5 (Rekordbox) aren't. Note: Engine's `PlaylistEntity` has no foreign key to `Track`, so the writer removes those rows itself; playlist places move by changing the entry's `trackId` in place (keeps the chain). This one
 deletes things from a DJ's real libraries and music folder, so it follows the
 two-way-sync way of working: design, approval, then small steps.
 
