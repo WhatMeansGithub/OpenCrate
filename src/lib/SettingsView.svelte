@@ -13,6 +13,8 @@
   import { ui } from "$lib/ui.svelte";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
   import ArtworkCache from "$lib/ArtworkCache.svelte";
+  import AppIconDialog from "$lib/AppIconDialog.svelte";
+  import { appIcons } from "$lib/appIcons";
   import ModulesSettings from "$lib/modules/ModulesSettings.svelte";
   import { logTail, openLogFolder } from "$lib/logging";
   import { changesFor } from "$lib/whatsnew/changelog";
@@ -103,7 +105,7 @@
   }
   const core: Page[] = [
     { id: "general", name: "General", hint: "Updates, data folder, DJ libraries", order: 10 },
-    { id: "appearance", name: "Appearance", hint: "Theme, list size, album art cache", order: 20 },
+    { id: "appearance", name: "Appearance", hint: "Theme, app icon, list size, album art cache", order: 20 },
     { id: "modules", name: "Modules", hint: "Optional downloads", order: 80 },
     { id: "about", name: "About", hint: "Version, licence, log", order: 90 },
   ];
@@ -233,6 +235,14 @@
     if (!settings) return;
     ui.showArtwork = on;
     save({ ...settings, show_artwork: on });
+  }
+  // The app icon: the preview opens a window with all the choices.
+  let iconDialog = $state(false);
+  const iconName = $derived(appIcons.find((i) => i.id === settings?.app_icon)?.name ?? "");
+  function setAppIcon(id: string) {
+    if (!settings) return;
+    iconDialog = false;
+    save({ ...settings, app_icon: id });
   }
   function setTheme(theme: Theme) {
     if (!settings) return;
@@ -422,6 +432,17 @@
         </div>
         <p class="desc">Colours the highlight of the chosen tab, buttons and selections. Click the square for a colour wheel.</p>
       </section>
+      <h3>App icon</h3>
+      <section>
+        <button class="icon-preview" onclick={() => (iconDialog = true)} aria-label="Change the app icon: now {iconName}">
+          <img src="/app-icons/{settings?.app_icon ?? 'default'}.png" alt="" width="64" height="64" />
+          <span>{iconName}</span>
+        </button>
+        <p class="desc">Click the icon to see all the choices. It shows in the Dock (macOS) or on the taskbar (Windows) while OpenCrate is open.</p>
+      </section>
+      {#if iconDialog && settings}
+        <AppIconDialog current={settings.app_icon} onpick={setAppIcon} onclose={() => (iconDialog = false)} />
+      {/if}
       <h3>Track list size</h3>
       <section>
         <div class="sizer">

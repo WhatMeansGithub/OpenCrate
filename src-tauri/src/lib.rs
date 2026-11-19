@@ -1,12 +1,15 @@
 //! Tauri shell: window setup and the IPC commands the frontend can call.
 //! Keep this layer thin - real logic belongs in `krate-core`.
 
+mod app_icon;
+mod app_icon_data;
 mod display_rate;
 mod features;
 mod lookup_net;
 mod pull;
 mod push;
 mod state;
+mod switching;
 mod tag_apply;
 mod window_state;
 
@@ -100,6 +103,12 @@ pub fn run() {
                 display_rate::unlock(&window);
                 window_state::restore(&window);
                 window_state::remember_on_close(&window);
+            }
+            // The app icon the user picked (the bundled one needs no work).
+            if let Some(chosen) = features::settings::saved_app_icon(app.handle())
+                && chosen != app_icon::DEFAULT
+            {
+                app_icon::apply(app.handle(), &chosen);
             }
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());
@@ -252,8 +261,8 @@ pub fn run() {
             features::convert::convert_scan,
             features::convert::convert_settings,
             features::convert::convert_settings_set,
-            features::convert::switch_history,
-            features::convert::switch_undo,
+            switching::switch_history,
+            switching::switch_undo,
             // artwork (Tidy)
             features::artwork::art_scan,
             features::artwork::art_find,
@@ -280,6 +289,10 @@ pub fn run() {
             features::tidy::cleanup_rename,
             features::tidy::health_check,
             features::tidy::cleanup_apply,
+            features::relocate::relocate_folders,
+            features::relocate::relocate_scan,
+            features::relocate::relocate_cancel,
+            features::relocate::relocate_apply,
             // usb
             features::usb::usb_sticks,
             features::usb::usb_check,

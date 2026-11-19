@@ -31,6 +31,8 @@ pub struct Settings {
     pub theme: String,
     /// Accent colour as `#rrggbb` ("" = the theme's own).
     pub accent: String,
+    /// The app icon: an id from `app_icon_data` ("default" = the bundled one).
+    pub app_icon: String,
     /// Write Tidy's changes straight into Rekordbox's database (with a
     /// backup), instead of leaving them for Rekordbox's "Reload Tag".
     pub write_rekordbox_db: bool,
@@ -104,6 +106,15 @@ pub(crate) const FILE_BACKUP_MODE: &str = "file_backup_mode";
 
 pub(crate) const THEME: &str = "theme";
 pub(crate) const ACCENT: &str = "accent";
+pub(crate) const APP_ICON: &str = "app_icon";
+
+/// The saved app icon id, for startup.
+pub(crate) fn saved_app_icon(app: &tauri::AppHandle) -> Option<String> {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let lib = locked(&state).ok()?;
+    lib.setting(APP_ICON).ok()?
+}
 
 /// `#rrggbb`, or empty.
 fn valid_accent(c: &str) -> bool {
@@ -218,6 +229,10 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(ACCENT)?
         .filter(|c| valid_accent(c))
         .unwrap_or_default();
+    let app_icon = lib
+        .setting(APP_ICON)?
+        .filter(|i| crate::app_icon::exists(i))
+        .unwrap_or_else(|| crate::app_icon::DEFAULT.to_string());
     // On unless turned off.
     let write_rekordbox_db = lib.setting(WRITE_REKORDBOX_DB)?.as_deref() != Some("0");
     let write_engine_db = lib.setting(WRITE_ENGINE_DB)?.as_deref() != Some("0");
@@ -307,6 +322,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         file_backup_mode: mode,
         theme,
         accent,
+        app_icon,
         write_rekordbox_db,
         write_engine_db,
         art_auto_apply,
@@ -340,7 +356,11 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
 }
 
 #[tauri::command]
-pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+pub fn set_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> CmdResult<()> {
     let value = match settings.file_backup_mode {
         krate_core::backup::files::Mode::Full => "full",
         krate_core::backup::files::Mode::Tags => "tags",
@@ -414,6 +434,12 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
     }
+    if !crate::app_icon::exists(&settings.app_icon) {
+        return Err(CommandError(format!(
+            "unknown app icon {:?}",
+            settings.app_icon
+        )));
+    }
     if !valid_accent(&settings.accent) {
         return Err(CommandError(format!(
             "unknown colour {:?}",
@@ -461,12 +487,21 @@ pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult
     )?;
     lib.set_setting(THEME, &settings.theme)?;
     lib.set_setting(ACCENT, &settings.accent)?;
+    let icon_changed = lib
+        .setting(APP_ICON)?
+        .unwrap_or_else(|| crate::app_icon::DEFAULT.into())
+        != settings.app_icon;
+    lib.set_setting(APP_ICON, &settings.app_icon)?;
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
     lib.set_setting(FRAME_CAP, &settings.frame_cap.to_string())?;
     lib.set_setting(FRAME_CAP_BATTERY, &settings.frame_cap_battery.to_string())?;
     drop(lib);
+    if icon_changed {
+        log::info!("app icon: {}", settings.app_icon);
+        crate::app_icon::apply(&app, &settings.app_icon);
+    }
     crate::features::player::settings_saved(&state, &mixer_model, output_changed)?;
     Ok(())
 }
