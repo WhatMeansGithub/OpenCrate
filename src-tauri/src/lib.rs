@@ -244,6 +244,10 @@ pub fn run() {
             features::backups::delete_backups,
             features::backups::history_sizes,
             features::backups::delete_history,
+            // audio conversion
+            features::convert::convert_status,
+            features::convert::convert_preview,
+            features::convert::convert_run,
             // artwork (Tidy)
             features::artwork::art_scan,
             features::artwork::art_find,
