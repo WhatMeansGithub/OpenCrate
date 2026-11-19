@@ -69,44 +69,6 @@ fn engine_dir_of(source: &Option<SourceSpec>) -> Option<std::path::PathBuf> {
     }
 }
 
-/// Run `work` over `items` on all CPU cores (in order of the results, not of
-/// completion) and keep what it returns. `progress(done)` is called as items
-/// finish, from worker threads. Reading tags and decoding covers is
-/// independent per file, so this is a plain speed-up.
-fn parallel_filter_map<T: Sync, R: Send>(
-    items: &[T],
-    work: impl Fn(&T) -> Option<R> + Sync,
-    progress: impl Fn(usize) + Sync,
-) -> Vec<R> {
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(2)
-        .clamp(1, 8);
-    let next = AtomicUsize::new(0);
-    let done = AtomicUsize::new(0);
-    let results: std::sync::Mutex<Vec<(usize, R)>> = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                loop {
-                    // Each worker takes the next unclaimed item.
-                    let i = next.fetch_add(1, Ordering::SeqCst);
-                    let Some(item) = items.get(i) else { break };
-                    if let Some(r) = work(item)
-                        && let Ok(mut out) = results.lock()
-                    {
-                        out.push((i, r));
-                    }
-                    progress(done.fetch_add(1, Ordering::SeqCst) + 1);
-                }
-            });
-        }
-    });
-    let mut out = results.into_inner().unwrap_or_default();
-    out.sort_by_key(|(i, _)| *i);
-    out.into_iter().map(|(_, r)| r).collect()
-}
-
 /// A local audio file we may change (never one on a USB stick).
 fn changeable(location: &str) -> bool {
     !location.starts_with("/Volumes/")
@@ -151,7 +113,7 @@ pub async fn art_scan(app: AppHandle, source: Option<SourceSpec>) -> CmdResult<V
         let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
         let total = tracks.len();
         let started = std::time::Instant::now();
-        let out = parallel_filter_map(
+        let out = krate_core::parallel::filter_map_parallel(
             &tracks,
             |t| {
                 if !changeable(&t.location)
@@ -549,7 +511,7 @@ pub async fn art_shrink_scan(
         let started = std::time::Instant::now();
         // Decoding and resizing each flagged cover (to know the exact size
         // afterwards) is the slow part, so the files are done in parallel.
-        let out = parallel_filter_map(
+        let out = krate_core::parallel::filter_map_parallel(
             &tracks,
             |t| {
                 if !changeable(&t.location) {

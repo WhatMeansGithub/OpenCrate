@@ -62,6 +62,46 @@ pub(crate) struct Context<'a> {
     pub rekordbox_db: Option<PathBuf>,
 }
 
+/// Like [`apply`], and then also update OpenCrate's own library rows for
+/// every file that was actually written (for Tidy on OpenCrate's own
+/// library, where the library itself is one of the places that must stay in
+/// step). Files that failed, and runs stopped with "undo", change nothing.
+///
+/// The change set is marked `own_library`, so `undo_change_set` puts these
+/// rows' old values back too.
+pub(crate) fn apply_with_own(
+    app: &AppHandle,
+    fixes: Vec<TrackFix>,
+    label: &str,
+    ctx: Context<'_>,
+) -> CmdResult<krate_core::cleanup::apply::ChangeSet> {
+    let mut set = apply(app, fixes, label, ctx)?;
+    if set.undone_at.is_none() {
+        // (location, [(field, new value)]) for the files that were written.
+        let changes: Vec<(String, Vec<(krate_core::cleanup::Field, String)>)> = set
+            .entries
+            .iter()
+            .filter(|e| e.applied())
+            .map(|e| {
+                (
+                    e.location.clone(),
+                    e.changes
+                        .iter()
+                        .map(|c| (c.field, c.after.clone()))
+                        .collect(),
+                )
+            })
+            .collect();
+        if !changes.is_empty() {
+            // The library lock is held only for this call.
+            let n = locked(&app.state::<AppState>())?.own_apply_field_changes(&changes)?;
+            log::info!("Tidy \"{label}\": {n} songs updated in OpenCrate's library");
+        }
+        set.mark_own_library()?;
+    }
+    Ok(set)
+}
+
 /// Write `fixes` into the audio files, Engine DJ and (if enabled in
 /// Settings) Rekordbox, as one undoable change set named `label`. Blocking:
 /// call it from `blocking`. Emits `apply-progress`.

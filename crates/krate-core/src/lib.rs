@@ -25,6 +25,7 @@ pub mod logging;
 pub mod lookup;
 pub mod model;
 pub mod modules;
+pub mod parallel;
 pub mod parsers;
 pub mod power;
 pub mod prefs;

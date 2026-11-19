@@ -3,7 +3,7 @@
 use krate_core::backup::{self, BackupInfo, Target};
 use krate_core::convert::{self};
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::state::*;
 
@@ -139,7 +139,30 @@ pub async fn undo_change_set(
                 }
             }),
         };
-        Ok(krate_core::cleanup::apply::undo(&set, targets)?)
+        let undone = krate_core::cleanup::apply::undo(&set, targets)?;
+        // A change set made on OpenCrate's own library also changed its rows:
+        // put the old values back (only for files that were restored).
+        if set.own_library {
+            let before: Vec<(String, Vec<(krate_core::cleanup::Field, String)>)> = set
+                .entries
+                .iter()
+                .filter(|e| e.applied())
+                .map(|e| {
+                    (
+                        e.location.clone(),
+                        e.changes
+                            .iter()
+                            .map(|c| (c.field, c.before.clone()))
+                            .collect(),
+                    )
+                })
+                .collect();
+            if !before.is_empty() {
+                let n = locked(&app.state::<AppState>())?.own_apply_field_changes(&before)?;
+                log::info!("undo: {n} songs put back in OpenCrate's library");
+            }
+        }
+        Ok(undone)
     })
     .await
 }

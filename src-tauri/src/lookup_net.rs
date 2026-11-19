@@ -40,6 +40,44 @@ impl Default for Sources {
     }
 }
 
+/// What one source says about a track's tags (album, year, label, genre).
+#[derive(Debug, Clone)]
+pub struct TagResult {
+    /// "itunes", "discogs" or "musicbrainz".
+    pub source: &'static str,
+    pub candidate: Candidate,
+    pub album: String,
+    pub year: Option<i32>,
+    pub label: String,
+    pub genre: String,
+    pub confidence: Confidence,
+}
+
+/// Which tag fields the caller wants; `find_tags` stops asking more
+/// sources once the best results cover all of them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TagWants {
+    pub album: bool,
+    pub year: bool,
+    pub label: bool,
+    pub genre: bool,
+}
+
+impl TagWants {
+    /// Whether `results` (judged by their best confidence) have a value for
+    /// every wanted field.
+    fn covered_by(&self, results: &[TagResult]) -> bool {
+        let Some(best) = results.iter().map(|r| r.confidence).max() else {
+            return false;
+        };
+        let top = || results.iter().filter(move |r| r.confidence == best);
+        (!self.album || top().any(|r| !r.album.is_empty()))
+            && (!self.year || top().any(|r| r.year.is_some()))
+            && (!self.label || top().any(|r| !r.label.is_empty()))
+            && (!self.genre || top().any(|r| !r.genre.is_empty()))
+    }
+}
+
 const MAX_RESULTS: usize = 8;
 /// MusicBrainz allows 1 request per second.
 const MB_GAP: Duration = Duration::from_millis(1100);
@@ -139,6 +177,35 @@ impl LookupClient {
         started: std::time::Instant,
         res: &Result<Vec<ArtResult>, String>,
     ) {
+        let outcome = res
+            .as_ref()
+            .map(|r| r.iter().map(|a| a.confidence).max())
+            .map_err(|_| ());
+        self.record_outcome(source, started, outcome);
+    }
+
+    /// Same for tag lookups.
+    fn record_tags(
+        &self,
+        source: &str,
+        started: std::time::Instant,
+        res: &Result<Vec<TagResult>, String>,
+    ) {
+        let outcome = res
+            .as_ref()
+            .map(|r| r.iter().map(|a| a.confidence).max())
+            .map_err(|_| ());
+        self.record_outcome(source, started, outcome);
+    }
+
+    /// `outcome`: `Err` = the source failed; `Ok(best)` = the best
+    /// confidence it found (`None` = no results).
+    fn record_outcome(
+        &self,
+        source: &str,
+        started: std::time::Instant,
+        outcome: Result<Option<Confidence>, ()>,
+    ) {
         let Ok(mut stats) = self.stats.lock() else {
             return;
         };
@@ -155,11 +222,11 @@ impl LookupClient {
         let s = &mut stats[at];
         s.asked += 1;
         s.total_ms += started.elapsed().as_millis() as u64;
-        match res {
-            Err(_) => s.failed += 1,
-            Ok(r) if r.iter().any(|a| a.confidence == Confidence::Exact) => s.exact += 1,
-            Ok(r) if !r.is_empty() => s.maybe += 1,
-            Ok(_) => s.none += 1,
+        match outcome {
+            Err(()) => s.failed += 1,
+            Ok(Some(Confidence::Exact)) => s.exact += 1,
+            Ok(Some(_)) => s.maybe += 1,
+            Ok(None) => s.none += 1,
         }
     }
 
@@ -229,6 +296,97 @@ impl LookupClient {
         });
         results.truncate(MAX_RESULTS);
         Ok(results)
+    }
+
+    /// Tag candidates (album, year, label, genre) for a track. Sources run in
+    /// order (iTunes, Discogs with a token, MusicBrainz) and later ones are
+    /// skipped once the best results cover every wanted field. Within a
+    /// source, results from the track's own album come first. Only if every
+    /// source that ran failed is this an error.
+    pub async fn find_tags(
+        &self,
+        q: &Query,
+        sources: &Sources,
+        wants: TagWants,
+    ) -> Result<Vec<TagResult>, String> {
+        let mut results: Vec<TagResult> = Vec::new();
+        let mut tally = Tally::default();
+        // Own-album results first within one source (stable sort).
+        let own_album_first = |mut r: Vec<TagResult>| {
+            r.sort_by_key(|t| std::cmp::Reverse(same_album(q, &t.candidate)));
+            r
+        };
+
+        if sources.itunes {
+            let started = std::time::Instant::now();
+            let res = self.itunes_tags(q).await.map(own_album_first);
+            self.record_tags("itunes", started, &res);
+            collect("iTunes", q, res, &mut results, &mut tally);
+        }
+        if let Some(token) = sources.discogs_token.as_deref()
+            && !wants.covered_by(&results)
+        {
+            let started = std::time::Instant::now();
+            let res = self.discogs_tags(q, token).await.map(own_album_first);
+            self.record_tags("discogs", started, &res);
+            collect("Discogs", q, res, &mut results, &mut tally);
+        }
+        if sources.musicbrainz && !wants.covered_by(&results) {
+            let started = std::time::Instant::now();
+            let res = self.musicbrainz_tags(q).await.map(own_album_first);
+            self.record_tags("musicbrainz", started, &res);
+            collect("MusicBrainz", q, res, &mut results, &mut tally);
+        }
+
+        if tally.ran > 0 && tally.failed == tally.ran {
+            return Err(format!(
+                "Could not reach any tag source ({})",
+                tally.last_error
+            ));
+        }
+        Ok(results)
+    }
+
+    async fn itunes_tags(&self, q: &Query) -> Result<Vec<TagResult>, String> {
+        let url = format!(
+            "https://itunes.apple.com/search?term={}&entity=song&limit=10",
+            percent_encode(&q.terms())
+        );
+        let Some(bytes) = self.fetch(&url, Some(&self.itunes), None).await? else {
+            return Ok(Vec::new());
+        };
+        parse_itunes_tags(&bytes, q)
+    }
+
+    async fn discogs_tags(&self, q: &Query, token: &str) -> Result<Vec<TagResult>, String> {
+        let auth = discogs_auth(token)?;
+        let mut out = Vec::new();
+        let mut searches = vec![discogs_url(q, false)];
+        if !q.album.is_empty() {
+            searches.push(discogs_url(q, true));
+        }
+        for url in searches {
+            if let Some(bytes) = self.fetch(&url, Some(&self.discogs), Some(&auth)).await? {
+                out.extend(parse_discogs_tags(&bytes, q)?);
+            }
+            if out.iter().any(|r| r.confidence == Confidence::Exact) {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// One recording search; the release title and date come with it (no
+    /// label, which would need a request per release).
+    async fn musicbrainz_tags(&self, q: &Query) -> Result<Vec<TagResult>, String> {
+        let url = format!(
+            "https://musicbrainz.org/ws/2/recording?query={}&fmt=json&limit=5",
+            percent_encode(&mb_query(q))
+        );
+        let Some(bytes) = self.fetch(&url, Some(&self.mb), None).await? else {
+            return Ok(Vec::new());
+        };
+        parse_musicbrainz_tags(&bytes, q)
     }
 
     /// Check a Discogs token; returns the account's user name.
@@ -406,11 +564,11 @@ impl LookupClient {
 }
 
 /// Add one source's outcome to the running results and tally.
-fn collect(
+fn collect<T>(
     name: &str,
     q: &Query,
-    res: Result<Vec<ArtResult>, String>,
-    results: &mut Vec<ArtResult>,
+    res: Result<Vec<T>, String>,
+    results: &mut Vec<T>,
     tally: &mut Tally,
 ) {
     tally.ran += 1;
@@ -664,6 +822,159 @@ fn parse_discogs(json: &[u8], q: &Query) -> Result<Vec<ArtResult>, String> {
     Ok(out)
 }
 
+/// The first four digits of a date ("2001-03-12T08:00:00Z", "2001") as a year.
+fn year_of(date: &str) -> Option<i32> {
+    let head = date.trim().get(..4)?;
+    head.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| head.parse().ok())
+        .flatten()
+        .filter(|y| *y > 0)
+}
+
+/// A JSON array of strings -> the strings.
+fn str_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.as_str().map(str::to_string))
+        .collect()
+}
+
+/// iTunes JSON -> tag results for plausible songs (album, genre, year).
+fn parse_itunes_tags(json: &[u8], q: &Query) -> Result<Vec<TagResult>, String> {
+    let v: Value = serde_json::from_slice(json).map_err(|e| format!("iTunes reply: {e}"))?;
+    let mut out = Vec::new();
+    for item in v
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let candidate = Candidate {
+            artist: str_field(item, "artistName"),
+            title: str_field(item, "trackName"),
+            album: str_field(item, "collectionName"),
+        };
+        let confidence = judge(q, &candidate);
+        if confidence == Confidence::No {
+            continue;
+        }
+        out.push(TagResult {
+            source: "itunes",
+            album: candidate.album.clone(),
+            year: year_of(&str_field(item, "releaseDate")),
+            label: String::new(),
+            genre: str_field(item, "primaryGenreName"),
+            candidate,
+            confidence,
+        });
+    }
+    Ok(out)
+}
+
+/// Discogs release search JSON -> tag results. Same judging as
+/// `parse_discogs` (Exact only for the track's own album). The genre is the
+/// first style ("Deep House"), else the first genre ("Electronic").
+fn parse_discogs_tags(json: &[u8], q: &Query) -> Result<Vec<TagResult>, String> {
+    let v: Value = serde_json::from_slice(json).map_err(|e| format!("Discogs reply: {e}"))?;
+    let mut out = Vec::new();
+    for item in v
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let full = str_field(item, "title");
+        let Some((artist, album)) = full.split_once(" - ") else {
+            continue;
+        };
+        let candidate = Candidate {
+            artist: strip_discogs_suffix(artist.trim()).to_string(),
+            title: q.title.clone(),
+            album: album.trim().to_string(),
+        };
+        let confidence = match judge(q, &candidate) {
+            Confidence::No => continue,
+            Confidence::Exact if same_album(q, &candidate) => Confidence::Exact,
+            _ => Confidence::Maybe,
+        };
+        // "year" is a string ("2001") in search results; accept a number too.
+        let year = match item.get("year") {
+            Some(Value::String(s)) => year_of(s),
+            Some(Value::Number(n)) => n.as_i64().and_then(|n| i32::try_from(n).ok()),
+            _ => None,
+        };
+        let genre = str_list(item, "style")
+            .into_iter()
+            .chain(str_list(item, "genre"))
+            .next()
+            .unwrap_or_default();
+        out.push(TagResult {
+            source: "discogs",
+            album: candidate.album.clone(),
+            year,
+            label: str_list(item, "label")
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
+            genre,
+            candidate,
+            confidence,
+        });
+    }
+    Ok(out)
+}
+
+/// MusicBrainz recording search JSON -> tag results (release title and year,
+/// one per release of each plausible recording).
+fn parse_musicbrainz_tags(json: &[u8], q: &Query) -> Result<Vec<TagResult>, String> {
+    let v: Value = serde_json::from_slice(json).map_err(|e| format!("MusicBrainz reply: {e}"))?;
+    let mut out = Vec::new();
+    for rec in v
+        .get("recordings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let artist: String = rec
+            .get("artist-credit")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|c| format!("{}{}", str_field(c, "name"), str_field(c, "joinphrase")))
+            .collect();
+        let title = str_field(rec, "title");
+        for rel in rec
+            .get("releases")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let candidate = Candidate {
+                artist: artist.clone(),
+                title: title.clone(),
+                album: str_field(rel, "title"),
+            };
+            let confidence = judge(q, &candidate);
+            if confidence == Confidence::No {
+                continue;
+            }
+            out.push(TagResult {
+                source: "musicbrainz",
+                album: candidate.album.clone(),
+                year: year_of(&str_field(rel, "date")),
+                label: String::new(),
+                genre: String::new(),
+                candidate,
+                confidence,
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// `/oauth/identity` JSON -> the user name.
 fn parse_discogs_identity(json: &[u8]) -> Result<String, String> {
     let v: Value = serde_json::from_slice(json).map_err(|e| format!("Discogs reply: {e}"))?;
@@ -782,6 +1093,87 @@ mod tests {
     }
 
     #[test]
+    fn itunes_tags_parse() {
+        let json = br#"{"results":[
+          {"artistName":"Daft Punk","trackName":"One More Time","collectionName":"Discovery",
+           "primaryGenreName":"Dance","releaseDate":"2001-03-12T08:00:00Z"},
+          {"artistName":"Someone Else","trackName":"Other","collectionName":"Z",
+           "primaryGenreName":"Pop","releaseDate":"2010-01-01T08:00:00Z"}]}"#;
+        let r = parse_itunes_tags(json, &query()).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].album, "Discovery");
+        assert_eq!(r[0].genre, "Dance");
+        assert_eq!(r[0].year, Some(2001));
+        assert_eq!(r[0].confidence, Confidence::Exact);
+        assert!(parse_itunes_tags(b"nope", &query()).is_err());
+    }
+
+    #[test]
+    fn discogs_tags_parse() {
+        let json = br#"{"results":[
+          {"title":"Daft Punk - Discovery","year":"2001","label":["Virgin","Labels"],
+           "genre":["Electronic"],"style":["House","Disco"]},
+          {"title":"Daft Punk (2) - Singles","year":2005,"label":[],"genre":["Electronic"]},
+          {"title":"Somebody - Discovery","year":"2001"},
+          {"title":"no separator"}]}"#;
+        let r = parse_discogs_tags(json, &query()).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].confidence, Confidence::Exact);
+        assert_eq!(
+            (r[0].year, r[0].label.as_str(), r[0].genre.as_str()),
+            (Some(2001), "Virgin", "House")
+        );
+        assert_eq!(r[1].confidence, Confidence::Maybe);
+        assert_eq!(
+            (r[1].year, r[1].label.as_str(), r[1].genre.as_str()),
+            (Some(2005), "", "Electronic")
+        );
+    }
+
+    #[test]
+    fn musicbrainz_tags_parse() {
+        let json = br#"{"recordings":[{"title":"One More Time",
+          "artist-credit":[{"name":"Daft Punk"}],
+          "releases":[{"id":"1","title":"Discovery","date":"2001-03-12"},
+                      {"id":"2","title":"Singles"}]},
+          {"title":"Other Song","artist-credit":[{"name":"Daft Punk"}],
+           "releases":[{"id":"3","title":"X","date":"2000"}]}]}"#;
+        let r = parse_musicbrainz_tags(json, &query()).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].album.as_str(), r[0].year), ("Discovery", Some(2001)));
+        assert_eq!(r[1].year, None);
+    }
+
+    #[test]
+    fn years_and_coverage() {
+        assert_eq!(year_of("2001-03-12"), Some(2001));
+        assert_eq!(year_of("20"), None);
+        assert_eq!(year_of("abcd"), None);
+        let q = query();
+        let one = parse_itunes_tags(
+            br#"{"results":[{"artistName":"Daft Punk","trackName":"One More Time",
+            "collectionName":"Discovery","primaryGenreName":"Dance","releaseDate":"2001-03-12T08:00:00Z"}]}"#,
+            &q,
+        )
+        .unwrap();
+        let wants = TagWants {
+            album: true,
+            year: true,
+            genre: true,
+            label: false,
+        };
+        assert!(wants.covered_by(&one));
+        assert!(
+            !TagWants {
+                label: true,
+                ..wants
+            }
+            .covered_by(&one)
+        );
+        assert!(!wants.covered_by(&[]));
+    }
+
+    #[test]
     fn percent_encoding() {
         assert_eq!(percent_encode("a b&é"), "a%20b%26%C3%A9");
     }
@@ -828,6 +1220,37 @@ mod live {
                     }
                 }
                 Err(e) => println!("  ERROR {e}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "uses the network"]
+    async fn live_tags() {
+        let client = LookupClient::new().unwrap();
+        let wants = TagWants {
+            album: true,
+            year: true,
+            label: true,
+            genre: true,
+        };
+        for (artist, title, album) in [
+            ("Daft Punk", "One More Time", ""),
+            ("Moderat", "A New Error", ""),
+            ("Nobody At All", "Zzzxqv Unfindable Song", ""),
+        ] {
+            let q = build(artist, title, album);
+            match client.find_tags(&q, &Sources::default(), wants).await {
+                Ok(list) if list.is_empty() => println!("{artist} / {title}: no results"),
+                Ok(list) => {
+                    for t in list {
+                        println!(
+                            "{artist} / {title}: {:?} {} | album {:?} year {:?} label {:?} genre {:?}",
+                            t.confidence, t.source, t.album, t.year, t.label, t.genre
+                        );
+                    }
+                }
+                Err(e) => println!("{artist} / {title}: ERROR {e}"),
             }
         }
     }

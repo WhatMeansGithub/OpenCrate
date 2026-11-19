@@ -75,6 +75,10 @@ pub struct ChangeSet {
     /// Changes left out because the library changed since the preview.
     #[serde(default)]
     pub stale: Vec<StaleChange>,
+    /// The change set was made on OpenCrate's own library, so OpenCrate's own
+    /// rows were updated too and an undo has to put their old values back.
+    #[serde(default)]
+    pub own_library: bool,
 }
 
 /// A previewed change that wasn't written: the library shows a different
@@ -134,6 +138,11 @@ impl ChangeSet {
             &self.dir.join("changes.json"),
             &serde_json::to_vec_pretty(self)?,
         )
+    }
+    /// Remember that OpenCrate's own rows were changed too (see `own_library`).
+    pub fn mark_own_library(&mut self) -> Result<()> {
+        self.own_library = true;
+        self.save()
     }
     /// Record the changes left out as stale (see [`still_current`]).
     pub fn note_stale(&mut self, stale: Vec<StaleChange>) -> Result<()> {
@@ -200,6 +209,7 @@ pub fn apply(
         undone_at: None,
         stopped: false,
         stale: Vec::new(),
+        own_library: false,
     };
 
     for (i, fix) in fixes.iter().enumerate() {

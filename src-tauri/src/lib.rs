@@ -249,6 +249,10 @@ pub fn run() {
             features::artwork::art_find,
             features::artwork::art_find_stop,
             features::artwork::art_test_discogs_token,
+            // tag lookup
+            features::tags::tags_scan,
+            features::tags::tags_find,
+            features::tags::tags_find_stop,
             features::artwork::art_apply,
             features::artwork::art_shrink_scan,
             features::artwork::art_shrink_apply,

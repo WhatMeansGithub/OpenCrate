@@ -9,6 +9,7 @@
 pub mod local;
 pub mod matching;
 pub mod query;
+pub mod tags;
 
 pub use matching::{Candidate, Confidence, judge, same_album};
 pub use query::{Query, build};

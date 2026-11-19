@@ -11,6 +11,7 @@
     artExportPlaylist,
     artFind,
     artFindStop,
+    stopApply,
     artHistory,
     artScan,
     artShrinkApply,
@@ -389,6 +390,11 @@
     if (autoApply && !stopRequested && !error) await applyPicks(true);
   }
 
+  /** Stop applying/shrinking after the file in progress (the same stop flag Tidy uses). */
+  function stopChanging() {
+    stopApply(false).catch(() => {});
+  }
+
   function stopFind() {
     stopRequested = true;
     artFindStop().catch(() => {});
@@ -569,6 +575,9 @@
         {:else}Checking covers… {progress.done} / {progress.total}{/if}
       </span>
       <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
+      {#if busy === "apply" || busy === "shrink"}
+        <button onclick={stopChanging} title="Finish the file in progress and stop. Covers already changed stay changed and can be undone from the list below.">Stop</button>
+      {/if}
     </div>
   {/if}
 

@@ -16,6 +16,7 @@ pub mod prefs;
 pub mod remote;
 pub mod settings;
 pub mod sync;
+pub mod tags;
 pub mod tidy;
 pub mod usb;
 pub mod versions;
