@@ -298,6 +298,8 @@ pub fn run() {
             features::tidy::tidy_rekordbox_cloud_sync,
             features::tidy::export_pending_playlist,
             features::tidy::stop_apply,
+            features::tidy::find_duplicate_files,
+            features::tidy::stop_duplicate_search,
             features::tidy::cleanup_values,
             features::tidy::cleanup_rename,
             features::tidy::health_check,

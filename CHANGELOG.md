@@ -18,6 +18,10 @@
   set rules (tag, BPM, key, rating, genre, year, date added, comment, in a
   playlist, …) matching all or any. The playlist fills itself, always up to
   date, with a live "N songs match" while you edit.
+- **Tidy → Duplicate files** finds audio files that are exact copies of each
+  other (like `Song.aiff` and `Song-1.aiff`) across Rekordbox, Engine DJ and
+  OpenCrate, and shows which copy would be kept. It only looks for now;
+  removing the extras comes next.
 
 ## 0.1.29
 

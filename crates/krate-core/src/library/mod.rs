@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
+pub mod dupfiles;
 mod merge;
 mod outbox;
 mod own;

@@ -378,3 +378,28 @@ export const relocateApply = (moves: { old_location: string; new_location: strin
   invoke<MovedResult>("relocate_apply", { moves });
 /** Undo a switch (also used for converted files). */
 export const undoSwitch = (id: string) => invoke<MovedSwitch>("switch_undo", { id });
+
+export interface DupFile {
+  path: string;
+  path_key: string;
+  /** Kinds of the libraries that list the file. */
+  sources: string[];
+  playlists: number;
+  cues: number;
+  rating: number;
+  date_added: string;
+  size: number;
+  sha256: string;
+}
+
+/** Files with identical content; `files[keep]` is the proposed keeper. */
+export interface DupGroup {
+  sha256: string;
+  size: number;
+  files: DupFile[];
+  keep: number;
+}
+
+/** Find byte-identical audio files across the libraries on this computer (reads only). */
+export const findDuplicateFiles = () => invoke<DupGroup[]>("find_duplicate_files");
+export const stopDuplicateSearch = () => invoke<void>("stop_duplicate_search");

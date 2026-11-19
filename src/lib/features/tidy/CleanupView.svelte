@@ -13,6 +13,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   import ArtworkView from "./ArtworkView.svelte";
   import TagLookupView from "./TagLookupView.svelte";
   import FileCheck from "./FileCheck.svelte";
+  import DuplicateFiles from "./DuplicateFiles.svelte";
   import HealthFixes from "./HealthFixes.svelte";
   import UsbCheck from "./UsbCheck.svelte";
   import MovedFiles from "./MovedFiles.svelte";
@@ -25,7 +26,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "artwork" | "tags" | "moved" | "usb";
+  type Tab = "health" | "genres" | "artists" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
@@ -246,12 +247,13 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
       <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
+      <button class:on={tab === "dups"} onclick={() => (tab = "dups")}>Duplicate files</button>
       <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
       <button class:on={tab === "tags"} onclick={() => (tab = "tags")}>Tag lookup</button>
       <button class:on={tab === "moved"} onclick={() => (tab = "moved")}>Moved files</button>
       <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
-    {#if tab !== "usb" && tab !== "moved"}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups"}
       <div class="artlib">
         <span class="muted">Library:</span>
         <select
@@ -264,8 +266,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         </select>
       </div>
     {/if}
-    <div class="picker" class:hidden={tab === "usb" || tab === "moved" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    {#if tab !== "usb" && tab !== "moved" && settings}
+    <div class="picker" class:hidden={tab === "usb" || tab === "moved" || tab === "dups" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
@@ -415,6 +417,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <ArtworkView {source} {onchanged} />
     {:else if tab === "tags"}
       <TagLookupView {source} {onchanged} onapply={applyForTags} />
+    {:else if tab === "dups"}
+      <DuplicateFiles />
     {:else}
       <FileCheck {source} />
     {/if}

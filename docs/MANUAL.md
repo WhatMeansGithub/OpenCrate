@@ -962,6 +962,22 @@ problems, grouped by how serious they are:
 Click a group to see its tracks. The check uses all your computer's cores, so
 a big library is read quickly.
 
+### Duplicate files
+
+**Tidy → Duplicate files → Find duplicates** looks for audio files that are
+exact copies of each other (the same bytes, for example `Song.aiff` and
+`Song-1.aiff`) across Rekordbox, Engine DJ and OpenCrate's own library on
+this computer. It only reads files: nothing is changed or removed (removing
+the extra copies is planned, see "Not in OpenCrate yet"). Click a song to see
+its copies, which libraries list each one, how many playlists and cues they
+carry, and which copy OpenCrate would keep: a name without a copy suffix
+(`-1`, `(1)`, `copy`) first, then the one with more playlists, cues and
+rating, then the one added first. Only identical files are listed, never the
+same song in another format or mix (use **Merge duplicate songs** for those).
+The first search reads every file that shares its size with another; later
+searches reuse what was read while a file is unchanged. The ✕ in the status
+bar stops it.
+
 ### Moved files
 
 If you moved or renamed music files outside OpenCrate, the songs show as
@@ -1481,8 +1497,8 @@ Planned, but not available in this version:
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
-- Smart playlists (rules that fill a playlist by themselves); tags in
-  Rekordbox's My Tags
+- Removing duplicate files (Tidy → Duplicate files only finds them so far);
+  tags in Rekordbox's My Tags
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially

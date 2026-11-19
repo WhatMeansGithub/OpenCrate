@@ -295,3 +295,47 @@ fn source_name(source: &Option<SourceSpec>) -> &'static str {
         Some(SourceSpec::EngineDj { .. }) => "Engine DJ",
     }
 }
+
+// ---- duplicate files (docs/design/duplicate-files.md, step 1: read-only) ----
+
+static DUP_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Find files that are byte-for-byte identical, across every library on this
+/// computer. Reads files only. Emits `dup-progress`.
+#[tauri::command]
+pub async fn find_duplicate_files(
+    app: AppHandle,
+) -> CmdResult<Vec<krate_core::library::dupfiles::DupGroup>> {
+    use krate_core::library::dupfiles;
+    blocking(move || {
+        DUP_STOP.store(false, Ordering::SeqCst);
+        // Library lock only to read the list and the cache.
+        let (mut files, cache) = {
+            let state = app.state::<AppState>();
+            let lib = locked(&state)?;
+            (lib.dup_files()?, lib.cached_hashes()?)
+        };
+        let mut last = std::time::Instant::now();
+        let run = dupfiles::hash_files(&mut files, &cache, &DUP_STOP, |done, total| {
+            if done == total || last.elapsed().as_millis() >= 100 {
+                last = std::time::Instant::now();
+                let _ = app.emit("dup-progress", Progress { done, total });
+            }
+        });
+        if !run.fresh.is_empty() {
+            let state = app.state::<AppState>();
+            locked(&state)?.store_hashes(&run.fresh)?;
+        }
+        if run.stopped {
+            return Err(CommandError("Stopped".into()));
+        }
+        Ok(dupfiles::groups(files))
+    })
+    .await
+}
+
+/// Stop a running duplicate search.
+#[tauri::command]
+pub fn stop_duplicate_search() {
+    DUP_STOP.store(true, Ordering::SeqCst);
+}

@@ -1,6 +1,6 @@
 # Design: removing duplicate files
 
-Status: **draft, waiting for approval.** Nothing here is built. This one
+Status: **approved 2026-11-19** (OS Trash, cues/rating carried over, default keeper rule, steps 1-2 first, exact copies only). Step 1 (find) built on this branch; the rest isn't. This one
 deletes things from a DJ's real libraries and music folder, so it follows the
 two-way-sync way of working: design, approval, then small steps.
 
