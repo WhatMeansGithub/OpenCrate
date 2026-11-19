@@ -927,8 +927,12 @@ fn parse_discogs_tags(json: &[u8], q: &Query) -> Result<Vec<TagResult>, String> 
     Ok(out)
 }
 
-/// MusicBrainz recording search JSON -> tag results (release title and year,
-/// one per release of each plausible recording).
+/// MusicBrainz recording search JSON -> one tag result per plausible
+/// recording. A recording is on many releases (singles, albums, compilations,
+/// reissues up to today), so taking each release's own date would give
+/// random years: the year is the recording's FIRST release (the original),
+/// else the earliest release date, and the album is the release named like
+/// the track's own album tag, else the earliest dated release.
 fn parse_musicbrainz_tags(json: &[u8], q: &Query) -> Result<Vec<TagResult>, String> {
     let v: Value = serde_json::from_slice(json).map_err(|e| format!("MusicBrainz reply: {e}"))?;
     let mut out = Vec::new();
@@ -946,31 +950,58 @@ fn parse_musicbrainz_tags(json: &[u8], q: &Query) -> Result<Vec<TagResult>, Stri
             .map(|c| format!("{}{}", str_field(c, "name"), str_field(c, "joinphrase")))
             .collect();
         let title = str_field(rec, "title");
-        for rel in rec
+        let confidence = judge(
+            q,
+            &Candidate {
+                artist: artist.clone(),
+                title: title.clone(),
+                album: String::new(),
+            },
+        );
+        if confidence == Confidence::No {
+            continue;
+        }
+        // (release title, year of its date) for every release.
+        let releases: Vec<(String, Option<i32>)> = rec
             .get("releases")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-        {
-            let candidate = Candidate {
-                artist: artist.clone(),
-                title: title.clone(),
-                album: str_field(rel, "title"),
-            };
-            let confidence = judge(q, &candidate);
-            if confidence == Confidence::No {
-                continue;
-            }
-            out.push(TagResult {
-                source: "musicbrainz",
-                album: candidate.album.clone(),
-                year: year_of(&str_field(rel, "date")),
-                label: String::new(),
-                genre: String::new(),
-                candidate,
-                confidence,
-            });
-        }
+            .map(|r| (str_field(r, "title"), year_of(&str_field(r, "date"))))
+            .collect();
+        let earliest = releases
+            .iter()
+            .filter_map(|(t, y)| y.map(|y| (y, t)))
+            .min_by_key(|(y, _)| *y);
+        let year = year_of(&str_field(rec, "first-release-date")).or(earliest.map(|(y, _)| y));
+        let named_like_track_album = releases.iter().find(|(t, _)| {
+            same_album(
+                q,
+                &Candidate {
+                    artist: String::new(),
+                    title: String::new(),
+                    album: t.clone(),
+                },
+            )
+        });
+        let album = named_like_track_album
+            .map(|(t, _)| t.clone())
+            .or_else(|| earliest.map(|(_, t)| t.clone()))
+            .or_else(|| releases.first().map(|(t, _)| t.clone()))
+            .unwrap_or_default();
+        out.push(TagResult {
+            source: "musicbrainz",
+            album: album.clone(),
+            year,
+            label: String::new(),
+            genre: String::new(),
+            candidate: Candidate {
+                artist,
+                title,
+                album,
+            },
+            confidence,
+        });
     }
     Ok(out)
 }
@@ -1132,16 +1163,27 @@ mod tests {
 
     #[test]
     fn musicbrainz_tags_parse() {
-        let json = br#"{"recordings":[{"title":"One More Time",
+        // A recording is on many releases; the year is the first release's,
+        // the album the one named like the track's album tag.
+        let json = br#"{"recordings":[{"title":"One More Time","first-release-date":"2000-04-03",
           "artist-credit":[{"name":"Daft Punk"}],
-          "releases":[{"id":"1","title":"Discovery","date":"2001-03-12"},
-                      {"id":"2","title":"Singles"}]},
+          "releases":[{"id":"9","title":"Now 4","date":"2001-11-01"},
+                      {"id":"1","title":"Discovery","date":"2001-03-12"},
+                      {"id":"2","title":"Singles"},
+                      {"id":"4","title":"Reissue","date":"2024-01-01"}]},
           {"title":"Other Song","artist-credit":[{"name":"Daft Punk"}],
            "releases":[{"id":"3","title":"X","date":"2000"}]}]}"#;
         let r = parse_musicbrainz_tags(json, &query()).unwrap();
-        assert_eq!(r.len(), 2);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].album.as_str(), r[0].year), ("Discovery", Some(2000)));
+
+        // Without an album tag or a first-release date: the earliest release.
+        let no_album = krate_core::lookup::build("Daft Punk", "One More Time", "");
+        let json = br#"{"recordings":[{"title":"One More Time",
+          "artist-credit":[{"name":"Daft Punk"}],
+          "releases":[{"title":"Reissue","date":"2024-01-01"},{"title":"Discovery","date":"2001-03-12"}]}]}"#;
+        let r = parse_musicbrainz_tags(json, &no_album).unwrap();
         assert_eq!((r[0].album.as_str(), r[0].year), ("Discovery", Some(2001)));
-        assert_eq!(r[1].year, None);
     }
 
     #[test]

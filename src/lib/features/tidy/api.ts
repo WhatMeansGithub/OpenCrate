@@ -42,8 +42,9 @@ export interface HealthReport {
   counts: Record<string, number>;
 }
 
+/** `source` null = OpenCrate's own library (every song once). */
 /** Changes the given fixes would make, applied in combination. */
-export const cleanupScan = (source: SourceSpec, fixes: Fix[]) =>
+export const cleanupScan = (source: SourceSpec | null, fixes: Fix[]) =>
   invoke<TrackFix[]>("cleanup_scan", { source, fixes });
 
 /** A track whose file holds Tidy changes its library doesn't show yet. */
@@ -54,29 +55,29 @@ export interface PendingTrack extends TrackFix {
 
 /** Tracks whose files have Tidy changes that `source` doesn't show yet
  * (Rekordbox until "Reload Tag"). Tidy's scans already account for them. */
-export const tidyPending = (source: SourceSpec) => invoke<PendingTrack[]>("tidy_pending", { source });
+export const tidyPending = (source: SourceSpec | null) => invoke<PendingTrack[]>("tidy_pending", { source });
 
 /** Save those tracks as an M3U8 playlist (for Rekordbox's Import Playlist). */
-export const exportPendingPlaylist = (source: SourceSpec, dest: string) =>
+export const exportPendingPlaylist = (source: SourceSpec | null, dest: string) =>
   invoke<number>("export_pending_playlist", { source, dest });
 
 /** Does the Rekordbox library Tidy writes into use Cloud Library Sync? */
-export const tidyRekordboxCloudSync = (source: SourceSpec) => invoke<boolean>("tidy_rekordbox_cloud_sync", { source });
+export const tidyRekordboxCloudSync = (source: SourceSpec | null) => invoke<boolean>("tidy_rekordbox_cloud_sync", { source });
 
 /** Write the changes waiting for Reload Tag straight into Rekordbox. */
 export const pushPendingToRekordbox = (source: SourceSpec) =>
   invoke<EngineOutcome>("push_pending_to_rekordbox", { source });
 
-export const cleanupValues = (source: SourceSpec, field: Field) =>
+export const cleanupValues = (source: SourceSpec | null, field: Field) =>
   invoke<ValueCount[]>("cleanup_values", { source, field });
 
-export const cleanupRename = (source: SourceSpec, field: Field, from: string[], to: string) =>
+export const cleanupRename = (source: SourceSpec | null, field: Field, from: string[], to: string) =>
   invoke<TrackFix[]>("cleanup_rename", { source, field, from, to });
 
-export const healthCheck = (source: SourceSpec) => invoke<HealthReport>("health_check", { source });
+export const healthCheck = (source: SourceSpec | null) => invoke<HealthReport>("health_check", { source });
 
 /** Write the given (already filtered) changes into files and Engine DJ. */
-export const cleanupApply = (source: SourceSpec, fixes: TrackFix[], label: string) =>
+export const cleanupApply = (source: SourceSpec | null, fixes: TrackFix[], label: string) =>
   invoke<ChangeSet>("cleanup_apply", { source, fixes, label });
 
 /** Stop a running apply after the current file; `undo` also restores the
@@ -263,3 +264,51 @@ export const artUndo = (source: SourceSpec | null, dir: string) => invoke<ArtUnd
  * select in Rekordbox and "Reload Tag". Returns how many it lists. */
 export const artExportPlaylist = (dir: string, dest: string) =>
   invoke<number>("art_export_playlist", { dir, dest });
+
+// ---- Tag lookup (Tidy → Tag lookup) ----
+
+export interface TagGap {
+  location: string;
+  display: string;
+  artist: string;
+  title: string;
+  album: string;
+  year: number | null;
+  genre: string;
+  label: string;
+}
+
+export type TagWanted = TagGap;
+
+export interface TagSuggestion {
+  source: string;
+  album: string;
+  year: number | null;
+  label: string;
+  genre: string;
+  exact: boolean;
+}
+
+export interface TagMatch {
+  location: string;
+  display: string;
+  suggestion: TagSuggestion | null;
+  changes: FieldChange[];
+  /** Only "probably the same song": show the changes but leave them unticked. */
+  needs_review: boolean;
+  error: string | null;
+}
+
+export type TagMode = "fill_empty" | "overwrite";
+
+/** Tracks that can be looked up (and, with `onlyMissing`, lack one of `fields`). */
+export const tagsScan = (source: SourceSpec | null, fields: Field[], onlyMissing: boolean) =>
+  invoke<TagGap[]>("tags_scan", { source, fields, onlyMissing });
+
+/** Look tags up online. Emits `tags-find-progress` ({done,total}), `tags-find-result`
+ * (a TagMatch per finished track, any order) and `tags-find-stats`. Changes nothing. */
+export const tagsFind = (wanted: TagWanted[], fields: Field[], mode: TagMode) =>
+  invoke<TagMatch[]>("tags_find", { wanted, fields, mode });
+
+/** Stop a running lookup after the current tracks; `tagsFind` then resolves. */
+export const tagsFindStop = () => invoke<void>("tags_find_stop");

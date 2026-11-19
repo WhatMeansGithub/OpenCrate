@@ -9,7 +9,8 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
   import ChangePreview from "./ChangePreview.svelte";
 
   interface Props {
-    source: SourceSpec;
+    /** null = OpenCrate's own library; these views only show once a library is chosen. */
+    source: SourceSpec | null;
     /** Apply the selected changes; resolves when done. */
     onapply: (fixes: TrackFix[], selected: Set<string>, label: string) => Promise<void>;
     applyLabel: string;
