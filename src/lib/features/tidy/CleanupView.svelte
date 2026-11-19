@@ -193,7 +193,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     progress = { done: 0, total: chosen.length };
     stopping = null;
     try {
-      result = await track(`Writing tags… 0 / ${chosen.length} files`, cleanupApply(source, chosen, label));
+      result = await track(`Writing tags… 0 / ${chosen.length} files`, cleanupApply(source, chosen, label), () => void stop(false));
       onchanged();
       await loadPending();
       return result;
@@ -287,6 +287,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {/if}
   </header>
 
+  <div class="run-slot">
   {#if progress}
     <div class="status running">
       <div class="run">
@@ -301,6 +302,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       {/if}
     </div>
   {/if}
+  </div>
   {#if applyError}
     <div class="status error">
       <span>{applyError}</span>
@@ -549,6 +551,9 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   .muted {
     color: var(--muted);
+  }
+  .run-slot {
+    min-height: 52px;
   }
   .status {
     display: flex;

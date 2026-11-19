@@ -1,7 +1,7 @@
 <script lang="ts">
   // Check USB stick: read-only check of a DJ stick's export(s) and files,
   // plus deleting junk that's always safe to remove.
-  import { track } from "$lib/status.svelte";
+  import { isCancelled, track, trackRead } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -67,9 +67,9 @@
     notice = "";
     progress = { stage: "", done: 0, total: 0 };
     try {
-      report = await track("Checking USB stick…", usbCheck(root));
+      report = await trackRead("Checking USB stick…", usbCheck(root));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       running = false;
     }

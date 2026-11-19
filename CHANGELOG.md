@@ -9,6 +9,12 @@
   up online in one step. The main buttons are highlighted and larger.
 
 ### Fixed
+- **Every long task can be stopped from the status bar** (the ✕ at the bottom):
+  looking up covers or tags, checking and applying covers, scans and previews
+  in Tidy and Sync, and Convert. Stopping a read-only check just gives up
+  waiting for it; changes to your files are only ever stopped between files.
+- **Starting a task no longer moves the screen.** Progress areas have a fixed
+  place, so buttons and lists stay where they are.
 - **Tabs keep working in the background.** Switching to another tab no longer
   stops what a tab was doing, and its progress is still there when you
   come back.

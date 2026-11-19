@@ -247,6 +247,16 @@ cargo fmt --all            # Rust formatting
   structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
+**Long-running tasks (developer, 2026-11-19)**
+- Every long-running task is stoppable from the status bar (✕): pass the
+  backend's stop function to `track(text, work, stop)`; for read-only work with
+  no backend stop use `trackRead` (✕ abandons the result, ignore it with
+  `isCancelled`). Never abandon a write; give writes a ✕ only if the backend
+  stops between items safely. Details in `src/lib/status.svelte.ts`.
+- Starting a task must not move the UI: reserve space for progress and result
+  areas (fixed-height slots, fixed button widths) instead of inserting blocks
+  that push content down. Scrolling inside a panel is fine.
+
 **Where data lives**
 - OpenCrate's own data (library DB, `backups/`, `tag-backups/`, `modules/`)
   is in the data folder: the standard per-user app data folder, or the one

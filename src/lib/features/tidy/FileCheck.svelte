@@ -1,6 +1,6 @@
 <script lang="ts">
   // Health: check every audio file (read-only), then browse issues by type.
-  import { track } from "$lib/status.svelte";
+  import { isCancelled, trackRead } from "$lib/status.svelte";
   import { onDestroy } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { type SourceSpec } from "$lib/api";
@@ -32,9 +32,9 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
     error = "";
     progress = { done: 0, total: 0 };
     try {
-      report = await track("Checking audio files…", healthCheck(source));
+      report = await trackRead("Checking audio files…", healthCheck(source));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       running = false;
     }

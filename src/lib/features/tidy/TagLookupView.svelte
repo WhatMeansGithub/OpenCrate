@@ -5,7 +5,7 @@
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getSettings, type ChangeSet, type Field, type SourceSpec } from "$lib/api";
-  import { progressOf, setActivityText, track } from "$lib/status.svelte";
+  import { isCancelled, progressOf, setActivityText, track, trackRead } from "$lib/status.svelte";
   import {
     tagsFind,
     tagsFindStop,
@@ -171,9 +171,9 @@
     busy = "scan";
     progress = null;
     try {
-      gaps = await track("Finding tracks…", tagsScan(source, fields, onlyMissing));
+      gaps = await trackRead("Finding tracks…", tagsScan(source, fields, onlyMissing));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
     }
@@ -188,7 +188,7 @@
     const todo = gaps.filter((g) => !matches[g.location]);
     progress = { done: 0, total: todo.length };
     try {
-      const found = await track(`Looking up tags… 0 of ${todo.length}`, tagsFind(todo, fields, mode));
+      const found = await track(`Looking up tags… 0 of ${todo.length}`, tagsFind(todo, fields, mode), stopFind);
       for (const m of found) if (!matches[m.location]) storeMatch(m);
       looked = true;
     } catch (e) {
@@ -298,12 +298,14 @@
     </div>
   {/if}
 
+  <div class="run-slot">
   {#if busy === "find" && progress}
     <div class="run">
       <span>Looking up tags… {progress.done} of {progress.total}</span>
       <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
     </div>
   {/if}
+  </div>
 
   <section>
     <h3>Tag lookup</h3>
@@ -466,6 +468,9 @@
     font-size: 16px;
     cursor: pointer;
     align-self: flex-start;
+  }
+  .run-slot {
+    min-height: 40px;
   }
   .run {
     display: flex;

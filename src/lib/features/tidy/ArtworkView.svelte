@@ -5,7 +5,7 @@
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getSettings, type SourceSpec } from "$lib/api";
-  import { progressOf, setActivityText, track } from "$lib/status.svelte";
+  import { isCancelled, progressOf, setActivityText, track, trackRead } from "$lib/status.svelte";
   import {
     artApply,
     artExportPlaylist,
@@ -366,9 +366,9 @@
     busy = "scan";
     progress = { done: 0, total: 0 };
     try {
-      gaps = await track("Checking covers…", artScan(source));
+      gaps = await trackRead("Checking covers…", artScan(source));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
       progress = null;
@@ -388,7 +388,7 @@
     progress = { done: 0, total: todo.length };
     try {
       const wanted = todo.map(({ location, artist, title, album }) => ({ location, artist, title, album }));
-      const found = await track(`Looking up artwork… 0 of ${todo.length}`, artFind(wanted));
+      const found = await track(`Looking up artwork… 0 of ${todo.length}`, artFind(wanted), stopFind);
       for (const m of found) if (!matches[m.location]) storeMatch(m);
       looked = true;
     } catch (e) {
@@ -443,7 +443,7 @@
         const o = m.options[auto ? 0 : (chosen[g.location] ?? 0)];
         return { location: g.location, display: g.display, image_url: o.image_url };
       });
-      const set = await track(`Adding covers… 0 / ${picks.length}`, artApply(source, picks, "Missing artwork"));
+      const set = await track(`Adding covers… 0 / ${picks.length}`, artApply(source, picks, "Missing artwork"), stopChanging);
       addResult = set;
       const done = new Set(set.entries.filter((e) => !e.error).map((e) => e.location));
       gaps = gaps.filter((g) => !done.has(g.location));
@@ -470,11 +470,11 @@
     busy = "shrinkscan";
     progress = { done: 0, total: 0 };
     try {
-      const items = await track("Checking covers…", artShrinkScan(source));
+      const items = await trackRead("Checking covers…", artShrinkScan(source));
       shrinkItems = items;
       shrinkSel = Object.fromEntries(items.map((i) => [i.location, i.recommended]));
     } catch (e) {
-      error = String(e);
+      if (!isCancelled(e)) error = String(e);
     } finally {
       busy = "";
       progress = null;
@@ -497,7 +497,7 @@
     busy = "shrink";
     progress = { done: 0, total: locs.length };
     try {
-      const set = await track(`Shrinking covers… 0 / ${locs.length}`, artShrinkApply(source, locs));
+      const set = await track(`Shrinking covers… 0 / ${locs.length}`, artShrinkApply(source, locs), stopChanging);
       shrinkResult = set;
       const done = new Set(set.entries.filter((e) => !e.error).map((e) => e.location));
       shrinkItems = shrinkRows.filter((r) => !done.has(r.location));
@@ -584,6 +584,8 @@
     </div>
   {/if}
 
+  <!-- A fixed slot: starting a task must not move anything below it. -->
+  <div class="run-slot">
   {#if busy && progress}
     <div class="run">
       <span>
@@ -597,6 +599,7 @@
       {/if}
     </div>
   {/if}
+  </div>
 
   <div class="subtabs" role="tablist" aria-label="Artwork">
     <button role="tab" aria-selected={sub === "missing"} class:on={sub === "missing"} onclick={() => showSub("missing")}>
@@ -1019,6 +1022,9 @@
   .shrink-row {
     align-items: center;
     gap: 14px;
+  }
+  .run-slot {
+    min-height: 44px;
   }
   .subtabs {
     display: flex;
