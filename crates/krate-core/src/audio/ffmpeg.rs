@@ -1,5 +1,5 @@
-//! Audio file conversion with FFmpeg (the `ffmpeg` downloadable module,
-//! an LGPL static build; see `crate::modules`).
+//! Audio file conversion with FFmpeg (an LGPL static build bundled with
+//! the app as a sidecar; an installed `ffmpeg` module is the fallback).
 //!
 //! Conversion always writes a **new** file (to a temporary name first,
 //! then renamed into place); the original is never touched or removed here.
@@ -186,19 +186,29 @@ pub fn check(source: &Source, target: Format) -> Result<Plan> {
     })
 }
 
-/// The ffmpeg program inside the installed module, if there is one.
-/// `KRATE_FFMPEG` overrides it for development and tests.
+/// The ffmpeg program: `KRATE_FFMPEG` (development and tests), else the
+/// one bundled with the app (Tauri puts the sidecar next to the app's own
+/// executable), else an installed `ffmpeg` module.
 pub fn find(modules_root: &Path) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("KRATE_FFMPEG") {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
     }
-    let dir = crate::modules::module_dir(modules_root, MODULE_ID)?;
     let name = if cfg!(windows) {
         "ffmpeg.exe"
     } else {
         "ffmpeg"
     };
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
+        let bundled = dir.join(name);
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
+    let dir = crate::modules::module_dir(modules_root, MODULE_ID)?;
     let exe = dir.join(name);
     exe.is_file().then_some(exe)
 }

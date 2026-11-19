@@ -6,7 +6,7 @@
 #      CHANGELOG.md has a section for it; gh is logged in
 #   2. builds the app and installer, signed for the updater with the key
 #      in ~/.tauri/krate-updater.key (never printed)
-#   3. checks the 25 MB installer budget
+#   3. checks the 50 MB installer budget
 #   4. creates a draft release in WhatMeansGithub/OpenCrate-releases, uploads
 #      the .dmg and the signed update, then publishes it
 #   5. writes latest.json (Apple Silicon only, so other platforms see no
@@ -23,7 +23,7 @@ REPO="WhatMeansGithub/OpenCrate-releases"
 TARGET="aarch64-apple-darwin"
 PLATFORM="darwin-aarch64"
 KEY="$HOME/.tauri/krate-updater.key"
-LIMIT=$((25 * 1024 * 1024))
+LIMIT=$((50 * 1024 * 1024))
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
 
@@ -83,7 +83,7 @@ update="$bundle/macos/OpenCrate.app.tar.gz"
 # 3. Size budget.
 size=$(wc -c < "$dmg" | tr -d ' ')
 say "$(basename "$dmg"): $((size / 1024)) KB (limit $((LIMIT / 1024)) KB)"
-[ "$size" -le "$LIMIT" ] || die "the installer is over the 25 MB budget"
+[ "$size" -le "$LIMIT" ] || die "the installer is over the 50 MB budget"
 
 # Files under the names earlier releases used.
 out=$(mktemp -d)
