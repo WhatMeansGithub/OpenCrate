@@ -1,5 +1,11 @@
 # What's new in OpenCrate
 
+## 0.1.28
+
+### Fixed
+- **Convert tab: Scan now shows its results.** In 0.1.27 the scan ran but its
+  results disappeared as soon as it finished.
+
 ## 0.1.27
 
 ### New
