@@ -41,6 +41,13 @@ pub struct MusicAdded {
     pub already_there: usize,
     /// Playlists made from picked folders.
     pub playlists: Vec<String>,
+    /// Songs converted to the default format on the way in (setting).
+    pub converted: usize,
+    /// New songs the automatic conversion left as they were (already in
+    /// that format, or it would lower the quality).
+    pub convert_skipped: usize,
+    /// Why the automatic conversion couldn't run, if it couldn't.
+    pub convert_error: Option<String>,
 }
 
 /// Add the picked files and folders to OpenCrate's own library (read-only on
@@ -58,6 +65,7 @@ pub async fn add_music(
     blocking(move || {
         let picked: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         let mut out = MusicAdded::default();
+        let mut new_ids: Vec<i64> = Vec::new();
         // Into an existing playlist: no new playlists from folders.
         let as_playlists = folders_as_playlists && into_playlist.is_none();
         for group in import::groups(&picked, as_playlists) {
@@ -74,13 +82,52 @@ pub async fn add_music(
             }
             out.added += added.added;
             out.already_there += added.already_there;
+            new_ids.extend(added.new_ids);
             out.playlists.extend(group.playlist);
+        }
+        if !new_ids.is_empty() {
+            auto_convert(&app, &new_ids, &mut out);
         }
         // Whoever analyses new tracks listens for this.
         let _ = app.emit("library-music-added", ());
         Ok(out)
     })
     .await
+}
+
+/// If the setting is on, convert the newly added songs to the default
+/// format and switch the library to them, before analysis sees them. Never
+/// fails the add: a problem is reported in `out`.
+fn auto_convert(app: &AppHandle, new_ids: &[i64], out: &mut MusicAdded) {
+    use crate::features::convert::{auto_convert_enabled, convert_blocking, default_extension};
+    if !auto_convert_enabled(app) {
+        return;
+    }
+    let ext = default_extension(app);
+    let infos = match locked(&app.state::<AppState>()).and_then(|l| Ok(l.track_infos(new_ids)?)) {
+        Ok(i) => i,
+        Err(e) => {
+            out.convert_error = Some(e.0);
+            return;
+        }
+    };
+    // A song whose converted twin is already beside it was converted before.
+    let todo: Vec<i64> = infos
+        .iter()
+        .filter(|t| !PathBuf::from(&t.location).with_extension(&ext).exists())
+        .map(|t| t.id)
+        .collect();
+    out.convert_skipped = new_ids.len() - todo.len();
+    if todo.is_empty() {
+        return;
+    }
+    match convert_blocking(app, todo, None, None, "convert-auto-progress") {
+        Ok(r) => {
+            out.converted = r.rows.iter().filter(|x| x.ok).count();
+            out.convert_skipped += r.rows.len() - out.converted;
+        }
+        Err(e) => out.convert_error = Some(e.0),
+    }
 }
 
 /// Remove tracks from OpenCrate's own library (and its playlists). Only the

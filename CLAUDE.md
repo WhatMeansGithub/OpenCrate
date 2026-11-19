@@ -300,7 +300,8 @@ cargo fmt --all            # Rust formatting
   for the after-update notice and Settings → About.
 
 **Releases**
-- Installers must stay under 25 MB (raised from 15 MB on 2026-10-25 so the
+- Installers must stay under 50 MB (raised from 25 MB on 2026-11-19 so FFmpeg
+  can be bundled, developer; from 15 MB on 2026-10-25 so the
   beat analysis module could be bundled (developer 2026-10-25: it stays
   bundled; the modular system is for bigger, optional parts);
   the release script and workflow refuse

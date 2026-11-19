@@ -17,6 +17,11 @@ export interface MusicAdded {
   already_there: number;
   /** Playlists made from picked folders. */
   playlists: string[];
+  /** Songs converted to the default format on the way in (setting). */
+  converted: number;
+  /** New songs the automatic conversion left as they were. */
+  convert_skipped: number;
+  convert_error: string | null;
 }
 
 /** Add files and folders to OpenCrate's own library (the files are only read). */

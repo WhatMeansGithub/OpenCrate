@@ -20,7 +20,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
    refuse to write while the DJ app is running, verify after writing, restore
    must work.
 1. **Stay fast and small.** Startup speed and library navigation are OpenCrate's
-   selling points. Installer budget: 25 MB (15 MB until 2026-10-25, raised while the
+   selling points. Installer budget: 50 MB (25 MB until 2026-11-19, 15 MB until 2026-10-25, raised while the
    analysis module is bundled), enforced in CI.
 3. **Modular by design.** Every feature lives in its own folder (Rust core
    and UI) and registers itself, so it can be changed or removed without
