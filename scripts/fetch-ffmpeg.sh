@@ -7,7 +7,7 @@
 # Usage: scripts/fetch-ffmpeg.sh [target-triple]   (default: this machine's)
 set -euo pipefail
 
-BASE="https://github.com/gunnaringe/ffmpeg-lgpl/releases/download/9.0.2-3"
+BASE="https://github.com/WhatMeansGithub/OpenCrate-releases/releases/download/ffmpeg-9.0.2-3"
 cd "$(git rev-parse --show-toplevel)"
 
 target="${1:-$(rustc -vV | sed -n 's/^host: //p')}"

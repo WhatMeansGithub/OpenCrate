@@ -34,3 +34,5 @@ OpenCrate runs whatever program is there (or the one named by the
 will also provide the source.
 
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
+
+Mirror of all of the above (binaries, sources, checksums): https://github.com/WhatMeansGithub/OpenCrate-releases/releases/tag/ffmpeg-9.0.2-3
