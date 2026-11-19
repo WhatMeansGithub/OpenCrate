@@ -140,7 +140,7 @@
     max-height: 280px;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--bg);
     padding: 4px 0;
     margin-top: 8px;

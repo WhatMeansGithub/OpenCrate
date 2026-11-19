@@ -603,7 +603,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     border: 1px solid var(--warn-border);
     color: var(--warn-text);
     padding: 10px 14px;
-    border-radius: 8px;
+    border-radius: 4px;
     font-size: 13px;
     line-height: 1.5;
     max-width: 760px;

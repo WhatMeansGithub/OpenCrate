@@ -75,6 +75,6 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
     background: var(--danger-bg);
     color: var(--danger);
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
 </style>

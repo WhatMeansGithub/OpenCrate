@@ -70,7 +70,7 @@
     background: var(--panel);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 4px;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   }
   header {

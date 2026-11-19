@@ -69,7 +69,7 @@
     height: 30px;
     padding: 0 11px 0 10px;
     border: 1px solid var(--border);
-    border-radius: 15px;
+    border-radius: 4px;
     background: color-mix(in srgb, var(--text) 4%, var(--bg));
     font-size: 12px;
     font-variant-numeric: tabular-nums;

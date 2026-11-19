@@ -35,7 +35,7 @@
     bottom: calc(100% + 6px);
     width: 180px;
     height: 180px;
-    border-radius: 6px;
+    border-radius: 3px;
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
     pointer-events: none;
     opacity: 0;

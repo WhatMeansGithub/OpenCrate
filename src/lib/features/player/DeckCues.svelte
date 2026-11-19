@@ -200,7 +200,7 @@
     max-height: 148px;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 3px;
     background: var(--bg);
   }
   .row {

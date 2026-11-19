@@ -95,7 +95,7 @@
   }
   .kind {
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     margin-bottom: 6px;
     background: var(--panel);
   }
@@ -132,7 +132,7 @@
   }
   .count {
     background: var(--bg);
-    border-radius: 9px;
+    border-radius: 4px;
     padding: 0 8px;
     font-size: 12px;
   }

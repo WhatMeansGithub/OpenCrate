@@ -130,7 +130,7 @@
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 6px 8px;
     font: inherit;
   }
@@ -179,7 +179,7 @@
     background: none;
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 4px 10px;
     font: inherit;
     cursor: pointer;

@@ -794,7 +794,7 @@
     min-width: 0;
     padding: 4px 6px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 3px;
     background: var(--bg);
     color: var(--text);
     font: inherit;
@@ -833,7 +833,7 @@
     flex: 1;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 6px;
   }
   .all {
@@ -886,7 +886,7 @@
   }
   .drive {
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 8px 10px;
     cursor: pointer;
   }
@@ -914,7 +914,7 @@
   .badge {
     font-size: 11px;
     padding: 1px 6px;
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--hover);
     color: var(--muted);
   }
@@ -945,7 +945,7 @@
     align-items: center;
     gap: 6px;
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 4px;
     padding: 4px 10px;
     cursor: pointer;
   }
@@ -976,7 +976,7 @@
     margin: 6px 0;
     padding: 8px 10px;
     border: 1px solid var(--warn-border, var(--warn));
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--warn-bg, transparent);
   }
   .sayso .option {

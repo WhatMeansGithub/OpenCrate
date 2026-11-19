@@ -107,7 +107,7 @@
     overflow-y: auto;
     padding: 16px 20px 20px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--panel);
     color: var(--text);
   }
@@ -148,7 +148,7 @@
     gap: 10px;
     padding: 6px 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     cursor: pointer;
   }
   label.on {

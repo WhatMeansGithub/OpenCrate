@@ -349,7 +349,7 @@
     margin: 8px 0;
     padding: 10px 12px;
     border: 1px solid var(--border, #8884);
-    border-radius: 8px;
+    border-radius: 4px;
   }
   .row {
     display: flex;

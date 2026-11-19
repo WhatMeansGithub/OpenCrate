@@ -49,7 +49,7 @@
     overflow-y: auto;
     padding: 16px 20px 20px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--panel);
     color: var(--text);
   }
@@ -75,7 +75,7 @@
     gap: 4px;
     padding: 6px;
     border: 2px solid transparent;
-    border-radius: 10px;
+    border-radius: 4px;
     background: none;
     color: var(--text);
     font: inherit;

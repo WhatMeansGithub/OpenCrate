@@ -168,7 +168,7 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 5px 9px;
     font: inherit;
   }
@@ -201,7 +201,7 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
     background: var(--panel);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 3px 9px;
     font: inherit;
     font-size: 12px;
@@ -226,7 +226,7 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
     margin-top: 12px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     font-size: 13px;
   }
   .bottom input {
@@ -247,6 +247,6 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
     background: var(--danger-bg);
     color: var(--danger);
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
 </style>

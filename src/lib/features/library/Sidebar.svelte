@@ -691,7 +691,7 @@
     padding: 18px 20px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 4px;
     box-shadow: var(--shadow);
   }
   .name-backdrop {

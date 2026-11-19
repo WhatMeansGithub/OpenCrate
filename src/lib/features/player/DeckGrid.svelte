@@ -103,7 +103,7 @@
     text-align: center;
     font: inherit;
     font-variant-numeric: tabular-nums;
-    border-radius: 5px;
+    border-radius: 3px;
     border: 1px solid var(--border);
     background: var(--bg);
     color: var(--text);

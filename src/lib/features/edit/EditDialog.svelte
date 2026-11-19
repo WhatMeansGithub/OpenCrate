@@ -154,7 +154,7 @@
     overflow-y: auto;
     padding: 16px 20px 20px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--panel);
     color: var(--text);
   }
@@ -205,7 +205,7 @@
   textarea {
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 3px;
     background: var(--bg);
     color: var(--text);
     font: inherit;
@@ -227,7 +227,7 @@
   .banner {
     padding: 8px 10px;
     border: 1px solid var(--warn-border);
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--warn-bg);
     color: var(--warn-text);
   }

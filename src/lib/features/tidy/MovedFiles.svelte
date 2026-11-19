@@ -277,21 +277,21 @@
   .muted { color: var(--muted); }
   .intro { margin: 0 0 12px; max-width: 760px; }
   .folders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 360px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 360px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip .x { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
   .top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
-  .banner { padding: 8px 12px; border-radius: 6px; margin: 0 0 12px; }
+  .banner { padding: 8px 12px; border-radius: 3px; margin: 0 0 12px; }
   .banner.error { background: var(--danger-bg); color: var(--danger); }
   .banner.ok { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; border: 1px solid var(--border); }
   .lib { margin-left: 12px; }
   .bar { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
-  .list { overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .list { overflow-y: auto; border: 1px solid var(--border); border-radius: 3px; }
   .row { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--border); box-sizing: border-box; }
   .what, .to { min-width: 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; direction: rtl; text-align: left; }
   .to select { width: 100%; font-size: 12px; }
-  .badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; margin-left: 6px; border: 1px solid var(--border); color: var(--muted); }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; border: 1px solid var(--border); color: var(--muted); }
   .badge.certain { color: var(--accent, inherit); }
   .apply { margin-top: 12px; }
 </style>

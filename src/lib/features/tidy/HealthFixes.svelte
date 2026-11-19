@@ -302,7 +302,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     flex-direction: column;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 10px 10px 0;
   }
   .list-head {
@@ -326,7 +326,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
   li {
     border-bottom: 1px solid var(--border);
     padding: 6px 4px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   li.filtered {
     background: var(--accent-bg);
@@ -347,7 +347,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     padding: 2px 0 8px;
     margin: -2px 0 -8px;
     cursor: pointer;
-    border-radius: 5px;
+    border-radius: 3px;
   }
   .tick:hover {
     background: var(--hover);
@@ -380,7 +380,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     margin-left: auto;
     background: var(--accent);
     color: var(--accent-text);
-    border-radius: 9px;
+    border-radius: 4px;
     padding: 0 7px;
     font-size: 11px;
     font-weight: 600;
@@ -417,7 +417,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--muted);
-    border-radius: 5px;
+    border-radius: 3px;
     font: inherit;
     font-family: ui-monospace, monospace;
     cursor: pointer;
@@ -433,7 +433,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 5px;
+    border-radius: 3px;
     padding: 0 6px;
     font-family: ui-monospace, monospace;
   }
@@ -464,7 +464,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     padding: 8px 12px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     margin-bottom: 8px;
     position: sticky;
     top: 0;
@@ -482,7 +482,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 5px 9px;
     font: inherit;
   }
@@ -490,7 +490,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
     background: var(--accent-bg);
     border: 1px solid var(--accent);
     color: var(--text);
-    border-radius: 12px;
+    border-radius: 4px;
     padding: 2px 10px;
     font: inherit;
     font-size: 12px;
@@ -509,7 +509,7 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
   }
   .banner {
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .error {
     background: var(--danger-bg);
