@@ -63,6 +63,16 @@
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const fmtDate = (s: number) => new Date(s * 1000).toLocaleString();
 
+  // Which part is showing. The state of all three stays while you switch.
+  type Sub = "missing" | "shrink" | "undo";
+  let sub = $state<Sub>("missing");
+  function showSub(next: Sub) {
+    sub = next;
+    // The lists are rebuilt when shown again, so start them at the top.
+    scrollTop = 0;
+    sScrollTop = 0;
+  }
+
   let autoApply = $state(false);
   let error = $state("");
   let busy = $state<"" | "scan" | "find" | "apply" | "shrinkscan" | "shrink" | "undo">("");
@@ -390,6 +400,13 @@
     if (autoApply && !stopRequested && !error) await applyPicks(true);
   }
 
+  /** The one button: list the tracks without a cover, then look them up. */
+  async function findCovers() {
+    refreshSettings();
+    await scan();
+    if (gaps && gaps.length > 0 && !error) await findAll();
+  }
+
   /** Stop applying/shrinking after the file in progress (the same stop flag Tidy uses). */
   function stopChanging() {
     stopApply(false).catch(() => {});
@@ -581,15 +598,32 @@
     </div>
   {/if}
 
+  <div class="subtabs" role="tablist" aria-label="Artwork">
+    <button role="tab" aria-selected={sub === "missing"} class:on={sub === "missing"} onclick={() => showSub("missing")}>
+      Missing covers{#if gaps && gaps.length}<span class="count">{gaps.length.toLocaleString()}</span>{/if}
+    </button>
+    <button role="tab" aria-selected={sub === "shrink"} class:on={sub === "shrink"} onclick={() => showSub("shrink")}>
+      Shrink covers{#if shrinkItems && shrinkItems.length}<span class="count">{shrinkItems.length.toLocaleString()}</span>{/if}
+    </button>
+    <button role="tab" aria-selected={sub === "undo"} class:on={sub === "undo"} onclick={() => showSub("undo")}>
+      Undo{#if history.length}<span class="count">{history.length.toLocaleString()}</span>{/if}
+    </button>
+  </div>
+
+  {#if sub === "missing"}
   <section>
-    <h3>Missing artwork</h3>
     <div class="row">
-      <button class="primary" onclick={scan} disabled={busy !== "" || searching}>{gaps ? "Check again" : "Find missing artwork"}</button>
+      <button class="primary" onclick={findCovers} disabled={busy !== "" || searching}>{gaps ? "Search again" : "Find covers"}</button>
+      {#if !gaps}
+        <button onclick={scan} disabled={busy !== "" || searching} title="Only list the tracks that have no cover; look them up later.">Just list them</button>
+      {/if}
       {#if gaps && gaps.length > 0}
         {#if busy === "find"}
           <button onclick={stopFind}>Stop</button>
         {:else}
-          <button onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+          {#if counts.pending > 0}
+            <button onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+          {/if}
           {#if lookingIn}<span class="muted">{lookingIn}</span>{/if}
           {#if lookupStats.length}
             <span class="muted" title="Each source is only asked about tracks the ones before it didn't match exactly.">
@@ -609,7 +643,7 @@
       </span>
     </div>
     {#if !gaps}
-      <p class="muted">Finds tracks whose audio file has no cover picture, then looks them up online. Nothing is changed until you apply.</p>
+      <p class="muted">Finds tracks whose audio file has no cover picture and looks them up online. Nothing is changed until you apply.</p>
     {/if}
 
     {#if autoNote}<div class="result">{autoNote}</div>{/if}
@@ -728,8 +762,10 @@
     {/if}
   </section>
 
+  {/if}
+
+  {#if sub === "shrink"}
   <section>
-    <h3>Shrink artwork</h3>
     <div class="row">
       <button class="primary" onclick={shrinkScan} disabled={busy !== ""}>{shrinkItems ? "Check again" : "Check covers"}</button>
       {#if shrinkItems && shrinkItems.length > 0}<span class="muted">{plural(shrinkItems.length, "cover", "covers")} could be changed; {recommendedCount.toLocaleString()} {recommendedCount === 1 ? "is" : "are"} worth shrinking (they get smaller or players can't show them). The rest are listed but not ticked.</span>{/if}
@@ -774,8 +810,10 @@
     {/if}
   </section>
 
+  {/if}
+
+  {#if sub === "undo"}
   <section class="narrow">
-    <h3>Undo</h3>
     {#if undoNote}<div class="result">{undoNote}</div>{/if}
     {#if history.length === 0}
       <p class="muted">Nothing to undo yet. Cover changes made here show up in this list.</p>
@@ -794,6 +832,7 @@
       </ul>
     {/if}
   </section>
+  {/if}
 </div>
 
 <style>
@@ -928,10 +967,6 @@
   .item.sel {
     background: var(--border);
   }
-  h3 {
-    margin: 0 0 8px;
-    font-size: 14px;
-  }
   section {
     display: flex;
     flex-direction: column;
@@ -984,6 +1019,48 @@
   .shrink-row {
     align-items: center;
     gap: 14px;
+  }
+  .subtabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .subtabs button {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font: inherit;
+    padding: 8px 14px;
+    cursor: pointer;
+  }
+  .subtabs button.on {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+  }
+  .subtabs .count {
+    margin-left: 6px;
+    font-size: 11px;
+    background: var(--accent-bg);
+    color: var(--text);
+    border-radius: 9px;
+    padding: 0 7px;
+  }
+  .primary {
+    background: var(--accent);
+    color: var(--accent-text);
+    border: none;
+    border-radius: 4px;
+    padding: 9px 18px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .primary:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   .action-btn {
     background: var(--accent);

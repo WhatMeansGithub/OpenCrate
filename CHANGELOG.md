@@ -1,5 +1,20 @@
 # What's new in OpenCrate
 
+## 0.1.29
+
+### New
+- **Tidy → Artwork has three parts** (Missing covers, Shrink covers, Undo)
+  with one list and one main button each, instead of two long lists on one
+  page. **Find covers** now lists the tracks without a cover and looks them
+  up online in one step. The main buttons are highlighted and larger.
+
+### Fixed
+- **Tabs keep working in the background.** Switching to another tab no longer
+  stops what a tab was doing, and its progress is still there when you
+  come back.
+- **Settings → Analysis and Convert:** text that was squeezed into a narrow
+  column now reads normally.
+
 ## 0.1.28
 
 ### Fixed

@@ -819,8 +819,14 @@ whichever app it came from); you can instead choose a Rekordbox or Engine DJ
 library on this computer (not Rekordbox XML, not USB sticks),
 and you see everything before anything is written.
 
-**Missing artwork.** OpenCrate lists tracks whose audio file has no cover
-picture and searches for one online by artist and title. For searching, the
+The Artwork tab has three parts, chosen with the strip along the top:
+**Missing covers**, **Shrink covers** and **Undo**. Each has its own list and
+its own main button (highlighted); a number on the part shows how many items
+it has. Switching between them doesn't lose your results.
+
+**Missing covers.** Click **Find covers**: OpenCrate lists tracks whose audio file has no cover
+picture and, in the same step, searches for one online by artist and title.
+(**Just list them** only lists the tracks; **Look up online** then searches.) For searching, the
 text is cleaned the same way Smart fixes cleans it: promo text, web
 addresses, track numbers, mix names and "feat." parts are ignored. Each
 candidate image is shown with a badge:
@@ -869,7 +875,7 @@ To skip the checking, turn on **Add artwork found online without asking**
 in Settings. Then only Exact matches are added by themselves; Maybe ones
 still wait for you. Those are backed up and can be undone too.
 
-**Shrink artwork.** Lists the covers that Health flags (too big, PNG or
+**Shrink covers.** Lists the covers that Health flags (too big, PNG or
 unknown format, CMYK, progressive JPEG) and shows each one's size before and
 after, with the reason. Only the ones worth changing are ticked: covers that
 are too big and get smaller, covers in a format players can't show (CMYK,
