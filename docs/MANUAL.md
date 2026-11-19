@@ -1268,7 +1268,7 @@ Settings are grouped in a sidebar:
   same faint way as the main tabs.
 - **Appearance → App icon:** the picture shows the icon OpenCrate has now;
   click it to open a window with all the choices (a vinyl record and DJ
-  headphones on dark, white, pastel, bright and gradient backgrounds) and
+  headphones on white glow (the standard), dark, white, pastel, bright and gradient backgrounds) and
   click one to use it. It changes the icon in the Dock (Mac) or on the
   taskbar (Windows) while OpenCrate is open, and is applied again each
   time you start it. The icon of the app file in Finder or Explorer, and

@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = (ROOT / "branding/icon-headphones.svg").read_text()
-OLD = re.search(r'<linearGradient id="bg".*?</linearGradient>', SRC, re.S).group(0)
+OLD = re.search(r'<(linear|radial)Gradient id="bg".*?</(linear|radial)Gradient>', SRC, re.S).group(0)
 
 
 def stops(s):
@@ -32,13 +32,13 @@ def rad(s):
     return f'<radialGradient id="bg" cx="0.3" cy="0.2" r="1.1">{stops(s)}</radialGradient>'
 
 
-# (id, name, gradient). The default keeps the original gradient.
+# (id, name, gradient). The default is the artwork as it is (white glow).
 VARIANTS = [
-    ("default", "Dark (default)", None),
+    ("default", "White glow (default)", None),
+    ("dark", "Dark", lin([(0, "#2a2d3a"), (1, "#14151c")], 0, 1)),
     ("white", "White", lin([(0, "#ffffff"), (1, "#e9eaf0")], 0, 1)),
     ("white-gradient", "White gradient", lin([(0, "#ffffff"), (1, "#cdd2e0")], 0, 1)),
     ("white-diagonal", "White diagonal", lin([(0, "#ffffff"), (1, "#c3c9dc")])),
-    ("white-glow", "White glow", rad([(0, "#ffffff"), (1, "#c9cfe3")])),
     ("cream", "Cream", lin([(0, "#fbf3e4"), (1, "#ecdcbc")], 0, 1)),
     ("rose-cream", "Rose cream", lin([(0, "#fff0e6"), (1, "#ffb0b8")])),
     ("sky", "Sky", lin([(0, "#8fd0ff"), (1, "#3c8fe0")], 0, 1)),
