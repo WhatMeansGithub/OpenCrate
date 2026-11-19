@@ -11,16 +11,16 @@
 
 pub mod engine_dj;
 pub mod engine_new;
+pub mod engine_relink;
 pub mod keys;
 pub mod playlist_push;
 pub mod rekordbox_add;
 pub mod rekordbox_anlz;
 pub mod rekordbox_db;
 pub mod rekordbox_playlists;
+pub mod rekordbox_relink;
 pub mod rekordbox_xml;
 pub mod relink;
-pub mod rekordbox_relink;
-pub mod engine_relink;
 pub mod stick;
 pub mod stick_combine;
 
