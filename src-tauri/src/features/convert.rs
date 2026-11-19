@@ -4,12 +4,14 @@
 //! The rules (no upconverting, output names) are in `krate_core::audio::ffmpeg`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use krate_core::audio::ffmpeg::{self, Format};
 use krate_core::convert::relink;
 use krate_core::convert::switch_run::{self, DjTarget, SwitchSet, SwitchTargets};
 use krate_core::convert::{engine_dj, rekordbox_db};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::features::settings::get_settings;
@@ -81,6 +83,247 @@ pub struct SwitchSummary {
 pub struct ConvertRunResult {
     pub rows: Vec<ResultRow>,
     pub switch: Option<SwitchSummary>,
+    /// The user stopped the run; songs not yet converted are marked failed.
+    pub cancelled: bool,
+}
+
+/// Set by `convert_cancel`; a run or scan clears it when it starts and
+/// checks it between songs.
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+const FORMAT_KEY: &str = "convert_format";
+const SWITCH_KEY: &str = "convert_switch_libraries";
+
+#[derive(Serialize, Deserialize)]
+pub struct ConvertSettings {
+    pub format: Format,
+    pub switch_libraries: bool,
+}
+
+fn format_name(f: Format) -> String {
+    serde_json::to_value(f)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "aiff".into())
+}
+
+/// Saved settings; anything missing or unreadable falls back to the
+/// defaults (AIFF, switch libraries on).
+fn read_convert_settings(lib: &krate_core::library::Library) -> ConvertSettings {
+    let format = lib
+        .setting(FORMAT_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(serde_json::Value::String(v)).ok())
+        .unwrap_or(Format::Aiff);
+    let switch_libraries = lib
+        .setting(SWITCH_KEY)
+        .ok()
+        .flatten()
+        .map(|v| v != "0")
+        .unwrap_or(true);
+    ConvertSettings {
+        format,
+        switch_libraries,
+    }
+}
+
+#[tauri::command]
+pub fn convert_settings(app: AppHandle) -> CmdResult<ConvertSettings> {
+    let state = app.state::<AppState>();
+    let lib = locked(&state)?;
+    Ok(read_convert_settings(&lib))
+}
+
+#[tauri::command]
+pub fn convert_settings_set(app: AppHandle, settings: ConvertSettings) -> CmdResult<()> {
+    {
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        lib.set_setting(FORMAT_KEY, &format_name(settings.format))?;
+        lib.set_setting(
+            SWITCH_KEY,
+            if settings.switch_libraries { "1" } else { "0" },
+        )?;
+    }
+    log::info!(
+        "convert settings: {}, switch libraries {}",
+        settings.format.extension(),
+        settings.switch_libraries
+    );
+    Ok(())
+}
+
+/// Stop the running conversion or scan after the current song.
+#[tauri::command]
+pub fn convert_cancel() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+#[derive(Deserialize)]
+pub struct ScanScope {
+    /// One imported library; `None` with no playlists means everything.
+    pub source_id: Option<i64>,
+    /// Only the songs in these playlists (wins over `source_id`).
+    #[serde(default)]
+    pub playlist_ids: Vec<i64>,
+}
+
+#[derive(Serialize)]
+pub struct ScanCandidate {
+    pub track_id: i64,
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    pub source_format: Option<Format>,
+    pub source_bitrate_kbps: Option<u32>,
+    pub target_bitrate_kbps: Option<u32>,
+    pub size_bytes: u64,
+}
+
+#[derive(Serialize)]
+pub struct RefusedGroup {
+    pub reason: String,
+    pub count: usize,
+}
+
+#[derive(Serialize)]
+pub struct ScanResult {
+    pub scanned: usize,
+    pub candidates: Vec<ScanCandidate>,
+    pub already_target_format: usize,
+    pub refused: Vec<RefusedGroup>,
+    pub missing: usize,
+    pub cancelled: bool,
+    pub total_bytes: u64,
+}
+
+/// The songs of a scope as (id, location, title, artist), each file once.
+fn scope_tracks(
+    lib: &krate_core::library::Library,
+    scope: &ScanScope,
+) -> CmdResult<Vec<(i64, String, String, String)>> {
+    let filters: Vec<(Option<i64>, Option<i64>)> = if scope.playlist_ids.is_empty() {
+        vec![(scope.source_id, None)]
+    } else {
+        scope
+            .playlist_ids
+            .iter()
+            .map(|p| (None, Some(*p)))
+            .collect()
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for (source_id, playlist_id) in filters {
+        for row in lib.track_refs(source_id, playlist_id)? {
+            if seen.insert(row.1.clone()) {
+                out.push(row);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Find every file in a scope that can be converted. Read-only.
+#[tauri::command]
+pub async fn convert_scan(
+    app: AppHandle,
+    scope: ScanScope,
+    format: Option<Format>,
+) -> CmdResult<ScanResult> {
+    use krate_core::convert::scan::{self, Verdict};
+    blocking(move || {
+        CANCEL.store(false, Ordering::SeqCst);
+        let (tracks, format) = {
+            let state = app.state::<AppState>();
+            let lib = locked(&state)?;
+            let format = format.unwrap_or_else(|| read_convert_settings(&lib).format);
+            (scope_tracks(&lib, &scope)?, format)
+        };
+        let total = tracks.len();
+        let _ = app.emit(
+            "convert-scan-progress",
+            serde_json::json!({ "done": 0, "total": total }),
+        );
+        let last = std::sync::Mutex::new(Instant::now());
+        let verdicts: Vec<Option<(Verdict, u64)>> = krate_core::parallel::map_parallel(
+            &tracks,
+            |(_, location, _, _)| {
+                if CANCEL.load(Ordering::SeqCst) {
+                    return None;
+                }
+                let path = Path::new(location);
+                let exists = path.is_file();
+                let probe = if exists {
+                    ffmpeg::probe(path).map_err(|e| e.to_string())
+                } else {
+                    Err(String::new())
+                };
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                Some((scan::classify(exists, probe, format), size))
+            },
+            |done| {
+                if let Ok(mut t) = last.lock()
+                    && (t.elapsed() >= Duration::from_millis(100) || done == total)
+                {
+                    *t = Instant::now();
+                    let _ = app.emit(
+                        "convert-scan-progress",
+                        serde_json::json!({ "done": done, "total": total }),
+                    );
+                }
+            },
+        );
+        let cancelled = CANCEL.load(Ordering::SeqCst);
+        let mut result = ScanResult {
+            scanned: 0,
+            candidates: Vec::new(),
+            already_target_format: 0,
+            refused: Vec::new(),
+            missing: 0,
+            cancelled,
+            total_bytes: 0,
+        };
+        let mut reasons = Vec::new();
+        for ((id, location, title, artist), v) in tracks.into_iter().zip(verdicts) {
+            let Some((verdict, size)) = v else { continue };
+            result.scanned += 1;
+            match verdict {
+                Verdict::Candidate {
+                    source_format,
+                    source_bitrate_kbps,
+                    target_bitrate_kbps,
+                } => {
+                    result.total_bytes += size;
+                    result.candidates.push(ScanCandidate {
+                        track_id: id,
+                        path: location,
+                        title,
+                        artist,
+                        source_format,
+                        source_bitrate_kbps,
+                        target_bitrate_kbps,
+                        size_bytes: size,
+                    });
+                }
+                Verdict::AlreadyTarget => result.already_target_format += 1,
+                Verdict::Refused(r) => reasons.push(r),
+                Verdict::Missing => result.missing += 1,
+            }
+        }
+        result.refused = scan::group_reasons(&reasons)
+            .into_iter()
+            .map(|(reason, count)| RefusedGroup { reason, count })
+            .collect();
+        log::info!(
+            "convert scan: {} scanned, {} can be converted to {}",
+            result.scanned,
+            result.candidates.len(),
+            format.extension()
+        );
+        Ok(result)
+    })
+    .await
 }
 
 fn lib_summary(o: &Option<switch_run::LibraryOutcome>) -> Option<LibSummary> {
@@ -253,10 +496,19 @@ pub async fn convert_preview(
 pub async fn convert_run(
     app: AppHandle,
     track_ids: Vec<i64>,
-    format: Format,
-    switch_libraries: bool,
+    format: Option<Format>,
+    switch_libraries: Option<bool>,
 ) -> CmdResult<ConvertRunResult> {
     blocking(move || {
+        CANCEL.store(false, Ordering::SeqCst);
+        let (format, switch_libraries) = {
+            let state = app.state::<AppState>();
+            let saved = read_convert_settings(&*locked(&state)?);
+            (
+                format.unwrap_or(saved.format),
+                switch_libraries.unwrap_or(saved.switch_libraries),
+            )
+        };
         let ffmpeg_exe = ffmpeg::find(&modules_root(&app)?).ok_or_else(|| {
             CommandError("FFmpeg is missing from this installation; reinstall OpenCrate".into())
         })?;
@@ -295,7 +547,21 @@ pub async fn convert_run(
         }
         let total = track_ids.len();
         let mut out = Vec::with_capacity(total);
+        let mut cancelled = false;
         for (i, id) in track_ids.iter().enumerate() {
+            if CANCEL.load(Ordering::SeqCst) {
+                cancelled = true;
+            }
+            if cancelled {
+                out.push(ResultRow {
+                    track_id: *id,
+                    ok: false,
+                    new_path: None,
+                    error: Some("cancelled".into()),
+                    switch_error: None,
+                });
+                continue;
+            }
             let info = infos.iter().find(|t| t.id == *id);
             let current = info
                 .map(|t| format!("{} - {}", t.artist, t.title))
@@ -391,6 +657,7 @@ pub async fn convert_run(
         Ok(ConvertRunResult {
             rows: out,
             switch: summary,
+            cancelled,
         })
     })
     .await

@@ -21,6 +21,7 @@ pub mod rekordbox_playlists;
 pub mod rekordbox_relink;
 pub mod rekordbox_xml;
 pub mod relink;
+pub mod scan;
 pub mod stick;
 pub mod stick_combine;
 pub mod switch_run;

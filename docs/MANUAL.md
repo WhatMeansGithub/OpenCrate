@@ -1008,16 +1008,28 @@ songs in OpenCrate's own library are shared, and only with players you allow.
 Converts tracks to FLAC, WAV, AIFF, Apple Lossless (ALAC), AAC or MP3. The
 converter (FFmpeg) is part of OpenCrate; there is nothing to install.
 
-1. In the Library, select the tracks and choose **Convert…** from the track
-   menu. OpenCrate opens the Convert tab with them.
-2. Pick the format. The table shows each track's current format and bit rate
-   and what it becomes, and where the new file goes (next to the original,
-   with the new extension; a number is added if the name is taken).
-3. Click **Convert**. The original is never changed or deleted. Tags and
-   embedded artwork are copied (WAV and AIFF files can't carry artwork).
+**Choose your default format** in Settings → Convert (AIFF to begin with).
 
-**OpenCrate never makes a file "better" than it is.** Tracks that would
-only get bigger are greyed out, with the reason, and can't be ticked:
+**Convert some tracks.** Select them in the Library and choose **Convert to
+AIFF** (or your default format) from the track menu. It starts at once; the
+status bar shows the progress and a **Cancel** button. Afterwards a message
+tells you how many were converted and how many were skipped and why.
+
+**Convert a whole library or playlists.** Open the **Convert** tab, choose
+where to look (the whole library, one library, or ticked playlists), and click
+**Scan**. OpenCrate checks every file and shows what it found: how many
+files can be converted (by current format, with their total size), how many
+are already in the target format, which were skipped and why, and any missing
+files. Click **Convert N files** to run them; **Cancel** stops after the
+song being converted (files already done stay done).
+
+For every conversion the original file is never changed or deleted. The new
+file goes next to it, with the new extension (a number is added if the name is
+taken). Tags and embedded artwork are copied (WAV and AIFF files can't carry
+artwork).
+
+**OpenCrate never makes a file "better" than it is.** Files that would only
+get bigger are skipped, and the scan doesn't offer them:
 
 - a lossy file (MP3, AAC) can't become FLAC, WAV, AIFF or ALAC,
 - a lossy file can't be written at a higher bit rate than it has (a 192
@@ -1026,13 +1038,14 @@ only get bigger are greyed out, with the reason, and can't be ticked:
 - lossless files (FLAC, WAV, AIFF, ALAC) can become anything. They keep
   their bit depth (24-bit stays 24-bit).
 
-**Switch tracks to the new files.** The option "Switch these tracks to the
-new files" (on by default) points the track in OpenCrate, Rekordbox and
-Engine DJ at the converted file instead of the original. Cues, loops,
+**Switch tracks to the new files.** By default (Settings → Convert, or the
+box in the Convert tab) the track in OpenCrate, Rekordbox and Engine DJ is
+pointed at the converted file instead of the original. Cues, loops,
 beatgrids, ratings and playlists stay with the track; Engine DJ's cue and
 beatgrid positions are adjusted for the difference in MP3 timing between the
-apps. Rekordbox and Engine DJ must be closed, and each library is backed up
-first. **Undo switch** (and the **Earlier switches** list below it) puts the
+apps. Rekordbox and Engine DJ must be closed (OpenCrate tells you before it
+converts anything if one is open), and each library is backed up first.
+**Undo switch**, and the **Earlier switches** list in the Convert tab, put the
 libraries back on the original files. The original files stay on your disk
 either way; delete them yourself when you are happy.
 

@@ -1,67 +1,94 @@
 <script lang="ts">
-  // Convert: turn the selected tracks into another audio format with FFmpeg.
-  // Originals are never touched; the new file is added next to each one.
+  // Convert: scan the library (or playlists), then convert what fits.
+  // Originals are never touched; each new file is added next to its original.
   import { onDestroy, onMount } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
+  import { listPlaylists, listSources, type PlaylistRow, type Source } from "$lib/api";
   import type { TabProps } from "$lib/features/types";
   import {
-    convertPreview, convertRun, convertStatus, FORMATS, onConvertProgress, switchHistory, switchUndo,
-    type ConvertProgress, type Format, type LibSummary, type PreviewRow, type ResultRow, type SwitchSummary,
+    convertCancel, convertRun, convertScan, convertSettings, convertStatus, FORMATS, onConvertProgress, onScanProgress,
+    switchHistory, switchUndo,
+    type Candidate, type ConvertProgress, type Format, type LibSummary, type ResultRow, type ScanProgress, type ScanResult, type SwitchSummary,
   } from "./api";
-  import { convertSelection } from "./selection.svelte";
 
   let { ctx }: TabProps = $props();
 
-  const ROW_H = 30;
-  const VIEW_H = 380;
+  const ROW_H = 28;
+  const VIEW_H = 340;
 
   let installed = $state<boolean | null>(null);
-  let moduleId = $state("ffmpeg");
   let format = $state<Format>("flac");
-  let rows = $state<PreviewRow[]>([]);
-  let ticked = $state(new Set<number>());
-  let loading = $state(false);
+  let switchOn = $state(true);
+  let sources = $state<Source[]>([]);
+  let sourceId = $state<number | null>(null);
+  let playlists = $state<PlaylistRow[]>([]);
+  let chosen = $state(new Set<number>());
+  let wholeSource = $state(true);
+  let scanning = $state(false);
+  let scanProgress = $state<ScanProgress | null>(null);
+  let scan = $state<ScanResult | null>(null);
   let running = $state(false);
   let progress = $state<ConvertProgress | null>(null);
   let results = $state<ResultRow[]>([]);
+  let wasCancelled = $state(false);
   let error = $state("");
   let rekordboxFound = $state(false);
   let engineFound = $state(false);
-  let switchOn = $state(true);
   let lastSwitch = $state<SwitchSummary | null>(null);
   let history = $state<SwitchSummary[]>([]);
   let undoing = $state<string | null>(null);
   let scrollTop = $state(0);
-  let unlisten: UnlistenFn | undefined;
+  let unlisten: UnlistenFn[] = [];
 
-  const ids = $derived(convertSelection.ids);
-  const allowedCount = $derived(rows.filter((r) => r.allowed).length);
-  const refused = $derived(rows.filter((r) => !r.allowed));
-  const toConvert = $derived(rows.filter((r) => r.allowed && ticked.has(r.track_id)));
-  const byId = $derived(new Map(rows.map((r) => [r.track_id, r])));
+  const busy = $derived(scanning || running);
+  const cands = $derived(scan?.candidates ?? []);
   const first = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - 5));
-  const visible = $derived(rows.slice(first, first + Math.ceil(VIEW_H / ROW_H) + 10));
+  const visible = $derived(cands.slice(first, first + Math.ceil(VIEW_H / ROW_H) + 10));
+  const byFormat = $derived.by(() => {
+    const m = new Map<string, { count: number; bytes: number }>();
+    for (const c of cands) {
+      const k = c.source_format ? c.source_format.toUpperCase() : "?";
+      const e = m.get(k) ?? { count: 0, bytes: 0 };
+      e.count++;
+      e.bytes += c.size_bytes;
+      m.set(k, e);
+    }
+    return [...m.entries()];
+  });
+  const byId = $derived(new Map(cands.map((r) => [r.track_id, r])));
+  const folderless = $derived(playlists.filter((p) => !p.is_folder));
 
   onMount(async () => {
     try {
       const s = await convertStatus();
       installed = s.installed;
-      moduleId = s.module_id;
       rekordboxFound = s.rekordbox_found;
       engineFound = s.engine_found;
+      const c = await convertSettings();
+      format = c.format;
+      switchOn = c.switch_libraries;
+      sources = (await listSources()).filter((x) => x.kind !== "rekordbox_xml");
     } catch (e) {
       error = String(e);
     }
     void loadHistory();
-    unlisten = await onConvertProgress((p) => (progress = p));
+    unlisten = [await onConvertProgress((p) => (progress = p)), await onScanProgress((p) => (scanProgress = p))];
   });
-  onDestroy(() => unlisten?.());
+  onDestroy(() => unlisten.forEach((u) => u()));
 
-  // Re-preview when the tracks or the format change.
+  // Playlists of the chosen source.
   $effect(() => {
-    const f = format;
-    const list = ids;
-    if (installed) void loadPreview(list, f);
+    const id = sourceId;
+    chosen = new Set();
+    wholeSource = true;
+    playlists = [];
+    if (id !== null) listPlaylists(id).then((p) => { if (id === sourceId) playlists = p; }).catch((e) => (error = String(e)));
+  });
+
+  // A new scope or format makes an old scan stale.
+  $effect(() => {
+    void sourceId; void format; void wholeSource; void chosen;
+    if (!busy) scan = null;
   });
 
   async function loadHistory() {
@@ -94,41 +121,32 @@
   }
 
   const when = (t: number) => new Date(t < 1e12 ? t * 1000 : t).toLocaleString();
+  const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
 
-  async function loadPreview(list: number[], f: Format) {
+  async function doScan() {
+    if (busy) return;
+    scanning = true;
+    error = "";
     results = [];
     lastSwitch = null;
-    error = "";
-    if (!list.length) {
-      rows = [];
-      ticked = new Set();
-      return;
-    }
-    loading = true;
+    scan = null;
+    scanProgress = null;
     try {
-      const r = await convertPreview(list, f);
-      // Ignore an answer for a choice the user has already changed.
-      if (list !== convertSelection.ids || f !== format) return;
-      rows = r;
-      ticked = new Set(r.filter((x) => x.allowed).map((x) => x.track_id));
+      const ids = !wholeSource && sourceId !== null ? [...chosen] : [];
+      const r = await convertScan({ source_id: sourceId, playlist_ids: ids }, format);
+      scan = r;
       scrollTop = 0;
     } catch (e) {
       error = String(e);
     } finally {
-      loading = false;
+      scanning = false;
+      scanProgress = null;
     }
   }
 
-  function toggle(id: number) {
-    const next = new Set(ticked);
-    if (!next.delete(id)) next.add(id);
-    ticked = next;
-  }
-  const setAll = (on: boolean) => (ticked = on ? new Set(rows.filter((r) => r.allowed).map((r) => r.track_id)) : new Set());
-
   async function run() {
-    const list = toConvert.map((r) => r.track_id);
-    if (!list.length || running) return;
+    if (!cands.length || busy) return;
+    const list = cands.map((c) => c.track_id);
     running = true;
     error = "";
     results = [];
@@ -138,6 +156,8 @@
       const r = await convertRun(list, format, switchOn);
       results = r.rows;
       lastSwitch = r.switch;
+      wasCancelled = r.cancelled;
+      scan = null;
       await refreshAll();
     } catch (e) {
       error = String(e);
@@ -148,10 +168,16 @@
     }
   }
 
+  function togglePl(id: number) {
+    const n = new Set(chosen);
+    if (!n.delete(id)) n.add(id);
+    chosen = n;
+  }
+
   const bitrate = (k: number | null) => (k ? `${k} kbps` : "");
   const fmt = (f: Format | null) => (f ? f.toUpperCase() : "?");
   const label = (id: number) => {
-    const r = byId.get(id);
+    const r: Candidate | undefined = byId.get(id);
     return r ? `${r.artist ? r.artist + " – " : ""}${r.title}` : `Track ${id}`;
   };
   const libNames = $derived(["OpenCrate", ...(rekordboxFound ? ["Rekordbox"] : []), ...(engineFound ? ["Engine DJ"] : [])]);
@@ -169,68 +195,105 @@
   {:else if installed === false}
     <p class="note">OpenCrate's audio converter (FFmpeg) is missing from this installation. Reinstalling OpenCrate puts it back.</p>
   {:else}
+    <p class="note">
+      Scan your library or some playlists to see what can be converted, then convert it. Originals are kept: each new
+      file is added next to its original. Converting never upconverts: a lossy track (MP3, AAC) can't become lossless or
+      a higher bitrate. To convert a few tracks right away, select them in the Library and use "Convert to …".
+    </p>
     <div class="bar">
       <label>
+        Look in
+        <select bind:value={sourceId} disabled={busy}>
+          <option value={null}>Whole library (all sources)</option>
+          {#each sources as s (s.id)}<option value={s.id}>{s.name} ({s.track_count})</option>{/each}
+        </select>
+      </label>
+      <label>
         Convert to
-        <select bind:value={format} disabled={running}>
+        <select bind:value={format} disabled={busy}>
           {#each FORMATS as f (f.id)}<option value={f.id}>{f.label}</option>{/each}
         </select>
       </label>
-      <span class="muted">{ids.length} track{ids.length === 1 ? "" : "s"} selected</span>
     </div>
-    <p class="note">
-      Originals are kept. Each new file is added next to its original, and OpenCrate does not delete anything.
-      Converting never upconverts: a lossy track (MP3, AAC) can't become lossless or a higher bitrate, because that
-      only makes bigger files with no extra quality.
-    </p>
-
-    {#if !ids.length}
-      <p class="muted">Select tracks in the Library, right-click and choose "Convert…".</p>
-    {:else if loading}
-      <p class="muted">Checking tracks…</p>
-    {:else if rows.length}
-      <div class="toolbar">
-        <span>{allowedCount} can be converted{#if refused.length}, {refused.length} refused{/if}</span>
-        <span class="spacer"></span>
-        <button class="link" onclick={() => setAll(true)} disabled={running}>Select all</button>
-        <button class="link" onclick={() => setAll(false)} disabled={running}>Select none</button>
-      </div>
-      <div class="table" style="height:{Math.min(VIEW_H, rows.length * ROW_H)}px" onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
-        <div style="height:{rows.length * ROW_H}px; position:relative">
-          {#each visible as r, i (r.track_id)}
-            <div class="row" class:refused={!r.allowed} style="top:{(first + i) * ROW_H}px; height:{ROW_H}px" title={r.reason ?? r.path}>
-              <input type="checkbox" disabled={!r.allowed || running} checked={r.allowed && ticked.has(r.track_id)} onchange={() => toggle(r.track_id)} />
-              <span class="name">{r.artist ? r.artist + " – " : ""}{r.title}</span>
-              <span class="src">{fmt(r.source_format)} {bitrate(r.source_bitrate_kbps)}</span>
-              <span class="arrow">→</span>
-              <span class="dst">{#if r.allowed}{format.toUpperCase()} {bitrate(r.target_bitrate_kbps)}{:else}<em>{r.reason ?? "Not allowed"}</em>{/if}</span>
-            </div>
-          {/each}
-        </div>
-      </div>
-
-      <label class="switch">
-        <input type="checkbox" bind:checked={switchOn} disabled={running} />
-        Switch these tracks to the new files in {libList}
-      </label>
-      <p class="note small">
-        Cues, loops, grids, ratings and playlists are kept. The original files stay on disk. A backup is made first and
-        the switch can be undone here. {#if rekordboxFound || engineFound}{[rekordboxFound ? "Rekordbox" : "", engineFound ? "Engine DJ" : ""].filter(Boolean).join(" and ")} must be closed.{/if}
-      </p>
-
-      <div class="actions">
-        <button class="apply" disabled={running || !toConvert.length} onclick={run}>
-          {running ? "Converting…" : `Convert ${toConvert.length} track${toConvert.length === 1 ? "" : "s"}`}
-        </button>
-        {#if progress}
-          <progress value={progress.done} max={Math.max(1, progress.total)}></progress>
-          <span class="muted">{progress.done} of {progress.total}{progress.current ? `: ${progress.current}` : ""}</span>
+    {#if sourceId !== null && folderless.length}
+      <div class="scope">
+        <label><input type="radio" checked={wholeSource} disabled={busy} onchange={() => (wholeSource = true)} /> Whole source</label>
+        <label><input type="radio" checked={!wholeSource} disabled={busy} onchange={() => (wholeSource = false)} /> Chosen playlists ({chosen.size})</label>
+        {#if !wholeSource}
+          <div class="pls">
+            {#each folderless as p (p.id)}
+              <label><input type="checkbox" checked={chosen.has(p.id)} disabled={busy} onchange={() => togglePl(p.id)} /> {p.name} <span class="muted">({p.track_count})</span></label>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}
+    <div class="actions">
+      <button class="apply" disabled={busy || (!wholeSource && sourceId !== null && !chosen.size)} onclick={doScan}>{scanning ? "Scanning…" : "Scan"}</button>
+      {#if scanning}
+        <button onclick={() => void convertCancel()}>Cancel</button>
+        {#if scanProgress}
+          <progress value={scanProgress.done} max={Math.max(1, scanProgress.total)}></progress>
+          <span class="muted">{scanProgress.done} of {scanProgress.total}</span>
+        {/if}
+      {/if}
+    </div>
+
+    {#if scan}
+      <h3>Found{scan.cancelled ? " (scan cancelled: partial)" : ""}</h3>
+      <p>
+        Scanned {scan.scanned} tracks: <b>{cands.length}</b> can be converted ({size(scan.total_bytes)}){#if scan.already_target_format}, {scan.already_target_format} already {format.toUpperCase()}{/if}{#if scan.missing}, {scan.missing} missing files{/if}.
+      </p>
+      {#if byFormat.length}
+        <ul class="results">
+          {#each byFormat as [name, g] (name)}
+            <li><strong style="width:70px">{name}</strong><span>{g.count} file{g.count === 1 ? "" : "s"}, {size(g.bytes)}</span></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if scan.refused.length}
+        <h4>Not converted</h4>
+        <ul class="results">
+          {#each scan.refused as r (r.reason)}<li><span style="width:50px">{r.count}</span><span class="muted">{r.reason}</span></li>{/each}
+        </ul>
+      {/if}
+
+      {#if cands.length}
+        <div class="table" style="height:{Math.min(VIEW_H, cands.length * ROW_H)}px" onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+          <div style="height:{cands.length * ROW_H}px; position:relative">
+            {#each visible as r, i (r.track_id)}
+              <div class="row" style="top:{(first + i) * ROW_H}px; height:{ROW_H}px" title={r.path}>
+                <span class="name">{r.artist ? r.artist + " – " : ""}{r.title}</span>
+                <span class="src">{fmt(r.source_format)} {bitrate(r.source_bitrate_kbps)}</span>
+                <span class="arrow">→</span>
+                <span class="dst">{format.toUpperCase()} {bitrate(r.target_bitrate_kbps)}</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" bind:checked={switchOn} disabled={busy} />
+          Switch these tracks to the new files in {libList}
+        </label>
+        <p class="note small">
+          Cues, loops, grids, ratings and playlists are kept. The original files stay on disk. A backup is made first and
+          the switch can be undone here. {#if rekordboxFound || engineFound}{[rekordboxFound ? "Rekordbox" : "", engineFound ? "Engine DJ" : ""].filter(Boolean).join(" and ")} must be closed.{/if}
+        </p>
+        <div class="actions">
+          <button class="apply" disabled={busy} onclick={run}>{running ? "Converting…" : `Convert ${cands.length} file${cands.length === 1 ? "" : "s"}`}</button>
+          {#if running}
+            <button onclick={() => void convertCancel()}>Cancel</button>
+            {#if progress}
+              <progress value={progress.done} max={Math.max(1, progress.total)}></progress>
+              <span class="muted">{progress.done} of {progress.total}{progress.current ? `: ${progress.current}` : ""}</span>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+    {/if}
 
     {#if results.length}
-      <h3>Result: {okCount} converted{#if okCount < results.length}, {results.length - okCount} failed{/if}</h3>
+      <h3>Result: {okCount} converted{#if okCount < results.length}, {results.length - okCount} failed{/if}{#if wasCancelled} (cancelled){/if}</h3>
       <ul class="results">
         {#each results as r (r.track_id)}
           <li class:bad={!r.ok}>
@@ -308,12 +371,11 @@
   .when { width: 160px; }
   .undone { width: 50px; }
   .skips { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
-  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
-  .spacer { flex: 1; }
+  .scope { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+  .pls { width: 100%; max-height: 160px; overflow: auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 4px; padding: 6px; }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
   .table { overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; }
   .row { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 0 10px; box-sizing: border-box; border-bottom: 1px solid var(--border); }
-  .row.refused { opacity: 0.55; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .src { width: 120px; color: var(--muted); }
   .dst { width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

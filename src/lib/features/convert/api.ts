@@ -20,20 +20,6 @@ export interface ConvertStatus {
   engine_found: boolean;
 }
 
-export interface PreviewRow {
-  track_id: number;
-  path: string;
-  title: string;
-  artist: string;
-  source_format: Format | null;
-  lossless: boolean;
-  source_bitrate_kbps: number | null;
-  allowed: boolean;
-  reason: string | null;
-  target_path: string | null;
-  target_bitrate_kbps: number | null;
-}
-
 export interface ResultRow {
   track_id: number;
   ok: boolean;
@@ -68,6 +54,43 @@ export interface SwitchSummary {
 export interface ConvertRunResult {
   rows: ResultRow[];
   switch: SwitchSummary | null;
+  cancelled: boolean;
+}
+
+export interface ConvertSettings {
+  format: Format;
+  switch_libraries: boolean;
+}
+
+export interface ScanScope {
+  source_id: number | null;
+  playlist_ids: number[];
+}
+
+export interface Candidate {
+  track_id: number;
+  path: string;
+  title: string;
+  artist: string;
+  source_format: Format | null;
+  source_bitrate_kbps: number | null;
+  target_bitrate_kbps: number | null;
+  size_bytes: number;
+}
+
+export interface ScanResult {
+  scanned: number;
+  candidates: Candidate[];
+  already_target_format: number;
+  refused: { reason: string; count: number }[];
+  missing: number;
+  cancelled: boolean;
+  total_bytes: number;
+}
+
+export interface ScanProgress {
+  done: number;
+  total: number;
 }
 
 export interface ConvertProgress {
@@ -77,10 +100,16 @@ export interface ConvertProgress {
 }
 
 export const convertStatus = () => invoke<ConvertStatus>("convert_status");
-export const convertPreview = (trackIds: number[], format: Format) =>
-  invoke<PreviewRow[]>("convert_preview", { trackIds, format });
-export const convertRun = (trackIds: number[], format: Format, switchLibraries: boolean) =>
+export const convertSettings = () => invoke<ConvertSettings>("convert_settings");
+export const convertSettingsSet = (settings: ConvertSettings) => invoke<void>("convert_settings_set", { settings });
+/** null format / switchLibraries = use the settings. */
+export const convertRun = (trackIds: number[], format: Format | null, switchLibraries: boolean | null) =>
   invoke<ConvertRunResult>("convert_run", { trackIds, format, switchLibraries });
+export const convertScan = (scope: ScanScope, format: Format | null) =>
+  invoke<ScanResult>("convert_scan", { scope, format });
+export const convertCancel = () => invoke<void>("convert_cancel");
+export const onScanProgress = (cb: (p: ScanProgress) => void): Promise<UnlistenFn> =>
+  listen<ScanProgress>("convert-scan-progress", (e) => cb(e.payload));
 export const switchHistory = () => invoke<SwitchSummary[]>("switch_history");
 export const switchUndo = (id: string) => invoke<SwitchSummary>("switch_undo", { id });
 export const onConvertProgress = (cb: (p: ConvertProgress) => void): Promise<UnlistenFn> =>

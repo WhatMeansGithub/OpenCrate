@@ -290,3 +290,32 @@ mod tests {
         assert!(lib.own_has_location("/m/a.mp3").unwrap());
     }
 }
+
+#[cfg(test)]
+mod track_refs_tests {
+    use super::*;
+    use crate::model::Track;
+
+    #[test]
+    fn track_refs_lists_everything_or_a_playlist() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let t = |p: &str| Track {
+            location: p.into(),
+            title: "T".into(),
+            ..Track::default()
+        };
+        lib.own_add(&[t("/m/a.wav"), t("/m/b.wav")], Some("P"))
+            .unwrap();
+        lib.own_add(&[t("/m/c.wav")], None).unwrap();
+        assert_eq!(lib.track_refs(None, None).unwrap().len(), 3);
+        let src = lib.own_source().unwrap().id;
+        assert_eq!(lib.track_refs(Some(src), None).unwrap().len(), 3);
+        let pid: i64 = lib
+            .conn
+            .query_row("SELECT id FROM playlists WHERE name = 'P'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(lib.track_refs(None, Some(pid)).unwrap().len(), 2);
+    }
+}

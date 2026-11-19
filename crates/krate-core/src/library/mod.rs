@@ -952,6 +952,43 @@ impl Library {
             .optional()?)
     }
 
+    /// Light listing for batch jobs: `(id, location, title, artist)` of the
+    /// tracks of one playlist, one source, or everything (`None`, `None`).
+    /// Reads four columns only (no waveforms), in one query.
+    pub fn track_refs(
+        &self,
+        source_id: Option<i64>,
+        playlist_id: Option<i64>,
+    ) -> Result<Vec<(i64, String, String, String)>> {
+        let (sql, arg): (&str, Option<i64>) = match (playlist_id, source_id) {
+            (Some(p), _) => (
+                "SELECT t.id, t.location, t.title, t.artist FROM tracks t \
+                 JOIN playlist_tracks pt ON pt.track_id = t.id WHERE pt.playlist_id = ?1 \
+                 ORDER BY pt.position",
+                Some(p),
+            ),
+            (None, Some(s)) => (
+                "SELECT id, location, title, artist FROM tracks WHERE source_id = ?1 ORDER BY id",
+                Some(s),
+            ),
+            (None, None) => (
+                "SELECT id, location, title, artist FROM tracks ORDER BY id",
+                None,
+            ),
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let map = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+        let rows = match arg {
+            Some(a) => stmt
+                .query_map([a], map)?
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+            None => stmt
+                .query_map([], map)?
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+        };
+        Ok(rows)
+    }
+
     /// The info of tracks (by id) as it is in the library: where each
     /// comes from and the fields a person can edit.
     pub fn track_infos(&self, ids: &[i64]) -> Result<Vec<TrackInfo>> {
