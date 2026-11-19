@@ -70,6 +70,7 @@
     { key: "format", label: "Format", width: "70px", cell: (t) => formatName(t.file_kind) },
     { key: "bitrate", label: "Bitrate", width: "72px", align: "right", cell: (t) => (t.bitrate_kbps ? `${t.bitrate_kbps} kbps` : "") },
     { key: "label", label: "Label", width: "minmax(80px, 1fr)", cell: (t) => t.label },
+    { key: "comment", label: "Comment", width: "minmax(120px, 1.5fr)", cell: (t) => t.comment },
   ];
   // "MP3 File" → "MP3"; Engine calls some AIFF files "AIF File".
   function formatName(kind: string): string {
@@ -192,7 +193,7 @@
   // track, a click on a text cell of the already selected track edits it. ----
 
   /** Columns that can be edited, and the field they change. */
-  const EDITABLE: Partial<Record<Column["key"], string>> = { title: "title", artist: "artist", album: "album", genre: "genre", label: "label", year: "year" };
+  const EDITABLE: Partial<Record<Column["key"], string>> = { title: "title", artist: "artist", album: "album", genre: "genre", label: "label", comment: "comment", year: "year" };
   let editing: { id: number; key: Column["key"] } | null = $state(null);
   let draft = $state("");
   let editTimer: ReturnType<typeof setTimeout> | undefined;

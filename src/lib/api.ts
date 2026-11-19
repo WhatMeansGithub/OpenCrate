@@ -80,6 +80,7 @@ export interface TrackRow {
   album: string;
   genre: string;
   label: string;
+  comment: string;
   location: string;
   file_kind: string;
   duration_ms: number | null;
@@ -117,6 +118,7 @@ export type SortColumn =
   | "format"
   | "bitrate"
   | "label"
+  | "comment"
   | "position";
 
 export interface TrackQuery {
