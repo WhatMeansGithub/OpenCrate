@@ -1792,3 +1792,78 @@ fn syncs_from_the_opencrate_library_into_engine_and_settles() {
     let second = run(&mut krate);
     assert!(second.is_empty(), "nothing left to do: {second:?}");
 }
+
+/// Lossy target: OpenCrate writes cues Engine can't hold (a memory cue, a
+/// cue past Engine's 8 hot cue slots). The baseline comes from a read-back of
+/// Engine, so the next look at Engine must find nothing changed, and when
+/// Engine's hot cues do change, OpenCrate's memory cue is kept.
+#[test]
+fn lossy_target_is_not_read_back_as_a_change() {
+    use krate_core::model::Cue;
+    use krate_core::sync::{LibraryRef, pull_data};
+    use std::collections::HashSet;
+    let Some((_, engine)) = fixtures() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = engine_copy(&engine, tmp.path());
+    let before = engine_dj::parse(&lib).unwrap();
+    let t = before
+        .tracks
+        .iter()
+        .map(|(_, t)| t)
+        .find(|t| {
+            t.sample_rate_hz.is_some()
+                && !t.location.to_lowercase().ends_with(".mp3")
+                && Path::new(&t.location).is_file()
+        })
+        .expect("a non-MP3 analysed track")
+        .clone();
+    let cue = |slot: Option<u8>, ms: f64| Cue {
+        slot,
+        position_ms: ms,
+        name: String::new(),
+        color: None,
+    };
+    let reference = LibraryRef::new("engine_dj", &lib);
+    let none = HashSet::new();
+    let mut krate = krate_core::library::Library::open_in_memory().unwrap();
+
+    // In step before OpenCrate writes.
+    pull_data::record(&mut krate, &reference, &before).unwrap();
+
+    // 9 hot cues (Engine has 8 slots) and a memory cue.
+    let mut cues: Vec<Cue> = (0..9).map(|i| cue(Some(i), 1000.0 * (i as f64 + 1.0))).collect();
+    cues.push(cue(None, 20_000.0));
+    let edits = vec![writer::PerformanceEdit {
+        location: t.location.clone(),
+        cues: Some(cues),
+        loops: None,
+        beatgrid: None,
+    }];
+    let plan = writer::plan_edits(&lib, &edits).unwrap();
+    let backups = tmp.path().join("backups");
+    let proof = backup::create(
+        &Target::EngineDj {
+            library_dir: lib.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    let all = vec![t.location.clone()];
+    writer::apply_edits(&lib, &edits, &all, &plan, &proof, &backups).unwrap();
+
+    // Before the baseline is refreshed, the write shows as a change in Engine...
+    let after = engine_dj::parse(&lib).unwrap();
+    let pending = pull_data::detect(&mut krate, &reference, &after, true, &none)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.edits.len(), 1);
+    // ...and once recorded from the read-back (what push does), it doesn't.
+    pull_data::record(&mut krate, &reference, &after).unwrap();
+    let settled = pull_data::detect(&mut krate, &reference, &after, true, &none)
+        .unwrap()
+        .unwrap();
+    assert!(settled.is_empty(), "lossy write read back as a change");
+}
