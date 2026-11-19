@@ -438,7 +438,7 @@
   .skips { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
   .scope { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
   /* Playlists fill the width in columns and use most of the tab's height. */
-  .pls { width: 100%; max-height: max(260px, 55vh); overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 16px; align-content: start; border: 1px solid var(--border); border-radius: 4px; padding: 8px; }
+  .pls { width: 100%; max-height: max(260px, calc(100vh - 400px)); overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 16px; align-content: start; border: 1px solid var(--border); border-radius: 4px; padding: 8px; }
   .pls label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top { break-inside: avoid; }
   .node { display: flex; align-items: center; gap: 2px; min-width: 0; }
