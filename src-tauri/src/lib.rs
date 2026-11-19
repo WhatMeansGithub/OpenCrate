@@ -7,6 +7,7 @@ mod lookup_net;
 mod pull;
 mod push;
 mod state;
+mod switching;
 mod tag_apply;
 mod window_state;
 
@@ -252,8 +253,8 @@ pub fn run() {
             features::convert::convert_scan,
             features::convert::convert_settings,
             features::convert::convert_settings_set,
-            features::convert::switch_history,
-            features::convert::switch_undo,
+            switching::switch_history,
+            switching::switch_undo,
             // artwork (Tidy)
             features::artwork::art_scan,
             features::artwork::art_find,
@@ -280,6 +281,10 @@ pub fn run() {
             features::tidy::cleanup_rename,
             features::tidy::health_check,
             features::tidy::cleanup_apply,
+            features::relocate::relocate_folders,
+            features::relocate::relocate_scan,
+            features::relocate::relocate_cancel,
+            features::relocate::relocate_apply,
             // usb
             features::usb::usb_sticks,
             features::usb::usb_check,

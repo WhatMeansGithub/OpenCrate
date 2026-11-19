@@ -48,6 +48,17 @@ pub struct Source {
     pub fingerprint: Option<String>,
 }
 
+/// A song and what is known about its file (`Library::local_track_files`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LocalTrack {
+    pub id: i64,
+    pub location: String,
+    pub title: String,
+    pub artist: String,
+    pub size: Option<u64>,
+    pub duration_ms: Option<f64>,
+}
+
 /// What a person can edit of a track (`Library::track_infos`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TrackInfo {
@@ -987,6 +998,29 @@ impl Library {
                 .collect::<std::result::Result<Vec<_>, _>>()?,
         };
         Ok(rows)
+    }
+
+    /// The songs of the libraries on this computer (OpenCrate's own,
+    /// Rekordbox's `master.db`, Engine DJ's) with what is known about their
+    /// files, for finding files that moved. Sticks and XML snapshots are
+    /// left out: their files aren't meant to be on this computer's disk.
+    pub fn local_track_files(&self) -> Result<Vec<LocalTrack>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.location, t.title, t.artist, t.file_size_bytes, t.duration_ms
+             FROM tracks t JOIN sources s ON s.id = t.source_id
+             WHERE s.kind IN ('opencrate', 'rekordbox_db', 'engine_dj') ORDER BY t.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(LocalTrack {
+                id: r.get(0)?,
+                location: r.get(1)?,
+                title: r.get(2)?,
+                artist: r.get(3)?,
+                size: r.get::<_, Option<i64>>(4)?.map(|v| v.max(0) as u64),
+                duration_ms: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
     /// The info of tracks (by id) as it is in the library: where each

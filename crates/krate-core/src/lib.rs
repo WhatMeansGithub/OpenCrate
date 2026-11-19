@@ -29,6 +29,7 @@ pub mod parallel;
 pub mod parsers;
 pub mod power;
 pub mod prefs;
+pub mod relocate;
 pub mod songs;
 pub mod sync;
 pub mod usb;
