@@ -3,6 +3,7 @@
   // The list of songs is worked out live by the backend; the count here
   // updates while editing, nothing is saved until Save.
   import { onMount, untrack } from "svelte";
+  import Suggest from "./Suggest.svelte";
   import { listPlaylists, type PlaylistRow } from "$lib/api";
   import { flash } from "$lib/status.svelte";
   import { listTagsForRules, smartCount, smartValues, smartCreate, smartUpdate, type SmartPlaylist, type SmartRule } from "./smartApi";
@@ -241,25 +242,16 @@
               <input aria-label="Upper value" class="fill" type="text" inputmode="decimal" bind:value={r.value2} />
             {/if}
           {:else}
-            <input
-              aria-label="Value"
-              class="fill"
-              type="text"
-              autocomplete="off"
-              list={SUGGESTED.includes(r.field) ? `smart-values-${r.field}` : undefined}
-              placeholder={f.kind === "key" ? "e.g. 8A or Am" : ""}
-              bind:value={r.value}
-            />
+            {#if SUGGESTED.includes(r.field)}
+              <Suggest bind:value={r.value} options={suggestions[r.field] ?? []} />
+            {:else}
+              <input aria-label="Value" class="fill" type="text" autocomplete="off" placeholder={f.kind === "key" ? "e.g. 8A or Am" : ""} bind:value={r.value} />
+            {/if}
           {/if}
           <button class="close" aria-label="Remove rule" title="Remove rule" disabled={rules.length === 1} onclick={() => (rules = rules.filter((_, j) => j !== i))}>✕</button>
         </div>
       {/each}
     </div>
-    {#each SUGGESTED as field (field)}
-      <datalist id="smart-values-{field}">
-        {#each suggestions[field] ?? [] as v (v)}<option value={v}></option>{/each}
-      </datalist>
-    {/each}
     <button class="secondary compact add" onclick={() => (rules = [...rules, blank()])}>Add rule</button>
 
     <p class="count" class:error={countError !== ""}>
@@ -284,7 +276,8 @@
     background: rgba(0, 0, 0, 0.5);
   }
   .dialog {
-    width: min(720px, calc(100vw - 32px));
+    width: min(860px, calc(100vw - 32px));
+    min-height: min(560px, calc(100vh - 64px));
     max-height: calc(100vh - 64px);
     overflow-y: auto;
     padding: 16px 20px 20px;
