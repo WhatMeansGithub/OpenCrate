@@ -96,6 +96,38 @@ fn preview_one(info: &krate_core::library::TrackInfo, format: Format) -> Preview
     row
 }
 
+/// Two tracks in one batch can plan the same output name (the disk check
+/// can't see files that don't exist yet). Number the later ones the way
+/// `plan_output` will when it runs: `name (2).ext`.
+fn dedupe_targets(rows: &mut [PreviewRow]) {
+    let mut taken = std::collections::HashSet::new();
+    for row in rows.iter_mut() {
+        let Some(target) = row.target_path.clone() else {
+            continue;
+        };
+        let path = Path::new(&target);
+        let mut candidate = target.clone();
+        let mut n = 2;
+        while !taken.insert(candidate.clone()) {
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let ext = path
+                .extension()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            // Same folder, numbered name.
+            candidate = path
+                .with_file_name(format!("{stem} ({n}).{ext}"))
+                .to_string_lossy()
+                .into_owned();
+            n += 1;
+        }
+        row.target_path = Some(candidate);
+    }
+}
+
 #[tauri::command]
 pub async fn convert_preview(
     app: AppHandle,
@@ -104,7 +136,9 @@ pub async fn convert_preview(
 ) -> CmdResult<Vec<PreviewRow>> {
     blocking(move || {
         let infos = locked(&app.state::<AppState>())?.track_infos(&track_ids)?;
-        Ok(infos.iter().map(|i| preview_one(i, format)).collect())
+        let mut rows: Vec<PreviewRow> = infos.iter().map(|i| preview_one(i, format)).collect();
+        dedupe_targets(&mut rows);
+        Ok(rows)
     })
     .await
 }
@@ -117,9 +151,7 @@ pub async fn convert_run(
 ) -> CmdResult<Vec<ResultRow>> {
     blocking(move || {
         let ffmpeg_exe = ffmpeg::find(&modules_root(&app)?).ok_or_else(|| {
-            CommandError(
-                "the FFmpeg module isn't installed; install it in Settings → Modules".into(),
-            )
+            CommandError("FFmpeg is missing from this installation; reinstall OpenCrate".into())
         })?;
         // Copy the locations out so the library lock isn't held while converting.
         let infos = locked(&app.state::<AppState>())?.track_infos(&track_ids)?;

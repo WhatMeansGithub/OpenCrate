@@ -3,7 +3,6 @@
 // hands the selected tracks to the Convert tab.
 import { addTrackActions } from "$lib/features/library/actions";
 import type { FeatureUI } from "$lib/features/types";
-import { flash } from "$lib/status.svelte";
 import ConvertTab from "./ConvertTab.svelte";
 import { convertSelection } from "./selection.svelte";
 
@@ -16,8 +15,7 @@ const convert: FeatureUI = {
       hint: () => "Convert the selected tracks to another audio format (originals are kept)",
       run: (trackId, trackIds) => {
         convertSelection.ids = trackIds.length ? [...trackIds] : [trackId];
-        // init() has no way to switch tabs (only a tab gets ctx.show), so tell the user.
-        flash(`${convertSelection.ids.length === 1 ? "1 track" : `${convertSelection.ids.length} tracks`} ready: open the Convert tab.`, 6000);
+        window.dispatchEvent(new CustomEvent("krate:show-tab", { detail: "convert" }));
       },
     });
   },

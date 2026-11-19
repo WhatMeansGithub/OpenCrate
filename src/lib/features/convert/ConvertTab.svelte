@@ -3,7 +3,6 @@
   // Originals are never touched; the new file is added next to each one.
   import { onDestroy, onMount } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
-  import NeedsModule from "$lib/modules/NeedsModule.svelte";
   import type { TabProps } from "$lib/features/types";
   import {
     convertPreview, convertRun, convertStatus, FORMATS, onConvertProgress,
@@ -118,7 +117,7 @@
   {#if installed === null && !error}
     <p class="muted">Loading…</p>
   {:else if installed === false}
-    <NeedsModule id={moduleId} purpose="Converting audio" onready={() => (installed = true)} />
+    <p class="note">OpenCrate's audio converter (FFmpeg) is missing from this installation. Reinstalling OpenCrate puts it back.</p>
   {:else}
     <div class="bar">
       <label>

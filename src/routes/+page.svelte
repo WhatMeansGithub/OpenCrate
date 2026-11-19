@@ -35,6 +35,16 @@
     section = sec;
   }
 
+  // Features can ask for a tab (their track actions can't reach `show`).
+  $effect(() => {
+    const onShow = (e: Event) => {
+      const tab = (e as CustomEvent<string>).detail;
+      if (typeof tab === "string") show(tab);
+    };
+    window.addEventListener("krate:show-tab", onShow);
+    return () => window.removeEventListener("krate:show-tab", onShow);
+  });
+
   let sources: Source[] = $state([]);
   let selectedSource: number | null = $state(null);
   let selectedPlaylist: number | null = $state(null);
