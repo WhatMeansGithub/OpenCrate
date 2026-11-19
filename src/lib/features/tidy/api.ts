@@ -312,3 +312,69 @@ export const tagsFind = (wanted: TagWanted[], fields: Field[], mode: TagMode) =>
 
 /** Stop a running lookup after the current tracks; `tagsFind` then resolves. */
 export const tagsFindStop = () => invoke<void>("tags_find_stop");
+
+// ---- Moved files ----
+
+export type MatchConfidence = "certain" | "probable" | "ambiguous";
+
+export interface MovedCandidate {
+  path: string;
+  size: number;
+  duration_ms: number | null;
+  same_size: boolean;
+  same_name: boolean;
+}
+
+export interface MovedMatch {
+  track: { id: number; location: string; title: string; artist: string; size: number | null; duration_ms: number | null };
+  confidence: MatchConfidence;
+  /** One candidate for certain / probable; several (best first) for ambiguous. */
+  candidates: MovedCandidate[];
+}
+
+export interface MovedScan {
+  /** Songs of this computer's libraries whose file isn't where it says. */
+  missing: number;
+  /** Audio files looked at. */
+  searched: number;
+  matches: MovedMatch[];
+  cancelled: boolean;
+}
+
+export interface MovedLibraryOutcome {
+  switched: number;
+  skipped: { path: string; reason: string }[];
+  error: string | null;
+  backup_dir: string | null;
+}
+
+export interface MovedSwitch {
+  /** Id for Undo (the shared switch history). */
+  id: string;
+  count: number;
+  undone: boolean;
+  rekordbox: MovedLibraryOutcome | null;
+  engine: MovedLibraryOutcome | null;
+  own: MovedLibraryOutcome | null;
+}
+
+export interface MovedResult {
+  switch: MovedSwitch | null;
+  /** [old location, why] for moves that weren't made. */
+  refused: [string, string][];
+}
+
+export interface MovedProgress {
+  phase: "folders" | "matching";
+  done: number;
+  total: number | null;
+}
+
+/** Folders worth searching, from where the songs that are there live. */
+export const relocateFolders = () => invoke<string[]>("relocate_folders");
+export const relocateScan = (folders: string[]) => invoke<MovedScan>("relocate_scan", { folders });
+export const relocateCancel = () => invoke<void>("relocate_cancel");
+export const relocateApply = (moves: { old_location: string; new_location: string }[]) =>
+  invoke<MovedResult>("relocate_apply", { moves });
+/** Undo a switch (also used for converted files). */
+export const undoSwitch = (id: string) => invoke<MovedSwitch>("switch_undo", { id });

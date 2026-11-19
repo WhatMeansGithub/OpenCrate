@@ -15,6 +15,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   import FileCheck from "./FileCheck.svelte";
   import HealthFixes from "./HealthFixes.svelte";
   import UsbCheck from "./UsbCheck.svelte";
+  import MovedFiles from "./MovedFiles.svelte";
   import ValueCleanup from "./ValueCleanup.svelte";
 
   interface Props {
@@ -24,7 +25,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "artwork" | "tags" | "usb";
+  type Tab = "health" | "genres" | "artists" | "files" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
@@ -247,9 +248,10 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
       <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
       <button class:on={tab === "tags"} onclick={() => (tab = "tags")}>Tag lookup</button>
+      <button class:on={tab === "moved"} onclick={() => (tab = "moved")}>Moved files</button>
       <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
     </nav>
-    {#if tab !== "usb"}
+    {#if tab !== "usb" && tab !== "moved"}
       <div class="artlib">
         <span class="muted">Library:</span>
         <select
@@ -262,8 +264,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         </select>
       </div>
     {/if}
-    <div class="picker" class:hidden={tab === "usb" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    {#if tab !== "usb" && settings}
+    <div class="picker" class:hidden={tab === "usb" || tab === "moved" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
+    {#if tab !== "usb" && tab !== "moved" && settings}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
@@ -392,6 +394,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   <div class="body" class:split={tab === "health" && ready}>
     {#if tab === "usb"}
       <UsbCheck />
+    {:else if tab === "moved"}
+      <MovedFiles {onchanged} />
     {:else if !own && onExternalDrive}
       <div class="banner warn">
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
