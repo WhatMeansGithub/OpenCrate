@@ -310,7 +310,7 @@ fn check_schema(conn: &Connection) -> Result<()> {
 
 /// Engine track ids by absolute path (Engine stores paths relative to the
 /// library folder).
-fn track_ids_by_path(conn: &Connection, library_dir: &Path) -> Result<HashMap<String, i64>> {
+pub(super) fn track_ids_by_path(conn: &Connection, library_dir: &Path) -> Result<HashMap<String, i64>> {
     let mut stmt = conn.prepare("SELECT id, path FROM Track WHERE path IS NOT NULL")?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
     let mut out = HashMap::new();
@@ -344,7 +344,7 @@ fn resolve(library_dir: &Path, relative: &str) -> String {
 
 /// Comparison key: `/`-separated, Unicode NFC (macOS file names are NFD),
 /// case-insensitive (default on macOS and Windows).
-fn path_key(path: &str) -> String {
+pub(super) fn path_key(path: &str) -> String {
     path.replace('\\', "/")
         .nfc()
         .collect::<String>()
@@ -352,7 +352,7 @@ fn path_key(path: &str) -> String {
 }
 
 /// `file` relative to `base`, `/`-separated, or `None` on different roots.
-fn relative_to(base: &Path, file: &Path) -> Option<String> {
+pub(super) fn relative_to(base: &Path, file: &Path) -> Option<String> {
     let base: Vec<Component> = base.components().collect();
     let file: Vec<Component> = file.components().collect();
     if base.first() != file.first() {

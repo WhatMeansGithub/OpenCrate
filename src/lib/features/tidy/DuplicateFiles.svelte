@@ -108,6 +108,7 @@
 <div class="dups">
   <div class="top">
     <button class="primary" onclick={run} disabled={running || removing}>{groups ? "Find again" : "Find duplicates"}</button>
+    <button class="danger" onclick={removePicked} disabled={running || removing || !groups || pickedFiles === 0}>Remove copies{pickedFiles ? ` (${pickedFiles.toLocaleString()})` : ""}</button>
     {#if groups && !running}
       {#if groups.length === 0}
         <span class="muted">No identical files found.</span>
