@@ -1,6 +1,8 @@
 //! Tauri shell: window setup and the IPC commands the frontend can call.
 //! Keep this layer thin - real logic belongs in `krate-core`.
 
+mod app_icon;
+mod app_icon_data;
 mod display_rate;
 mod features;
 mod lookup_net;
@@ -101,6 +103,12 @@ pub fn run() {
                 display_rate::unlock(&window);
                 window_state::restore(&window);
                 window_state::remember_on_close(&window);
+            }
+            // The app icon the user picked (the bundled one needs no work).
+            if let Some(chosen) = features::settings::saved_app_icon(app.handle())
+                && chosen != app_icon::DEFAULT
+            {
+                app_icon::apply(app.handle(), &chosen);
             }
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());

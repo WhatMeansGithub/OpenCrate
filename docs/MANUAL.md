@@ -1266,6 +1266,13 @@ Settings are grouped in a sidebar:
   buttons and selections, on top of the theme. "Use the theme's colour"
   goes back. The menus inside Sync, Tidy and Backups are highlighted the
   same faint way as the main tabs.
+- **Appearance → App icon:** the picture shows the icon OpenCrate has now;
+  click it to open a window with all the choices (a vinyl record and DJ
+  headphones on dark, white, pastel, bright and gradient backgrounds) and
+  click one to use it. It changes the icon in the Dock (Mac) or on the
+  taskbar (Windows) while OpenCrate is open, and is applied again each
+  time you start it. The icon of the app file in Finder or Explorer, and
+  the one shown when OpenCrate is closed, stay the standard one.
 - **Appearance → Track list size:** a slider from smaller (more tracks on
   screen) to larger, with a preview; the list follows as you drag.
   **Reset** goes back to the standard size.
