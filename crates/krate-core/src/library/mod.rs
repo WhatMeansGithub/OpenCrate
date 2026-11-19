@@ -18,6 +18,7 @@ mod merge;
 mod outbox;
 mod own;
 mod own_import;
+mod own_relink;
 mod remote;
 mod takeover;
 pub mod versions;
