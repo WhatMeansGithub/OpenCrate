@@ -33,18 +33,16 @@
 <section>
   {#if cfg}
     {@const c = cfg}
-    <label class="option">
-      <span>
-        <b>Default format</b>
-        <span class="desc">
-          Used by “Convert to …” in the track menu. Files are never upconverted: a lossy file (MP3, AAC) is never made
-          lossless or given a higher bitrate.
-        </span>
-        <select value={c.format} onchange={(e) => save({ ...c, format: e.currentTarget.value as ConvertSettings["format"] })}>
-          {#each FORMATS as f (f.id)}<option value={f.id}>{f.label}</option>{/each}
-        </select>
-      </span>
-    </label>
+    <div class="field">
+      <b>Default format</b>
+      <p class="desc">
+        Used by “Convert to …” in the track menu. Files are never upconverted: a lossy file (MP3, AAC) is never made
+        lossless or given a higher bitrate.
+      </p>
+      <select value={c.format} onchange={(e) => save({ ...c, format: e.currentTarget.value as ConvertSettings["format"] })}>
+        {#each FORMATS as f (f.id)}<option value={f.id}>{f.label}</option>{/each}
+      </select>
+    </div>
     <label class="option">
       <input type="checkbox" checked={c.switch_libraries} onchange={(e) => save({ ...c, switch_libraries: e.currentTarget.checked })} />
       <span>
@@ -56,3 +54,8 @@
   {/if}
   {#if error}<p class="desc" role="alert">{error}</p>{/if}
 </section>
+
+<style>
+  .field { display: block; padding: 0.25rem 0 0.75rem; }
+  .field .desc { margin: 0.25rem 0 0.5rem; max-width: 60ch; }
+</style>
