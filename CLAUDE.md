@@ -247,6 +247,18 @@ cargo fmt --all            # Rust formatting
   structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
 
+**Design language (developer, 2026-11-19)**: the app must feel uniform.
+- Buttons use only the shared classes in `src/lib/themes.css`: `primary`
+  (the main action of a screen or panel; one per area), `secondary` (every
+  other action), `danger` (deletes), `primary big` (the Apply / Shrink /
+  Convert bar under a list), `compact` (headers, banners, small panels),
+  `link` (inline text actions). Never restyle buttons inside a component.
+- Switching between parts of one screen uses `.subnav` (themes.css).
+- Tools that find things follow one flow: one main button that does the whole
+  search ("Find covers", "Find tags"), an optional "Just list them", a list to
+  review, then one `primary big` apply button, then Undo.
+- A screen doesn't repeat its own name as a heading under the tab label.
+
 **Long-running tasks (developer, 2026-11-19)**
 - Every long-running task is stoppable from the status bar (✕): pass the
   backend's stop function to `track(text, work, stop)`; for read-only work with

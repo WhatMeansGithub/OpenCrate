@@ -198,7 +198,7 @@
     <span class="grow"></span>
     {#if view}
       <button class="primary" onclick={save} disabled={busy || !changed}>Save{changed ? ` ${changed} change${changed === 1 ? "" : "s"}` : ""}</button>
-      <button onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
+      <button class="secondary" onclick={() => (pending = {})} disabled={busy || !changed}>Discard</button>
     {/if}
   </div>
   {#if view}
@@ -206,7 +206,7 @@
       <div class="bar">
         <span class="grow"></span>
         <input type="text" placeholder="Save these settings as a profile…" bind:value={newName} disabled={busy} maxlength="64" />
-        <button onclick={saveAs} disabled={busy || !newName.trim()}>Save as profile</button>
+        <button class="secondary" onclick={saveAs} disabled={busy || !newName.trim()}>Save as profile</button>
       </div>
     {/if}
     <p class="muted note">

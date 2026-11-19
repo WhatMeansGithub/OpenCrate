@@ -199,3 +199,71 @@
   font-size: 14px;
   padding: 8px 24px;
 }
+
+/* ---- Buttons: one look for the whole app --------------------------------
+   primary   = the main action of a screen or panel (filled, accent)
+   secondary = any other action (outlined)
+   danger    = deletes something
+   big       = with primary: the Apply / Shrink / Convert bar under a list
+   Don't style these again inside a component; use the classes. */
+button.primary,
+button.secondary,
+summary.secondary,
+button.danger {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  flex: none;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+button.secondary,
+summary.secondary {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border);
+}
+button.secondary:hover:not(:disabled),
+summary.secondary:hover {
+  background: var(--hover);
+}
+button.danger {
+  background: var(--danger-btn-bg);
+  color: var(--danger-btn-text);
+  border-color: var(--danger-btn-border);
+}
+button.primary:disabled,
+button.secondary:disabled,
+button.danger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary.big {
+  padding: 11px 22px;
+  font-size: 15px;
+  border-radius: 4px;
+}
+summary.secondary {
+  list-style: none;
+  display: inline-block;
+}
+summary.secondary::-webkit-details-marker {
+  display: none;
+}
+/* compact: in headers and banners */
+button.primary.compact,
+button.secondary.compact,
+summary.secondary.compact {
+  padding: 5px 12px;
+  font-size: 13px;
+}

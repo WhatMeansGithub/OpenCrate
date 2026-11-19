@@ -121,13 +121,13 @@
           playlists, cues, grids) into its own library and remembers which song is which. Your libraries aren't changed.
           Songs stay where their files are. Keeping the libraries in step with each other comes in a later version.
         </p>
-        <button onclick={() => (asking = false)}>Cancel</button>
+        <button class="secondary" onclick={() => (asking = false)}>Cancel</button>
         <button class="primary" onclick={runTakeover}>Use OpenCrate as main library</button>
       </div>
     {/if}
     {#if takenOver && !asking && !running}
       <p class="desc">
-        <button onclick={runTakeover}>Run again</button>
+        <button class="secondary" onclick={runTakeover}>Run again</button>
         Adds songs and links that are new since last time; nothing is removed.
       </p>
     {/if}

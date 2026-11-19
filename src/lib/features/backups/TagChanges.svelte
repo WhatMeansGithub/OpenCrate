@@ -411,19 +411,6 @@ import {
   .ok {
     background: var(--ok-bg);
   }
-  .danger {
-    flex: none;
-    background: var(--danger-btn-bg);
-    color: var(--danger-btn-text);
-    border: 1px solid var(--danger-btn-border);
-    border-radius: 6px;
-    padding: 8px 14px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .danger:disabled {
-    opacity: 0.5;
-  }
   .filter input {
     margin: 16px 0 8px;
     width: 280px;

@@ -75,7 +75,7 @@
       <input type="checkbox" bind:checked={never} />
       Don't ask again
     </label>
-    <button class="primary" onclick={add} disabled={busy || ticked.size === 0}>
+    <button class="primary compact" onclick={add} disabled={busy || ticked.size === 0}>
       {busy ? "Adding…" : one ? "Add it" : `Add ${ticked.size === libraries.length ? "them" : ticked.size}`}
     </button>
     <button class="link" onclick={notNow} disabled={busy}>Not now</button>
@@ -128,19 +128,6 @@
   }
   .never {
     color: var(--muted);
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 5px 12px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .link {
     background: none;

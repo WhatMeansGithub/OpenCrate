@@ -9,6 +9,11 @@
   up online in one step. The main buttons are highlighted and larger.
 
 ### Fixed
+- **Tag lookup works like Artwork:** one **Find tags** button lists the
+  tracks and looks them up online in one step.
+- **One look for buttons everywhere.** Main buttons, secondary buttons and
+  delete buttons now have the same size, shape and colour on every screen,
+  and Artwork's parts use the same tab style as the rest of the app.
 - **Every long task can be stopped from the status bar** (the ✕ at the bottom):
   looking up covers or tags, checking and applying covers, scans and previews
   in Tidy and Sync, and Convert. Stopping a read-only check just gives up

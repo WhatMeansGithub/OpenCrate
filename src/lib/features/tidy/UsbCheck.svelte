@@ -295,27 +295,6 @@
     font-size: 12px;
     margin: 0 0 8px;
   }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 7px 14px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-  }
-  .secondary {
-    background: none;
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 6px;
-    padding: 5px 10px;
-    font: inherit;
-    cursor: pointer;
-  }
   .banner {
     padding: 8px 12px;
     border-radius: 6px;

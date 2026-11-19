@@ -113,7 +113,7 @@
       <span class="muted">Changes go to both of the stick's formats, so older and newer players agree.</span>
       <span class="grow"></span>
       <button class="primary" onclick={save} disabled={busy || !changed}>Save</button>
-      <button onclick={() => saved && (draft = structuredClone(saved))} disabled={busy || !changed}>Discard</button>
+      <button class="secondary" onclick={() => saved && (draft = structuredClone(saved))} disabled={busy || !changed}>Discard</button>
     </div>
 
     {#if page === "CATEGORY" || page === "SORT"}

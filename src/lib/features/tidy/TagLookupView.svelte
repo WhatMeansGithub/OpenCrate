@@ -179,6 +179,12 @@
     }
   }
 
+  /** The one button: list the tracks that need tags, then look them up. */
+  async function findTags() {
+    await scan();
+    if (gaps && gaps.length > 0 && !error) await findAll();
+  }
+
   async function findAll() {
     if (!gaps) return;
     error = "";
@@ -299,7 +305,6 @@
   {/if}
 
   <section>
-    <h3>Tag lookup</h3>
     <p class="muted intro">
       Fills in the album, year, label and genre of tracks from online services. Nothing is changed until you apply.
     </p>
@@ -320,12 +325,15 @@
     </div>
     <p class="note muted">Only these fields are changed. Titles and artists are never touched and nothing is ever cleared.</p>
     <div class="row">
-      <button class="primary" onclick={scan} disabled={busy !== "" || applying || fields.length === 0}>{gaps ? "Find tracks again" : "Find tracks"}</button>
+      <button class="primary" onclick={findTags} disabled={busy !== "" || applying || fields.length === 0}>{gaps ? "Search again" : "Find tags"}</button>
+      {#if !gaps}
+        <button class="secondary" onclick={scan} disabled={busy !== "" || applying || fields.length === 0} title="Only list the tracks that are missing something; look them up later.">Just list them</button>
+      {/if}
       {#if gaps && gaps.length > 0}
         {#if busy === "find"}
-          <button onclick={stopFind}>Stop</button>
-        {:else}
-          <button onclick={findAll} disabled={busy !== "" || applying || counts.pending === 0}>{looked ? "Look up the rest" : "Look up online"}</button>
+          <button class="secondary" onclick={stopFind}>Stop</button>
+        {:else if counts.pending > 0}
+          <button class="secondary" onclick={findAll} disabled={busy !== "" || applying}>{looked ? "Look up the rest" : "Look up online"}</button>
         {/if}
         <label class="chk"><input type="checkbox" checked={tickMaybe} onchange={(e) => setTickMaybe(e.currentTarget.checked)} /> Also tick uncertain (Maybe) matches</label>
       {/if}
@@ -394,7 +402,7 @@
         </div>
       </div>
       <div class="row">
-        <button class="action-btn" onclick={apply} disabled={busy !== "" || applying || tickedChanges === 0}>Apply {tickedChanges.toLocaleString()} {tickedChanges === 1 ? "change" : "changes"} to {tickedTracks.toLocaleString()} {tickedTracks === 1 ? "track" : "tracks"}</button>
+        <button class="primary big" onclick={apply} disabled={busy !== "" || applying || tickedChanges === 0}>Apply {tickedChanges.toLocaleString()} {tickedChanges === 1 ? "change" : "changes"} to {tickedTracks.toLocaleString()} {tickedTracks === 1 ? "track" : "tracks"}</button>
         <span class="muted">Exact matches are ticked; check "Maybe" ones before applying them.</span>
       </div>
     {/if}
@@ -465,21 +473,6 @@
     border-radius: 6px;
     background: var(--ok-bg);
     line-height: 1.5;
-  }
-  .action-btn {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 4px;
-    padding: 11px 22px;
-    font: inherit;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .action-btn:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
   .scroller {
     height: max(320px, calc(100vh - 460px));

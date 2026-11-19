@@ -130,7 +130,7 @@
     {#if failed.length}<ul class="error small">{#each failed as f}<li>{f}</li>{/each}</ul>{/if}
 
     <footer>
-      <button class="second" onclick={onclose}>Cancel</button>
+      <button class="secondary" onclick={onclose}>Cancel</button>
       <button class="primary" onclick={save} disabled={busy || loading || readOnly || !changed.length}>
         {busy ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length === 1 ? "" : "s"}` : "Save"}
       </button>
@@ -243,26 +243,5 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 14px;
-  }
-  button.primary,
-  button.second {
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    cursor: pointer;
-    font: inherit;
-  }
-  button.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: white;
-  }
-  button.primary:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button.second {
-    background: var(--panel);
-    color: var(--text);
   }
 </style>

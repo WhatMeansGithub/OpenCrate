@@ -68,19 +68,6 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
     gap: 14px;
     margin-bottom: 14px;
   }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 7px 14px;
-    font: inherit;
-    cursor: pointer;
-    flex: none;
-  }
-  .primary:disabled {
-    opacity: 0.6;
-  }
   .muted {
     color: var(--muted);
   }

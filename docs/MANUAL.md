@@ -933,8 +933,10 @@ a big library is read quickly.
 Fills in **album, year, label and genre** from online services (iTunes, and
 Discogs and MusicBrainz if you switched them on in Settings → Tidy & backups
 → Missing artwork; labels come only from Discogs). Choose which of the four
-fields to fill, then **Find tracks** (tracks missing at least one of them,
-unless you untick that) and **Look up online**. Results appear as they come
+fields to fill, then click **Find tags**: OpenCrate lists the tracks missing
+at least one of them (unless you untick that) and looks them up online in the
+same step (**Just list them** only lists; **Look up online** then searches).
+Results appear as they come
 in, in one list: tracks where only a likely match was found (**Maybe**) are
 at the top for you to check, sure matches (**Exact**) are ticked, and tracks
 with no match are at the end. Every change is shown field by field (for

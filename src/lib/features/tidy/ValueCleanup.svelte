@@ -243,27 +243,6 @@ import { cleanupRename, cleanupValues, type TrackFix, type ValueCount } from "$l
   .hint {
     font-size: 12px;
   }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 7px 14px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-  }
-  .secondary {
-    background: none;
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 6px;
-    padding: 6px 12px;
-    font: inherit;
-    cursor: pointer;
-  }
   .banner.error {
     background: var(--danger-bg);
     color: var(--danger);

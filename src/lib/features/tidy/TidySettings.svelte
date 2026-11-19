@@ -101,8 +101,8 @@
         spellcheck="false"
         aria-label="Discogs token"
       />
-      <button type="button" onclick={() => (showToken = !showToken)}>{showToken ? "Hide" : "Show"}</button>
-      <button type="button" onclick={testToken} disabled={testing || draft.trim() === ""}>{testing ? "Testing…" : "Test token"}</button>
+      <button type="button" class="secondary compact" onclick={() => (showToken = !showToken)}>{showToken ? "Hide" : "Show"}</button>
+      <button type="button" class="secondary compact" onclick={testToken} disabled={testing || draft.trim() === ""}>{testing ? "Testing…" : "Test token"}</button>
       {#if testNote}<span class="test-note" role="status">{testNote}</span>{/if}
     </div>
     <p class="desc">

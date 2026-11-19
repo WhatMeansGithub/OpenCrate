@@ -569,15 +569,6 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     gap: 8px;
     margin: 6px 0 2px;
   }
-  .secondary {
-    background: none;
-    border: 1px solid var(--warn-border);
-    color: inherit;
-    border-radius: 6px;
-    padding: 3px 10px;
-    font: inherit;
-    cursor: pointer;
-  }
   .steps {
     margin: 4px 0;
   }

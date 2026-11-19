@@ -287,9 +287,9 @@
       </div>
     {/if}
     <div class="actions">
-      <button class="apply" disabled={busy || (!wholeSource && sourceId !== null && !chosen.size)} onclick={doScan}>{scanning ? "Scanning…" : "Scan"}</button>
+      <button class="primary" style:min-width="120px" disabled={busy || (!wholeSource && sourceId !== null && !chosen.size)} onclick={doScan}>{scanning ? "Scanning…" : "Scan"}</button>
       {#if scanning}
-        <button onclick={() => void convertCancel()}>Cancel</button>
+        <button class="secondary" onclick={() => void convertCancel()}>Cancel</button>
         {#if scanProgress}
           <progress value={scanProgress.done} max={Math.max(1, scanProgress.total)}></progress>
           <span class="muted">{scanProgress.done} of {scanProgress.total}</span>
@@ -338,9 +338,9 @@
           the switch can be undone here. {#if rekordboxFound || engineFound}{[rekordboxFound ? "Rekordbox" : "", engineFound ? "Engine DJ" : ""].filter(Boolean).join(" and ")} must be closed.{/if}
         </p>
         <div class="actions">
-          <button class="apply" disabled={busy} onclick={run}>{running ? "Converting…" : `Convert ${cands.length} file${cands.length === 1 ? "" : "s"}`}</button>
+          <button class="primary big" style:min-width="190px" disabled={busy} onclick={run}>{running ? "Converting…" : `Convert ${cands.length} file${cands.length === 1 ? "" : "s"}`}</button>
           {#if running}
-            <button onclick={() => void convertCancel()}>Cancel</button>
+            <button class="secondary" onclick={() => void convertCancel()}>Cancel</button>
             {#if progress}
               <progress value={progress.done} max={Math.max(1, progress.total)}></progress>
               <span class="muted">{progress.done} of {progress.total}{progress.current ? `: ${progress.current}` : ""}</span>
@@ -368,7 +368,7 @@
       <h3>Switch{lastSwitch.undone ? " (undone)" : ""}</h3>
       {@render outcome(lastSwitch)}
       {#if !lastSwitch.undone}
-        <button class="apply" disabled={undoing !== null} onclick={() => lastSwitch && undo(lastSwitch.id)}>
+        <button class="secondary" disabled={undoing !== null} onclick={() => lastSwitch && undo(lastSwitch.id)}>
           {undoing === lastSwitch.id ? "Undoing…" : "Undo switch"}
         </button>
       {/if}
@@ -461,8 +461,6 @@
   .src { width: 120px; color: var(--muted); }
   .dst { width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
-  .apply { background: var(--accent); color: #fff; border: none; border-radius: 4px; padding: 6px 16px; min-width: 150px; cursor: pointer; }
-  .apply:disabled { opacity: 0.5; cursor: default; }
   progress { width: 220px; }
   .results { list-style: none; padding: 0; margin: 0; }
   .results li { display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--border); }

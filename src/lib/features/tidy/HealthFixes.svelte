@@ -456,20 +456,6 @@ import { cleanupScan, type Fix, type TrackFix } from "$lib/features/tidy/api";
   .scan {
     width: 100%;
   }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 8px 14px;
-    font: inherit;
-    cursor: pointer;
-    flex: none;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
   .applybar {
     display: flex;
     justify-content: space-between;

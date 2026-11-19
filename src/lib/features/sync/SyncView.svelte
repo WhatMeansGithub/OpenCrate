@@ -547,7 +547,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         </p>
         {#if runs[0]?.undoable}
           <div class="actions">
-            <button onclick={() => undo(runs[0])} disabled={busy !== ""}>Undo this sync</button>
+            <button class="secondary" onclick={() => undo(runs[0])} disabled={busy !== ""}>Undo this sync</button>
           </div>
         {/if}
       </div>
@@ -813,19 +813,6 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   }
   .actions {
     margin: 18px 0 10px;
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 6px;
-    padding: 8px 16px;
-    font: inherit;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .results {
     padding: 16px 24px;

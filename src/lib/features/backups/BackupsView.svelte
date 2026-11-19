@@ -481,16 +481,6 @@
     letter-spacing: 0.04em;
     vertical-align: 1px;
   }
-  .danger {
-    flex: none;
-    background: var(--danger-btn-bg);
-    color: var(--danger-btn-text);
-    border: 1px solid var(--danger-btn-border);
-    border-radius: 6px;
-    padding: 8px 14px;
-    font: inherit;
-    cursor: pointer;
-  }
   .actions {
     display: flex;
     flex-direction: column;
@@ -562,10 +552,6 @@
   }
   .danger-text {
     color: var(--danger) !important;
-  }
-  .danger:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .stats {
     list-style: none;

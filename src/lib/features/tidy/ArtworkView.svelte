@@ -565,7 +565,7 @@
       Engine DJ updated for {plural(set.engine.tracks_updated, "track", "tracks")}.
     {/if}
     Rekordbox: select these tracks and use <em>Reload Tag</em> to show the new artwork.
-    <button type="button" onclick={() => savePlaylist(set)}>Save playlist for Rekordbox…</button>
+    <button type="button" class="secondary" onclick={() => savePlaylist(set)}>Save playlist for Rekordbox…</button>
     {#if playlistNote}<span>{playlistNote}</span>{/if}
     {#if failures(set).length}
       <details>
@@ -584,7 +584,7 @@
     </div>
   {/if}
 
-  <div class="subtabs" role="tablist" aria-label="Artwork">
+  <div class="subnav" role="tablist" aria-label="Artwork">
     <button role="tab" aria-selected={sub === "missing"} class:on={sub === "missing"} onclick={() => showSub("missing")}>
       Missing covers{#if gaps && gaps.length}<span class="count">{gaps.length.toLocaleString()}</span>{/if}
     </button>
@@ -601,14 +601,14 @@
     <div class="row">
       <button class="primary" onclick={findCovers} disabled={busy !== "" || searching}>{gaps ? "Search again" : "Find covers"}</button>
       {#if !gaps}
-        <button onclick={scan} disabled={busy !== "" || searching} title="Only list the tracks that have no cover; look them up later.">Just list them</button>
+        <button class="secondary" onclick={scan} disabled={busy !== "" || searching} title="Only list the tracks that have no cover; look them up later.">Just list them</button>
       {/if}
       {#if gaps && gaps.length > 0}
         {#if busy === "find"}
-          <button onclick={stopFind}>Stop</button>
+          <button class="secondary" onclick={stopFind}>Stop</button>
         {:else}
           {#if counts.pending > 0}
-            <button onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
+            <button class="secondary" onclick={() => { refreshSettings(); findAll(); }} disabled={busy !== "" || searching}>{looked ? "Look up the rest" : "Look up online"}</button>
           {/if}
           {#if lookingIn}<span class="muted">{lookingIn}</span>{/if}
           {#if lookupStats.length}
@@ -691,7 +691,7 @@
       </div>
       {#if tickedCount > 0 || looked}
         <div class="row shrink-row">
-          <button class="action-btn" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
+          <button class="primary big" onclick={() => applyPicks(false)} disabled={busy !== "" || tickedCount === 0}>Apply {tickedCount.toLocaleString()} {tickedCount === 1 ? "cover" : "covers"}</button>
           <span class="muted">Exact matches are ticked; check "Maybe" ones before adding them.</span>
         </div>
       {/if}
@@ -730,7 +730,7 @@
               <label>Album (optional) <input bind:value={sAlbum} /></label>
               <div class="row">
                 <button class="primary" type="submit" disabled={searching || busy !== "" || !(sArtist.trim() || sTitle.trim())}>{searching ? "Searching…" : "Search"}</button>
-                <button type="button" onclick={() => (searchLoc = null)}>Cancel</button>
+                <button type="button" class="secondary" onclick={() => (searchLoc = null)}>Cancel</button>
               </div>
               {#if searchNote}<div class="muted">{searchNote}</div>{/if}
               <small class="muted">Use this when the track has its own name online (e.g. a bootleg): search for the original, pick its cover; your track's title stays as it is.</small>
@@ -762,9 +762,9 @@
     {#if shrinkResult}{@render outcome(shrinkResult, "Shrunk")}{/if}
     {#if shrinkItems && shrinkItems.length > 0}
       <div class="row">
-        <button onclick={() => selectShrink("all")}>Select all</button>
-        <button onclick={() => selectShrink("recommended")}>Select recommended</button>
-        <button onclick={() => selectShrink("none")}>Select none</button>
+        <button class="secondary compact" onclick={() => selectShrink("all")}>Select all</button>
+        <button class="secondary compact" onclick={() => selectShrink("recommended")}>Select recommended</button>
+        <button class="secondary compact" onclick={() => selectShrink("none")}>Select none</button>
       </div>
       <div class="shead"><span></span><span>Track</span><span>Why</span><span>Before</span><span>After</span></div>
       <div class="scroller" bind:clientHeight={sViewH} onscroll={(e) => (sScrollTop = e.currentTarget.scrollTop)}>
@@ -781,7 +781,7 @@
         </div>
       </div>
       <div class="row shrink-row">
-        <button class="action-btn" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
+        <button class="primary big" onclick={shrinkApply} disabled={busy !== "" || shrinkCount === 0}>Shrink {shrinkCount.toLocaleString()} {shrinkCount === 1 ? "cover" : "covers"}</button>
         {#if shrinkCount > 0}
           <span class="shrink-sum">
             {#if shrinkSaved >= 0}Frees up <b class="save">{fmtTotal(shrinkSaved)}</b>{:else}Uses <b>{fmtTotal(shrinkSaved)}</b> more{/if}
@@ -811,7 +811,7 @@
             {#if s.undone_at}
               <span class="muted">Undone {fmtDate(s.undone_at)}</span>
             {:else}
-              <button onclick={() => undo(s)} disabled={busy !== ""}>Undo</button>
+              <button class="secondary" onclick={() => undo(s)} disabled={busy !== ""}>Undo</button>
             {/if}
           </li>
         {/each}
@@ -994,62 +994,13 @@
     align-items: center;
     gap: 14px;
   }
-  .subtabs {
-    display: flex;
-    gap: 4px;
-    border-bottom: 1px solid var(--border);
-  }
-  .subtabs button {
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    color: var(--muted);
-    font: inherit;
-    padding: 8px 14px;
-    cursor: pointer;
-  }
-  .subtabs button.on {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-    font-weight: 600;
-  }
-  .subtabs .count {
+  .count {
     margin-left: 6px;
     font-size: 11px;
     background: var(--accent-bg);
     color: var(--text);
     border-radius: 9px;
     padding: 0 7px;
-  }
-  .primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 4px;
-    padding: 9px 18px;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .primary:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-  .action-btn {
-    background: var(--accent);
-    color: var(--accent-text);
-    border: none;
-    border-radius: 4px;
-    padding: 11px 22px;
-    font: inherit;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .action-btn:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
   .shrink-sum {
     font-size: 14px;
