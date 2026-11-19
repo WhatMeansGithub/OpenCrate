@@ -133,6 +133,29 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
+## Status and handoff (2026-11-20, 0.1.30 unreleased)
+
+**On `main`, not released (versions still 0.1.29; `## 0.1.30` in CHANGELOG has it all):** custom tags + comment column + smart playlists, Tidy → Duplicate files (OpenCrate, Engine DJ, Rekordbox playlists), smart-polish, and **M3c preferences** (branch `preferences-m3c`). M3b is done (developer, 2026-11-20); M3c is done in code, see below.
+
+### M3c, built and merged
+- Settings fields in `src-tauri/src/features/settings.rs` (`CHOICES`, `SAMPLE_RATES`, ...) and `src/lib/api.ts`: `bpm_range`, `key_notation`, `sample_rate`, `buffer_size`, `output_channels`, `track_start`, `sync_mode`, `sync_button`, `quantize` (default now "1" = nearest beat, as the decks always did), `time_format`, `waveform_zoom`, `cue_types`.
+- Analysis: BPM folding (`analysis/grid.rs`), `src/lib/keyNotation.ts` (display only), Find missing keys (`analysis_find_keys`).
+- Audio: `Engine::start(output, OutputSettings)` with fallback + notice, channel-pair routing, `audio_output_options`.
+- Playback: track start, Bar/Beat/Tempo sync (`SyncMode`), sync button, quantize steps, static/dynamic time, waveform zoom, deck cue list filtered by `cue_types`.
+- Library: Settings → Library page; `CueSelection::keeps` used by Sync to Engine DJ.
+- Deck EQ now shows bands low to high (display only).
+
+### Not verified / open
+- Developer tried the app and says it works; not tried on real hardware: multi-channel interfaces, accepted buffer sizes (CoreAudio/WASAPI), Bar sync on real tracks, key search and BPM folding on a real library (analysis module not installed on the dev machine).
+- Rekordbox writers ignore `cue_types` (needs a decision on semantics). Bar-mode sync and "shift" sync button only take effect at the next sync/play.
+- From the duplicates handoff: Rekordbox collection removal (4b) still gated by `COLLECTION_REMOVAL_VERIFIED = false` until a before/after `master.db` from Rekordbox's own removal; Undo refusal case and Rekordbox write on the live library untested.
+- Release 0.1.30 only on the developer's go (bump tauri.conf.json, Cargo.toml, package.json; tag `v0.1.30-alpha`; `scripts/release.sh`).
+
+### Next
+Still open: M3 analysis (energy/loudness, auto cues, fake lossless), M8 import inbox, M9 more DJ apps (Traktor first: NML is XML, `quick-xml` already used), M10 cloud sync (report the approach first), M7 health round two, M6/M6b leftovers, Rekordbox My Tags writer and tag sync group.
+
+---
+
 ## Status and handoff (2026-11-19, night: 0.1.29)
 
 **Released: 0.1.29-alpha** (Apple Silicon, `scripts/release.sh`). `main` holds everything below. Supersedes the evening handoff's "Next" list.
