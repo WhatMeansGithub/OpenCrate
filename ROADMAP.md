@@ -158,6 +158,7 @@ Rekordbox and Engine DJ without known ways to lose data:
 - `npm run tauri dev` restarts the app on every Rust change (looks like a crash). The dev app uses a copy of the installed settings but the **live libraries**; its startup sync can write to them (backed up first).
 - Never script `rm -rf` on `~/Library/Pioneer/rekordbox` in test steps (a re-run deleted the real library on 2026-11-18; recovered from a copy made beforehand).
 - `Settings` derives `Debug`: secrets go in the `Secret` wrapper.
+- Opening a WAL-mode `master.db` copy "read-only" with a throwaway tool can leave an empty `-wal` and a `-shm` file beside it, which makes `rekordbox_db_fixtures` fail ("-wal file created"). Delete 0-byte side files from the `test-libraries` copy (never from a real library), and query copies via a throwaway copy of the folder.
 
 ### Next, in the developer's order of interest
 

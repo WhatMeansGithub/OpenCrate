@@ -268,6 +268,12 @@ cargo fmt --all            # Rust formatting
 - Do no work at startup that isn't needed for the first screen; load lazily.
 - Avoid adding dependencies (Rust or npm) without a reason; check binary size impact.
 
+**Agents**
+- If a process or series of steps can be done faster by using multiple
+  agents, do so, and always use Sonnet 5 on those agents (developer,
+  2026-11-19). Give each agent its own files so they don't collide, tell
+  it not to commit, and check its work (build, tests) before committing.
+
 **Git**
 - Small, focused commits with imperative messages ("Add Rekordbox XML parser").
 - No "Co-Authored-By" or other AI attribution lines in commit messages or
