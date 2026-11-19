@@ -57,6 +57,45 @@
   });
   const byId = $derived(new Map(cands.map((r) => [r.track_id, r])));
   const folderless = $derived(playlists.filter((p) => !p.is_folder));
+  // Folder structure: children by parent, in the library's order.
+  const children = $derived.by(() => {
+    const m = new Map<number | null, PlaylistRow[]>();
+    for (const p of [...playlists].sort((a, b) => a.position - b.position)) {
+      const key = p.parent_id;
+      const list = m.get(key);
+      if (list) list.push(p);
+      else m.set(key, [p]);
+    }
+    return m;
+  });
+  const roots = $derived(children.get(null) ?? []);
+  let collapsed = $state(new Set<number>());
+  /** Every playlist (not folder) at or below a node. */
+  function leaves(p: PlaylistRow): number[] {
+    if (!p.is_folder) return [p.id];
+    return (children.get(p.id) ?? []).flatMap(leaves);
+  }
+  function checkState(p: PlaylistRow): "all" | "some" | "none" {
+    const ids = leaves(p);
+    const n = ids.filter((i) => chosen.has(i)).length;
+    return n === 0 ? "none" : n === ids.length ? "all" : "some";
+  }
+  function toggleNode(p: PlaylistRow) {
+    const ids = leaves(p);
+    const n = new Set(chosen);
+    if (checkState(p) === "all") ids.forEach((i) => n.delete(i));
+    else ids.forEach((i) => n.add(i));
+    chosen = n;
+  }
+  function toggleFold(id: number) {
+    const n = new Set(collapsed);
+    if (!n.delete(id)) n.add(id);
+    collapsed = n;
+  }
+  function indeterminate(node: HTMLInputElement, on: boolean) {
+    node.indeterminate = on;
+    return { update: (v: boolean) => (node.indeterminate = v) };
+  }
 
   onMount(async () => {
     try {
@@ -229,8 +268,8 @@
             <button class="link" disabled={busy} onclick={() => pickAll(false)}>Select none</button>
           </span>
           <div class="pls">
-            {#each folderless as p (p.id)}
-              <label><input type="checkbox" checked={chosen.has(p.id)} disabled={busy} onchange={() => togglePl(p.id)} /> {p.name} <span class="muted">({p.track_count})</span></label>
+            {#each roots as p (p.id)}
+              <div class="top">{@render node(p, 0)}</div>
             {/each}
           </div>
         {/if}
@@ -367,6 +406,24 @@
   </ul>
 {/snippet}
 
+{#snippet node(p: PlaylistRow, depth: number)}
+  <div class="node" style:padding-left="{depth * 16}px">
+    {#if p.is_folder}
+      <button class="fold" disabled={busy} onclick={() => toggleFold(p.id)} aria-label={collapsed.has(p.id) ? "Expand" : "Collapse"}>{collapsed.has(p.id) ? "▸" : "▾"}</button>
+    {:else}
+      <span class="fold"></span>
+    {/if}
+    <label>
+      <input type="checkbox" checked={checkState(p) === "all"} use:indeterminate={checkState(p) === "some"} disabled={busy} onchange={() => toggleNode(p)} />
+      {#if p.is_folder}<b>{p.name}</b>{:else}{p.name}{/if}
+      <span class="muted">({p.is_folder ? `${leaves(p).filter((i) => chosen.has(i)).length}/${leaves(p).length}` : p.track_count})</span>
+    </label>
+  </div>
+  {#if p.is_folder && !collapsed.has(p.id)}
+    {#each children.get(p.id) ?? [] as c (c.id)}{@render node(c, depth + 1)}{/each}
+  {/if}
+{/snippet}
+
 <style>
   .convert { padding: 16px; height: 100%; overflow: auto; font-size: 13px; }
   .bar { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; }
@@ -383,6 +440,9 @@
   /* Playlists fill the width in columns and use most of the tab's height. */
   .pls { width: 100%; max-height: max(260px, 55vh); overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 16px; align-content: start; border: 1px solid var(--border); border-radius: 4px; padding: 8px; }
   .pls label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top { break-inside: avoid; }
+  .node { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .fold { width: 18px; flex: none; background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
   .table { overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; }
   .row { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 0 10px; box-sizing: border-box; border-bottom: 1px solid var(--border); }
