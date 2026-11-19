@@ -34,6 +34,8 @@ unicode-normalization = "0.1"
 # Keylock (Master Tempo) and key shifting: Signalsmith Stretch (MIT, C++).
 signalsmith-stretch = "0.1.3"
 sha2 = "0.10"
+# Duplicate files go to the OS Trash / Recycle Bin, never a permanent delete.
+trash = "5"
 # Engine DJ keeps each track's cover as a 256×256 PNG named by its SHA-1
 # (convert::engine_dj); image is already built for baken-export.
 sha1 = "0.10"

@@ -339,3 +339,85 @@ pub async fn find_duplicate_files(
 pub fn stop_duplicate_search() {
     DUP_STOP.store(true, Ordering::SeqCst);
 }
+
+#[derive(Serialize)]
+pub struct DupRemoveResult {
+    #[serde(flatten)]
+    report: krate_core::library::dupfiles::DupRemoveReport,
+    /// Files moved to the Trash.
+    trashed: Vec<String>,
+    /// Files left in place, with the reason (changed since the search, couldn't be trashed).
+    skipped: Vec<(String, String)>,
+    /// Where the record and a copy of OpenCrate's library before the change are.
+    record_folder: String,
+}
+
+/// Remove duplicates from OpenCrate's own library and move the extra files
+/// no library lists any more to the Trash (step 2, docs/design/duplicate-files.md).
+/// Rekordbox and Engine DJ libraries are not touched; files they list stay.
+#[tauri::command]
+pub async fn remove_duplicate_files(
+    app: AppHandle,
+    items: Vec<krate_core::library::dupfiles::DupRemoval>,
+) -> CmdResult<DupRemoveResult> {
+    use krate_core::library::dupfiles;
+    blocking(move || {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let folder = data_dir(&app)?
+            .join("duplicate-sets")
+            .join(stamp.to_string());
+        // Copy of the library first, then the change (one transaction).
+        let report = {
+            let state = app.state::<AppState>();
+            let mut lib = locked(&state)?;
+            lib.snapshot_to(&folder.join("krate-before.db"))?;
+            lib.remove_duplicates_in_own(&items)?
+        };
+        // Files last, and only ones still identical to the kept file.
+        let mut trashed = Vec::new();
+        let mut skipped = Vec::new();
+        for item in &items {
+            for extra in &item.remove_paths {
+                if !report.unused.contains(extra) {
+                    continue;
+                }
+                if !dupfiles::same_content(&item.keep_path, extra) {
+                    skipped.push((extra.clone(), "no longer identical to the kept file".into()));
+                    continue;
+                }
+                match dupfiles::trash_file(extra) {
+                    Ok(()) => trashed.push(extra.clone()),
+                    Err(e) => skipped.push((extra.clone(), e.to_string())),
+                }
+            }
+        }
+        for extra in report.still_listed.iter() {
+            skipped.push((
+                extra.clone(),
+                "still listed by Rekordbox or Engine DJ".into(),
+            ));
+        }
+        let record = serde_json::json!({
+            "when": stamp, "items": items, "trashed": trashed, "skipped": skipped,
+        });
+        let _ = std::fs::write(
+            folder.join("record.json"),
+            serde_json::to_string_pretty(&record).unwrap_or_default(),
+        );
+        log::info!(
+            "duplicate files: {} moved to the Trash, {} left in place",
+            trashed.len(),
+            skipped.len()
+        );
+        Ok(DupRemoveResult {
+            report,
+            trashed,
+            skipped,
+            record_folder: folder.to_string_lossy().into_owned(),
+        })
+    })
+    .await
+}

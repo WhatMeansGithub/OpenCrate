@@ -16,13 +16,13 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::params;
-use serde::Serialize;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::Library;
 use super::tags::path_key;
-use crate::Result;
+use crate::{Error, Result};
 
 /// One audio file (a distinct path) and what the libraries know about it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -155,6 +155,157 @@ impl Library {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Keep `keep_path`'s file, drop the other identical files (`remove_paths`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DupRemoval {
+    pub keep_path: String,
+    pub remove_paths: Vec<String>,
+}
+
+/// What [`Library::remove_duplicates_in_own`] did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DupRemoveReport {
+    /// OpenCrate entries removed (merged into the kept song).
+    pub entries_removed: usize,
+    /// OpenCrate entries pointed at the kept file instead (nothing to merge into).
+    pub entries_repointed: usize,
+    /// Playlists that held a removed entry.
+    pub playlists: usize,
+    /// Extra files no library lists any more: safe to move to the Trash.
+    pub unused: Vec<String>,
+    /// Extra files another library (Rekordbox, Engine DJ) still lists: left alone.
+    pub still_listed: Vec<String>,
+}
+
+impl Library {
+    /// Step 2 of docs/design/duplicate-files.md: in OpenCrate's own library
+    /// only, fold each extra file's entry into the kept file's entry
+    /// (playlists, cues, rating, tags, versions) or, when the keeper has
+    /// none, point the entry at the kept file. One transaction. Files are
+    /// not touched: the report says which are now unused.
+    pub fn remove_duplicates_in_own(&mut self, items: &[DupRemoval]) -> Result<DupRemoveReport> {
+        let own = self.own_source()?;
+        let mut report = DupRemoveReport::default();
+        let tx = self.conn.transaction()?;
+        let find = |tx: &rusqlite::Transaction, path: &str| -> Result<Vec<(i64, String)>> {
+            let mut stmt = tx.prepare(
+                "SELECT id, location FROM tracks WHERE source_id = ?1 AND tag_key(location) = ?2
+                 ORDER BY id",
+            )?;
+            let rows = stmt
+                .query_map(params![own.id, path_key(path)], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        };
+        for item in items {
+            let keep_key = path_key(&item.keep_path);
+            let mut keeper = find(&tx, &item.keep_path)?.first().map(|(id, _)| *id);
+            for extra in &item.remove_paths {
+                if path_key(extra) == keep_key {
+                    continue; // never "remove" the kept file itself
+                }
+                for (id, location) in find(&tx, extra)? {
+                    match keeper {
+                        Some(k) => {
+                            report.playlists += super::merge::fold_into(&tx, k, id)?;
+                            report.entries_removed += 1;
+                        }
+                        None => {
+                            tx.execute(
+                                "UPDATE tracks SET location = ?1 WHERE id = ?2",
+                                params![item.keep_path, id],
+                            )?;
+                            tx.execute(
+                                "INSERT OR IGNORE INTO track_edits (location, cues, beatgrid, updated_at, loops)
+                                 SELECT ?1, cues, beatgrid, updated_at, loops FROM track_edits WHERE location = ?2",
+                                params![item.keep_path, location],
+                            )?;
+                            super::tags::move_tags_in(
+                                &tx,
+                                &[(location.clone(), item.keep_path.clone())],
+                            )?;
+                            report.entries_repointed += 1;
+                            keeper = Some(id);
+                        }
+                    }
+                }
+                let listed: bool = tx
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM tracks WHERE tag_key(location) = ?1)",
+                        [path_key(extra)],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if listed {
+                    report.still_listed.push(extra.clone());
+                } else {
+                    report.unused.push(extra.clone());
+                }
+            }
+        }
+        tx.commit()?;
+        log::info!(
+            "duplicate files: {} entries merged, {} re-pointed in OpenCrate's library",
+            report.entries_removed,
+            report.entries_repointed
+        );
+        for item in items {
+            if let Some(k) = self.own_track_at(&item.keep_path)? {
+                self.apply_merge_default(k)?;
+            }
+        }
+        Ok(report)
+    }
+
+    fn own_track_at(&self, path: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT t.id FROM tracks t JOIN sources s ON s.id = t.source_id
+                 WHERE s.kind = 'opencrate' AND tag_key(t.location) = ?1 LIMIT 1",
+                [path_key(path)],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Copy the database to `dest` (a consistent snapshot, safe while open).
+    pub fn snapshot_to(&self, dest: &Path) -> Result<()> {
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        self.conn
+            .execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
+        Ok(())
+    }
+}
+
+/// True if both files exist and hold the same bytes (re-checked right before
+/// a file goes to the Trash).
+pub fn same_content(a: &str, b: &str) -> bool {
+    let stop = AtomicBool::new(false);
+    let (ma, mb) = match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) if x.is_file() && y.is_file() => (x, y),
+        _ => return false,
+    };
+    if ma.len() != mb.len() || ma.len() == 0 {
+        return false;
+    }
+    matches!(
+        (sha256_file(Path::new(a), &stop), sha256_file(Path::new(b), &stop)),
+        (Ok(Some(x)), Ok(Some(y))) if x == y
+    )
+}
+
+/// Move a file to the Trash / Recycle Bin (never a permanent delete).
+pub fn trash_file(path: &str) -> Result<()> {
+    trash::delete(path)
+        .map_err(|e| Error::Invalid(format!("couldn't move {path} to the Trash: {e}")))
 }
 
 fn mtime_of(meta: &std::fs::Metadata) -> i64 {
@@ -444,5 +595,121 @@ mod tests {
         assert!(run2.fresh.is_empty());
         assert_eq!(groups(again).len(), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod remove_tests {
+    use super::*;
+    use crate::model::{ParsedLibrary, SourceKind, Track};
+
+    fn track(loc: &str) -> Track {
+        Track {
+            title: loc.into(),
+            artist: "A".into(),
+            location: loc.into(),
+            duration_ms: Some(200_000.0),
+            ..Default::default()
+        }
+    }
+
+    fn lib_with(kind: SourceKind, name: &str, locs: &[&str]) -> ParsedLibrary {
+        let _ = (kind, name);
+        ParsedLibrary {
+            tracks: locs
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (i.to_string(), track(l)))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn count(lib: &Library, sql: &str) -> i64 {
+        lib.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn extra_entry_folds_into_keeper_and_repoints_when_keeper_missing() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(
+            &[
+                track("/m/a.aiff"),
+                track("/m/a-1.aiff"),
+                track("/m/b-1.aiff"),
+            ],
+            None,
+        )
+        .unwrap();
+        // a-1 carries a rating and a tag; keeper a has none.
+        lib.conn
+            .execute(
+                "UPDATE tracks SET rating = 4 WHERE location = '/m/a-1.aiff'",
+                [],
+            )
+            .unwrap();
+        let tag = lib.create_tag("peak").unwrap();
+        lib.conn
+            .execute(
+                "INSERT INTO track_tags (path_key, tag_id) VALUES ('/m/a-1.aiff', ?1)",
+                [tag.id],
+            )
+            .unwrap();
+        let r = lib
+            .remove_duplicates_in_own(&[
+                DupRemoval {
+                    keep_path: "/m/a.aiff".into(),
+                    remove_paths: vec!["/m/a-1.aiff".into()],
+                },
+                // keeper not in OpenCrate: the entry is pointed at it
+                DupRemoval {
+                    keep_path: "/m/b.aiff".into(),
+                    remove_paths: vec!["/m/b-1.aiff".into()],
+                },
+            ])
+            .unwrap();
+        assert_eq!((r.entries_removed, r.entries_repointed), (1, 1));
+        assert_eq!(r.unused.len(), 2);
+        assert_eq!(count(&lib, "SELECT COUNT(*) FROM tracks"), 2);
+        assert_eq!(
+            count(
+                &lib,
+                "SELECT rating FROM tracks WHERE location = '/m/a.aiff'"
+            ),
+            4
+        );
+        assert_eq!(
+            count(
+                &lib,
+                "SELECT COUNT(*) FROM track_tags WHERE path_key = '/m/a.aiff'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &lib,
+                "SELECT COUNT(*) FROM tracks WHERE location = '/m/b.aiff'"
+            ),
+            1
+        );
+        let _ = lib_with(SourceKind::OpenCrate, "x", &[]);
+    }
+
+    #[test]
+    fn a_file_another_library_lists_stays() {
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.aiff"), track("/m/a-1.aiff")], None)
+            .unwrap();
+        let other = lib_with(SourceKind::EngineDj, "e", &["/m/a-1.aiff"]);
+        lib.import(SourceKind::EngineDj, "/e", "e", &other, None)
+            .unwrap();
+        let r = lib
+            .remove_duplicates_in_own(&[DupRemoval {
+                keep_path: "/m/a.aiff".into(),
+                remove_paths: vec!["/m/a-1.aiff".into()],
+            }])
+            .unwrap();
+        assert!(r.unused.is_empty());
+        assert_eq!(r.still_listed, vec!["/m/a-1.aiff".to_string()]);
     }
 }

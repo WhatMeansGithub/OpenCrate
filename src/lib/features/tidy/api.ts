@@ -403,3 +403,23 @@ export interface DupGroup {
 /** Find byte-identical audio files across the libraries on this computer (reads only). */
 export const findDuplicateFiles = () => invoke<DupGroup[]>("find_duplicate_files");
 export const stopDuplicateSearch = () => invoke<void>("stop_duplicate_search");
+
+export interface DupRemoval {
+  keep_path: string;
+  remove_paths: string[];
+}
+
+export interface DupRemoveResult {
+  entries_removed: number;
+  entries_repointed: number;
+  playlists: number;
+  unused: string[];
+  still_listed: string[];
+  trashed: string[];
+  skipped: [string, string][];
+  record_folder: string;
+}
+
+/** Remove duplicates from OpenCrate's library and move unused extra files to the Trash. */
+export const removeDuplicateFiles = (items: DupRemoval[]) =>
+  invoke<DupRemoveResult>("remove_duplicate_files", { items });
