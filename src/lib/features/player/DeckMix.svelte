@@ -199,7 +199,7 @@
     width: 56px;
     height: 10px;
     flex: none;
-    border-radius: 5px;
+    border-radius: 3px;
     background: var(--bg);
     border: 1px solid var(--border);
     overflow: hidden;

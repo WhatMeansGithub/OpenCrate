@@ -769,7 +769,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 6px 8px;
     font: inherit;
   }
@@ -792,7 +792,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     max-height: 260px;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 6px;
     background: var(--bg);
   }
@@ -831,7 +831,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   }
   .banner {
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--danger-bg);
   }
   .stats {

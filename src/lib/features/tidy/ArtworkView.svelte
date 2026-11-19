@@ -865,7 +865,7 @@
     gap: 10px;
     padding: 12px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     min-width: 0;
   }
   .mine {
@@ -877,7 +877,7 @@
     align-self: center;
     max-width: 100%;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     overflow: hidden;
     line-height: 0;
     background: repeating-conic-gradient(var(--border) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
@@ -978,7 +978,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--danger-bg);
     color: var(--danger);
   }
@@ -999,7 +999,7 @@
     font-size: 11px;
     background: var(--accent-bg);
     color: var(--text);
-    border-radius: 9px;
+    border-radius: 4px;
     padding: 0 7px;
   }
   .shrink-sum {
@@ -1007,7 +1007,7 @@
   }
   .result {
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--ok-bg);
     line-height: 1.5;
   }
@@ -1028,7 +1028,7 @@
     height: max(320px, calc(100vh - 380px));
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .spacer {
     position: relative;
@@ -1112,7 +1112,7 @@
     flex: none;
     font-size: 11px;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: 4px;
     background: var(--border);
   }
   .badge.exact {

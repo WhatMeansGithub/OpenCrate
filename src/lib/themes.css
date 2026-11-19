@@ -214,7 +214,7 @@ button.danger {
   font-size: 14px;
   line-height: 1.2;
   padding: 8px 16px;
-  border-radius: 6px;
+  border-radius: 3px;
   border: 1px solid transparent;
   cursor: pointer;
   flex: none;

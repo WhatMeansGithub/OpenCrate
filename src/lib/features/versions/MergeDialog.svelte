@@ -127,7 +127,7 @@
     overflow-y: auto;
     padding: 16px 20px 20px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--panel);
     color: var(--text);
   }
@@ -160,7 +160,7 @@
     margin: 10px 0;
     padding: 8px 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .head,
   .copies label {

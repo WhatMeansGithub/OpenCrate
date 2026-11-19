@@ -73,7 +73,7 @@
   .needs {
     padding: 12px 14px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--panel);
   }
   .needs p {

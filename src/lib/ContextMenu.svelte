@@ -121,7 +121,7 @@
     padding: 4px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     box-shadow: 0 8px 24px var(--shadow);
     font-size: 13px;
   }
@@ -136,7 +136,7 @@
     color: var(--text);
     font: inherit;
     padding: 6px 10px;
-    border-radius: 5px;
+    border-radius: 3px;
     cursor: pointer;
   }
   .label {

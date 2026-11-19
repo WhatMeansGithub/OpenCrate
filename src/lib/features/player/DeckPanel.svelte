@@ -289,7 +289,7 @@
   .panel:global(.drop-hover) {
     outline: 2px dashed var(--accent);
     outline-offset: 3px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .panel {
     display: grid;
@@ -449,7 +449,7 @@
     width: 100%;
     height: 100%;
     background: var(--bg);
-    border-radius: 5px;
+    border-radius: 3px;
     cursor: pointer;
   }
   .controls {

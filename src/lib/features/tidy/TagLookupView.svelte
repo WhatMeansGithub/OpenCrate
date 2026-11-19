@@ -452,7 +452,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--danger-bg);
     color: var(--danger);
   }
@@ -466,7 +466,7 @@
   }
   .result {
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--ok-bg);
     line-height: 1.5;
   }
@@ -474,7 +474,7 @@
     height: max(320px, calc(100vh - 460px));
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .spacer {
     position: relative;
@@ -532,7 +532,7 @@
     flex: none;
     font-size: 11px;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: 4px;
     background: var(--border);
   }
   .badge.exact {

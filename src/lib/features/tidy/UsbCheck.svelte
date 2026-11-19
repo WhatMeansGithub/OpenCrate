@@ -234,7 +234,7 @@
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 5px 8px;
     font: inherit;
   }
@@ -245,7 +245,7 @@
   .summary {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 10px 14px;
   }
   dl {
@@ -266,7 +266,7 @@
   .junk {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 6px 14px 12px;
   }
   .junk-row {
@@ -297,7 +297,7 @@
   }
   .banner {
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .banner.error {
     background: var(--danger-bg);

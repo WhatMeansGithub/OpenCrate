@@ -117,7 +117,7 @@
     position: relative;
     height: 100%;
     min-height: 0;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .wave:global(.drop-hover) {
     outline: 2px dashed var(--accent);
@@ -132,7 +132,7 @@
     width: 100%;
     height: 100%;
     background: var(--bg);
-    border-radius: 6px;
+    border-radius: 3px;
     cursor: grab;
     touch-action: none;
   }
@@ -161,7 +161,7 @@
     gap: 2px;
     background: color-mix(in srgb, var(--panel) 85%, transparent);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 1px;
     font-size: 11px;
   }

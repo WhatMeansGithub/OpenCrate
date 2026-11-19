@@ -197,7 +197,7 @@
   .audio-problem {
     margin: 0;
     padding: 6px 10px;
-    border-radius: 6px;
+    border-radius: 3px;
     background: color-mix(in srgb, var(--danger) 18%, transparent);
     border: 1px solid var(--danger);
     font-size: 12px;

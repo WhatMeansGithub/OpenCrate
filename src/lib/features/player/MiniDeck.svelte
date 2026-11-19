@@ -92,7 +92,7 @@
     min-width: 0;
     flex: 1;
     font-size: 12px;
-    border-radius: 5px;
+    border-radius: 3px;
   }
   .mini:global(.drop-hover) {
     outline: 2px dashed var(--accent);

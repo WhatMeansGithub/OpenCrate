@@ -616,7 +616,7 @@
     color: var(--text);
     font: inherit;
     padding: 7px 10px;
-    border-radius: 6px;
+    border-radius: 3px;
     cursor: pointer;
     margin-bottom: 2px;
   }
@@ -673,7 +673,7 @@
     height: 28px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     background: none;
     cursor: pointer;
   }

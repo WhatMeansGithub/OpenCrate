@@ -328,7 +328,7 @@ import {
     color: var(--text);
     font: inherit;
     padding: 8px 10px;
-    border-radius: 6px;
+    border-radius: 3px;
     cursor: pointer;
   }
   aside button:hover {
@@ -357,7 +357,7 @@ import {
   .badge {
     flex: none;
     padding: 1px 7px;
-    border-radius: 9px;
+    border-radius: 4px;
     font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
@@ -402,7 +402,7 @@ import {
   }
   .banner {
     padding: 8px 12px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .error {
     background: var(--danger-bg);
@@ -417,7 +417,7 @@ import {
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 5px 9px;
     font: inherit;
   }

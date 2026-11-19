@@ -107,7 +107,7 @@
     flex: none;
     font-size: 10px;
     padding: 0 5px;
-    border-radius: 8px;
+    border-radius: 4px;
     background: var(--panel-2, rgba(128, 128, 128, 0.2));
     color: var(--muted);
   }

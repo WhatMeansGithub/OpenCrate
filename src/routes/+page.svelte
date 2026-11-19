@@ -646,7 +646,7 @@
     max-width: 460px;
     padding: 28px 32px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 4px;
     background: var(--panel);
     line-height: 1.5;
   }
@@ -660,7 +660,7 @@
     font: inherit;
     font-weight: 600;
     border: none;
-    border-radius: 6px;
+    border-radius: 3px;
     background: var(--accent);
     color: var(--accent-text);
     cursor: pointer;
@@ -712,7 +712,7 @@
     gap: 2px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: 10px;
     padding: 2px;
   }
   .tabs button {
@@ -722,7 +722,7 @@
     font: inherit;
     font-size: 13px;
     padding: 4px 12px;
-    border-radius: 5px;
+    border-radius: 7px;
     cursor: pointer;
   }
   .tabs button.on {
@@ -746,7 +746,7 @@
     max-width: 480px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     color: var(--text);
     padding: 6px 10px;
     font: inherit;
@@ -780,7 +780,7 @@
     min-width: 200px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 4px;
     box-shadow: 0 8px 24px var(--shadow);
     text-align: left;

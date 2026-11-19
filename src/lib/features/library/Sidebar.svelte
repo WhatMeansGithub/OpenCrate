@@ -629,7 +629,8 @@
 {#if nameBox}
   {@const box = nameBox}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="name-box" style:left="{box.x}px" style:top="{box.y}px">
+  <div class="name-backdrop" onmousedown={() => (nameBox = null)}></div>
+  <div class="name-box" role="dialog" aria-label={box.title}>
     <span class="title">{box.title}</span>
     <!-- svelte-ignore a11y_autofocus -->
     <input
@@ -679,19 +680,34 @@
   }
   .name-box {
     position: fixed;
-    z-index: 50;
+    z-index: 61;
+    left: 50%;
+    top: 40%;
+    transform: translate(-50%, -50%);
+    width: min(420px, 90vw);
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 8px;
+    gap: 10px;
+    padding: 18px 20px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 4px;
     box-shadow: var(--shadow);
   }
+  .name-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(0, 0, 0, 0.45);
+  }
   .name-box .title {
-    font-size: 11px;
-    color: var(--muted);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .name-box input {
+    font-size: 14px;
+    padding: 8px 10px;
   }
   nav {
     overflow-y: auto;
