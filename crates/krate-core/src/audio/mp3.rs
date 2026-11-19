@@ -19,7 +19,7 @@ use std::path::Path;
 use crate::Result;
 
 /// How an MP3 file starts, as far as timing offsets are concerned.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Mp3Start {
     /// The first audio frame is a Xing/Info header frame.
     pub has_header_frame: bool,

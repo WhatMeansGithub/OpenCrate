@@ -25,6 +25,7 @@ pub mod versions;
 pub use merge::{DuplicateGroup, DuplicateTrack, Merge, MergeReport};
 pub use own::{OwnAdded, PendingTrack};
 pub use own_import::{OwnImportOptions, OwnImportPreview, OwnImported};
+pub use own_relink::OwnSwitchUndo;
 pub use remote::{RemoteDigest, RemoteList, RemoteTrack};
 pub use takeover::TakeoverReport;
 

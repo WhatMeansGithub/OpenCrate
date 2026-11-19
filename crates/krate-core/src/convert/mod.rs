@@ -23,6 +23,7 @@ pub mod rekordbox_xml;
 pub mod relink;
 pub mod stick;
 pub mod stick_combine;
+pub mod switch_run;
 
 use serde::{Deserialize, Serialize};
 
