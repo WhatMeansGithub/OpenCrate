@@ -928,6 +928,36 @@ problems, grouped by how serious they are:
 Click a group to see its tracks. The check uses all your computer's cores, so
 a big library is read quickly.
 
+### Moved files
+
+If you moved or renamed music files outside OpenCrate, the songs show as
+missing and won't play. **Tidy → Moved files** finds them again and points
+OpenCrate, Rekordbox and Engine DJ at the new files. Cues, loops, beatgrids,
+ratings and playlists stay with the song.
+
+1. **Search in:** OpenCrate suggests the folders where most of your music
+   lives. Remove any you don't want, and **Add folder…** for the place the
+   files moved to (a different drive, a renamed folder).
+2. Click **Find moved files**. OpenCrate looks at every audio file in those
+   folders and compares it with each missing song by file size and length.
+   Nothing is changed.
+3. Every found song is labelled:
+   - **sure**: the size is exactly the same and the length agrees. These are
+     ticked for you.
+   - **maybe**: the file name and length agree but the size differs (the file
+     was re-tagged), or only the size agrees. Not ticked; check them.
+   - **choose**: several files fit. Pick the right one from the list.
+   Files that already belong to another song in your library are never offered.
+4. Click **Point … songs at their files**. Rekordbox and Engine DJ must be
+   closed. Each library is backed up first, as with every change OpenCrate
+   makes. **Undo** (next to the result) puts every library back on the old
+   locations; it also appears under Convert's history.
+
+Your audio files are never moved, renamed or deleted. Songs that aren't found
+stay as they were; add the right folder and search again. Only the libraries
+on this computer are searched: songs on a USB stick or in a Rekordbox XML file
+aren't checked.
+
 ### Tag lookup
 
 Fills in **album, year, label and genre** from online services (iTunes, and

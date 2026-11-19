@@ -3,6 +3,14 @@
 ## 0.1.29
 
 ### New
+- **Tidy → Moved files** finds songs whose audio file was moved or renamed
+  and points OpenCrate, Rekordbox and Engine DJ at the new place, keeping
+  cues, grids, ratings and playlists. Only matches OpenCrate is sure of
+  (same size and length) are ticked; the rest you check or choose. Backed up
+  first, and undoable.
+- **Moved copies of a song are recognised** when syncing: a song that sits at a
+  different path in another library (for example on a stick) is linked to the
+  same song when exactly one song fits, so it isn't treated as a new one.
 - **A new app icon:** a vinyl record as the O and a pair of DJ headphones as
   the C.
 - **Tidy → Artwork has three parts** (Missing covers, Shrink covers, Undo)
