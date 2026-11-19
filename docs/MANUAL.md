@@ -223,7 +223,9 @@ that in Settings → General.
   **Delete…** it (its tracks stay in the collection). Drag tracks from the
   list onto a playlist to add them, or right-click a track and choose
   **Add to playlist ▸** (folders open as submenus; tracks a playlist
-  already has aren't added twice); inside a playlist, right-click a track
+  already has aren't added twice). The first entry there, **New playlist from
+  track…** (or **from N tracks…** with several selected), asks for a name and
+  makes a new playlist in this library with those tracks in it; inside a playlist, right-click a track
   for **Remove from playlist**. Both work on all selected tracks. **Drag to reorganise:** drag a playlist
   or folder onto a playlist to put it right below, onto a folder to put
   it inside, or onto the library name to put it at the top; inside a

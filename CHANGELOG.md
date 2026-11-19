@@ -8,6 +8,9 @@
   cues, grids, ratings and playlists. Only matches OpenCrate is sure of
   (same size and length) are ticked; the rest you check or choose. Backed up
   first, and undoable.
+- **New playlist from selection:** right-click one or more tracks →
+  **Add to playlist ▸ → New playlist from track…** asks for a name and makes
+  the playlist with those tracks in it.
 - **Loops come back from Engine DJ too:** with Two-way sync, loops you
   changed in Engine DJ are copied into Rekordbox as hot loops on the same pad
   (Rekordbox's memory loops stay).

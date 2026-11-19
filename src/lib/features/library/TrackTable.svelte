@@ -571,12 +571,21 @@
     if (editable && sourceId !== null && t) {
       const these = selectionWith(t);
       const lists = await listPlaylists(sourceId).catch(() => [] as PlaylistRow[]);
-      if (lists.some((p) => !p.is_folder)) {
-        items.push({
-          label: these.length > 1 ? `Add ${these.length} tracks to playlist` : "Add to playlist",
-          submenu: playlistItems(sourceId, lists, these),
-        });
-      }
+      const source = sourceId;
+      items.push({
+        label: these.length > 1 ? `Add ${these.length} tracks to playlist` : "Add to playlist",
+        submenu: [
+          {
+            // The sidebar asks for the name and saves the playlist with these tracks.
+            label: these.length > 1 ? `New playlist from ${these.length} tracks…` : "New playlist from track…",
+            action: () =>
+              window.dispatchEvent(
+                new CustomEvent("krate:new-playlist", { detail: { sourceId: source, locations: these.map((r) => r.location), x, y } }),
+              ),
+          },
+          ...playlistItems(source, lists, these),
+        ],
+      });
     }
     // Inside a playlist: take the track out of it.
     if (editable && playlistId !== null && sourceId !== null && t) {

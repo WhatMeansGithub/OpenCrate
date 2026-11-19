@@ -412,6 +412,35 @@
     return () => window.removeEventListener("krate:playlists-reload", reload);
   });
 
+  // "New playlist from selection" in the track list's menu: ask for a name
+  // here, then create the playlist with those tracks in it.
+  $effect(() => {
+    const onNew = (ev: Event) => {
+      const d = (ev as CustomEvent<{ sourceId: number; locations: string[]; x: number; y: number }>).detail;
+      const source = sources.find((s) => s.id === d.sourceId);
+      if (!source || !editable(source) || !d.locations.length) return;
+      nameBox = {
+        x: d.x,
+        y: d.y,
+        title: "New playlist",
+        value: "",
+        done: async (name) => {
+          expanded = new Set(expanded).add(`s${source.id}`);
+          await save(
+            source,
+            [
+              { kind: "create", path: name, folder: false },
+              { kind: "add_tracks", path: name, locations: d.locations },
+            ],
+            "New playlist",
+          );
+        },
+      };
+    };
+    window.addEventListener("krate:new-playlist", onNew);
+    return () => window.removeEventListener("krate:new-playlist", onNew);
+  });
+
   function dropTracks(locations: string[], source: Source, path: string) {
     dropOver = "";
     if (!locations.length) return;
