@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { applyAccent, applyCachedAccent, applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, importTraktorNml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -323,6 +323,17 @@
     await runImport(() => importRekordboxXml(path));
   }
 
+  async function importTraktor() {
+    const path = await open({
+      title: "Import Traktor collection (collection.nml)",
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Traktor collection", extensions: ["nml"] }],
+    });
+    if (typeof path !== "string") return;
+    await runImport(() => importTraktorNml(path));
+  }
+
   // Files dragged in from Finder / Explorer (the window's native file drop;
   // dragging inside the window is pointer-based, see `$lib/drag.svelte`):
   // folders become playlists. Files go where they're dropped: onto an
@@ -631,6 +642,7 @@
     <summary class="secondary compact">{label}</summary>
     <div class="menu-items">
       <button onclick={importXml} disabled={busy !== ""}>Rekordbox XML file…</button>
+      <button onclick={importTraktor} disabled={busy !== ""}>Traktor collection…</button>
       <button onclick={importEngineFolder} disabled={busy !== ""}>Engine Library folder…</button>
     </div>
   </details>

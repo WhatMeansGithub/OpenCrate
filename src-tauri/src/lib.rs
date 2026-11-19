@@ -185,6 +185,7 @@ pub fn run() {
             features::analysis::analysis_set_settings,
             // library
             features::library::import_rekordbox_xml,
+            features::library::import_traktor_nml,
             features::library::remove_own_tracks,
             features::library::track_thumb,
             features::library::thumb_save,

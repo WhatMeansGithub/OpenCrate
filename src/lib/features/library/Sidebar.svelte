@@ -542,6 +542,7 @@
 
   const kindLabel = {
     rekordbox_xml: "Rekordbox XML",
+    traktor_nml: "Traktor",
     rekordbox_db: "Rekordbox",
     engine_dj: "Engine DJ",
     rekordbox_usb: "Rekordbox OneLibrary",

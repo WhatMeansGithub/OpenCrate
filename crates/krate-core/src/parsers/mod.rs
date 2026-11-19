@@ -5,6 +5,7 @@ pub mod rekordbox_db;
 pub mod rekordbox_pdb;
 pub mod rekordbox_usb;
 pub mod rekordbox_xml;
+pub mod traktor_nml;
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ use crate::{Error, Result};
 pub enum SourceSpec {
     RekordboxDb { path: Option<String> },
     RekordboxXml { path: String },
+    TraktorNml { path: String },
     EngineDj { path: Option<String> },
 }
 
@@ -35,6 +37,7 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
             rekordbox_db::parse(&location)
         }
         SourceSpec::RekordboxXml { path } => rekordbox_xml::parse_file(Path::new(path)),
+        SourceSpec::TraktorNml { path } => traktor_nml::parse_file(Path::new(path)),
         SourceSpec::EngineDj { path } => {
             let dir = match path {
                 Some(p) => PathBuf::from(p),
@@ -57,7 +60,7 @@ pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String
         SourceKind::RekordboxUsb => vec![path.join("PIONEER/rekordbox/exportLibrary.db")],
         SourceKind::RekordboxUsbLegacy => vec![path.join("PIONEER/rekordbox/export.pdb")],
         // XML exports and OpenCrate's own library aren't read from files.
-        SourceKind::RekordboxXml | SourceKind::OpenCrate => return None,
+        SourceKind::RekordboxXml | SourceKind::TraktorNml | SourceKind::OpenCrate => return None,
     };
     let mut parts = Vec::new();
     for (db, suffix) in files
@@ -88,6 +91,7 @@ pub fn parse_source(kind: crate::model::SourceKind, path: &Path) -> Result<Parse
         SourceKind::RekordboxDb => rekordbox_db::parse(&rekordbox_db::Location::from_db_path(path)),
         SourceKind::EngineDj | SourceKind::EngineUsb => engine_dj::parse(path),
         SourceKind::RekordboxXml => rekordbox_xml::parse_file(path),
+        SourceKind::TraktorNml => traktor_nml::parse_file(path),
         // The two databases of a stick are separate libraries, as in Rekordbox.
         SourceKind::RekordboxUsb => rekordbox_usb::parse(path),
         SourceKind::RekordboxUsbLegacy => rekordbox_pdb::parse(path),
@@ -116,7 +120,7 @@ pub fn source_fingerprint(spec: &SourceSpec) -> Option<String> {
             };
             fingerprint(SourceKind::EngineDj, &dir)
         }
-        SourceSpec::RekordboxXml { path } => {
+        SourceSpec::RekordboxXml { path } | SourceSpec::TraktorNml { path } => {
             let meta = std::fs::metadata(path).ok()?;
             let modified = meta
                 .modified()

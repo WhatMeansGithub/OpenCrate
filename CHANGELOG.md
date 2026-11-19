@@ -3,6 +3,9 @@
 ## 0.1.30
 
 ### New
+- **Import from Traktor:** Other… → **Traktor collection…** reads Traktor's
+  `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
+  It's a read-only copy, like a Rekordbox XML export.
 - **Deck EQ knobs run low to high:** LOW is now on the left and HI on the right (they were the other way round). What each knob does is unchanged.
 - **More preferences, like Engine DJ's:** Settings → **Analysis** has a BPM
   range, key notation (Sharps, Flats, Open Key or Camelot) and **Find missing

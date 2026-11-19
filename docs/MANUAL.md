@@ -103,8 +103,22 @@ places:
 - **Engine DJ**: the `Engine Library` folder in your Music folder.
 
 Click **Import Rekordbox library** or **Import Engine DJ library** (later on, these buttons are at the top of the window). Under
-**Other…** you can import a **Rekordbox XML** export or an Engine Library
-folder somewhere else (for example on a USB drive).
+**Other…** you can import a **Rekordbox XML** export, a **Traktor
+collection** or an Engine Library folder somewhere else (for example on a USB
+drive).
+
+**Traktor:** choose Traktor's `collection.nml` (in Documents → Native
+Instruments → Traktor, in the folder of your Traktor version). Quit Traktor
+first, or copy the file, so you read a finished one. OpenCrate brings in
+the tracks with their title, artist, album, genre, label, comment, remixer,
+rating, play count, BPM, key, beatgrid, cues, loops and your playlists and
+folders. Traktor has no memory cues, so every cue without a pad number comes in as a
+memory cue; its fade and load markers are skipped. Cue colours aren't
+brought in. Like a Rekordbox XML export, a Traktor collection is a copy: it
+isn't refreshed by itself (import it again to update it) and OpenCrate
+doesn't change it. Cue positions of MP3 files are taken as Traktor gives
+them; whether they need the shift used between Rekordbox and Engine DJ
+hasn't been measured yet, so check a few cues after syncing.
 
 You can import several libraries; pick one in the sidebar. Imported
 libraries update themselves: every time OpenCrate starts, when you switch
@@ -246,7 +260,7 @@ that in Settings → General.
   Engine DJ's library and (if Settings allow it) Rekordbox's for the tracks
   they have, and into OpenCrate's own library. Each file and library is
   backed up first, and **Backups** can undo it. Rekordbox and Engine DJ must
-  be closed. Songs from a USB stick or a Rekordbox XML export can't be
+  be closed. Songs from a USB stick, a Rekordbox XML export or a Traktor collection can't be
   edited (they're copies): edit the song on this computer, then export again.
 - **Your own tags:** right-click one or more tracks → **Tags ▸** to tick
   the tags they should have (a dash means only some of the selected songs

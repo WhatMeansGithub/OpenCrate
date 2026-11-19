@@ -4,7 +4,7 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "rekordbox_usb_legacy" | "engine_usb" | "opencrate";
+export type SourceKind = "rekordbox_xml" | "traktor_nml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "rekordbox_usb_legacy" | "engine_usb" | "opencrate";
 
 /** A library on a USB stick (read-only, shown while plugged in). */
 export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "rekordbox_usb_legacy" || s.kind === "engine_usb";
@@ -149,6 +149,9 @@ export interface ImportSummary {
 
 export const coreVersion = () => invoke<string>("core_version");
 
+export const importTraktorNml = (path: string) =>
+  invoke<ImportSummary>("import_traktor_nml", { path });
+
 export const importRekordboxXml = (path: string) =>
   invoke<ImportSummary>("import_rekordbox_xml", { path });
 
@@ -242,6 +245,7 @@ export const setRatings = (sourceId: number, ratings: [string, number][]) =>
 export type SourceSpec =
   | { kind: "rekordbox_db"; path: string | null }
   | { kind: "rekordbox_xml"; path: string }
+  | { kind: "traktor_nml"; path: string }
   | { kind: "engine_dj"; path: string | null };
 
 export interface TrackChange {

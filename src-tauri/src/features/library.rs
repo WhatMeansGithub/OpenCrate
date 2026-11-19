@@ -6,7 +6,7 @@ use krate_core::apps::FoundLibrary;
 use krate_core::convert;
 use krate_core::library::{ImportSummary, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
-use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml};
+use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml, traktor_nml};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -29,6 +29,26 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
         Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed, None)?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// Import (or re-import) a Traktor `collection.nml`. The file is only read.
+#[tauri::command]
+pub async fn import_traktor_nml(app: AppHandle, path: String) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = PathBuf::from(&path);
+        let parsed = traktor_nml::parse_file(&file)?;
+        let name = format!(
+            "Traktor ({})",
+            file.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone())
+        );
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(SourceKind::TraktorNml, &path, &name, &parsed, None)?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
@@ -928,7 +948,7 @@ pub async fn set_ratings(
             let open = match own.kind {
                 SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
                 SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
-                SourceKind::RekordboxXml | SourceKind::OpenCrate => None,
+                SourceKind::RekordboxXml | SourceKind::TraktorNml | SourceKind::OpenCrate => None,
                 SourceKind::RekordboxUsb
                 | SourceKind::RekordboxUsbLegacy
                 | SourceKind::EngineUsb => {
@@ -971,6 +991,7 @@ pub async fn set_ratings(
                 )),
                 SourceKind::OpenCrate => own.push(s.id),
                 SourceKind::RekordboxXml
+                | SourceKind::TraktorNml
                 | SourceKind::RekordboxUsb
                 | SourceKind::RekordboxUsbLegacy
                 | SourceKind::EngineUsb => {}
@@ -1141,9 +1162,9 @@ pub async fn edit_playlists(
             let (name, open) = match s.kind {
                 SourceKind::RekordboxDb => ("Rekordbox", rbox_running()),
                 SourceKind::EngineDj => ("Engine DJ", convert::engine_dj::is_engine_running()),
-                SourceKind::RekordboxXml => {
+                SourceKind::RekordboxXml | SourceKind::TraktorNml => {
                     return Err(CommandError(
-                        "playlists can't be edited in an XML export".into(),
+                        "playlists can't be edited in an XML export or a Traktor collection".into(),
                     ));
                 }
                 SourceKind::OpenCrate => {
