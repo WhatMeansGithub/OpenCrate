@@ -712,7 +712,7 @@
     gap: 2px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 3px;
+    border-radius: 10px;
     padding: 2px;
   }
   .tabs button {
@@ -722,7 +722,7 @@
     font: inherit;
     font-size: 13px;
     padding: 4px 12px;
-    border-radius: 3px;
+    border-radius: 7px;
     cursor: pointer;
   }
   .tabs button.on {
