@@ -524,6 +524,37 @@ impl Library {
         )? as usize)
     }
 
+    /// Tracks in OpenCrate's own library that have no key (analysed before
+    /// key detection existed, or silent): (id, location, title).
+    pub fn own_tracks_without_key(&self) -> Result<Vec<PendingTrack>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id, t.location, t.title FROM tracks t
+             JOIN sources s ON s.id = t.source_id
+             WHERE s.kind = ?1 AND (t.musical_key IS NULL OR t.musical_key = '')
+             ORDER BY t.id",
+        )?;
+        let rows = stmt
+            .query_map([SourceKind::OpenCrate.as_str()], |r| {
+                Ok(PendingTrack {
+                    id: r.get(0)?,
+                    location: r.get(1)?,
+                    title: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Set a track's key when it has none. Nothing else changes.
+    pub fn own_set_key_if_empty(&mut self, track_id: i64, key: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET musical_key = ?1
+             WHERE id = ?2 AND (musical_key IS NULL OR musical_key = '')",
+            params![key, track_id],
+        )?;
+        Ok(())
+    }
+
     /// Take every waiting track out of the queue without analysing it (the
     /// user stopped the analysis): each is marked as looked at with `why`,
     /// so it isn't picked up again until asked for. Returns how many.

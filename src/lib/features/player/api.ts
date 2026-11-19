@@ -87,7 +87,9 @@ export const deckSetKeylock = (deck: number, on: boolean) => invoke<void>("deck_
 export const deckSetKeyShift = (deck: number, semitones: number) =>
   invoke<void>("deck_set_key_shift", { deck, semitones });
 
-export const deckSetSync = (deck: number, on: boolean) => invoke<void>("deck_set_sync", { deck, on });
+export const deckSetSync = (deck: number, on: boolean, mode: string) => invoke<void>("deck_set_sync", { deck, on, mode });
+
+export const deckSetSyncMode = (mode: string) => invoke<void>("deck_set_sync_mode", { mode });
 
 export const deckSetMaster = (deck: number | null) => invoke<void>("deck_set_master", { deck });
 
@@ -120,6 +122,14 @@ export interface OutputDevice {
 
 export const audioOutputs = () => invoke<OutputDevice[]>("audio_outputs");
 
+/** What an output device supports ("" = the system default). */
+export interface OutputOptions {
+  channels: number;
+  sample_rates: number[];
+  buffer: [number, number] | null;
+}
+export const audioOutputOptions = (device: string) => invoke<OutputOptions>("audio_output_options", { device });
+
 /** Cues / beatgrid edited in OpenCrate for a track's file (null = the DJ
  * library's own). */
 export interface TrackEdits {
@@ -138,6 +148,8 @@ export interface AudioStatus {
   running: boolean;
   never_ran: boolean;
   error: string | null;
+  /** Settings the device couldn't do (its own were used). */
+  notice: string | null;
   uptime_ms: number;
 }
 

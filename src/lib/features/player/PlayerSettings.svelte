@@ -2,7 +2,7 @@
   // Settings → Player & mixer.
   import type { EqControls, PlayerStart, WaveformStyle } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
-  import { fps, setMixerModel, setShowFps, view } from "./playback.svelte";
+  import { applyPlaybackSettings, applySyncMode, decks, fps, setMixerModel, setShowFps, view } from "./playback.svelte";
 
   let { settings, save }: SettingsPageProps = $props();
 
@@ -46,6 +46,43 @@
     view.frameCapBattery = cap;
     save({ ...settings, frame_cap_battery: cap });
   }
+  type Choice = [string, string][];
+  const trackStarts: Choice = [
+    ["cue", "Its cue point (first memory cue, or where the sound starts)"],
+    ["start", "The start of the track (0:00)"],
+  ];
+  const syncModes: Choice = [
+    ["bar", "Bar: tempo, and the downbeats line up"],
+    ["beat", "Beat: tempo, and the beats line up"],
+    ["tempo", "Tempo only: the deck keeps its own phase"],
+  ];
+  const syncButtons: Choice = [
+    ["toggle", "Click switches sync on and off"],
+    ["shift", "Click switches sync on, Shift+click switches it off"],
+  ];
+  const quantizes: Choice = [
+    ["off", "Off"],
+    ["1/4", "1/4 beat"],
+    ["1/2", "1/2 beat"],
+    ["1", "1 beat"],
+    ["4", "1 bar (4 beats)"],
+  ];
+  const timeFormats: Choice = [
+    ["static", "Static: the track's own time, whatever the tempo"],
+    ["dynamic", "Dynamic: scaled by the tempo fader (real time left)"],
+  ];
+  /** Save a Playback choice and apply it to the decks at once. */
+  function setPlayback(patch: Partial<typeof settings>) {
+    const next = { ...settings, ...patch };
+    applyPlaybackSettings(next);
+    if (patch.sync_mode) void applySyncMode(patch.sync_mode);
+    save(next);
+  }
+  function setZoom(seconds: number) {
+    const next = { ...settings, waveform_zoom: seconds };
+    for (const d of decks) d.zoom = seconds / 2;
+    save(next);
+  }
   function chooseMixer(id: string) {
     setMixerModel(id);
     save({ ...settings, mixer_model: id });
@@ -67,6 +104,50 @@
       <span class="desc">Collapses the player while another screen than the library is open, and opens it again back in the library. Music keeps playing.</span>
     </span>
   </label>
+</section>
+<h3>Playback</h3>
+<section>
+  <div class="caps pb">
+    <label>
+      <span>A loaded track starts at</span>
+      <select value={settings.track_start} onchange={(e) => setPlayback({ track_start: e.currentTarget.value })}>
+        {#each trackStarts as [v, name] (v)}<option value={v}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Sync matches</span>
+      <select value={settings.sync_mode} onchange={(e) => setPlayback({ sync_mode: e.currentTarget.value })}>
+        {#each syncModes as [v, name] (v)}<option value={v}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Sync button</span>
+      <select value={settings.sync_button} onchange={(e) => setPlayback({ sync_button: e.currentTarget.value })}>
+        {#each syncButtons as [v, name] (v)}<option value={v}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Quantize new cues and loops to</span>
+      <select value={settings.quantize} onchange={(e) => setPlayback({ quantize: e.currentTarget.value })}>
+        {#each quantizes as [v, name] (v)}<option value={v}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Time display</span>
+      <select value={settings.time_format} onchange={(e) => setPlayback({ time_format: e.currentTarget.value })}>
+        {#each timeFormats as [v, name] (v)}<option value={v}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Waveform zoom</span>
+      <input type="range" min="2" max="60" step="1" value={settings.waveform_zoom} oninput={(e) => setZoom(+e.currentTarget.value)} />
+      <span class="muted">{settings.waveform_zoom} s</span>
+    </label>
+  </div>
+  <p class="desc first">
+    Quantize works with each deck's Q button (on by default) and the track's beatgrid. The waveform zoom is how many
+    seconds of the track the scrolling waveform shows; the magnifier buttons on a deck still change it for that deck.
+  </p>
 </section>
 <h3>Waveform frame rate</h3>
 <section>
@@ -142,6 +223,14 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .caps.pb {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .caps.pb label {
+    justify-content: space-between;
+    max-width: 640px;
   }
   .caps select {
     background: var(--bg);

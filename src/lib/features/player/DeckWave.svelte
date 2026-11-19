@@ -74,10 +74,11 @@
       seek(deck, startMs + (e.clientX - rect.left - rect.width / 2) * msPerPx);
     }
   }
-  const zoomSteps = [1, 2, 4, 8, 16];
+  const zoomSteps = [1, 2, 4, 8, 16, 30];
   function zoomBy(dir: 1 | -1) {
-    const i = zoomSteps.indexOf(d.zoom);
-    d.zoom = zoomSteps[Math.max(0, Math.min(zoomSteps.length - 1, (i < 0 ? 2 : i) + dir))];
+    // The zoom may be any value from Settings: step from the nearest size.
+    const i = zoomSteps.reduce((best, z, k) => (Math.abs(z - d.zoom) < Math.abs(zoomSteps[best] - d.zoom) ? k : best), 0);
+    d.zoom = zoomSteps[Math.max(0, Math.min(zoomSteps.length - 1, i + dir))];
   }
 </script>
 

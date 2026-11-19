@@ -37,6 +37,29 @@ const MAX_STEP: usize = 9;
 /// Speed of a nudge (pitch bend) while held: ±4 %.
 pub const NUDGE: f64 = 0.04;
 
+/// What a synced deck matches to the master.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SyncMode {
+    /// Tempo only: the deck keeps its own phase.
+    Tempo,
+    /// Tempo and beat phase (the default).
+    #[default]
+    Beat,
+    /// Tempo and bar phase (downbeats line up).
+    Bar,
+}
+
+impl SyncMode {
+    /// From the setting's value ("bar", "beat", "tempo"); anything else is Beat.
+    pub fn from_setting(value: &str) -> SyncMode {
+        match value {
+            "bar" => SyncMode::Bar,
+            "tempo" => SyncMode::Tempo,
+            _ => SyncMode::Beat,
+        }
+    }
+}
+
 /// What the UI can ask a deck to do.
 enum Command {
     Load(usize, Box<LoadedTrack>),
@@ -56,6 +79,11 @@ enum Command {
     KeyShift(usize, f64),
     /// Beat sync: follow the master deck's tempo and beats.
     Sync(usize, bool),
+    /// What sync matches: tempo only, beats, or bars.
+    SyncMode(SyncMode),
+    /// Where the loaded track's bars fall: (beat of the bar the first beat
+    /// is, beats per bar).
+    BarPhase(usize, f64, f64),
     /// New beats (ms) for the loaded track, after editing its grid.
     Beats(usize, Vec<f64>),
     Master(Option<usize>),
@@ -126,6 +154,8 @@ pub struct Health {
     /// ms since `started` of the last callback (0 = never).
     last_callback_ms: AtomicU64,
     error: std::sync::Mutex<String>,
+    /// What was asked for in Settings but the device couldn't do.
+    notice: std::sync::Mutex<String>,
 }
 
 impl Default for Health {
@@ -134,6 +164,7 @@ impl Default for Health {
             started: std::time::Instant::now(),
             last_callback_ms: AtomicU64::new(0),
             error: std::sync::Mutex::new(String::new()),
+            notice: std::sync::Mutex::new(String::new()),
         }
     }
 }
@@ -154,6 +185,8 @@ pub struct AudioStatus {
     pub never_ran: bool,
     /// The last error the audio system reported, if any.
     pub error: Option<String>,
+    /// Settings the device couldn't do, so the device's own were used.
+    pub notice: Option<String>,
     /// How long the engine has been running, in ms.
     pub uptime_ms: u64,
 }
@@ -208,6 +241,20 @@ pub fn beats_from_grid(grid: &[BeatMarker], duration_ms: f64) -> Vec<f64> {
     beats
 }
 
+/// Which beat of its bar the first beat of `beats_from_grid(grid, ..)` is
+/// (0 = a downbeat), and the beats per bar.
+pub fn bar_phase(grid: &[BeatMarker]) -> (f64, f64) {
+    let Some(first) = grid.iter().find(|m| m.bpm > 1.0) else {
+        return (0.0, 4.0);
+    };
+    let per = f64::from(first.beats_per_bar.max(1));
+    let step = 60_000.0 / first.bpm;
+    // Beats `beats_from_grid` puts before the first marker.
+    let before = (first.position_ms / step).floor().max(0.0);
+    let n = f64::from(first.beat_number.max(1)) - 1.0;
+    (((n - before) % per + per) % per, per)
+}
+
 /// Handle to the running engine. Dropping it stops playback.
 pub struct Engine {
     commands: Sender<Command>,
@@ -220,7 +267,7 @@ pub struct Engine {
 impl Engine {
     /// Open an audio output (`output_devices` id; None or an unplugged
     /// device = the system default) and start the (silent) mixer.
-    pub fn start(output: Option<&str>) -> Result<Engine> {
+    pub fn start(output: Option<&str>, wanted: OutputSettings) -> Result<Engine> {
         let output = output.map(str::to_string);
         let (commands, rx) = mpsc::channel::<Command>();
         let decks: Arc<[Shared; DECKS]> = Arc::new(Default::default());
@@ -233,8 +280,8 @@ impl Engine {
         // so one thread creates it and keeps it alive until `stop` drops.
         std::thread::Builder::new()
             .name("krate-audio".into())
-            .spawn(
-                move || match open_stream(rx, shared, output.as_deref(), stream_health) {
+            .spawn(move || {
+                match open_stream(rx, shared, output.as_deref(), wanted, stream_health) {
                     Ok(stream) => {
                         let _ = ready_tx.send(Ok(()));
                         let _ = stop_rx.recv(); // blocks until the Engine is dropped
@@ -243,8 +290,8 @@ impl Engine {
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
                     }
-                },
-            )?;
+                }
+            })?;
         ready_rx
             .recv()
             .map_err(|_| Error::Unsupported("the audio thread didn't start".into()))??;
@@ -316,6 +363,14 @@ impl Engine {
         Self::check(deck)?;
         self.send(Command::Sync(deck, on))
     }
+    pub fn set_sync_mode(&self, mode: SyncMode) -> Result<()> {
+        self.send(Command::SyncMode(mode))
+    }
+    /// Tell a deck where its bars fall (see [`bar_phase`]).
+    pub fn set_bar_phase(&self, deck: usize, phase: f64, beats_per_bar: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::BarPhase(deck, phase, beats_per_bar))
+    }
     /// Replace the loaded track's beats (ms, see `beats_from_grid`).
     pub fn set_beats(&self, deck: usize, beats_ms: Vec<f64>) -> Result<()> {
         Self::check(deck)?;
@@ -373,7 +428,14 @@ impl Engine {
             .lock()
             .map(|e| e.clone())
             .unwrap_or_default();
+        let notice = self
+            .health
+            .notice
+            .lock()
+            .map(|e| e.clone())
+            .unwrap_or_default();
         AudioStatus {
+            notice: (!notice.is_empty()).then_some(notice),
             running: last > 0 && now.saturating_sub(last) < 1500,
             never_ran: last == 0,
             error: (!error.is_empty()).then_some(error),
@@ -472,6 +534,11 @@ fn wrap(x: f64) -> f64 {
     x - x.round()
 }
 
+/// `x` wrapped into -span/2..span/2.
+fn wrap_span(x: f64, span: f64) -> f64 {
+    x - span * (x / span).round()
+}
+
 /// Playback state owned by the audio callback.
 struct Deck {
     track: Option<Box<LoadedTrack>>,
@@ -487,6 +554,9 @@ struct Deck {
     keylock: bool,
     key_shift: f64,
     sync: bool,
+    /// Beat of the bar that the first beat in the list is (0 = downbeat).
+    bar_phase: f64,
+    bar_len: f64,
     /// Beat offset to the master that sync holds (set by nudging).
     sync_offset: f64,
     /// Last measured beat offset to the master (before `sync_offset`).
@@ -517,6 +587,8 @@ impl Deck {
             keylock: false,
             key_shift: 0.0,
             sync: false,
+            bar_phase: 0.0,
+            bar_len: 4.0,
             sync_offset: 0.0,
             sync_error: 0.0,
             stretch_read: None,
@@ -536,6 +608,12 @@ impl Deck {
         self.track
             .as_ref()
             .and_then(|t| beat_at(&t.beats, self.position))
+    }
+
+    /// Position within the bar, in beats (0..bar_len).
+    fn bar_pos(&self) -> Option<f64> {
+        let (b, _) = self.beat()?;
+        Some((b + self.bar_phase).rem_euclid(self.bar_len))
     }
 
     /// [`typical_beat_len`] at the deck's position.
@@ -701,6 +779,7 @@ fn default_model() -> &'static MixerModel {
 struct Mixer {
     decks: [Deck; DECKS],
     master: Option<usize>,
+    sync_mode: SyncMode,
     output_rate: f64,
     commands: Receiver<Command>,
     shared: Arc<[Shared; DECKS]>,
@@ -709,6 +788,8 @@ struct Mixer {
     mix: Vec<f32>,
     /// Stamped on every callback (None in tests).
     health: Option<Arc<Health>>,
+    /// Which channel pair of the device gets the mix (0 = channels 1/2).
+    pair: usize,
 }
 
 impl Mixer {
@@ -721,12 +802,14 @@ impl Mixer {
         Mixer {
             decks: std::array::from_fn(|_| Deck::new(output_rate)),
             master: None,
+            sync_mode: SyncMode::Beat,
             output_rate,
             commands,
             shared,
             trash,
             mix: vec![0.0; CHUNK * 2],
             health: None,
+            pair: 0,
         }
     }
 
@@ -743,6 +826,8 @@ impl Mixer {
                     d.playing = false;
                     d.stretch_read = None;
                     d.sync_offset = 0.0;
+                    d.bar_phase = 0.0;
+                    d.bar_len = 4.0;
                     d.looping = None;
                     self.shared[i].loaded.store(true, Ordering::Relaxed);
                 }
@@ -794,6 +879,12 @@ impl Mixer {
                     if on && d.playing {
                         self.snap_to_master(i);
                     }
+                }
+                Command::SyncMode(mode) => self.sync_mode = mode,
+                Command::BarPhase(i, phase, per) => {
+                    let d = &mut self.decks[i];
+                    d.bar_phase = phase;
+                    d.bar_len = per.max(1.0);
                 }
                 Command::Beats(i, mut beats) => {
                     if let Some(t) = self.decks[i].track.as_mut() {
@@ -853,9 +944,10 @@ impl Mixer {
         }
     }
 
-    /// For a deck following the master: its tempo, and how far (in its own
-    /// beats) it is off the master's beat. None if either has no grid.
-    fn sync_target(&self, i: usize) -> Option<(f64, f64)> {
+    /// For a deck following the master: its tempo, how far (in its own
+    /// beats) it is off the master's beat or bar, and the span that offset
+    /// wraps in (1 beat, or a bar in Bar mode). None if either has no grid.
+    fn sync_target(&self, i: usize) -> Option<(f64, f64, f64)> {
         let m = self.master.filter(|m| *m != i)?;
         let (master, deck) = (&self.decks[m], &self.decks[i]);
         let (m_beat, _) = master.beat()?;
@@ -871,11 +963,17 @@ impl Mixer {
             .map(|k| (k, k * m_bpm / d_bpm))
             .into_iter()
             .min_by(|a, b| a.1.ln().abs().total_cmp(&b.1.ln().abs()))?;
-        Some((tempo.clamp(0.5, 2.0), wrap(d_beat - m_beat * k)))
+        let tempo = tempo.clamp(0.5, 2.0);
+        // Bars only line up at the same tempo and bar length.
+        if self.sync_mode == SyncMode::Bar && k == 1.0 && deck.bar_len == master.bar_len {
+            let (m_bar, d_bar) = (master.bar_pos()?, deck.bar_pos()?);
+            return Some((tempo, wrap_span(d_bar - m_bar, deck.bar_len), deck.bar_len));
+        }
+        Some((tempo, wrap(d_beat - m_beat * k), 1.0))
     }
 
     /// Jump a deck onto the master's beat (when it starts or syncs while
-    /// the master plays).
+    /// the master plays). Tempo mode only matches the tempo.
     fn snap_to_master(&mut self, i: usize) {
         let Some(m) = self.master.filter(|m| *m != i) else {
             return;
@@ -883,18 +981,23 @@ impl Mixer {
         if !self.decks[m].playing {
             return;
         }
-        if let (Some((tempo, error)), Some((_, len))) = (self.sync_target(i), self.decks[i].beat())
+        let tempo_only = self.sync_mode == SyncMode::Tempo;
+        if let (Some((tempo, error, span)), Some((_, len))) =
+            (self.sync_target(i), self.decks[i].beat())
         {
             let d = &mut self.decks[i];
             d.tempo = tempo;
-            d.position = (d.position - wrap(error - d.sync_offset) * len).max(0.0);
-            d.stretch_read = None;
+            if !tempo_only {
+                d.position = (d.position - wrap_span(error - d.sync_offset, span) * len).max(0.0);
+                d.stretch_read = None;
+            }
         }
     }
 
     /// Synced decks: follow the master's tempo, and correct drift from its
     /// beat by speeding up or slowing down slightly.
     fn update_sync(&mut self) {
+        let tempo_only = self.sync_mode == SyncMode::Tempo;
         for i in 0..DECKS {
             if !self.decks[i].sync {
                 self.decks[i].correction = 1.0;
@@ -903,15 +1006,20 @@ impl Mixer {
             let target = self.sync_target(i);
             let master_playing = self.master.is_some_and(|m| self.decks[m].playing);
             let d = &mut self.decks[i];
-            let Some((tempo, error)) = target else {
+            let Some((tempo, error, span)) = target else {
                 d.correction = 1.0;
                 continue;
             };
             d.tempo = tempo;
             d.sync_error = error;
-            if master_playing && d.playing && d.nudge == 0.0 && d.scratch_target.is_none() {
+            if !tempo_only
+                && master_playing
+                && d.playing
+                && d.nudge == 0.0
+                && d.scratch_target.is_none()
+            {
                 // Close the gap within ~0.4 s, at most ±3 % faster/slower.
-                let off = wrap(error - d.sync_offset);
+                let off = wrap_span(error - d.sync_offset, span);
                 let beat_seconds = d.beat().map_or(0.5, |(_, len)| {
                     len / d
                         .track
@@ -948,9 +1056,9 @@ impl Mixer {
             }
             for (frame, lr) in block.chunks_mut(channels).zip(mix.as_chunks::<2>().0) {
                 for (c, sample) in frame.iter_mut().enumerate() {
-                    *sample = T::from_sample(match c {
-                        0 => lr[0].clamp(-1.0, 1.0),
-                        1 => lr[1].clamp(-1.0, 1.0),
+                    *sample = T::from_sample(match c.checked_sub(2 * self.pair) {
+                        Some(0) => lr[0].clamp(-1.0, 1.0),
+                        Some(1) => lr[1].clamp(-1.0, 1.0),
                         _ => 0.0,
                     });
                 }
@@ -1004,20 +1112,114 @@ pub fn output_devices() -> Vec<OutputDevice> {
         .collect()
 }
 
-fn open_stream(
-    commands: Receiver<Command>,
-    shared: Arc<[Shared; DECKS]>,
-    output: Option<&str>,
-    health: Arc<Health>,
-) -> Result<cpal::Stream> {
+/// Output options from Settings (0 = the device's own).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct OutputSettings {
+    pub sample_rate: u32,
+    pub buffer_size: u32,
+    /// Channel pair: 0 = 1/2, 1 = 3/4, ...
+    pub pair: u32,
+}
+
+/// What a device can do, for the Settings pickers.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OutputOptions {
+    /// Most output channels any mode of the device has.
+    pub channels: u32,
+    /// Sample rates (Hz) the device supports, of the ones OpenCrate offers.
+    pub sample_rates: Vec<u32>,
+    /// Buffer range in frames, when the device reports one.
+    pub buffer: Option<(u32, u32)>,
+}
+
+fn find_device(output: Option<&str>) -> Result<cpal::Device> {
     let host = cpal::default_host();
     let chosen = output
         .and_then(|id| id.parse::<cpal::DeviceId>().ok())
         .and_then(|id| host.device_by_id(&id));
-    let device = chosen
+    chosen
         .or_else(|| host.default_output_device())
-        .ok_or_else(|| Error::Unsupported("no audio output device found".into()))?;
-    let config = device
+        .ok_or_else(|| Error::Unsupported("no audio output device found".into()))
+}
+
+/// What the selected device (None = the system default) supports.
+pub fn output_options(output: Option<&str>) -> Result<OutputOptions> {
+    const OFFERED: [u32; 4] = [44_100, 48_000, 88_200, 96_000];
+    let device = find_device(output)?;
+    let configs: Vec<_> = device
+        .supported_output_configs()
+        .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?
+        .collect();
+    let mut buffer: Option<(u32, u32)> = None;
+    for c in &configs {
+        if let cpal::SupportedBufferSize::Range { min, max } = c.buffer_size() {
+            buffer = Some(buffer.map_or((*min, *max), |(a, b)| (a.min(*min), b.max(*max))));
+        }
+    }
+    Ok(OutputOptions {
+        channels: configs
+            .iter()
+            .map(|c| c.channels() as u32)
+            .max()
+            .unwrap_or(2),
+        sample_rates: OFFERED
+            .into_iter()
+            .filter(|r| configs.iter().any(|c| c.contains_rate(*r)))
+            .collect(),
+        buffer,
+    })
+}
+
+fn format_ok(f: cpal::SampleFormat) -> bool {
+    matches!(
+        f,
+        cpal::SampleFormat::F32
+            | cpal::SampleFormat::I16
+            | cpal::SampleFormat::I32
+            | cpal::SampleFormat::U16
+    )
+}
+
+/// The stream config for the wanted settings, or None if the device has no
+/// such mode (rate and channel count together).
+fn wanted_config(
+    device: &cpal::Device,
+    default: &cpal::SupportedStreamConfig,
+    wanted: OutputSettings,
+) -> Option<cpal::SupportedStreamConfig> {
+    let pair = wanted.pair as usize;
+    let rate = if wanted.sample_rate == 0 {
+        default.sample_rate()
+    } else {
+        wanted.sample_rate
+    };
+    let need = (2 * pair + 2) as u16;
+    // The fewest channels that reach the pair (the device's own count when
+    // that already does), at the wanted rate, f32 first.
+    let mut modes: Vec<_> = device
+        .supported_output_configs()
+        .ok()?
+        .filter(|c| c.channels() >= need && c.contains_rate(rate) && format_ok(c.sample_format()))
+        .collect();
+    modes.sort_by_key(|c| {
+        (
+            c.channels() != default.channels().max(need),
+            c.channels(),
+            c.sample_format() != cpal::SampleFormat::F32,
+        )
+    });
+    modes.into_iter().next()?.try_with_sample_rate(rate)
+}
+
+fn open_stream(
+    commands: Receiver<Command>,
+    shared: Arc<[Shared; DECKS]>,
+    output: Option<&str>,
+    wanted: OutputSettings,
+    health: Arc<Health>,
+) -> Result<cpal::Stream> {
+    let device = find_device(output)?;
+    let default = device
         .default_output_config()
         .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
     let (trash, trash_rx) = mpsc::channel::<Garbage>();
@@ -1025,34 +1227,169 @@ fn open_stream(
     std::thread::Builder::new()
         .name("krate-audio-free".into())
         .spawn(move || while trash_rx.recv().is_ok() {})?;
-    let mut mixer = Mixer::new(config.sample_rate() as f64, commands, shared, trash);
-    mixer.health = Some(health.clone());
-    let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => build::<f32>(&device, config.into(), mixer, health),
-        cpal::SampleFormat::I16 => build::<i16>(&device, config.into(), mixer, health),
-        cpal::SampleFormat::I32 => build::<i32>(&device, config.into(), mixer, health),
-        cpal::SampleFormat::U16 => build::<u16>(&device, config.into(), mixer, health),
-        other => Err(Error::Unsupported(format!(
-            "audio output format {other} isn't supported"
-        ))),
-    }?;
-    stream
-        .play()
-        .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
-    Ok(stream)
+    let wants_custom = wanted != OutputSettings::default();
+    let mut notes: Vec<String> = Vec::new();
+    // Tries in order: what Settings asks for (rate, channels, buffer), the
+    // same without the buffer, then the device's own. Playback never fails
+    // just because a setting isn't supported.
+    let mut attempts: Vec<(cpal::SupportedStreamConfig, cpal::BufferSize, usize)> = Vec::new();
+    if wants_custom {
+        match wanted_config(&device, &default, wanted) {
+            Some(c) => {
+                let pair = wanted.pair as usize;
+                if wanted.buffer_size > 0 {
+                    let fits = match c.buffer_size() {
+                        cpal::SupportedBufferSize::Range { min, max } => {
+                            (*min..=*max).contains(&wanted.buffer_size)
+                        }
+                        cpal::SupportedBufferSize::Unknown => true,
+                    };
+                    if fits {
+                        attempts.push((c, cpal::BufferSize::Fixed(wanted.buffer_size), pair));
+                    } else {
+                        notes.push(format!(
+                            "buffer of {} frames isn't supported",
+                            wanted.buffer_size
+                        ));
+                    }
+                }
+                attempts.push((c, cpal::BufferSize::Default, pair));
+            }
+            None => {
+                // Say which part is missing: the rate or the channel pair.
+                let rate_only = OutputSettings { pair: 0, ..wanted };
+                if wanted.pair > 0 && wanted_config(&device, &default, rate_only).is_some() {
+                    notes.push(format!(
+                        "outputs {}/{} aren't available",
+                        2 * wanted.pair + 1,
+                        2 * wanted.pair + 2
+                    ));
+                    if let Some(c) = wanted_config(&device, &default, rate_only) {
+                        attempts.push((c, cpal::BufferSize::Default, 0));
+                    }
+                } else {
+                    if wanted.sample_rate > 0 {
+                        notes.push(format!("{} Hz isn't supported", wanted.sample_rate));
+                    }
+                    if wanted.pair > 0 {
+                        notes.push(format!(
+                            "outputs {}/{} aren't available",
+                            2 * wanted.pair + 1,
+                            2 * wanted.pair + 2
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    attempts.push((default, cpal::BufferSize::Default, 0));
+
+    // A failed attempt hands its mixer back (see `MixerGuard`), so the
+    // command channel survives to the next attempt.
+    let mut commands = commands;
+    let mut last_error = Error::Unsupported("no audio output mode worked".into());
+    let tried = attempts.len();
+    for (n, (config, buffer, pair)) in attempts.into_iter().enumerate() {
+        let mut mixer = Mixer::new(
+            config.sample_rate() as f64,
+            commands,
+            shared.clone(),
+            trash.clone(),
+        );
+        mixer.health = Some(health.clone());
+        mixer.pair = pair;
+        let (back_tx, back_rx) = mpsc::channel::<Mixer>();
+        let mut stream_config = config.config();
+        stream_config.buffer_size = buffer;
+        let result = match config.sample_format() {
+            cpal::SampleFormat::F32 => {
+                build::<f32>(&device, stream_config, mixer, &back_tx, &health)
+            }
+            cpal::SampleFormat::I16 => {
+                build::<i16>(&device, stream_config, mixer, &back_tx, &health)
+            }
+            cpal::SampleFormat::I32 => {
+                build::<i32>(&device, stream_config, mixer, &back_tx, &health)
+            }
+            cpal::SampleFormat::U16 => {
+                build::<u16>(&device, stream_config, mixer, &back_tx, &health)
+            }
+            other => Err(Error::Unsupported(format!(
+                "audio output format {other} isn't supported"
+            ))),
+        }
+        .and_then(|stream| {
+            stream
+                .play()
+                .map_err(|e| Error::Unsupported(format!("audio output: {e}")))?;
+            Ok(stream)
+        });
+        match result {
+            Ok(stream) => {
+                if n > 0 && wants_custom && notes.is_empty() {
+                    notes.push("the device didn't accept the requested mode".into());
+                }
+                if !notes.is_empty()
+                    && let Ok(mut note) = health.notice.lock()
+                {
+                    *note = format!("{}; using the device's own", notes.join(", "));
+                    log::warn!("audio output: {note}");
+                }
+                return Ok(stream);
+            }
+            Err(e) => {
+                last_error = e;
+                // The failed stream is gone, so its guard returned the mixer.
+                match back_rx.try_recv() {
+                    Ok(m) => commands = m.commands,
+                    Err(_) => return Err(last_error),
+                }
+                if n + 1 < tried {
+                    log::warn!("audio output mode failed ({last_error}); trying the next");
+                }
+            }
+        }
+    }
+    Err(last_error)
+}
+
+/// Owns the mixer inside the stream's callback and sends it back when the
+/// stream is dropped, so a failed attempt can be retried with the same
+/// command channel.
+struct MixerGuard {
+    mixer: Option<Mixer>,
+    back: Sender<Mixer>,
+}
+
+impl Drop for MixerGuard {
+    fn drop(&mut self) {
+        if let Some(m) = self.mixer.take() {
+            let _ = self.back.send(m);
+        }
+    }
 }
 
 fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
-    mut mixer: Mixer,
-    health: Arc<Health>,
+    mixer: Mixer,
+    back: &Sender<Mixer>,
+    health: &Arc<Health>,
 ) -> Result<cpal::Stream> {
     let channels = config.channels as usize;
+    let mut guard = MixerGuard {
+        mixer: Some(mixer),
+        back: back.clone(),
+    };
+    let health = health.clone();
     device
         .build_output_stream(
             config,
-            move |data: &mut [T], _: &cpal::OutputCallbackInfo| mixer.render(data, channels),
+            move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                if let Some(m) = guard.mixer.as_mut() {
+                    m.render(data, channels);
+                }
+            },
             move |e| {
                 eprintln!("audio output error: {e}");
                 if let Ok(mut last) = health.error.lock() {
@@ -1171,6 +1508,20 @@ mod tests {
     }
 
     #[test]
+    fn mix_goes_to_the_chosen_channel_pair() {
+        let (mut m, tx) = mixer_with(ramp(44_100));
+        m.pair = 1;
+        tx.send(Command::Play(0)).unwrap();
+        tx.send(Command::Seek(0, 500.0)).unwrap();
+        let mut out = vec![0.0f32; 4 * 100];
+        m.render(&mut out, 4);
+        for frame in out.chunks(4) {
+            assert_eq!((frame[0], frame[1]), (0.0, 0.0));
+        }
+        assert!(out.chunks(4).any(|f| f[2] != 0.0 || f[3] != 0.0));
+    }
+
+    #[test]
     fn tempo_changes_speed_and_track_end_stops() {
         let (mut m, tx) = mixer_with(ramp(1000));
         tx.send(Command::Tempo(0, 2.0)).unwrap();
@@ -1282,6 +1633,47 @@ mod tests {
         let offset = wrap(b - a);
         assert!(offset > 0.03, "nudged ahead: {offset}");
         assert!((offset - m.decks[1].sync_offset).abs() < 0.01);
+    }
+
+    #[test]
+    fn sync_modes_bar_and_tempo() {
+        let run = |mode: SyncMode| {
+            let (mut m, tx) = mixer();
+            let master = clicks(8, 120.0);
+            let other = clicks(8, 125.0);
+            let beats = |a: &TrackAudio, bpm| beats_from_grid(&grid(bpm), a.duration_ms());
+            let (b0, b1) = (beats(&master, 120.0), beats(&other, 125.0));
+            tx.send(Command::Load(0, Box::new(prepare(Arc::new(master), &b0))))
+                .unwrap();
+            tx.send(Command::Load(1, Box::new(prepare(Arc::new(other), &b1))))
+                .unwrap();
+            tx.send(Command::SyncMode(mode)).unwrap();
+            tx.send(Command::Master(Some(0))).unwrap();
+            tx.send(Command::Play(0)).unwrap();
+            let mut out = vec![0.0f32; 2 * 10_000];
+            m.render(&mut out, 2);
+            // A beat and a third off the master's beat.
+            tx.send(Command::Seek(1, 600.0)).unwrap();
+            tx.send(Command::Sync(1, true)).unwrap();
+            tx.send(Command::Play(1)).unwrap();
+            for _ in 0..12 {
+                m.render(&mut out, 2);
+            }
+            (
+                m.decks[0].beat().unwrap().0,
+                m.decks[1].beat().unwrap().0,
+                m.decks[1].tempo,
+            )
+        };
+        let (a, b, tempo) = run(SyncMode::Bar);
+        assert!((tempo - 120.0 / 125.0).abs() < 1e-6);
+        assert!(wrap_span(a - b, 4.0).abs() < 0.02, "bars {a} vs {b}");
+        let (a, b, _) = run(SyncMode::Beat);
+        assert!(wrap(a - b).abs() < 0.02, "beats {a} vs {b}");
+        // Tempo only: tempo follows, the phase is left alone.
+        let (a, b, tempo) = run(SyncMode::Tempo);
+        assert!((tempo - 120.0 / 125.0).abs() < 1e-6);
+        assert!(wrap(a - b).abs() > 0.05, "phase moved: {a} vs {b}");
     }
 
     #[test]

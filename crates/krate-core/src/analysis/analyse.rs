@@ -45,14 +45,28 @@ pub struct Analysis {
     pub detected: beats::Detected,
 }
 
-/// Analyse the audio file at `path` with `model`.
+/// Analyse the audio file at `path` with `model`, leaving the tempo as the
+/// model heard it.
 pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
+    analyse_in_range(path, model, None)
+}
+
+/// [`analyse`], folding a half or double tempo into `bpm_range` (low, high;
+/// the user's setting) when given.
+pub fn analyse_in_range(
+    path: &Path,
+    model: &mut dyn BeatModel,
+    bpm_range: Option<(f64, f64)>,
+) -> Result<Analysis> {
     let audio = crate::audio::decode::decode(path)?;
     let key = super::key::detect(&audio.samples, audio.sample_rate);
     let waveform = crate::audio::waveform::Preview::from_decoded(&audio);
     let detected = beats::detect(model, &audio.samples, audio.sample_rate)?;
     let (beatgrid, bpm) = match grid::fit(&detected.beats) {
         Some(mut line) => {
+            if let Some((lo, hi)) = bpm_range {
+                line = line.folded_into(lo, hi);
+            }
             line.offset_ms += BEAT_OFFSET_MS + format_offset_ms(path);
             // A grid clearly off the audio's own onsets (soft-attack kicks)
             // slides onto them.
@@ -78,6 +92,24 @@ pub fn analyse(path: &Path, model: &mut dyn BeatModel) -> Result<Analysis> {
         waveform,
         detected,
     })
+}
+
+/// Parse the "bpm_range" setting ("58-115", ...); "auto" and anything
+/// unreadable give `None` (no folding).
+pub fn parse_bpm_range(setting: &str) -> Option<(f64, f64)> {
+    let (lo, hi) = setting.split_once('-')?;
+    let (lo, hi) = (
+        lo.trim().parse::<f64>().ok()?,
+        hi.trim().parse::<f64>().ok()?,
+    );
+    (lo > 0.0 && hi >= lo * 1.5).then_some((lo, hi))
+}
+
+/// Just the key of the audio file at `path` (no beat model needed): for
+/// tracks analysed before key detection existed.
+pub fn detect_key(path: &Path) -> Result<Option<String>> {
+    let audio = crate::audio::decode::decode(path)?;
+    Ok(super::key::detect(&audio.samples, audio.sample_rate))
 }
 
 /// Which beat (counted from `line.first`) starts a bar: the model's
@@ -181,5 +213,17 @@ impl Drop for ModuleModel {
         let _ = self.input.flush();
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::parse_bpm_range;
+
+    #[test]
+    fn the_bpm_range_setting_is_read() {
+        assert_eq!(parse_bpm_range("78-155"), Some((78.0, 155.0)));
+        assert_eq!(parse_bpm_range("auto"), None);
+        assert_eq!(parse_bpm_range("100-120"), None);
     }
 }

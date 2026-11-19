@@ -10,6 +10,9 @@
   let { deck }: Props = $props();
   const d = $derived(decks[deck]);
   const model = $derived(currentModel());
+  // Shown low to high (the models list high first); `i` stays the band's own
+  // index, so what the knobs do doesn't change.
+  const shown = $derived(model ? model.bands.map((band, i) => ({ band, i })).reverse() : []);
 
   function describe(i: number) {
     const b = model?.bands[i];
@@ -21,7 +24,7 @@
 
 {#if model}
   <div class="eq" role="group" aria-label="EQ ({model.name})" title={model.name}>
-    {#each model.bands as band, i (band.label)}
+    {#each shown as { band, i } (band.label)}
       {#if view.eqControls === "knobs"}
         <Knob value={d.eq[i]} label={band.label} title={describe(i)} onchange={(v) => setEq(deck, i, v)} />
       {:else}

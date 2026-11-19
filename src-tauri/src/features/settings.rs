@@ -100,6 +100,78 @@ pub struct Settings {
     pub frame_cap: u32,
     /// Cap while on battery; 0 = same as `frame_cap`.
     pub frame_cap_battery: u32,
+    /// Analyser BPM range: "auto" (today's behaviour) or one of `BPM_RANGES`.
+    pub bpm_range: String,
+    /// Key display: "original", "sharps", "flats", "open" or "camelot".
+    pub key_notation: String,
+    /// Output sample rate in Hz; 0 = the device's own.
+    pub sample_rate: u32,
+    /// Output buffer in frames; 0 = the device's own.
+    pub buffer_size: u32,
+    /// Output channel pair: 0 = 1/2, 1 = 3/4, ...
+    pub output_channels: u32,
+    /// A loaded track starts at its "cue" or at its "start".
+    pub track_start: String,
+    /// Deck sync: "bar", "beat" or "tempo".
+    pub sync_mode: String,
+    /// Sync button: "toggle" or "shift" (shift+click switches sync off).
+    pub sync_button: String,
+    /// Snap new cues and loops to the grid: "off", "1/4", "1/2", "1" or "4" beats.
+    pub quantize: String,
+    /// Deck times: "static" (original track time) or "dynamic" (scaled by pitch).
+    pub time_format: String,
+    /// Seconds of track shown on the deck waveform.
+    pub waveform_zoom: u32,
+    /// Cues the library shows and syncs: "both", "hot" or "memory".
+    pub cue_types: String,
+}
+
+/// Choice settings added in M3c: (key, allowed values, default). The first
+/// field of each row is also the `Settings` field name.
+pub(crate) const CHOICES: &[(&str, &[&str], &str)] = &[
+    (
+        "bpm_range",
+        &["auto", "58-115", "68-135", "78-155", "88-175", "98-195"],
+        "auto",
+    ),
+    (
+        "key_notation",
+        &["original", "sharps", "flats", "open", "camelot"],
+        "original",
+    ),
+    ("track_start", &["cue", "start"], "cue"),
+    ("sync_mode", &["bar", "beat", "tempo"], "beat"),
+    ("sync_button", &["toggle", "shift"], "toggle"),
+    ("quantize", &["off", "1/4", "1/2", "1", "4"], "1"),
+    ("time_format", &["static", "dynamic"], "static"),
+    ("cue_types", &["both", "hot", "memory"], "both"),
+];
+pub(crate) const SAMPLE_RATES: &[u32] = &[0, 44100, 48000, 88200, 96000];
+pub(crate) const BUFFER_SIZES: &[u32] = &[0, 128, 256, 512, 1024, 2048];
+pub(crate) const OUTPUT_PAIRS: std::ops::RangeInclusive<u32> = 0..=7;
+pub(crate) const WAVEFORM_ZOOMS: std::ops::RangeInclusive<u32> = 2..=60;
+pub(crate) const WAVEFORM_ZOOM_DEFAULT: u32 = 8;
+
+fn choice(lib: &krate_core::library::Library, key: &str) -> CmdResult<String> {
+    let found = CHOICES.iter().find(|c| c.0 == key);
+    let default = found.map(|c| c.2).unwrap_or_default();
+    Ok(lib
+        .setting(key)?
+        .filter(|v| found.is_some_and(|c| c.1.contains(&v.as_str())))
+        .unwrap_or_else(|| default.to_string()))
+}
+
+fn number(
+    lib: &krate_core::library::Library,
+    key: &str,
+    ok: impl Fn(u32) -> bool,
+    default: u32,
+) -> CmdResult<u32> {
+    Ok(lib
+        .setting(key)?
+        .and_then(|v| v.parse().ok())
+        .filter(|v| ok(*v))
+        .unwrap_or(default))
 }
 
 pub(crate) const FILE_BACKUP_MODE: &str = "file_backup_mode";
@@ -352,6 +424,23 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         library_layout,
         frame_cap,
         frame_cap_battery,
+        bpm_range: choice(&lib, "bpm_range")?,
+        key_notation: choice(&lib, "key_notation")?,
+        sample_rate: number(&lib, "sample_rate", |v| SAMPLE_RATES.contains(&v), 0)?,
+        buffer_size: number(&lib, "buffer_size", |v| BUFFER_SIZES.contains(&v), 0)?,
+        output_channels: number(&lib, "output_channels", |v| OUTPUT_PAIRS.contains(&v), 0)?,
+        track_start: choice(&lib, "track_start")?,
+        sync_mode: choice(&lib, "sync_mode")?,
+        sync_button: choice(&lib, "sync_button")?,
+        quantize: choice(&lib, "quantize")?,
+        time_format: choice(&lib, "time_format")?,
+        waveform_zoom: number(
+            &lib,
+            "waveform_zoom",
+            |v| WAVEFORM_ZOOMS.contains(&v),
+            WAVEFORM_ZOOM_DEFAULT,
+        )?,
+        cue_types: choice(&lib, "cue_types")?,
     })
 }
 
@@ -431,6 +520,35 @@ pub fn set_settings(
     {
         return Err(CommandError("unknown frame rate cap".into()));
     }
+    let chosen = [
+        ("bpm_range", &settings.bpm_range),
+        ("key_notation", &settings.key_notation),
+        ("track_start", &settings.track_start),
+        ("sync_mode", &settings.sync_mode),
+        ("sync_button", &settings.sync_button),
+        ("quantize", &settings.quantize),
+        ("time_format", &settings.time_format),
+        ("cue_types", &settings.cue_types),
+    ];
+    for (key, value) in chosen {
+        let allowed = CHOICES
+            .iter()
+            .find(|c| c.0 == key)
+            .map(|c| c.1)
+            .unwrap_or(&[]);
+        if !allowed.contains(&value.as_str()) {
+            return Err(CommandError(format!("unknown {key} {value:?}")));
+        }
+    }
+    if !SAMPLE_RATES.contains(&settings.sample_rate)
+        || !BUFFER_SIZES.contains(&settings.buffer_size)
+        || !OUTPUT_PAIRS.contains(&settings.output_channels)
+        || !WAVEFORM_ZOOMS.contains(&settings.waveform_zoom)
+    {
+        return Err(CommandError(
+            "audio or waveform setting out of range".into(),
+        ));
+    }
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(CommandError(format!("unknown theme {:?}", settings.theme)));
     }
@@ -493,10 +611,34 @@ pub fn set_settings(
         != settings.app_icon;
     lib.set_setting(APP_ICON, &settings.app_icon)?;
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
+    let audio_mode = |lib: &krate_core::library::Library| -> Vec<Option<String>> {
+        ["sample_rate", "buffer_size", "output_channels"]
+            .iter()
+            .map(|k| lib.setting(k).ok().flatten())
+            .collect()
+    };
+    let before_mode = audio_mode(&lib);
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
     lib.set_setting(FRAME_CAP, &settings.frame_cap.to_string())?;
     lib.set_setting(FRAME_CAP_BATTERY, &settings.frame_cap_battery.to_string())?;
+    for (key, value) in [
+        ("bpm_range", &settings.bpm_range),
+        ("key_notation", &settings.key_notation),
+        ("track_start", &settings.track_start),
+        ("sync_mode", &settings.sync_mode),
+        ("sync_button", &settings.sync_button),
+        ("quantize", &settings.quantize),
+        ("time_format", &settings.time_format),
+        ("cue_types", &settings.cue_types),
+    ] {
+        lib.set_setting(key, value)?;
+    }
+    lib.set_setting("sample_rate", &settings.sample_rate.to_string())?;
+    lib.set_setting("buffer_size", &settings.buffer_size.to_string())?;
+    lib.set_setting("output_channels", &settings.output_channels.to_string())?;
+    lib.set_setting("waveform_zoom", &settings.waveform_zoom.to_string())?;
+    let output_changed = output_changed || audio_mode(&lib) != before_mode;
     drop(lib);
     if icon_changed {
         log::info!("app icon: {}", settings.app_icon);

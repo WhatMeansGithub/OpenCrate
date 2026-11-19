@@ -3,7 +3,7 @@
   // opens (they come and go).
   import { onMount } from "svelte";
   import type { SettingsPageProps } from "$lib/features/types";
-  import { audioOutputs, type OutputDevice } from "./api";
+  import { audioOutputOptions, audioOutputs, audioStatus, type OutputDevice, type OutputOptions } from "./api";
   import { reconnectAudio } from "./playback.svelte";
 
   let { settings, save }: SettingsPageProps = $props();
@@ -20,10 +20,42 @@
   }
   onMount(listOutputs);
 
+  // What the chosen device can do; refreshed when the device changes.
+  let options = $state<OutputOptions | null>(null);
+  let notice = $state<string | null>(null);
+  async function loadOptions() {
+    try {
+      options = await audioOutputOptions(settings.audio_output);
+    } catch {
+      options = null;
+    }
+  }
+  $effect(() => {
+    settings.audio_output;
+    loadOptions();
+  });
+  const RATES = [44100, 48000, 88200, 96000];
+  const BUFFERS = [128, 256, 512, 1024, 2048];
+  const rates = $derived(RATES.filter((r) => options?.sample_rates.includes(r) || r === settings.sample_rate));
+  const buffers = $derived(BUFFERS.filter((b) => !options?.buffer || (b >= options.buffer[0] && b <= options.buffer[1]) || b === settings.buffer_size));
+  const pairs = $derived(Math.max(1, Math.min(8, Math.floor((options?.channels ?? 2) / 2))));
+
+  async function setMode(change: Partial<typeof settings>) {
+    switching = true;
+    await save({ ...settings, ...change });
+    await reconnectAudio();
+    try {
+      notice = (await audioStatus())?.notice ?? null;
+    } catch {
+      notice = null;
+    }
+    switching = false;
+  }
+
   async function setOutput(id: string) {
     if (id === settings.audio_output) return;
     switching = true;
-    await save({ ...settings, audio_output: id });
+    await save({ ...settings, audio_output: id, output_channels: 0 });
     await reconnectAudio();
     switching = false;
   }
@@ -60,3 +92,55 @@
     </div>
   {/if}
 </section>
+
+<h3>Sound format</h3>
+<section>
+  <p class="desc first">Leave these on the device's own unless your audio interface needs something specific. A smaller buffer means less delay but can crackle on a busy computer.</p>
+  <div class="caps">
+    <label>
+      <span>Sample rate</span>
+      <select value={settings.sample_rate} disabled={switching} onchange={(e) => setMode({ sample_rate: +e.currentTarget.value })}>
+        <option value={0}>Device's own</option>
+        {#each rates as r (r)}<option value={r}>{r / 1000} kHz</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Buffer size</span>
+      <select value={settings.buffer_size} disabled={switching} onchange={(e) => setMode({ buffer_size: +e.currentTarget.value })}>
+        <option value={0}>Device's own</option>
+        {#each buffers as b (b)}<option value={b}>{b} frames</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>Output channels</span>
+      <select value={settings.output_channels} disabled={switching} onchange={(e) => setMode({ output_channels: +e.currentTarget.value })}>
+        {#each Array.from({ length: Math.max(pairs, settings.output_channels + 1) }, (_, i) => i) as i (i)}
+          <option value={i}>{2 * i + 1} / {2 * i + 2}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
+  {#if notice}<p class="banner error">{notice}</p>{/if}
+</section>
+
+<style>
+  .caps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin: 8px 0 10px;
+  }
+  .caps label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .caps select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 4px 6px;
+    font: inherit;
+  }
+</style>

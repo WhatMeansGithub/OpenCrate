@@ -409,6 +409,30 @@ export interface Settings {
   frame_cap: number;
   /** Cap on battery (fps); 0 = same as frame_cap. */
   frame_cap_battery: number;
+  /** Analyser BPM range: "auto" or "58-115" | "68-135" | "78-155" | "88-175" | "98-195". */
+  bpm_range: string;
+  /** Key display: "original" | "sharps" | "flats" | "open" | "camelot". */
+  key_notation: string;
+  /** Output sample rate in Hz; 0 = the device's own. */
+  sample_rate: number;
+  /** Output buffer in frames; 0 = the device's own. */
+  buffer_size: number;
+  /** Output channel pair: 0 = 1/2, 1 = 3/4, ... */
+  output_channels: number;
+  /** A loaded track starts at its "cue" or its "start". */
+  track_start: string;
+  /** Deck sync: "bar" | "beat" | "tempo". */
+  sync_mode: string;
+  /** Sync button: "toggle" | "shift". */
+  sync_button: string;
+  /** Snap new cues and loops to the grid: "off" | "1/4" | "1/2" | "1" | "4" beats. */
+  quantize: string;
+  /** Deck times: "static" or "dynamic". */
+  time_format: string;
+  /** Seconds of track on the deck waveform (2-60). */
+  waveform_zoom: number;
+  /** Cues the library shows and syncs: "both" | "hot" | "memory". */
+  cue_types: string;
   /** Library screen layout as JSON (see layout.svelte.ts); "" = defaults. */
   library_layout: string;
 }

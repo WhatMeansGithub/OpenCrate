@@ -49,6 +49,29 @@ pub enum CueSelection {
     Both,
 }
 
+impl CueSelection {
+    /// From the "Library" setting `cue_types` ("hot", "memory", "both").
+    /// Anything else means both, the setting's default.
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "hot" => Self::HotOnly,
+            "memory" => Self::MemoryOnly,
+            _ => Self::Both,
+        }
+    }
+
+    /// Whether a cue is of a kind this selection copies (a cue with a slot
+    /// is a hot cue, one without is a memory cue). Selection only decides
+    /// what is *copied*; it never removes anything from a target.
+    pub fn keeps(self, cue: &crate::model::Cue) -> bool {
+        match self {
+            Self::HotOnly => cue.slot.is_some(),
+            Self::MemoryOnly => cue.slot.is_none(),
+            Self::Both => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SyncOptions {

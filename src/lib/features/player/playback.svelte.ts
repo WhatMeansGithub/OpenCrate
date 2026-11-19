@@ -6,7 +6,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
 import { markPlayed } from "$lib/ui.svelte";
 import { saveToLibrarySoon } from "./libraryEdits";
-import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
+import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetSyncMode, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
 import { onBattery } from "$lib/power.svelte";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
@@ -138,7 +138,29 @@ export const view = $state({
   audioProblem: "",
   /** Quantize: new cues snap to the beat; hot cue jumps keep the beat. */
   quantize: readQuantize(),
+  /** Settings → Player & mixer (Playback): see settings.rs `CHOICES`. */
+  trackStart: "cue",
+  syncMode: "beat",
+  syncButton: "toggle",
+  /** Quantize grid in beats (0 = off). */
+  quantizeStep: 1,
+  timeFormat: "static",
 });
+
+/** The quantize setting's value as beats (0 = off). */
+export function quantizeSteps(value: string): number {
+  return value === "off" ? 0 : value === "1/4" ? 0.25 : value === "1/2" ? 0.5 : Number(value) || 1;
+}
+
+/** Take the Playback settings (at start, and when they change). */
+export function applyPlaybackSettings(s: Settings) {
+  view.trackStart = s.track_start;
+  view.syncMode = s.sync_mode;
+  view.syncButton = s.sync_button;
+  view.quantizeStep = quantizeSteps(s.quantize);
+  view.timeFormat = s.time_format;
+  for (const d of decks) d.zoom = s.waveform_zoom / 2;
+}
 
 function readQuantize(): boolean {
   try {
@@ -163,6 +185,7 @@ export async function initMixer() {
     view.mixerModel = s.mixer_model;
     view.frameCap = s.frame_cap;
     view.frameCapBattery = s.frame_cap_battery;
+    applyPlaybackSettings(s);
   } catch {
     // Defaults stay.
   }
@@ -406,6 +429,8 @@ export async function load(deck: number, trackId: number) {
     void loadArt(deck, trackId, d.version);
     d.playing = false;
     d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
+    // "Track start" setting: park at 0:00 instead (CUE still returns there).
+    if (view.trackStart === "start") d.cueMs = 0;
     if (d.keyShift !== 0 && !d.keySync) await setKeyShift(deck, 0);
     // The first loaded deck leads until the user picks another master.
     if (view.master === null) await setMaster(deck);
@@ -520,7 +545,7 @@ export async function cueUp(deck: number) {
 export async function hotCue(deck: number, ms: number) {
   const d = decks[deck];
   const beats = beatsOf[deck];
-  if (view.quantize && d.playing && beats.length > 1) {
+  if (view.quantize && view.quantizeStep > 0 && d.playing && beats.length > 1) {
     const pos = livePosition(d);
     const k = nearestBeat(beats, pos);
     ms += pos - beats[k].t;
@@ -635,6 +660,20 @@ export async function setKeySync(deck: number, on: boolean) {
   }
 }
 
+/** The SYNC button: with "Shift disables sync" (Settings), Shift+click
+ * switches sync off and a plain click only switches it on. */
+export async function syncButton(deck: number, shift: boolean) {
+  const d = decks[deck];
+  if (view.syncButton === "shift") return setSync(deck, shift ? false : true);
+  return setSync(deck, !d.sync);
+}
+
+/** The sync mode setting changed: tell the engine (if it runs). */
+export async function applySyncMode(mode: string) {
+  view.syncMode = mode;
+  if (decks.some((d) => d.loaded)) await deckSetSyncMode(mode).catch(() => {});
+}
+
 export async function setSync(deck: number, on: boolean) {
   const d = decks[deck];
   d.sync = on;
@@ -643,7 +682,7 @@ export async function setSync(deck: number, on: boolean) {
     const other = decks.findIndex((o, i) => i !== deck && o.loaded);
     if (other >= 0) await setMaster(other);
   }
-  await deckSetSync(deck, on);
+  await deckSetSync(deck, on, view.syncMode);
   refresh();
 }
 
@@ -679,7 +718,7 @@ export async function reconnectAudio() {
     if (keep.keylock) await setKeylock(i, true);
     if (keep.keyShift) await setKeyShift(i, keep.keyShift);
     for (let b = 0; b < keep.eq.length; b++) if (keep.eq[b] !== 0) await setEq(i, b, keep.eq[b]);
-    if (keep.sync) await deckSetSync(i, true);
+    if (keep.sync) await deckSetSync(i, true, view.syncMode);
     d.loop = keep.loop;
     d.looping = keep.looping;
     await applyLoop(i);
@@ -731,8 +770,20 @@ export function setQuantize(on: boolean) {
 /** `ms` snapped to the nearest beat when quantize is on. */
 function snap(deck: number, ms: number): number {
   const beats = beatsOf[deck];
-  if (!view.quantize || beats.length === 0) return ms;
-  return beats[nearestBeat(beats, ms)].t;
+  const step = view.quantizeStep;
+  if (!view.quantize || step === 0 || beats.length === 0) return ms;
+  const k = nearestBeat(beats, ms);
+  if (step === 1) return beats[k].t;
+  if (step < 1) {
+    // Fractions of a beat: between the beats of the grid.
+    const b = beatIndexAt(beats, ms);
+    return b === null ? beats[k].t : msAtBeatIndex(beats, Math.round(b / step) * step);
+  }
+  // Whole bars (4 beats): the nearest downbeat.
+  const back = beats[k].n - 1;
+  const lo = Math.max(0, k - back);
+  const hi = Math.min(beats.length - 1, k - back + step);
+  return Math.abs(beats[lo].t - ms) <= Math.abs(beats[hi].t - ms) ? beats[lo].t : beats[hi].t;
 }
 
 const saveTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined];
@@ -1052,7 +1103,7 @@ export async function autoLoop(deck: number, beats: number) {
   const pos = livePosition(d);
   let start = snap(deck, pos);
   // Never start ahead of the playhead (it would play into the loop late).
-  if (start > pos + 1 && view.quantize) {
+  if (start > pos + 1 && view.quantize && view.quantizeStep > 0) {
     const b = beatIndexAt(beatsOf[deck], pos);
     if (b !== null) start = msAtBeatIndex(beatsOf[deck], Math.floor(b));
   }
