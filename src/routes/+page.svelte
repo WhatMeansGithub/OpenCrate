@@ -30,8 +30,12 @@
       .sort((a, b) => a.tab!.order - b.tab!.order),
   );
   const openTab = $derived(tabs.find((f) => f.id === view));
+  // Tabs stay mounted once opened (just hidden), so a task started in one
+  // keeps its state and progress while you look at another.
+  let visited = $state<string[]>([]);
   function show(tab: string, sec?: string) {
     view = tab;
+    if (tabs.some((f) => f.id === tab) && !visited.includes(tab)) visited = [...visited, tab];
     section = sec;
   }
 
@@ -529,8 +533,13 @@
     </div>
   {/if}
 
+  {#each tabs.filter((f) => visited.includes(f.id)) as f (f.id)}
+    {#if f.tab}
+      <div class="full" class:off={view !== f.id}><f.tab.component {ctx} {section} /></div>
+    {/if}
+  {/each}
   {#if openTab?.tab}
-    <div class="full"><openTab.tab.component {ctx} {section} /></div>
+    <!-- shown by the loop above -->
   {:else if view === "settings"}
     <div class="full"><SettingsView /></div>
   {:else}
@@ -723,6 +732,9 @@
   .full {
     flex: 1;
     min-height: 0;
+  }
+  .full.off {
+    display: none;
   }
   h1 {
     font-size: 16px;
