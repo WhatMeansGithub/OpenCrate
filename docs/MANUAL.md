@@ -987,11 +987,20 @@ that stays, and its rating, hot cues, loops and beat grid fill gaps (what the
 kept copy already has is never overwritten). Engine DJ must be closed, and
 its library is backed up first. If no library lists the extra file any more,
 it goes to the **Trash** (Finder's / Explorer's *Put Back* brings it back); a
-file Rekordbox still lists stays where it is. Rekordbox isn't changed yet:
-copies only it lists are left alone.
+file Rekordbox still lists stays where it is.
 
-**Undo last removal** puts OpenCrate's library and Engine DJ's library back
-to how they were. It refuses if either changed since (so nothing you did
+If Rekordbox's library is kept in step too (the **Rekordbox** switch in the
+same row; Rekordbox must be closed, and its library is backed up first), every
+Rekordbox playlist that held the extra copy gets the copy that stays in its
+place (once, if it held both), and the rating is carried over if the kept copy
+has none. The extra **track itself stays in Rekordbox's collection** for now,
+so its file stays on disk too: select those tracks in Rekordbox and use
+*Remove from Collection*; the next time you run Find duplicates they are the
+only copies left. A pair is only changed in Rekordbox when the copy that stays
+is in Rekordbox as well.
+
+**Undo last removal** puts OpenCrate's, Engine DJ's and Rekordbox's libraries
+back to how they were. It refuses if either changed since (so nothing you did
 afterwards is lost) and says why. OpenCrate doesn't move files out of the
 Trash itself: it lists them so you can use Put Back. A record of each removal
 and a copy of OpenCrate's library from before it are kept in OpenCrate's data
@@ -1516,8 +1525,9 @@ Planned, but not available in this version:
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
-- Removing duplicate files from Rekordbox's library (Tidy → Duplicate files
-  cleans OpenCrate's own and Engine DJ's libraries so far); tags in Rekordbox's My Tags
+- Removing the extra duplicate tracks from Rekordbox's collection (Tidy →
+  Duplicate files moves their playlist places and rating, but the tracks stay
+  until you remove them in Rekordbox); tags in Rekordbox's My Tags
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially

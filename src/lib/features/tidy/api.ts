@@ -421,14 +421,28 @@ export interface EngineRemoveReport {
   handled: string[];
 }
 
+export interface RekordboxRemoveReport {
+  playlists_changed: number;
+  places_moved: number;
+  places_dropped: number;
+  ratings_carried: number;
+  removed_from_collection: number;
+  handled: string[];
+  skipped: [string, string][];
+  /** Whether extra tracks are taken out of Rekordbox's collection (else only their playlist places move). */
+  collection_removal: boolean;
+}
+
 export interface LastRemoval {
   when: number;
   trashed: string[];
   engine: boolean;
+  rekordbox: boolean;
 }
 
 export interface DupRemoveResult {
   engine: EngineRemoveReport | null;
+  rekordbox: RekordboxRemoveReport | null;
   entries_removed: number;
   entries_repointed: number;
   playlists: number;
@@ -444,6 +458,8 @@ export const removeDuplicateFiles = (items: DupRemoval[]) => invoke<DupRemoveRes
 /** What Engine DJ would change for these removals (null: no Engine DJ library here). */
 export const engineDuplicatesPreview = (items: DupRemoval[]) =>
   invoke<EngineRemoveReport | null>("engine_duplicates_preview", { items });
+export const rekordboxDuplicatesPreview = (items: DupRemoval[]) =>
+  invoke<RekordboxRemoveReport | null>("rekordbox_duplicates_preview", { items });
 export const lastDuplicateRemoval = () => invoke<LastRemoval | null>("last_duplicate_removal");
 /** Undo the latest removal; returns the files to put back from the Trash. */
 export const undoDuplicateRemoval = () => invoke<string[]>("undo_duplicate_removal");

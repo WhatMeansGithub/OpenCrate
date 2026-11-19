@@ -274,7 +274,9 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         <label title="Keep Engine DJ's library in step (backed up first; Engine DJ must be closed).">
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
-        <span class="muted" title="Removing copies from Rekordbox's library isn't built yet: a file Rekordbox lists stays.">Rekordbox: not yet</span>
+        <label title="Keep Rekordbox's library in step: playlist places of the extra copy move to the copy that stays (backed up first; Rekordbox must be closed). The extra track itself stays in Rekordbox's collection for now: remove it there.">
+          <input type="checkbox" checked={writeRekordbox} onchange={(e) => setTarget("write_rekordbox_db", e.currentTarget.checked)} /> Rekordbox
+        </label>
       </div>
     {/if}
     {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings}
@@ -428,7 +430,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {:else if tab === "tags"}
       <TagLookupView {source} {onchanged} onapply={applyForTags} />
     {:else if tab === "dups"}
-      <DuplicateFiles {onchanged} engine={writeEngine} />
+      <DuplicateFiles {onchanged} engine={writeEngine} rekordbox={writeRekordbox} />
     {:else}
       <FileCheck {source} />
     {/if}

@@ -346,6 +346,8 @@ pub struct DupRemoveResult {
     report: krate_core::library::dupfiles::DupRemoveReport,
     /// Engine DJ: what changed there (`None` if it wasn't asked for).
     engine: Option<krate_core::convert::engine_remove::EngineRemoveReport>,
+    /// Rekordbox: what changed there (`None` if it wasn't asked for).
+    rekordbox: Option<krate_core::convert::rekordbox_remove::RekordboxRemoveReport>,
     /// Files moved to the Trash.
     trashed: Vec<String>,
     /// Files left in place, with the reason (changed since the search, couldn't be trashed).
@@ -384,6 +386,38 @@ fn engine_follows(app: &AppHandle) -> CmdResult<bool> {
         .setting(crate::features::settings::WRITE_ENGINE_DB)?
         .as_deref()
         != Some("0"))
+}
+
+/// Same for Rekordbox's library ("write into Rekordbox", on by default).
+fn rekordbox_follows(app: &AppHandle) -> CmdResult<bool> {
+    let state = app.state::<AppState>();
+    let lib = locked(&state)?;
+    Ok(lib
+        .setting(crate::features::settings::WRITE_REKORDBOX_DB)?
+        .as_deref()
+        != Some("0"))
+}
+
+/// What Rekordbox would do for these removals (reads only). `None` if it
+/// isn't kept in step or has no library here.
+#[tauri::command]
+pub async fn rekordbox_duplicates_preview(
+    app: AppHandle,
+    items: Vec<krate_core::library::dupfiles::DupRemoval>,
+) -> CmdResult<Option<krate_core::convert::rekordbox_remove::RekordboxRemoveReport>> {
+    blocking(move || {
+        if !rekordbox_follows(&app)? {
+            return Ok(None);
+        }
+        let Some(lib) = krate_core::parsers::rekordbox_db::detect() else {
+            return Ok(None);
+        };
+        Ok(Some(krate_core::convert::rekordbox_remove::preview(
+            &lib.db_path,
+            &items,
+        )?))
+    })
+    .await
 }
 
 fn dup_sets_root(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
@@ -430,6 +464,31 @@ pub async fn remove_duplicate_files(
             engine_report = Some(report);
         }
 
+        // 1b. Rekordbox, when it's kept in step.
+        let mut rekordbox_report = None;
+        let mut rekordbox_record = serde_json::Value::Null;
+        if rekordbox_follows(&app)?
+            && let Some(lib) = krate_core::parsers::rekordbox_db::detect()
+        {
+            let target = Target::RekordboxDb {
+                db_path: lib.db_path.clone(),
+            };
+            let proof = backup::create(&target, &backups, "remove duplicate files")?;
+            let report = krate_core::convert::rekordbox_remove::remove_duplicates(
+                &lib.db_path,
+                &items,
+                true,
+                &proof,
+                &backups,
+            )?;
+            rekordbox_record = serde_json::json!({
+                "db_path": lib.db_path,
+                "backup_dir": proof.dir(),
+                "state_after": backup::current_state(&target)?,
+            });
+            rekordbox_report = Some(report);
+        }
+
         // 2. OpenCrate's library (a copy first, then one transaction).
         let (report, signature) = {
             let state = app.state::<AppState>();
@@ -437,6 +496,13 @@ pub async fn remove_duplicate_files(
             lib.snapshot_to(&folder.join("krate-before.db"))?;
             if let Some(er) = &engine_report {
                 lib.forget_in_source("engine_dj", &er.handled)?;
+            }
+            // Only tracks actually taken out of Rekordbox's collection stop
+            // counting as listing the file.
+            if let Some(rr) = &rekordbox_report
+                && rr.removed_from_collection > 0
+            {
+                lib.forget_in_source("rekordbox_db", &rr.handled)?;
             }
             let report = lib.remove_duplicates_in_own(&items)?;
             (report, lib.removal_signature()?)
@@ -461,11 +527,14 @@ pub async fn remove_duplicate_files(
             }
         }
         for extra in report.still_listed.iter() {
-            skipped.push((extra.clone(), "still listed by Rekordbox".into()));
+            skipped.push((
+                extra.clone(),
+                "still in Rekordbox's collection (its playlists were updated; remove the track there)".into(),
+            ));
         }
         let record = serde_json::json!({
             "when": stamp, "items": items, "trashed": trashed, "skipped": skipped,
-            "engine": engine_record, "own_signature_after": signature, "undone": false,
+            "engine": engine_record, "rekordbox": rekordbox_record, "own_signature_after": signature, "undone": false,
         });
         let _ = std::fs::write(
             folder.join("record.json"),
@@ -479,6 +548,7 @@ pub async fn remove_duplicate_files(
         Ok(DupRemoveResult {
             report,
             engine: engine_report,
+            rekordbox: rekordbox_report,
             trashed,
             skipped,
             record_folder: folder.to_string_lossy().into_owned(),
@@ -493,6 +563,7 @@ pub struct LastRemoval {
     when: u64,
     trashed: Vec<String>,
     engine: bool,
+    rekordbox: bool,
 }
 
 fn latest_record(app: &AppHandle) -> CmdResult<Option<(std::path::PathBuf, serde_json::Value)>> {
@@ -530,6 +601,7 @@ pub fn last_duplicate_removal(app: AppHandle) -> CmdResult<Option<LastRemoval>> 
         when: v["when"].as_u64().unwrap_or(0),
         trashed: serde_json::from_value(v["trashed"].clone()).unwrap_or_default(),
         engine: !v["engine"].is_null(),
+        rekordbox: !v["rekordbox"].is_null(),
     }))
 }
 
@@ -548,29 +620,45 @@ pub async fn undo_duplicate_removal(app: AppHandle) -> CmdResult<Vec<String>> {
         }
         let backups = backups_root(&app)?;
         // Check everything before restoring anything.
-        let engine = &v["engine"];
-        let mut engine_restore = None;
-        if !engine.is_null() {
-            if krate_core::convert::engine_dj::is_engine_running() {
-                return Err(CommandError("Close Engine DJ first".into()));
+        let mut restores = Vec::new();
+        for (key, name) in [("engine", "Engine DJ"), ("rekordbox", "Rekordbox")] {
+            let rec = &v[key];
+            if rec.is_null() {
+                continue;
             }
-            let lib_dir: std::path::PathBuf =
-                serde_json::from_value(engine["library_dir"].clone()).map_err(|e| CommandError(e.to_string()))?;
-            let target = Target::EngineDj { library_dir: lib_dir };
+            let running = if key == "engine" {
+                krate_core::convert::engine_dj::is_engine_running()
+            } else {
+                krate_core::parsers::rekordbox_db::is_rekordbox_running()
+            };
+            if running {
+                return Err(CommandError(format!("Close {name} first")));
+            }
+            let target = if key == "engine" {
+                Target::EngineDj {
+                    library_dir: serde_json::from_value(rec["library_dir"].clone())
+                        .map_err(|e| CommandError(e.to_string()))?,
+                }
+            } else {
+                Target::RekordboxDb {
+                    db_path: serde_json::from_value(rec["db_path"].clone())
+                        .map_err(|e| CommandError(e.to_string()))?,
+                }
+            };
             let now = serde_json::to_value(backup::current_state(&target)?)
                 .map_err(|e| CommandError(e.to_string()))?;
-            if now != engine["state_after"] {
-                return Err(CommandError(
-                    "Engine DJ's library changed since the removal; undoing would lose those changes. Use Backups to restore it by hand.".into(),
-                ));
+            if now != rec["state_after"] {
+                return Err(CommandError(format!(
+                    "{name}'s library changed since the removal; undoing would lose those changes. Use Backups to restore it by hand."
+                )));
             }
-            let backup_dir: std::path::PathBuf = serde_json::from_value(engine["backup_dir"].clone())
+            let backup_dir: std::path::PathBuf = serde_json::from_value(rec["backup_dir"].clone())
                 .map_err(|e| CommandError(e.to_string()))?;
             let info = backup::list(&backups)?
                 .into_iter()
                 .find(|b| b.dir == backup_dir)
-                .ok_or_else(|| CommandError("the Engine DJ backup is gone".into()))?;
-            engine_restore = Some(info);
+                .ok_or_else(|| CommandError(format!("the {name} backup is gone")))?;
+            restores.push(info);
         }
         {
             let state = app.state::<AppState>();
@@ -581,7 +669,7 @@ pub async fn undo_duplicate_removal(app: AppHandle) -> CmdResult<Vec<String>> {
                 ));
             }
         }
-        if let Some(info) = engine_restore {
+        for info in restores {
             backup::restore(&info, &backups)?;
         }
         {

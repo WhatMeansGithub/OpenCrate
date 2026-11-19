@@ -1,6 +1,6 @@
 # Design: removing duplicate files
 
-Status: **approved 2026-11-19** (OS Trash, cues/rating carried over, default keeper rule, steps 1-2 first, exact copies only). Steps 1 (find), 2 (OpenCrate's library + Trash) and 3 (Engine DJ writer, `convert::engine_remove`, with Undo for the libraries) are built; 4-5 (Rekordbox) aren't. Note: Engine's `PlaylistEntity` has no foreign key to `Track`, so the writer removes those rows itself; playlist places move by changing the entry's `trackId` in place (keeps the chain). This one
+Status: **approved 2026-11-19** (OS Trash, cues/rating carried over, default keeper rule, steps 1-2 first, exact copies only). Steps 1 (find), 2 (OpenCrate's library + Trash) and 3 (Engine DJ writer, `convert::engine_remove`, with Undo for the libraries) are built; 4a (Rekordbox playlist places + rating via the existing playlist writer, `convert::rekordbox_remove`) is built. 4b (taking the extra track out of Rekordbox's collection) is written and tested on a copy but switched off (`COLLECTION_REMOVAL_VERIFIED = false`) until it's compared with a real Rekordbox "Remove from Collection" before/after; also still to do for 4b: carrying Rekordbox cues to the kept track, ANLZ files. Note: Engine's `PlaylistEntity` has no foreign key to `Track`, so the writer removes those rows itself; playlist places move by changing the entry's `trackId` in place (keeps the chain). This one
 deletes things from a DJ's real libraries and music folder, so it follows the
 two-way-sync way of working: design, approval, then small steps.
 

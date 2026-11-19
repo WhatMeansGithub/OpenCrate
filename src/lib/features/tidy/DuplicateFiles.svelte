@@ -19,7 +19,9 @@
     engineDuplicatesPreview,
     lastDuplicateRemoval,
     undoDuplicateRemoval,
+    rekordboxDuplicatesPreview,
     type EngineRemoveReport,
+    type RekordboxRemoveReport,
     type LastRemoval,
   } from "$lib/features/tidy/api";
 
@@ -28,8 +30,10 @@
     onchanged?: () => void;
     /** Engine DJ's library is kept in step (the Tidy "Changes go to" switch). */
     engine?: boolean;
+    /** Rekordbox's library is kept in step (the same switch). */
+    rekordbox?: boolean;
   }
-  let { onchanged, engine = true }: Props = $props();
+  let { onchanged, engine = true, rekordbox = true }: Props = $props();
 
   let groups = $state<DupGroup[] | null>(null);
   let running = $state(false);
@@ -46,20 +50,25 @@
   const useEngine = $derived(engine);
   let last: LastRemoval | null = $state(null);
   let undone: string[] | null = $state(null);
-  let enginePlan: EngineRemoveReport | null = $state(null);
+  let enginePlan = $state<EngineRemoveReport | null>(null);
+  let rbPlan = $state<RekordboxRemoveReport | null>(null);
+  const useRb = $derived(rekordbox);
 
   const isOwn = (f: DupFile) => f.sources.includes("opencrate");
   const inEngine = (f: DupFile) => f.sources.includes("engine_dj");
+  const inRb = (f: DupFile) => f.sources.includes("rekordbox_db");
+  /** Whether Rekordbox's extra tracks leave its collection (else they stay, with their playlist places moved). */
+  const rbRemoves = $derived(rbPlan?.collection_removal ?? false);
   /** Libraries OpenCrate changes for this copy. */
-  const handled = (f: DupFile) => isOwn(f) || (useEngine && inEngine(f));
+  const handled = (f: DupFile, keeperFile: DupFile) => isOwn(f) || (useEngine && inEngine(f)) || (useRb && inRb(f) && inRb(keeperFile));
   /** Libraries that still list it afterwards (the file then stays). */
-  const others = (f: DupFile) => f.sources.filter((k) => k !== "opencrate" && !(useEngine && k === "engine_dj"));
+  const others = (f: DupFile) => f.sources.filter((k) => k !== "opencrate" && !(useEngine && k === "engine_dj") && !(useRb && rbRemoves && k === "rekordbox_db"));
   /** Extra copies that OpenCrate's or (ticked) Engine DJ's library hold: those can be removed for now. */
-  const actionable = (g: DupGroup) => g.files.some((f, i) => i !== keeper(g) && handled(f));
+  const actionable = (g: DupGroup) => g.files.some((f, i) => i !== keeper(g) && handled(f, g.files[keeper(g)]));
   const picked = $derived((groups ?? []).filter((g) => actionable(g) && !off[g.sha256]));
-  const pickedFiles = $derived(picked.reduce((n, g) => n + g.files.filter((f, i) => i !== keeper(g) && handled(f)).length, 0));
+  const pickedFiles = $derived(picked.reduce((n, g) => n + g.files.filter((f, i) => i !== keeper(g) && handled(f, g.files[keeper(g)])).length, 0));
   const freeable = $derived(
-    picked.reduce((n, g) => n + g.size * g.files.filter((f, i) => i !== keeper(g) && handled(f) && others(f).length === 0).length, 0),
+    picked.reduce((n, g) => n + g.size * g.files.filter((f, i) => i !== keeper(g) && handled(f, g.files[keeper(g)]) && others(f).length === 0).length, 0),
   );
   const engineExtras = $derived(
     picked.reduce((n, g) => n + g.files.filter((f, i) => i !== keeper(g) && inEngine(f)).length, 0),
@@ -68,16 +77,18 @@
   function itemsOf(): { keep_path: string; remove_paths: string[] }[] {
     return picked.map((g) => ({
       keep_path: g.files[keeper(g)].path,
-      remove_paths: g.files.filter((f, i) => i !== keeper(g) && handled(f)).map((f) => f.path),
+      remove_paths: g.files.filter((f, i) => i !== keeper(g) && handled(f, g.files[keeper(g)])).map((f) => f.path),
     }));
   }
 
   // What Engine DJ would change, worked out (reads only) whenever the selection changes.
   $effect(() => {
     enginePlan = null;
-    if (!useEngine || engineExtras === 0) return;
+    rbPlan = null;
     const items = itemsOf();
-    engineDuplicatesPreview(items).then((p) => (enginePlan = p)).catch(() => {});
+    if (items.length === 0) return;
+    if (useEngine && engineExtras > 0) engineDuplicatesPreview(items).then((p) => (enginePlan = p)).catch(() => {});
+    if (useRb) rekordboxDuplicatesPreview(items).then((p) => (rbPlan = p)).catch(() => {});
   });
 
   function refreshLast() {
@@ -108,7 +119,7 @@
 
   function outcome(g: DupGroup, f: DupFile, i: number): string {
     if (i === keeper(g)) return "Keep";
-    if (!handled(f)) return `Not yet (${names(others(f))})`;
+    if (!handled(f, g.files[keeper(g)])) return `Not changed (${names(others(f))})`;
     return others(f).length ? `Removed; file stays (${names(others(f))} lists it)` : "Removed, file to the Trash";
   }
 
@@ -235,6 +246,13 @@
       {/each}
     </ul>
     {#if groups.length > 300}<p class="muted">…and {groups.length - 300} more songs.</p>{/if}
+    {#if useRb && rbPlan && (rbPlan.playlists_changed > 0 || rbPlan.skipped.length > 0)}
+      <p class="muted eng">
+        Rekordbox is kept in step: {rbPlan.playlists_changed} playlist{rbPlan.playlists_changed === 1 ? "" : "s"} updated ({rbPlan.places_moved} place{rbPlan.places_moved === 1 ? "" : "s"} moved to the copy that stays, {rbPlan.places_dropped} dropped because it was already there), {rbPlan.ratings_carried} rating{rbPlan.ratings_carried === 1 ? "" : "s"} carried over.
+        {#if !rbPlan.collection_removal}The extra tracks stay in Rekordbox's collection for now (remove them there, e.g. select them and use Remove from Collection), so their files stay on disk.{/if}
+        {#if rbPlan.skipped.length}{rbPlan.skipped.length} left alone because the copy that stays isn't in Rekordbox.{/if} Rekordbox must be closed.
+      </p>
+    {/if}
     {#if useEngine && enginePlan}
       <p class="muted eng">
         Engine DJ is kept in step: {enginePlan.removed + enginePlan.repointed} track{enginePlan.removed + enginePlan.repointed === 1 ? "" : "s"} merged there, {enginePlan.playlists_moved} playlist place{enginePlan.playlists_moved === 1 ? "" : "s"} moved,

@@ -302,6 +302,7 @@ pub fn run() {
             features::tidy::stop_duplicate_search,
             features::tidy::remove_duplicate_files,
             features::tidy::engine_duplicates_preview,
+            features::tidy::rekordbox_duplicates_preview,
             features::tidy::last_duplicate_removal,
             features::tidy::undo_duplicate_removal,
             features::tidy::cleanup_values,

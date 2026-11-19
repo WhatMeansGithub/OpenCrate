@@ -20,6 +20,7 @@ pub mod rekordbox_anlz;
 pub mod rekordbox_db;
 pub mod rekordbox_playlists;
 pub mod rekordbox_relink;
+pub mod rekordbox_remove;
 pub mod rekordbox_xml;
 pub mod relink;
 pub mod scan;
