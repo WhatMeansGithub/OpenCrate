@@ -269,7 +269,9 @@ that in Settings → General.
   **all** or **any** of the rules, then add rules such as *tag has Warm up*,
   *BPM between 120 and 126*, *key is compatible with 8A*, *rating at least 4
   stars*, *genre contains house*, *added in the last 30 days* or *is in
-  playlist …*. "N songs match" updates while you edit. It shows the songs of
+  playlist …*. "N songs match" updates while you edit, and genre, artist, album and
+  label rules suggest the values your library has. The sidebar shows how many
+  songs each smart playlist holds. It shows the songs of
   that library that match **right now** (a copy is never stored), marked with
   a ⚙ in the sidebar. Right-click it to edit the rules, rename or delete it
   (deleting only removes the rules). You can't drop songs into a smart

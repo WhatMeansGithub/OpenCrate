@@ -168,6 +168,7 @@ pub fn run() {
             features::smart::smart_update,
             features::smart::smart_delete,
             features::smart::smart_count,
+            features::smart::smart_values,
             // analysis
             features::versions::versions_song,
             features::versions::versions_choose,

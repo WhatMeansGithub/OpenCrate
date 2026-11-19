@@ -636,9 +636,9 @@
           <!-- Not a drop target: tracks can't be dragged into rules. -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="item smart" class:selected={selectedSmart === sp.id} style:padding-left="14px" oncontextmenu={(e) => smartMenu(e, sp)}>
-            <span class="twisty count" title="Smart playlist">⚙</span>
-            <button class="label" onclick={() => onselectsmart?.(source.id, sp.id)} title="{sp.name} (smart playlist)">
-              <span class="name">{sp.name}</span>
+            <span class="twisty count" title="{sp.count.toLocaleString()} songs match">{sp.count}</span>
+            <button class="label" onclick={() => onselectsmart?.(source.id, sp.id)} title="{sp.name} (smart playlist, {sp.count.toLocaleString()} songs)">
+              <span class="name">{sp.name} <span class="smart-mark" aria-hidden="true">⚙</span></span>
             </button>
           </div>
         {/each}
@@ -939,6 +939,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 100%;
+  }
+  .smart-mark {
+    opacity: 0.5;
+    font-size: 0.85em;
+    margin-left: 2px;
   }
   .folder .name {
     color: var(--muted);

@@ -36,6 +36,9 @@ pub struct SmartPlaylist {
     pub match_all: bool,
     pub rules: Vec<SmartRule>,
     pub position: i64,
+    /// How many songs match right now (filled in when listing or saving).
+    #[serde(default)]
+    pub count: i64,
 }
 
 fn bad(msg: impl Into<String>) -> Error {
@@ -385,6 +388,7 @@ fn from_row(r: &rusqlite::Row) -> rusqlite::Result<SmartPlaylist> {
         // Rules we can't read (e.g. from a newer version) show as none.
         rules: serde_json::from_str(&rules).unwrap_or_default(),
         position: r.get(5)?,
+        count: 0,
     })
 }
 
@@ -395,6 +399,37 @@ impl Library {
             "{SELECT} WHERE (?1 IS NULL OR source_id = ?1) ORDER BY position, id"
         ))?;
         let rows = stmt.query_map([source_id], from_row)?;
+        let mut list = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        for sp in &mut list {
+            self.fill_count(sp);
+        }
+        Ok(list)
+    }
+
+    /// Set `count` to the playlist's current matches (0 if its rules
+    /// can't be evaluated, so one bad playlist doesn't hide the others).
+    fn fill_count(&self, sp: &mut SmartPlaylist) {
+        sp.count = self
+            .count_smart_matches(sp.source_id, sp.match_all, &sp.rules)
+            .unwrap_or(0);
+    }
+
+    /// The values a text field has in a library, most used first, for the
+    /// rule editor's suggestions. Only genre, artist, album and label.
+    pub fn smart_field_values(&self, source_id: i64, field: &str) -> Result<Vec<String>> {
+        // The column comes from this fixed list, never from the caller's text.
+        let column = match field {
+            "genre" => "genre",
+            "artist" => "artist",
+            "album" => "album",
+            "label" => "label",
+            _ => return Err(bad("No suggestions for that field")),
+        };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {column} FROM tracks WHERE source_id = ?1 AND {column} <> ''
+             GROUP BY {column} ORDER BY COUNT(*) DESC, {column} COLLATE NOCASE LIMIT 500"
+        ))?;
+        let rows = stmt.query_map([source_id], |r| r.get::<_, String>(0))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -430,7 +465,9 @@ impl Library {
         )?;
         let id = self.conn.last_insert_rowid();
         log::info!("smart playlists: created {name:?} ({id})");
-        self.smart_playlist(id)
+        let mut sp = self.smart_playlist(id)?;
+        self.fill_count(&mut sp);
+        Ok(sp)
     }
 
     pub fn update_smart_playlist(
@@ -450,7 +487,9 @@ impl Library {
             return Err(bad("That smart playlist no longer exists"));
         }
         log::info!("smart playlists: updated {name:?} ({id})");
-        self.smart_playlist(id)
+        let mut sp = self.smart_playlist(id)?;
+        self.fill_count(&mut sp);
+        Ok(sp)
     }
 
     pub fn delete_smart_playlist(&mut self, id: i64) -> Result<()> {
@@ -828,6 +867,18 @@ mod tests {
             number("BPM", "x").unwrap_err().to_string(),
             "BPM needs a number"
         );
+    }
+
+    #[test]
+    fn listing_gives_counts_and_field_values() {
+        let (mut lib, s) = library();
+        let sp = lib.create_smart_playlist(s, "all", true, &[]).unwrap();
+        assert!(sp.count > 0);
+        let listed = lib.smart_playlists(Some(s)).unwrap();
+        assert_eq!(listed[0].count, sp.count);
+        let genres = lib.smart_field_values(s, "genre").unwrap();
+        assert!(genres.iter().all(|g| !g.is_empty()));
+        assert!(lib.smart_field_values(s, "bpm").is_err());
     }
 
     #[test]

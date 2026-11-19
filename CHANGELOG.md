@@ -17,7 +17,8 @@
 - **Smart playlists:** right-click a library → **New smart playlist…** and
   set rules (tag, BPM, key, rating, genre, year, date added, comment, in a
   playlist, …) matching all or any. The playlist fills itself, always up to
-  date, with a live "N songs match" while you edit.
+  date, with a live "N songs match" while you edit, suggestions for genre,
+  artist, album and label values, and the song count in the sidebar.
 - **Tidy → Duplicate files** finds audio files that are exact copies of each
   other (like `Song.aiff` and `Song-1.aiff`) across Rekordbox, Engine DJ and
   OpenCrate, shows which copy stays, and removes the extras from OpenCrate's
