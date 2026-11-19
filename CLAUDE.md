@@ -253,9 +253,10 @@ cargo fmt --all            # Rust formatting
   no backend stop use `trackRead` (✕ abandons the result, ignore it with
   `isCancelled`). Never abandon a write; give writes a ✕ only if the backend
   stops between items safely. Details in `src/lib/status.svelte.ts`.
-- Starting a task must not move the UI: reserve space for progress and result
-  areas (fixed-height slots, fixed button widths) instead of inserting blocks
-  that push content down. Scrolling inside a panel is fine.
+- Starting a task must not move the UI, and must not take screen space: show
+  progress in the status bar (`track` + `setActivityText`), not in a block
+  inside the page. Keep button widths fixed when their label changes.
+  Scrolling inside a panel is fine.
 
 **Where data lives**
 - OpenCrate's own data (library DB, `backups/`, `tag-backups/`, `modules/`)

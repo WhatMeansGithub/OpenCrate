@@ -298,15 +298,6 @@
     </div>
   {/if}
 
-  <div class="run-slot">
-  {#if busy === "find" && progress}
-    <div class="run">
-      <span>Looking up tags… {progress.done} of {progress.total}</span>
-      <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
-    </div>
-  {/if}
-  </div>
-
   <section>
     <h3>Tag lookup</h3>
     <p class="muted intro">
@@ -468,26 +459,6 @@
     font-size: 16px;
     cursor: pointer;
     align-self: flex-start;
-  }
-  .run-slot {
-    min-height: 40px;
-  }
-  .run {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .bar {
-    height: 4px;
-    background: var(--border);
-    border-radius: 2px;
-    overflow: hidden;
-    max-width: 420px;
-  }
-  .bar > div {
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
   }
   .result {
     padding: 8px 12px;

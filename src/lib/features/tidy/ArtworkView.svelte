@@ -584,23 +584,6 @@
     </div>
   {/if}
 
-  <!-- A fixed slot: starting a task must not move anything below it. -->
-  <div class="run-slot">
-  {#if busy && progress}
-    <div class="run">
-      <span>
-        {#if busy === "find"}Looking up artwork… {progress.done} of {progress.total}
-        {:else if busy === "apply" || busy === "shrink"}Changing covers… {progress.done} / {progress.total}
-        {:else}Checking covers… {progress.done} / {progress.total}{/if}
-      </span>
-      <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
-      {#if busy === "apply" || busy === "shrink"}
-        <button onclick={stopChanging} title="Finish the file in progress and stop. Covers already changed stay changed and can be undone from the list below.">Stop</button>
-      {/if}
-    </div>
-  {/if}
-  </div>
-
   <div class="subtabs" role="tablist" aria-label="Artwork">
     <button role="tab" aria-selected={sub === "missing"} class:on={sub === "missing"} onclick={() => showSub("missing")}>
       Missing covers{#if gaps && gaps.length}<span class="count">{gaps.length.toLocaleString()}</span>{/if}
@@ -1007,24 +990,9 @@
     cursor: pointer;
     align-self: flex-start;
   }
-  .run {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .bar {
-    height: 4px;
-    background: var(--border);
-    border-radius: 2px;
-    overflow: hidden;
-    max-width: 420px;
-  }
   .shrink-row {
     align-items: center;
     gap: 14px;
-  }
-  .run-slot {
-    min-height: 44px;
   }
   .subtabs {
     display: flex;
@@ -1085,11 +1053,6 @@
   }
   .shrink-sum {
     font-size: 14px;
-  }
-  .bar > div {
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
   }
   .result {
     padding: 8px 12px;
