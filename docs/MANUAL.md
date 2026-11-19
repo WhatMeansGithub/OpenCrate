@@ -1449,14 +1449,11 @@ Planned, but not available in this version:
 - More mixing tools: crossfader, beat jump
 - Filter and effects; keyboard shortcuts; DJ controller support; a
   headphone (cue) output
-- Syncing from Engine DJ to Rekordbox
 - Exporting to a USB stick from Engine DJ's library or an XML export
-- Importing tracks from a stick that your library doesn't have yet
 - Cleaning old copies of music off a stick
-- Looking up track info (genre, year, album, label) online, identifying
-  songs by their sound (AcoustID) and Discogs for track info (it is used for
-  covers only); writing Rekordbox's own
+- Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
+- Custom tags and smart playlists
 - Scheduled backups
 
 The Windows version hasn't been tested much yet; reports are especially
