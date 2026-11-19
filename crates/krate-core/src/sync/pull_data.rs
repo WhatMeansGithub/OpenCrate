@@ -64,7 +64,7 @@ pub fn detect(
     skip: &HashSet<String>,
 ) -> Result<Option<Changes>> {
     let tx = lib.conn_mut().transaction()?;
-    let (library_id, links, _) = identity::link(&tx, t, parsed)?;
+    let (library_id, links, report) = identity::link(&tx, t, parsed)?;
     let any: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM baselines WHERE library_id = ?1)",
         [library_id],
@@ -86,7 +86,10 @@ pub fn detect(
         }
         let none_yet = state::baseline(&tx, library_id, linked, Group::File)?.is_none();
         if none_yet {
-            new_locations.push(tr);
+            // A moved copy of a song OpenCrate has is not a new song.
+            if !report.relinked.contains(track_id) {
+                new_locations.push(tr);
+            }
             continue;
         }
         let changed = |g: Group| -> Result<bool> {

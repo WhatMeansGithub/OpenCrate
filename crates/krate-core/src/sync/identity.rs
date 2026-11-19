@@ -162,8 +162,41 @@ pub fn link(
     };
 
     let now = crate::util::now_unix().to_string();
-    for (track_id, t) in unmatched {
-        if let Some(k) = known.iter().find(|k| same_song(t, k)) {
+    // A moved copy is linked by itself only when it is certain: exactly
+    // one known song fits it (same size, duration within a second, same
+    // artist and title) and no other track of this library fits that song.
+    // Anything less is a suggestion for the user to confirm.
+    let candidates: Vec<Vec<usize>> = unmatched
+        .iter()
+        .map(|(_, t)| {
+            known
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| same_song(t, k))
+                .map(|(i, _)| i)
+                .collect()
+        })
+        .collect();
+    let mut claimed = vec![0usize; known.len()];
+    for c in &candidates {
+        for &i in c {
+            claimed[i] += 1;
+        }
+    }
+    for ((track_id, t), found) in unmatched.into_iter().zip(candidates) {
+        if let Some(&i) = found.first() {
+            let k = &known[i];
+            if found.len() == 1 && claimed[i] == 1 {
+                tx.execute(
+                    "INSERT INTO track_links (linked_id, library_id, library_track_id, location, matched_by)
+                     VALUES (?1, ?2, ?3, ?4, 'moved')",
+                    params![k.linked_id, library_id, track_id, t.location],
+                )?;
+                by_path.insert(path_key(&t.location), k.linked_id);
+                links.insert(track_id.clone(), k.linked_id);
+                report.relinked.push(track_id.clone());
+                continue;
+            }
             report.probably_moved.push(Suggestion {
                 library_track_id: track_id.clone(),
                 location: t.location.clone(),

@@ -1833,7 +1833,9 @@ fn lossy_target_is_not_read_back_as_a_change() {
     pull_data::record(&mut krate, &reference, &before).unwrap();
 
     // 9 hot cues (Engine has 8 slots) and a memory cue.
-    let mut cues: Vec<Cue> = (0..9).map(|i| cue(Some(i), 1000.0 * (i as f64 + 1.0))).collect();
+    let mut cues: Vec<Cue> = (0..9)
+        .map(|i| cue(Some(i), 1000.0 * (i as f64 + 1.0)))
+        .collect();
     cues.push(cue(None, 20_000.0));
     let edits = vec![writer::PerformanceEdit {
         location: t.location.clone(),

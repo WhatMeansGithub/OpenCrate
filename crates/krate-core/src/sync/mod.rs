@@ -77,8 +77,11 @@ pub struct LinkReport {
     pub linked: usize,
     /// Tracks OpenCrate hadn't seen in any library (new songs).
     pub new: usize,
-    /// Tracks that look like a moved copy of a known song: not linked
-    /// until the user confirms (step 2 shows them).
+    /// Tracks (by the library's own id) that were a moved copy of exactly
+    /// one known song and were linked to it.
+    pub relinked: Vec<String>,
+    /// Tracks that may be a moved copy but not for certain (several fit):
+    /// not linked until the user confirms.
     pub probably_moved: Vec<identity::Suggestion>,
 }
 
@@ -171,11 +174,12 @@ pub fn record_run(
             playlists::record(&tx, library_id, &playlists::snapshot(side.parsed), run)?;
         }
         log::info!(
-            "sync memory for {} {}: {} linked, {} new, {} probably moved",
+            "sync memory for {} {}: {} linked, {} new, {} moved and relinked, {} probably moved",
             side.lib.kind,
             side.lib.path,
             report.linked,
             report.new,
+            report.relinked.len(),
             report.probably_moved.len()
         );
         reports.push(report);
@@ -256,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_file_is_suggested_not_linked() {
+    fn a_moved_file_that_fits_one_song_is_linked() {
         let mut library = Library::open_in_memory().unwrap();
         let rb = LibraryRef::new("rekordbox_db", "/rb/master.db");
         let en = LibraryRef::new("engine_dj", "/Volumes/Stick/Engine Library");
@@ -268,13 +272,30 @@ mod tests {
         let reports =
             record_after_sync(&mut library, Side::new(&rb, &a), Side::new(&en, &b), None).unwrap();
         assert_eq!(reports[1].new, 1, "the other song is new");
-        assert_eq!(reports[1].probably_moved.len(), 1);
-        assert_eq!(reports[1].probably_moved[0].library_track_id, "5");
-        assert_eq!(
-            reports[1].probably_moved[0].known_location,
-            "/Music/one.mp3"
-        );
-        // Not linked: no baselines for it in Engine.
-        assert_eq!(count(&mut library, "SELECT count(*) FROM track_links"), 2);
+        assert_eq!(reports[1].relinked, vec!["5".to_string()]);
+        assert!(reports[1].probably_moved.is_empty());
+        // Two songs in all: the moved copy shares One's link, Two is new.
+        assert_eq!(count(&mut library, "SELECT count(*) FROM linked_tracks"), 2);
+        assert_eq!(count(&mut library, "SELECT count(*) FROM track_links"), 3);
+    }
+
+    #[test]
+    fn several_possible_matches_are_only_suggested() {
+        let mut library = Library::open_in_memory().unwrap();
+        let rb = LibraryRef::new("rekordbox_db", "/rb/master.db");
+        let en = LibraryRef::new("engine_dj", "/Volumes/Stick/Engine Library");
+        let a = lib(vec![("1", track("/Music/one.mp3", "One"))]);
+        // Two copies of the song on the stick: which one is "the" copy?
+        let b = lib(vec![
+            ("5", track("/Volumes/Stick/Music/one.mp3", "One")),
+            ("6", track("/Volumes/Stick/Other/one.mp3", "One")),
+        ]);
+        let reports =
+            record_after_sync(&mut library, Side::new(&rb, &a), Side::new(&en, &b), None).unwrap();
+        assert!(reports[1].relinked.is_empty());
+        assert_eq!(reports[1].probably_moved.len(), 2);
+        assert_eq!(reports[1].new, 0);
+        // Not linked: nothing but Rekordbox's own link exists.
+        assert_eq!(count(&mut library, "SELECT count(*) FROM track_links"), 1);
     }
 }
