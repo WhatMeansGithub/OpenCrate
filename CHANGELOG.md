@@ -8,6 +8,9 @@
   cues, grids, ratings and playlists. Only matches OpenCrate is sure of
   (same size and length) are ticked; the rest you check or choose. Backed up
   first, and undoable.
+- **Loops come back from Engine DJ too:** with Two-way sync, loops you
+  changed in Engine DJ are copied into Rekordbox as hot loops on the same pad
+  (Rekordbox's memory loops stay).
 - **Moved copies of a song are recognised** when syncing: a song that sits at a
   different path in another library (for example on a stick) is linked to the
   same song when exactly one song fits, so it isn't treated as a new one.

@@ -104,9 +104,16 @@ pub struct Conflict {
 }
 
 /// Groups a two-way sync can copy from the target back into the source.
-/// Loops stay one-way for now: Engine's loop pads don't map cleanly onto
-/// Rekordbox's hot and memory loops.
-pub const REVERSIBLE: [Group; 4] = [Group::Tags, Group::Rating, Group::Cues, Group::Grid];
+/// Loops come back as hot loops on the same pad (Rekordbox's writer turns
+/// one into a memory loop when a hot cue already sits on that pad); see
+/// `reverse::loops_back`.
+pub const REVERSIBLE: [Group; 5] = [
+    Group::Tags,
+    Group::Rating,
+    Group::Cues,
+    Group::Loops,
+    Group::Grid,
+];
 
 /// What the sync memory found, for the preview.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -700,11 +707,11 @@ mod tests {
         )
         .unwrap();
         let r = &m.reverse[&path_key("/Music/a.mp3")];
-        assert_eq!(r.groups, [Group::Tags]);
+        assert_eq!(r.groups, [Group::Tags, Group::Loops]);
         assert_eq!(r.tag_fields, ["title"], "only the changed field");
-        assert_eq!(m.report.copied_back, ["Artist – Song (Edit) · info"]);
-        // Loops stay one-way: kept and remembered.
-        assert_eq!(m.report.target_changes_kept, 1);
-        assert_eq!(m.skip_target.len(), 1);
+        assert_eq!(m.report.copied_back, ["Artist – Song (Edit) · info, loops"]);
+        // Everything Engine changed came back: nothing is left to remember.
+        assert_eq!(m.report.target_changes_kept, 0);
+        assert!(m.skip_target.is_empty());
     }
 }

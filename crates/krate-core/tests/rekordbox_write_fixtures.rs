@@ -1475,3 +1475,85 @@ fn a_playlist_deleted_in_rekordbox_becomes_an_edit_for_opencrate() {
     assert_eq!(edits, vec![PathEdit::Delete { path: victim }]);
     assert!(krate_core::sync::pull::plan(&before, &after, false).is_empty());
 }
+
+/// Two-way sync: loops that came back from Engine are written into a copy of
+/// master.db (`sync::reverse::apply`), read back, and the database is sound.
+#[test]
+fn loops_from_engine_come_back_into_a_copy_of_master_db() {
+    use krate_core::convert::engine_dj::PerformanceEdit;
+    use krate_core::model::Loop;
+    use krate_core::sync::reverse::{self, ReverseWrites};
+    let Some(original) = cue_fixture() else {
+        eprintln!("no master.db fixture, skipping");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("master.db");
+    std::fs::copy(&original, &db).unwrap();
+    let before = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let t = before
+        .tracks
+        .iter()
+        .map(|(_, t)| t)
+        .find(|t| {
+            t.loops.is_empty()
+                && !t.location.is_empty()
+                && before
+                    .tracks
+                    .iter()
+                    .filter(|(_, o)| o.location.eq_ignore_ascii_case(&t.location))
+                    .count()
+                    == 1
+        })
+        .expect("a track without loops")
+        .clone();
+    let lp = |slot, start, end| Loop {
+        slot,
+        start_ms: start,
+        end_ms: end,
+        name: String::new(),
+        color: None,
+    };
+    let writes = ReverseWrites {
+        edits: vec![PerformanceEdit {
+            location: t.location.clone(),
+            cues: None,
+            loops: Some(vec![
+                lp(Some(5), 30_000.0, 32_000.0),
+                lp(None, 40_000.0, 41_000.0),
+            ]),
+            beatgrid: None,
+        }],
+        ..ReverseWrites::default()
+    };
+    let backups = tmp.path().join("backups");
+    let proof = backup::create(
+        &Target::RekordboxDb {
+            db_path: db.clone(),
+        },
+        &backups,
+        "test",
+    )
+    .unwrap();
+    reverse::apply(&db, &writes, &proof, &backups).unwrap();
+
+    let after = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
+    let got = track(&after, &t.location);
+    assert_eq!(got.loops.len(), 2, "{:?}", got.loops);
+    assert!(
+        got.loops
+            .iter()
+            .any(|l| l.slot == Some(5) && (l.start_ms - 30_000.0).abs() < 2.0)
+    );
+    assert!(
+        got.loops
+            .iter()
+            .any(|l| l.slot.is_none() && (l.end_ms - 41_000.0).abs() < 2.0)
+    );
+    // Its cues are untouched.
+    assert_eq!(got.cues, t.cues);
+    let ok: String = raw(&db)
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ok, "ok");
+}

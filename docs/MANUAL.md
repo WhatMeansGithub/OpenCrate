@@ -469,9 +469,11 @@ info, ratings, cues, loops and beatgrids), and applies it without asking:
   "info rating".
 - Changed in **Engine DJ**: with **Two-way** ticked (the default when
   syncing from Rekordbox's library), copied back into Rekordbox: track
-  info, ratings, hot cues and beatgrids. Only the fields you changed are
-  written; Rekordbox's memory cues stay. Rekordbox is backed up first and
-  must be closed. Loops changed in Engine DJ stay there for now.
+  info, ratings, hot cues, loops and beatgrids. Only the fields you changed
+  are written; Rekordbox's memory cues and memory loops stay. Engine DJ's
+  loops become hot loops on the same pad in Rekordbox (a loop on a pad
+  that already holds a hot cue becomes a memory loop there). Rekordbox is
+  backed up first and must be closed.
 - **Playlists** made or changed in **Engine DJ** (with Two-way): new
   playlists and folders are created in Rekordbox with Engine DJ's tracks
   in its order; tracks added or moved in Engine DJ are added or moved in
@@ -487,9 +489,11 @@ info, ratings, cues, loops and beatgrids), and applies it without asking:
   preview updates. Undecided ones aren't written and come up again next
   time.
 - Cues or loops **removed** in one app stay in the other.
-- **Probably the same track, moved:** tracks that look like a moved copy
-  of one OpenCrate knows (same size, length, artist and title). They're only
-  listed for now, not linked.
+- **Moved copies:** a track at a different path in the other library (for
+  example on a stick) is recognised as the same song when exactly one song
+  fits (same size, length, artist and title). **Probably the same track,
+  moved** lists the ones where several fit; they're not linked. To repair
+  files that moved on this computer, use Tidy → Moved files.
 
 The first sync between two libraries works as before; remembering starts
 from there.
