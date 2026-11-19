@@ -1625,11 +1625,7 @@ fn wanted_cues(track: &Track, options: &SyncOptions) -> Vec<(Option<u8>, f64, St
     let mut out: Vec<_> = track
         .cues
         .iter()
-        .filter(|c| match options.cues {
-            CueSelection::HotOnly => c.slot.is_some(),
-            CueSelection::MemoryOnly => c.slot.is_none(),
-            CueSelection::Both => true,
-        })
+        .filter(|c| options.cues.keeps(c))
         .map(|c| {
             (
                 c.slot.filter(|s| *s < 8),
@@ -3018,6 +3014,40 @@ fn skip(track: &Track, reason: &str) -> Skipped {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cue_selection_filters_what_is_copied() {
+        let cue = |slot, ms| Cue {
+            slot,
+            position_ms: ms,
+            name: String::new(),
+            color: None,
+        };
+        let track = Track {
+            cues: vec![
+                cue(Some(0), 1000.0),
+                cue(None, 2000.0),
+                cue(Some(1), 3000.0),
+            ],
+            ..Track::default()
+        };
+        let with = |sel| SyncOptions {
+            cues: sel,
+            ..SyncOptions::default()
+        };
+        assert_eq!(wanted_cues(&track, &with(CueSelection::HotOnly)).len(), 2);
+        let mem = wanted_cues(&track, &with(CueSelection::MemoryOnly));
+        assert_eq!(mem.len(), 1);
+        assert_eq!(mem[0].0, None);
+        assert_eq!(wanted_cues(&track, &with(CueSelection::Both)).len(), 3);
+        assert_eq!(CueSelection::from_setting("hot"), CueSelection::HotOnly);
+        assert_eq!(
+            CueSelection::from_setting("memory"),
+            CueSelection::MemoryOnly
+        );
+        assert_eq!(CueSelection::from_setting("both"), CueSelection::Both);
+        assert_eq!(CueSelection::from_setting("junk"), CueSelection::Both);
+    }
+
     use super::*;
 
     fn flac_song(cues: Vec<Cue>) -> Track {

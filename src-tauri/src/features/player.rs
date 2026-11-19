@@ -31,12 +31,18 @@ pub(crate) fn with_engine<T>(
         .lock()
         .map_err(|_| CommandError("audio engine unavailable".into()))?;
     if guard.is_none() {
-        let (model, output) = {
+        let (model, output, wanted) = {
             let lib = locked(state)?;
-            (saved_mixer_model(&lib)?, lib.setting(AUDIO_OUTPUT)?)
+            (
+                saved_mixer_model(&lib)?,
+                lib.setting(AUDIO_OUTPUT)?,
+                saved_output_settings(&lib)?,
+            )
         };
-        let engine =
-            krate_core::audio::engine::Engine::start(output.as_deref().filter(|o| !o.is_empty()))?;
+        let engine = krate_core::audio::engine::Engine::start(
+            output.as_deref().filter(|o| !o.is_empty()),
+            wanted,
+        )?;
         engine.set_mixer_model(model)?;
         *guard = Some(engine);
     }
@@ -88,7 +94,11 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
         let detail = audio.detail.clone();
         let bands = audio.bands.clone();
         let beats = krate_core::audio::engine::beats_from_grid(&track.beatgrid, duration_ms);
-        with_engine(&state, |e| e.load(deck, Arc::new(audio), &beats))?;
+        let (phase, per) = krate_core::audio::engine::bar_phase(&track.beatgrid);
+        with_engine(&state, |e| {
+            e.load(deck, Arc::new(audio), &beats)?;
+            e.set_bar_phase(deck, phase, per)
+        })?;
         Ok(DeckLoaded {
             track,
             duration_ms,
@@ -126,7 +136,11 @@ pub fn deck_set_grid(
     duration_ms: f64,
 ) -> CmdResult<()> {
     let beats = krate_core::audio::engine::beats_from_grid(&grid, duration_ms);
-    with_engine(&state, |e| e.set_beats(deck, beats))
+    let (phase, per) = krate_core::audio::engine::bar_phase(&grid);
+    with_engine(&state, |e| {
+        e.set_beats(deck, beats)?;
+        e.set_bar_phase(deck, phase, per)
+    })
 }
 
 #[tauri::command]
@@ -175,8 +189,24 @@ pub fn deck_set_key_shift(
 }
 
 #[tauri::command]
-pub fn deck_set_sync(state: State<'_, AppState>, deck: usize, on: bool) -> CmdResult<()> {
-    with_engine(&state, |e| e.set_sync(deck, on))
+pub fn deck_set_sync(
+    state: State<'_, AppState>,
+    deck: usize,
+    on: bool,
+    mode: String,
+) -> CmdResult<()> {
+    with_engine(&state, |e| {
+        e.set_sync_mode(krate_core::audio::engine::SyncMode::from_setting(&mode))?;
+        e.set_sync(deck, on)
+    })
+}
+
+/// The sync mode setting changed ("bar", "beat" or "tempo").
+#[tauri::command]
+pub fn deck_set_sync_mode(state: State<'_, AppState>, mode: String) -> CmdResult<()> {
+    with_engine(&state, |e| {
+        e.set_sync_mode(krate_core::audio::engine::SyncMode::from_setting(&mode))
+    })
 }
 
 #[tauri::command]
@@ -210,6 +240,32 @@ pub struct MixerModelInfo {
     pub name: &'static str,
     pub note: &'static str,
     pub bands: Vec<MixerBand>,
+}
+
+/// Sample rate, buffer and channel pair saved in Settings (0 = the device's own).
+fn saved_output_settings(lib: &Library) -> CmdResult<krate_core::audio::engine::OutputSettings> {
+    let number = |key: &str| -> CmdResult<u32> {
+        Ok(lib.setting(key)?.and_then(|v| v.parse().ok()).unwrap_or(0))
+    };
+    Ok(krate_core::audio::engine::OutputSettings {
+        sample_rate: number("sample_rate")?,
+        buffer_size: number("buffer_size")?,
+        pair: number("output_channels")?,
+    })
+}
+
+/// What the chosen output device supports (rates, buffer range, channels).
+/// `device` is an id from `audio_outputs`, "" = the system default.
+#[tauri::command]
+pub async fn audio_output_options(
+    device: String,
+) -> CmdResult<krate_core::audio::engine::OutputOptions> {
+    blocking(move || {
+        Ok(krate_core::audio::engine::output_options(
+            Some(device.as_str()).filter(|d| !d.is_empty()),
+        )?)
+    })
+    .await
 }
 
 /// The audio outputs to choose from in Settings.

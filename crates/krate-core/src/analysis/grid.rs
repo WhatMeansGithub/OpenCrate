@@ -42,6 +42,41 @@ impl Line {
         (self.first..=self.last).map(|i| self.at(i)).collect()
     }
 
+    /// The same grid with its tempo halved or doubled until it lies in
+    /// `lo..=hi` BPM (the user's BPM range). Halving the tempo keeps every
+    /// second beat; doubling it adds a beat between each pair. Beat numbers
+    /// are re-counted, the offset stays. A tempo that no halving or doubling
+    /// brings into the range (the ranges are just under a factor of two
+    /// wide), or a tempo of zero, leaves the line as it is.
+    pub fn folded_into(mut self, lo: f64, hi: f64) -> Line {
+        if !(lo > 0.0 && hi >= lo * 1.5 && self.step_ms > 0.0) {
+            return self;
+        }
+        // The loop is bounded: each pass halves or doubles the tempo.
+        for _ in 0..16 {
+            let bpm = self.bpm();
+            if bpm > hi {
+                if bpm / 2.0 < lo {
+                    break;
+                }
+                // Halve the tempo: twice the step, every second beat.
+                self.step_ms *= 2.0;
+                self.first = (self.first as f64 / 2.0).ceil() as i64;
+                self.last = (self.last as f64 / 2.0).floor() as i64;
+            } else if bpm < lo {
+                if bpm * 2.0 > hi {
+                    break;
+                }
+                self.step_ms /= 2.0;
+                self.first *= 2;
+                self.last *= 2;
+            } else {
+                break;
+            }
+        }
+        self
+    }
+
     /// The grid as the model stores it: one marker on its first beat.
     /// `bar_phase` is the beat (counted from `first`) that starts a bar.
     pub fn marker(&self, bar_phase: usize) -> BeatMarker {
@@ -256,6 +291,29 @@ pub fn bar_phase(line: &Line, downbeats_ms: &[f64]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folding_moves_half_and_double_tempos_into_the_range() {
+        let line = |bpm: f64| Line {
+            step_ms: 60_000.0 / bpm,
+            offset_ms: 100.0,
+            first: 0,
+            last: 200,
+        };
+        // 70 BPM in a 98-195 range is really 140.
+        let f = line(70.0).folded_into(98.0, 195.0);
+        assert!((f.bpm() - 140.0).abs() < 1e-9);
+        assert_eq!((f.first, f.last), (0, 400));
+        assert!((f.at(2) - line(70.0).at(1)).abs() < 1e-9);
+        // 170 BPM in 58-115 is 85, keeping every second beat.
+        let f = line(170.0).folded_into(58.0, 115.0);
+        assert!((f.bpm() - 85.0).abs() < 1e-9);
+        assert_eq!((f.first, f.last), (0, 100));
+        assert!((f.at(1) - line(170.0).at(2)).abs() < 1e-9);
+        // Already inside: untouched. A range under a factor of two: untouched.
+        assert_eq!(line(128.0).folded_into(78.0, 155.0), line(128.0));
+        assert_eq!(line(200.0).folded_into(130.0, 190.0), line(200.0));
+    }
 
     #[test]
     fn a_rounded_tempo_is_kept_only_when_the_beats_agree() {

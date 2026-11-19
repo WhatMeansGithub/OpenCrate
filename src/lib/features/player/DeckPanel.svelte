@@ -36,6 +36,7 @@
   import { OverviewRenderer, prepareCanvas } from "./render";
   import { deckDrop } from "./drop";
   import { formatKey } from "./keys";
+  import { displayKey } from "$lib/keyNotation";
   import DeckEq from "./DeckEq.svelte";
   import Cover from "./Cover.svelte";
   import DeckMix from "./DeckMix.svelte";
@@ -115,11 +116,13 @@
     if (!gate.due(now)) return;
     const pos = livePosition(d);
     const duration = d.loaded?.duration_ms ?? 0;
-    const time = `${fmt(pos)}|-${fmt(duration - pos)}`;
+    // Dynamic time: scaled by the tempo fader, so it shows real time.
+    const scale = view.timeFormat === "dynamic" && d.tempo > 0 ? 1 / d.tempo : 1;
+    const time = `${fmt(pos * scale)}|-${fmt((duration - pos) * scale)}`;
     if (time !== lastTime && elapsed && remaining) {
       lastTime = time;
-      elapsed.textContent = fmt(pos);
-      remaining.textContent = `-${fmt(duration - pos)}`;
+      elapsed.textContent = fmt(pos * scale);
+      remaining.textContent = `-${fmt((duration - pos) * scale)}`;
     }
     if (!overview) return;
     if (d.version !== rendererVersion) {
@@ -184,12 +187,12 @@
       <span class="stat" title={track.bpm ? `Track: ${track.bpm.toFixed(2)} BPM` : "No tempo"}>
         <b class:changed={d.tempo !== 1}>{bpm ? bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span>
       </span>
-      {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{formatKey(key)}</span>{/if}
+      {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{displayKey(formatKey(key), ui.keyNotation)}</span>{/if}
       {#if edited}
         <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo.">EDITED</button>
       {/if}
     {/if}
-    <span class="time" title="Elapsed / remaining">
+    <span class="time" title={view.timeFormat === "dynamic" ? "Elapsed / remaining at the current tempo" : "Elapsed / remaining (track time)"}>
       <span bind:this={elapsed}>0:00.0</span>
       <span class="muted" bind:this={remaining}>-0:00.0</span>
     </span>

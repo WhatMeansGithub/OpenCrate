@@ -1339,6 +1339,15 @@ Settings are grouped in a sidebar:
   it stopped helping (8 was slower than 1). If there isn't enough free memory
   when analysis starts, OpenCrate uses fewer. Lower it if you play out of
   Rekordbox or Engine DJ while OpenCrate analyses.
+  **BPM range** (Auto, 58 - 115, 68 - 135, 78 - 155, 88 - 175 or 98 - 195)
+  makes the analyser halve or double a tempo that falls outside it, so a
+  tempo isn't found at half or double speed; it applies to tracks analysed
+  from then on (right-click → **Analyze** redoes one). **Key notation**
+  shows keys as stored, with Sharps (C#m), Flats (Dbm), Open Key (12m) or
+  Camelot (12A) in the track list and on the decks; the stored key never
+  changes. **Find missing keys** works out the key of songs in OpenCrate's
+  own library that have none (it only fills empty keys; the ✕ in the status
+  bar stops it).
 - **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Accent colour:** pick any colour (click the square for a
@@ -1402,6 +1411,29 @@ Settings are grouped in a sidebar:
     figures come from. Pioneer doesn't publish the exact curves of the
     DJM-900NXS2 and DJM-A9, so those two are approximations. Switching puts
     the EQ knobs back in the centre.
+  - **Playback:** **A loaded track starts at** its cue point (as before) or
+    the start of the track (0:00). **Sync matches** Bar (downbeats line up,
+    falling back to the beat for half or double time), Beat (as before) or
+    Tempo only (no phase jump). **Sync button:** a click switches sync on and
+    off, or a click switches it on and Shift+click off. **Quantize new cues and
+    loops to** Off, 1/4 beat, 1/2 beat, 1 beat (as before) or 1 bar; the deck's
+    Q button still switches it on and off. **Time display:** *Static* shows
+    the track's original time; *Dynamic* scales elapsed and remaining time by
+    the tempo fader, so it shows the real time left. **Waveform zoom:** 2 to
+    60 seconds of track on the deck waveform (the magnifier buttons still
+    change one deck).
+- **Audio → Sound format:** **Sample rate** (the device's own, or 44.1, 48,
+  88.2 or 96 kHz), **Buffer size** (the device's own, or 128 to 2048 frames:
+  smaller means less delay but can crackle) and **Output channels** (1/2, 3/4
+  and so on, for an audio interface or DJ controller; the other channels stay
+  silent). Only what your device supports is offered. If it can't do a choice
+  OpenCrate plays with the device's own setting and says so. Changing one
+  reloads the decks: tracks pause and stay where they were.
+- **Library → Cues:** **Hot and memory cues** (default), **Hot cues only** or
+  **Memory cues only**: which cues the deck cue list shows and Sync to Engine
+  DJ copies (Engine DJ has no memory cues, so they go into free hot cue
+  slots). It never deletes or overwrites anything in a library. The Rekordbox
+  writers don't use it yet.
 - **Audio → Output device:** where the decks play: **System default**
   (your computer's sound setting) or a specific device such as headphones,
   an audio interface or a DJ controller. Switching pauses anything playing;

@@ -373,7 +373,14 @@ fn worker_loop(
             },
         );
         let started = std::time::Instant::now();
-        let result = analyse::analyse(std::path::Path::new(&track.location), model);
+        // The BPM range is read per track, so a change applies at once.
+        let range = state
+            .library
+            .lock()
+            .ok()
+            .and_then(|lib| lib.setting("bpm_range").ok().flatten())
+            .and_then(|v| analyse::parse_bpm_range(&v));
+        let result = analyse::analyse_in_range(std::path::Path::new(&track.location), model, range);
         {
             let mut lib = state
                 .library
@@ -459,6 +466,54 @@ pub fn analysis_queue(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<usize> {
         kick(app);
     }
     Ok(queued)
+}
+
+/// The user pressed stop on "find missing keys".
+static KEYS_STOP: AtomicBool = AtomicBool::new(false);
+static KEYS_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Find the key of tracks in OpenCrate's own library that have none (only
+/// the key: tempo and beatgrid are left alone). Returns how many got one.
+/// Stoppable between tracks with `analysis_find_keys_stop`.
+#[tauri::command]
+pub async fn analysis_find_keys(app: AppHandle) -> CmdResult<usize> {
+    if KEYS_RUNNING.swap(true, Ordering::SeqCst) {
+        return Err(CommandError("Already looking for keys.".into()));
+    }
+    KEYS_STOP.store(false, Ordering::SeqCst);
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<usize> {
+        let tracks = locked(&app.state::<AppState>())?.own_tracks_without_key()?;
+        let mut found = 0;
+        for track in &tracks {
+            if KEYS_STOP.load(Ordering::SeqCst) {
+                break;
+            }
+            // A file that can't be read is skipped; the rest carry on.
+            match analyse::detect_key(std::path::Path::new(&track.location)) {
+                Ok(Some(key)) => {
+                    locked(&app.state::<AppState>())?.own_set_key_if_empty(track.id, &key)?;
+                    found += 1;
+                }
+                Ok(None) => {}
+                Err(e) => log::warn!("key search: couldn't read {:?}: {e}", track.title),
+            }
+        }
+        log::info!(
+            "key search: {found} of {} tracks without a key got one",
+            tracks.len()
+        );
+        let _ = app.emit("analysis-changed", ());
+        Ok(found)
+    })
+    .await
+    .map_err(|e| CommandError(e.to_string()))?;
+    KEYS_RUNNING.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+pub fn analysis_find_keys_stop() {
+    KEYS_STOP.store(true, Ordering::SeqCst);
 }
 
 /// Stop analysing: the track in progress finishes, the rest leaves the

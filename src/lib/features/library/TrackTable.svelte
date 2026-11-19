@@ -14,6 +14,7 @@
   import { listPlaylists, playlistPath, queryTracks, removeOwnTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
   import { savePlaylistEdits } from "./playlistEdits";
   import { ask } from "@tauri-apps/plugin-dialog";
+  import { displayKey } from "$lib/keyNotation";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
   import { flash } from "$lib/status.svelte";
 
@@ -56,7 +57,7 @@
     { key: "album", label: "Album", width: "minmax(100px, 1.5fr)", cell: (t) => t.album },
     { key: "genre", label: "Genre", width: "minmax(80px, 1fr)", cell: (t) => t.genre },
     { key: "bpm", label: "BPM", width: "64px", align: "right", cell: (t) => (t.bpm ? t.bpm.toFixed(1) : "") },
-    { key: "key", label: "Key", width: "52px", cell: (t) => t.musical_key ?? "" },
+    { key: "key", label: "Key", width: "52px", cell: (t) => displayKey(t.musical_key, ui.keyNotation) },
     {
       key: "data",
       label: "Cues/Grid",

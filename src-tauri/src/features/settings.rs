@@ -142,7 +142,7 @@ pub(crate) const CHOICES: &[(&str, &[&str], &str)] = &[
     ("track_start", &["cue", "start"], "cue"),
     ("sync_mode", &["bar", "beat", "tempo"], "beat"),
     ("sync_button", &["toggle", "shift"], "toggle"),
-    ("quantize", &["off", "1/4", "1/2", "1", "4"], "off"),
+    ("quantize", &["off", "1/4", "1/2", "1", "4"], "1"),
     ("time_format", &["static", "dynamic"], "static"),
     ("cue_types", &["both", "hot", "memory"], "both"),
 ];
@@ -611,6 +611,13 @@ pub fn set_settings(
         != settings.app_icon;
     lib.set_setting(APP_ICON, &settings.app_icon)?;
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
+    let audio_mode = |lib: &krate_core::library::Library| -> Vec<Option<String>> {
+        ["sample_rate", "buffer_size", "output_channels"]
+            .iter()
+            .map(|k| lib.setting(k).ok().flatten())
+            .collect()
+    };
+    let before_mode = audio_mode(&lib);
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
     lib.set_setting(FRAME_CAP, &settings.frame_cap.to_string())?;
@@ -631,6 +638,7 @@ pub fn set_settings(
     lib.set_setting("buffer_size", &settings.buffer_size.to_string())?;
     lib.set_setting("output_channels", &settings.output_channels.to_string())?;
     lib.set_setting("waveform_zoom", &settings.waveform_zoom.to_string())?;
+    let output_changed = output_changed || audio_mode(&lib) != before_mode;
     drop(lib);
     if icon_changed {
         log::info!("app icon: {}", settings.app_icon);

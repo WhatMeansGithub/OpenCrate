@@ -5,6 +5,8 @@
   // Changes are saved in OpenCrate, then into the DJ library on their own
   // (libraryEdits.ts).
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
+  import { onMount } from "svelte";
+  import { getSettings } from "$lib/api";
   import type { Cue, Loop, Rgb } from "$lib/features/player/api";
   import {
     CUE_COLORS,
@@ -31,11 +33,15 @@
   const track = $derived(d.loaded?.track ?? null);
 
   type Row = { kind: "cue"; cue: Cue; at: number } | { kind: "loop"; loop: Loop; at: number };
+  // Settings → Library "cue types": which rows to show (display only).
+  let cueTypes = $state("both");
+  onMount(() => void getSettings().then((s) => (cueTypes = s.cue_types)).catch(() => {}));
+  const shown = (slot: number | null) => cueTypes === "both" || (cueTypes === "hot" ? slot !== null : slot === null);
   const rows = $derived.by<Row[]>(() => {
     if (!track) return [];
     const out: Row[] = [
-      ...track.cues.map((cue) => ({ kind: "cue" as const, cue, at: cue.position_ms })),
-      ...track.loops.map((loop) => ({ kind: "loop" as const, loop, at: loop.start_ms })),
+      ...track.cues.filter((c) => shown(c.slot)).map((cue) => ({ kind: "cue" as const, cue, at: cue.position_ms })),
+      ...track.loops.filter((l) => shown(l.slot)).map((loop) => ({ kind: "loop" as const, loop, at: loop.start_ms })),
     ];
     return out.sort((a, b) => a.at - b.at);
   });

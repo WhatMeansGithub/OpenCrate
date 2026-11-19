@@ -10,6 +10,8 @@ export const ui = $state({
   listWave: { place: "behind" as ListWavePlace, style: "blue" as WaveformStyle, shape: "full" as ListWaveShape },
   /** The Engine DJ profile editor's look (Settings → Appearance). */
   engineStyle: "own" as EngineProfileStyle,
+  /** How keys are shown: "original" | "sharps" | "flats" | "open" | "camelot" (Settings → Analysis). */
+  keyNotation: "original",
   /** The track selected in the track list. */
   selectedTrackId: null as number | null,
   /** Files played in the player this session (shown in the played colour). */
@@ -28,6 +30,7 @@ export async function loadUi() {
     ui.showArtwork = s.show_artwork;
     ui.rowHeight = s.row_height;
     ui.engineStyle = s.engine_profile_style;
+    ui.keyNotation = s.key_notation;
     ui.listWave = { place: s.list_wave_place, style: s.list_wave_style, shape: s.list_wave_shape };
   } catch {
     // Defaults stay.

@@ -1,8 +1,10 @@
 <script lang="ts">
   // A deck's beatmatching tools: sync / master, a phase meter against the
   // master, nudge (hold), the tempo fader, keylock and key shift / key sync.
-  import { decks, nudge, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, soundingKey, view } from "./playback.svelte";
+  import { decks, nudge, syncButton, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, soundingKey, view } from "./playback.svelte";
   import { formatKey } from "./keys";
+  import { displayKey } from "$lib/keyNotation";
+  import { ui } from "$lib/ui.svelte";
   import PitchFader from "./PitchFader.svelte";
 
   interface Props {
@@ -58,8 +60,8 @@
       class="tog sync"
       class:on={d.sync}
       disabled={!d.loaded}
-      onclick={() => setSync(deck, !d.sync)}
-      title="Beat sync: match the master deck's tempo and lock onto its beats"
+      onclick={(e) => syncButton(deck, e.shiftKey)}
+      title={view.syncButton === "shift" ? "Sync: match the master deck. Shift+click switches sync off" : "Sync: match the master deck's tempo and lock onto its beats (Settings → Player & mixer: bar, beat or tempo only)"}
     >
       SYNC
     </button>
@@ -120,7 +122,7 @@
     <button class="step" disabled={!d.loaded || d.keySync} onclick={() => setKeyShift(deck, d.keyShift - 1)} title="Key down a semitone" aria-label="Key down">−</button>
     <span class="keyname" class:shifted={d.keyShift !== 0} title={d.keyShift ? `Shifted ${signed(d.keyShift, 0)} semitones (click to reset)` : "Key"}>
       <button class="plain" disabled={!d.keyShift || d.keySync} onclick={() => setKeyShift(deck, 0)}>
-        {key ? formatKey(key) : "–"}{#if d.keyShift}<sup>{signed(d.keyShift, 0)}</sup>{/if}
+        {key ? displayKey(formatKey(key), ui.keyNotation) : "–"}{#if d.keyShift}<sup>{signed(d.keyShift, 0)}</sup>{/if}
       </button>
     </span>
     <button class="step" disabled={!d.loaded || d.keySync} onclick={() => setKeyShift(deck, d.keyShift + 1)} title="Key up a semitone" aria-label="Key up">+</button>

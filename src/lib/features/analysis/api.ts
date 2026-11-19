@@ -28,3 +28,8 @@ export interface AnalysisHardware {
   max: number;
 }
 export const analysisHardware = () => invoke<AnalysisHardware>("analysis_hardware");
+
+/** Find the key of tracks in OpenCrate's library that have none (tempo and
+ * grid stay as they are); returns how many got one. */
+export const analysisFindKeys = () => invoke<number>("analysis_find_keys");
+export const analysisFindKeysStop = () => invoke<void>("analysis_find_keys_stop");

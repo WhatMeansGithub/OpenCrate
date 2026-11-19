@@ -57,7 +57,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   let running = $state(false);
 
   onMount(() => void loadRuns());
-  onMount(() => void getSettings().then((x) => (settings = x)).catch(() => {}));
+  onMount(() => void getSettings().then((x) => { settings = x; cues = x.cue_types === "hot" ? "hot_only" : x.cue_types === "memory" ? "memory_only" : "both"; }).catch(() => {}));
   onMount(async () => {
     try {
       apps = await djApps();

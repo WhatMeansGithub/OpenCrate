@@ -3,6 +3,14 @@
 ## 0.1.30
 
 ### New
+- **More preferences, like Engine DJ's:** Settings → **Analysis** has a BPM
+  range, key notation (Sharps, Flats, Open Key or Camelot) and **Find missing
+  keys**. Settings → **Audio → Sound format** sets sample rate, buffer size
+  and output channel pair. Settings → **Player & mixer → Playback** sets where
+  a loaded track starts, the sync mode (Bar / Beat / Tempo) and sync button,
+  quantize for new cues and loops, static or dynamic time, and the waveform
+  zoom. Settings → **Library** chooses whether to show and sync hot cues,
+  memory cues or both.
 - **Comment column:** the track list can show each song's comment (right-click
   the column headers → Comment), and you can edit it in place like title or
   artist.
