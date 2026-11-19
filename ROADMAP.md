@@ -144,6 +144,7 @@ Rekordbox and Engine DJ without known ways to lose data:
 - **Status bar cancel for every task** (`src/lib/status.svelte.ts`): `track(text, work, stop)` and `trackRead` (read-only, ✕ abandons the result, `isCancelled`). Progress is shown only in the status bar (no inline bars).
 - **Tabs stay mounted** once opened (`+page.svelte`, `visited`), so a task keeps its state while another tab is open.
 - **Uniform design language** (rules in CLAUDE.md "Design language"): shared button classes in `src/lib/themes.css` (`primary`, `secondary`, `danger`, `big`, `compact`), `.subnav` for parts of a screen, one-step "Find covers" / "Find tags" (Tidy → Artwork has sub-tabs Missing / Shrink / Undo).
+- **App icon** (branch `app-icon`, merged on the developer's go): a vinyl record (O) plus DJ headphones (C) on a dark tile. Sources in `branding/` (`icon-headphones.svg` is the one in use; `icon.svg` is an unused tonearm variant); regenerate with `npx tauri icon branding/icon-headphones.svg`, then delete the `android/`, `ios/` and `64x64.png` it also writes, and copy `32x32.png` to `static/favicon.png`. Not yet seen in the running app's dock or in a release build.
 - Bug fixes: Convert scan result was cleared by its own effect (fixed in 0.1.28); Settings rows without a checkbox (Analysis, Convert) now use `.field`.
 
 ### Not verified / open

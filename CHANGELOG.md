@@ -3,6 +3,8 @@
 ## 0.1.29
 
 ### New
+- **A new app icon:** a vinyl record as the O and a pair of DJ headphones as
+  the C.
 - **Tidy → Artwork has three parts** (Missing covers, Shrink covers, Undo)
   with one list and one main button each, instead of two long lists on one
   page. **Find covers** now lists the tracks without a cover and looks them
