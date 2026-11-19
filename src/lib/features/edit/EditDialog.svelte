@@ -3,6 +3,7 @@
   // keeps each track's own value; one that was typed in (or cleared) is set
   // on all of them.
   import { onMount } from "svelte";
+  import { editSections } from "$lib/editSections";
   import { flash } from "$lib/status.svelte";
   import { trackEditGet, trackEditSave, type EditField, type InfoChange, type TrackInfo } from "./api";
 
@@ -125,6 +126,9 @@
         Saved into the audio file{infos.length === 1 ? "" : "s"}, Engine DJ and Rekordbox (if they have {infos.length === 1 ? "it" : "them"}; Settings decide whether Rekordbox is written), each backed up first. Rekordbox and Engine DJ must be closed.
         Undo from the Backups tab.
       </p>
+      {#each editSections() as s (s.id)}
+        <s.component {trackIds} />
+      {/each}
     {/if}
     {#if error}<p class="error">{error}</p>{/if}
     {#if failed.length}<ul class="error small">{#each failed as f}<li>{f}</li>{/each}</ul>{/if}

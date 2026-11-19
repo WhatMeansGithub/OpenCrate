@@ -120,6 +120,30 @@ fn run_dj(
     (rekordbox, engine)
 }
 
+/// The `(from, to)` locations of switches a library actually made: it
+/// reported no error, and didn't skip them.
+fn changed(switches: &[FileSwitch], outcomes: &[&Option<LibraryOutcome>]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for o in outcomes.iter().copied().flatten() {
+        if o.error.is_some() {
+            continue;
+        }
+        for s in switches {
+            let pair = (s.old_location.clone(), s.new_location.clone());
+            if !o
+                .report
+                .skipped
+                .iter()
+                .any(|(old, _)| *old == s.old_location)
+                && !out.contains(&pair)
+            {
+                out.push(pair);
+            }
+        }
+    }
+    out
+}
+
 /// Point the tracks at their new files in every given library.
 /// `own` is OpenCrate's own library (None: leave it alone).
 pub fn run(
@@ -168,6 +192,12 @@ pub fn run(
     set.engine = engine;
     set.save()?;
     if let Some(lib) = own {
+        // Tags are keyed by file location: they follow the files the DJ
+        // libraries switched (the own library moves its own, below).
+        let moved = changed(&set.forward, &[&set.rekordbox, &set.engine]);
+        if let Err(e) = lib.move_tags(&moved) {
+            log::warn!("tags did not follow the switched files: {e}");
+        }
         let mut out = LibraryOutcome::default();
         match lib.own_switch_files(&set.forward) {
             Ok((report, undo)) => {
@@ -217,10 +247,15 @@ pub fn undo(
     if let Some(e) = failed {
         return Err(Error::Module(format!("undo: {e}")));
     }
-    if touched(&set.own)
-        && let Some(lib) = own
-    {
-        lib.own_restore_switched(&set.own_undo)?;
+    if let Some(lib) = own {
+        // Tags follow the files back (own library moves its own songs').
+        let moved = changed(&set.reverse, &[&rekordbox, &engine]);
+        if let Err(e) = lib.move_tags(&moved) {
+            log::warn!("tags did not follow the files back: {e}");
+        }
+        if touched(&set.own) {
+            lib.own_restore_switched(&set.own_undo)?;
+        }
     }
     set.undone_at = Some(now_unix());
     set.save()

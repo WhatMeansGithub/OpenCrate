@@ -5,7 +5,7 @@
   import { untrack } from "svelte";
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { thumbs, wantThumbs } from "$lib/artwork.svelte";
-  import { getInlineEdit, runPrimaryTrackAction, trackMenu } from "./actions";
+  import { getInlineEdit, runPrimaryTrackAction, trackMenu, trackSubmenus } from "./actions";
   import { dragScroll, dragSource, dropZone, type Point } from "$lib/drag.svelte";
   import { ui } from "$lib/ui.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
@@ -20,6 +20,8 @@
   interface Props {
     sourceId: number | null;
     playlistId: number | null;
+    /** A smart playlist is open: its list is read-only (no playlist edits, no reordering). */
+    smartId?: number | null;
     /** OpenCrate can edit the library's playlists (not XML or a stick). */
     editable: boolean;
     /** The open library is OpenCrate's own: its tracks can be removed from it. */
@@ -28,7 +30,7 @@
     /** Bumped when the library was re-imported, to reload rows. */
     revision: number;
   }
-  let { sourceId, playlistId, editable, own = false, search, revision }: Props = $props();
+  let { sourceId, playlistId, smartId = null, editable, own = false, search, revision }: Props = $props();
 
   // Row height comes from Settings → Appearance → Track list size.
   const ROW_HEIGHT = $derived(ui.rowHeight);
@@ -38,7 +40,7 @@
   interface Column {
     /** "waveform" is the preview column (Settings → Appearance); "data" says whose
      * cues and grid the track uses; neither is sortable. */
-    key: SortColumn | "waveform" | "data";
+    key: SortColumn | "waveform" | "data" | "tags";
     label: string;
     width: string;
     cell: (t: TrackRow) => string;
@@ -71,6 +73,8 @@
     { key: "bitrate", label: "Bitrate", width: "72px", align: "right", cell: (t) => (t.bitrate_kbps ? `${t.bitrate_kbps} kbps` : "") },
     { key: "label", label: "Label", width: "minmax(80px, 1fr)", cell: (t) => t.label },
     { key: "comment", label: "Comment", width: "minmax(120px, 1.5fr)", cell: (t) => t.comment },
+    // The user's own tags (Tags in the right-click menu); not sortable, not editable here.
+    { key: "tags", label: "Tags", width: "minmax(80px, 1.2fr)", cell: (t) => (t.tags ?? []).join(", "), hint: (t) => (t.tags ?? []).join("\n") },
   ];
   // "MP3 File" → "MP3"; Engine calls some AIFF files "AIF File".
   function formatName(kind: string): string {
@@ -404,7 +408,7 @@
       void selectAll();
       return;
     }
-    if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && selected.size) {
+    if ((e.key === "Delete" || e.key === "Backspace") && !e.altKey && own && playlistId === null && smartId === null && selected.size) {
       e.preventDefault();
       void removeFromLibrary([...pages.values()].flat().filter((x) => selected.has(x.id)));
       return;
@@ -447,7 +451,7 @@
   const loading = new Set<number>();
 
   function baseQuery(): Omit<TrackQuery, "offset" | "limit"> {
-    return { source_id: sourceId, playlist_id: playlistId, search, sort, descending };
+    return { source_id: sourceId, playlist_id: playlistId, smart_id: smartId, search, sort, descending };
   }
 
   // Re-run whenever the query inputs change: from scratch, except when the
@@ -569,6 +573,9 @@
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
     const ids = t ? selectionWith(t).map((r) => r.id) : [trackId];
     const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId, ids) }));
+    for (const sm of trackSubmenus()) {
+      items.push({ label: sm.label(ids), hint: sm.hint?.(), submenu: await sm.items(trackId, ids, x, y) });
+    }
     if (editable && sourceId !== null && t) {
       const these = selectionWith(t);
       const lists = await listPlaylists(sourceId).catch(() => [] as PlaylistRow[]);
@@ -602,7 +609,7 @@
       const these = selectionWith(t);
       items.push({
         label: these.length > 1 ? `Remove ${these.length} tracks from library` : "Remove from library",
-        ...(playlistId === null ? { hint: "⌫" } : {}),
+        ...(playlistId === null && smartId === null ? { hint: "⌫" } : {}),
         action: () => void removeFromLibrary(these),
       });
     }
@@ -688,7 +695,7 @@
         class:active={sort === col.key}
         class:drop-before={dropAt?.key === col.key && !dropAt.after}
         class:drop-after={dropAt?.key === col.key && dropAt.after}
-        onclick={() => !swallowClick && col.key !== "waveform" && col.key !== "data" && toggleSort(col.key)}
+        onclick={() => !swallowClick && col.key !== "waveform" && col.key !== "data" && col.key !== "tags" && toggleSort(col.key)}
         use:dragSource={{
           payload: () => (resizingCol === null ? { kind: "column", key: col.key as string, label: col.label } : null),
           ignore: ".grip",

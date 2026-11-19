@@ -1447,6 +1447,7 @@ mod tests {
             let q = crate::library::TrackQuery {
                 source_id: Some(source),
                 playlist_id: Some(list),
+                smart_id: None,
                 search: String::new(),
                 sort: crate::library::SortColumn::Position,
                 descending: false,

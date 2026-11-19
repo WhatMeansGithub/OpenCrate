@@ -17,6 +17,10 @@ pub enum Error {
     #[error("unsupported library format: {0}")]
     Unsupported(String),
 
+    /// Something the user typed or chose that can't be used (shown as is).
+    #[error("{0}")]
+    Invalid(String),
+
     #[error("XML error: {0}")]
     Xml(#[from] quick_xml::Error),
 

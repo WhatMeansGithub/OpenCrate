@@ -20,7 +20,7 @@ export const layout = $state({
 });
 
 /** Columns that start hidden (right-click the column headers to show them). */
-export const DEFAULT_HIDDEN = ["bitrate", "label", "comment"];
+export const DEFAULT_HIDDEN = ["bitrate", "label", "comment", "tags"];
 
 export function hiddenColumns(): string[] {
   return layout.hiddenColumns ?? DEFAULT_HIDDEN;

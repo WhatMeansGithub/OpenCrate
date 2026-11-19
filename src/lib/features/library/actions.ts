@@ -1,6 +1,7 @@
 // What can be done with a track from the list. Other features add actions
 // here (the player adds "Load to Deck A/B" and double-click), so the
 // library doesn't depend on them and works without them.
+import type { MenuItem } from "$lib/ContextMenu.svelte";
 
 
 export interface TrackAction {
@@ -10,6 +11,25 @@ export interface TrackAction {
   /** `trackId` is the one right-clicked; `trackIds` all the selected
    * tracks (just that one when it isn't part of a selection). */
   run: (trackId: number, trackIds: number[]) => void;
+}
+
+/** A menu item with a submenu built when the menu opens (`x`, `y` is where
+ * the menu was opened, for dialogs that appear there). */
+export interface TrackSubmenu {
+  label: (trackIds: number[]) => string;
+  hint?: () => string | undefined;
+  items: (trackId: number, trackIds: number[], x: number, y: number) => MenuItem[] | Promise<MenuItem[]>;
+}
+
+const submenus: TrackSubmenu[] = [];
+
+/** Add an item with a submenu to the track list's right-click menu. */
+export function addTrackSubmenu(...items: TrackSubmenu[]) {
+  submenus.push(...items);
+}
+
+export function trackSubmenus(): TrackSubmenu[] {
+  return submenus;
 }
 
 const menu: TrackAction[] = [];

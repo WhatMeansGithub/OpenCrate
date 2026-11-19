@@ -101,6 +101,8 @@ impl Library {
                  SELECT ?1, cues, beatgrid, updated_at, loops FROM track_edits WHERE location = ?2",
                 params![s.new_location, s.old_location],
             )?;
+            // Tags follow the file (they are keyed by its location).
+            super::tags::move_tags_in(&tx, &[(s.old_location.clone(), s.new_location.clone())])?;
             undo.push(OwnSwitchUndo {
                 track_id: id,
                 old_location: s.old_location.clone(),
@@ -154,6 +156,10 @@ impl Library {
                 ],
             )?;
             if n > 0 {
+                super::tags::move_tags_in(
+                    &tx,
+                    &[(u.new_location.clone(), u.old_location.clone())],
+                )?;
                 if u.edits_copied {
                     tx.execute(
                         "DELETE FROM track_edits WHERE location = ?1",

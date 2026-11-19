@@ -262,6 +262,31 @@ const MIGRATIONS: &[&str] = &[
         last_error  TEXT
     );
     CREATE INDEX outbox_target ON outbox(target_kind, target_path, what);",
+    // 18: the user's own tags (library::tags). A tag belongs to a song, told
+    // by its file (`path_key`, see `tags::path_key`), not to one library's
+    // copy: it shows in every library that has the file, and survives a
+    // library being read in again (which replaces the track rows).
+    "CREATE TABLE tags (
+        id       INTEGER PRIMARY KEY,
+        name     TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE track_tags (
+        path_key TEXT NOT NULL,
+        tag_id   INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (path_key, tag_id)
+    );
+    CREATE INDEX track_tags_tag ON track_tags(tag_id);",
+    // 19: smart playlists (saved rules, evaluated live)
+    "CREATE TABLE smart_playlists (
+        id        INTEGER PRIMARY KEY,
+        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        name      TEXT NOT NULL,
+        match_all INTEGER NOT NULL DEFAULT 1,
+        rules     TEXT NOT NULL,
+        position  INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX smart_playlists_source ON smart_playlists(source_id);",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own
