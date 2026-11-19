@@ -248,6 +248,8 @@ pub fn run() {
             features::convert::convert_status,
             features::convert::convert_preview,
             features::convert::convert_run,
+            features::convert::switch_history,
+            features::convert::switch_undo,
             // artwork (Tidy)
             features::artwork::art_scan,
             features::artwork::art_find,

@@ -16,6 +16,8 @@ export const FORMATS: { id: Format; label: string; lossless: boolean }[] = [
 export interface ConvertStatus {
   installed: boolean;
   module_id: string;
+  rekordbox_found: boolean;
+  engine_found: boolean;
 }
 
 export interface PreviewRow {
@@ -37,6 +39,35 @@ export interface ResultRow {
   ok: boolean;
   new_path: string | null;
   error: string | null;
+  switch_error?: string | null;
+}
+
+export interface SwitchSkip {
+  path: string;
+  reason: string;
+}
+
+export interface LibSummary {
+  switched: number;
+  skipped: SwitchSkip[];
+  error: string | null;
+  backup_dir: string | null;
+}
+
+export interface SwitchSummary {
+  id: string;
+  created_at: number;
+  label: string;
+  count: number;
+  undone: boolean;
+  rekordbox: LibSummary | null;
+  engine: LibSummary | null;
+  own: LibSummary | null;
+}
+
+export interface ConvertRunResult {
+  rows: ResultRow[];
+  switch: SwitchSummary | null;
 }
 
 export interface ConvertProgress {
@@ -48,7 +79,9 @@ export interface ConvertProgress {
 export const convertStatus = () => invoke<ConvertStatus>("convert_status");
 export const convertPreview = (trackIds: number[], format: Format) =>
   invoke<PreviewRow[]>("convert_preview", { trackIds, format });
-export const convertRun = (trackIds: number[], format: Format) =>
-  invoke<ResultRow[]>("convert_run", { trackIds, format });
+export const convertRun = (trackIds: number[], format: Format, switchLibraries: boolean) =>
+  invoke<ConvertRunResult>("convert_run", { trackIds, format, switchLibraries });
+export const switchHistory = () => invoke<SwitchSummary[]>("switch_history");
+export const switchUndo = (id: string) => invoke<SwitchSummary>("switch_undo", { id });
 export const onConvertProgress = (cb: (p: ConvertProgress) => void): Promise<UnlistenFn> =>
   listen<ConvertProgress>("convert-progress", (e) => cb(e.payload));

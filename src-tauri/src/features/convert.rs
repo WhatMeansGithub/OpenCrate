@@ -6,15 +6,23 @@
 use std::path::{Path, PathBuf};
 
 use krate_core::audio::ffmpeg::{self, Format};
+use krate_core::convert::relink;
+use krate_core::convert::switch_run::{self, DjTarget, SwitchSet, SwitchTargets};
+use krate_core::convert::{engine_dj, rekordbox_db};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::features::settings::get_settings;
 use crate::state::*;
 
 #[derive(Serialize)]
 pub struct ConvertStatus {
     pub installed: bool,
     pub module_id: &'static str,
+    /// This computer's Rekordbox library exists and writing to it is on.
+    pub rekordbox_found: bool,
+    /// This computer's Engine DJ library exists and writing to it is on.
+    pub engine_found: bool,
 }
 
 #[derive(Serialize)]
@@ -38,6 +46,102 @@ pub struct ResultRow {
     pub ok: bool,
     pub new_path: Option<String>,
     pub error: Option<String>,
+    /// The file was converted but couldn't be prepared for switching.
+    pub switch_error: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct SkippedRow {
+    pub path: String,
+    pub reason: String,
+}
+
+#[derive(Serialize)]
+pub struct LibSummary {
+    pub switched: usize,
+    pub skipped: Vec<SkippedRow>,
+    pub error: Option<String>,
+    pub backup_dir: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct SwitchSummary {
+    /// The set folder's name.
+    pub id: String,
+    pub created_at: i64,
+    pub label: String,
+    pub count: usize,
+    pub undone: bool,
+    pub rekordbox: Option<LibSummary>,
+    pub engine: Option<LibSummary>,
+    pub own: Option<LibSummary>,
+}
+
+#[derive(Serialize)]
+pub struct ConvertRunResult {
+    pub rows: Vec<ResultRow>,
+    pub switch: Option<SwitchSummary>,
+}
+
+fn lib_summary(o: &Option<switch_run::LibraryOutcome>) -> Option<LibSummary> {
+    o.as_ref().map(|o| LibSummary {
+        switched: o.report.switched,
+        skipped: o
+            .report
+            .skipped
+            .iter()
+            .map(|(path, reason)| SkippedRow {
+                path: path.clone(),
+                reason: reason.clone(),
+            })
+            .collect(),
+        error: o.error.clone(),
+        backup_dir: o
+            .backup_dir
+            .as_ref()
+            .map(|d| d.to_string_lossy().into_owned()),
+    })
+}
+
+fn summarize(set: &SwitchSet) -> SwitchSummary {
+    SwitchSummary {
+        id: set
+            .dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        created_at: set.created_at,
+        label: set.label.clone(),
+        count: set.forward.len(),
+        undone: set.undone_at.is_some(),
+        rekordbox: lib_summary(&set.rekordbox),
+        engine: lib_summary(&set.engine),
+        own: lib_summary(&set.own),
+    }
+}
+
+fn switch_sets_root(app: &AppHandle) -> CmdResult<PathBuf> {
+    Ok(data_dir(app)?.join("switch-sets"))
+}
+
+/// This computer's Rekordbox `master.db`, if it exists and writing to it is on.
+fn enabled_rekordbox(app: &AppHandle) -> CmdResult<Option<PathBuf>> {
+    let settings = get_settings(app.state::<AppState>())?;
+    Ok(if settings.write_rekordbox_db {
+        krate_core::parsers::rekordbox_db::detect().map(|l| l.db_path)
+    } else {
+        None
+    })
+}
+
+/// This computer's Engine DJ library folder, if it exists and writing is on.
+fn enabled_engine(app: &AppHandle) -> CmdResult<Option<PathBuf>> {
+    let settings = get_settings(app.state::<AppState>())?;
+    Ok(if settings.write_engine_db {
+        krate_core::parsers::engine_dj::detect()
+    } else {
+        None
+    })
 }
 
 fn modules_root(app: &AppHandle) -> CmdResult<PathBuf> {
@@ -49,6 +153,8 @@ pub fn convert_status(app: AppHandle) -> CmdResult<ConvertStatus> {
     Ok(ConvertStatus {
         installed: ffmpeg::find(&modules_root(&app)?).is_some(),
         module_id: ffmpeg::MODULE_ID,
+        rekordbox_found: enabled_rekordbox(&app)?.is_some(),
+        engine_found: enabled_engine(&app)?.is_some(),
     })
 }
 
@@ -148,13 +254,45 @@ pub async fn convert_run(
     app: AppHandle,
     track_ids: Vec<i64>,
     format: Format,
-) -> CmdResult<Vec<ResultRow>> {
+    switch_libraries: bool,
+) -> CmdResult<ConvertRunResult> {
     blocking(move || {
         let ffmpeg_exe = ffmpeg::find(&modules_root(&app)?).ok_or_else(|| {
             CommandError("FFmpeg is missing from this installation; reinstall OpenCrate".into())
         })?;
         // Copy the locations out so the library lock isn't held while converting.
         let infos = locked(&app.state::<AppState>())?.track_infos(&track_ids)?;
+        let backups = backups_root(&app)?;
+        let rekordbox_db_path = if switch_libraries {
+            enabled_rekordbox(&app)?
+        } else {
+            None
+        };
+        let engine_dir = if switch_libraries {
+            enabled_engine(&app)?
+        } else {
+            None
+        };
+        if switch_libraries {
+            // Refuse before converting anything, so nothing is half done.
+            let locations: Vec<String> = infos.iter().map(|t| t.location.clone()).collect();
+            if let Some(db) = &rekordbox_db_path
+                && rekordbox_db::count_tracks(db, &locations).unwrap_or(0) > 0
+                && rbox_running()
+            {
+                return Err(CommandError(
+                    "Rekordbox is open. Close it so OpenCrate can switch its tracks to the converted files, or untick 'Switch libraries'.".into(),
+                ));
+            }
+            if let Some(dir) = &engine_dir
+                && engine_dj::count_tracks(dir, &locations).unwrap_or(0) > 0
+                && engine_dj::is_engine_running()
+            {
+                return Err(CommandError(
+                    "Engine DJ is open. Close it so OpenCrate can switch its tracks to the converted files, or untick 'Switch libraries'.".into(),
+                ));
+            }
+        }
         let total = track_ids.len();
         let mut out = Vec::with_capacity(total);
         for (i, id) in track_ids.iter().enumerate() {
@@ -176,6 +314,7 @@ pub async fn convert_run(
                     ok: true,
                     new_path: Some(p),
                     error: None,
+                    switch_error: None,
                 },
                 Err(e) => {
                     log::warn!("conversion of track {id} failed: {e}");
@@ -184,6 +323,7 @@ pub async fn convert_run(
                         ok: false,
                         new_path: None,
                         error: Some(e),
+                        switch_error: None,
                     }
                 }
             });
@@ -197,7 +337,127 @@ pub async fn convert_run(
             out.iter().filter(|r| r.ok).count(),
             format.extension()
         );
-        Ok(out)
+        let mut summary = None;
+        if switch_libraries {
+            let mut pairs = Vec::new();
+            for (row, id) in out.iter_mut().zip(&track_ids) {
+                let (true, Some(new), Some(info)) = (
+                    row.ok,
+                    row.new_path.as_deref(),
+                    infos.iter().find(|t| t.id == *id),
+                ) else {
+                    continue;
+                };
+                match relink::pair(Path::new(&info.location), Path::new(new)) {
+                    Ok(p) => pairs.push(p),
+                    Err(e) => row.switch_error = Some(e.to_string()),
+                }
+            }
+            if !pairs.is_empty() {
+                let targets = SwitchTargets {
+                    rekordbox: rekordbox_db_path.as_deref().map(|path| DjTarget {
+                        path,
+                        backups_root: &backups,
+                    }),
+                    engine: engine_dir.as_deref().map(|path| DjTarget {
+                        path,
+                        backups_root: &backups,
+                    }),
+                };
+                // The files are already converted: a failure here must not
+                // throw those results away. Say so on each row instead.
+                let attempt = (|| -> CmdResult<_> {
+                    let state = app.state::<AppState>();
+                    let mut lib = locked(&state)?;
+                    Ok(switch_run::run(
+                        &switch_sets_root(&app)?,
+                        &format!("Convert to {}", format.extension()),
+                        pairs,
+                        targets,
+                        Some(&mut *lib),
+                    )?)
+                })();
+                match attempt {
+                    Ok(set) => summary = Some(summarize(&set)),
+                    Err(e) => {
+                        log::warn!("switching to converted files failed: {}", e.0);
+                        for row in out.iter_mut().filter(|r| r.ok && r.switch_error.is_none()) {
+                            row.switch_error = Some(format!("not switched: {}", e.0));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(ConvertRunResult {
+            rows: out,
+            switch: summary,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn switch_history(app: AppHandle) -> CmdResult<Vec<SwitchSummary>> {
+    blocking(move || {
+        let sets = switch_run::list(&switch_sets_root(&app)?)?;
+        Ok(sets.iter().map(summarize).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn switch_undo(app: AppHandle, id: String) -> CmdResult<SwitchSummary> {
+    blocking(move || {
+        let root = switch_sets_root(&app)?;
+        let mut set = switch_run::list(&root)?
+            .into_iter()
+            .find(|s| s.dir.file_name().is_some_and(|n| n.to_string_lossy() == id))
+            .ok_or_else(|| CommandError("that switch isn't in the history".into()))?;
+        let touched = |o: &Option<switch_run::LibraryOutcome>| {
+            o.as_ref().is_some_and(|o| o.report.switched > 0)
+        };
+        let rekordbox_db_path = enabled_rekordbox(&app)?;
+        let engine_dir = enabled_engine(&app)?;
+        if touched(&set.rekordbox) {
+            if rekordbox_db_path.is_none() {
+                return Err(CommandError(
+                    "Rekordbox's library was switched but can't be found (or writing to it is off in Settings), so the switch can't be undone.".into(),
+                ));
+            }
+            if rbox_running() {
+                return Err(CommandError(
+                    "Rekordbox is open. Close it so OpenCrate can undo the switch.".into(),
+                ));
+            }
+        }
+        if touched(&set.engine) {
+            if engine_dir.is_none() {
+                return Err(CommandError(
+                    "Engine DJ's library was switched but can't be found (or writing to it is off in Settings), so the switch can't be undone.".into(),
+                ));
+            }
+            if engine_dj::is_engine_running() {
+                return Err(CommandError(
+                    "Engine DJ is open. Close it so OpenCrate can undo the switch.".into(),
+                ));
+            }
+        }
+        let backups = backups_root(&app)?;
+        let targets = SwitchTargets {
+            rekordbox: rekordbox_db_path.as_deref().map(|path| DjTarget {
+                path,
+                backups_root: &backups,
+            }),
+            engine: engine_dir.as_deref().map(|path| DjTarget {
+                path,
+                backups_root: &backups,
+            }),
+        };
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        switch_run::undo(&mut set, targets, Some(&mut *lib))?;
+        log::info!("undid the switch '{}'", set.label);
+        Ok(summarize(&set))
     })
     .await
 }
