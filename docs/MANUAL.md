@@ -259,7 +259,7 @@ that in Settings → General.
   deleting a tag never touches songs or files. The **Tags** column is hidden
   at first (right-click the headers). Tags live in OpenCrate only: they aren't
   written into Rekordbox, Engine DJ or the audio files. When OpenCrate itself
-  converts or relinks a song (Convert, Tidy → Moved files, and their undo), its
+  converts or relinks a song (Convert, Tidy → Files → Moved files, and their undo), its
   tags follow the new file; if you move a file yourself outside OpenCrate, the
   tags stay with the old place. The **Edit info…** dialog also has a **Tags**
   row (chips with an ✕, and a box to add more); tag changes there are saved at
@@ -525,7 +525,7 @@ info, ratings, cues, loops and beatgrids), and applies it without asking:
   example on a stick) is recognised as the same song when exactly one song
   fits (same size, length, artist and title). **Probably the same track,
   moved** lists the ones where several fit; they're not linked. To repair
-  files that moved on this computer, use Tidy → Moved files.
+  files that moved on this computer, use Tidy → Files → Moved files.
 
 The first sync between two libraries works as before; remembering starts
 from there.
@@ -800,6 +800,16 @@ preview, OpenCrate notices when you apply: those changes are left out (and
 listed), so Tidy never overwrites an edit you made in the meantime. Scan
 again to see the current values.
 
+Tidy has four tabs, each with parts you switch between in the second row of
+buttons next to it:
+
+- **Text**: [Smart fixes](#smart-fixes), Genres and Artists
+  ([Genres and Artists](#genres-and-artists)).
+- **Files**: [Health](#health), [Duplicates](#duplicate-files) and
+  [Moved files](#moved-files).
+- **Online**: [Artwork](#artwork) and [Tag lookup](#tag-lookup).
+- **USB stick**: [USB stick](#usb-stick).
+
 Tidy works on libraries on this computer. It doesn't change Rekordbox XML
 exports (they can be out of date) or USB sticks (those are exported
 copies: fix the library on your computer, then export again). USB sticks
@@ -986,7 +996,7 @@ changed files.
 
 ### Duplicate files
 
-**Tidy → Duplicate files → Find duplicates** looks for audio files that are
+**Tidy → Files → Duplicates → Find duplicates** looks for audio files that are
 exact copies of each other (the same bytes, for example `Song.aiff` and
 `Song-1.aiff`) across Rekordbox, Engine DJ and OpenCrate's own library on
 this computer. Finding only reads files. Click a song to see its copies,
@@ -1031,7 +1041,7 @@ folder (`duplicate-sets`).
 ### Moved files
 
 If you moved or renamed music files outside OpenCrate, the songs show as
-missing and won't play. **Tidy → Moved files** finds them again and points
+missing and won't play. **Tidy → Files → Moved files** finds them again and points
 OpenCrate, Rekordbox and Engine DJ at the new files. Cues, loops, beatgrids,
 ratings and playlists stay with the song.
 
@@ -1077,7 +1087,7 @@ Rules that keep your library safe: **titles and artists are never touched**
 default only empty fields are filled; **Replace differing values too**
 also overwrites existing ones. For the year, OpenCrate uses the original
 release year, not a compilation's or a reissue's. Applying works like the
-other Tidy tabs: the audio files, Engine DJ and Rekordbox are updated (each
+other Tidy parts: the audio files, Engine DJ and Rekordbox are updated (each
 backed up first), and Undo in Backups puts everything back. If a song is on
 several albums you see the one OpenCrate picked before you apply, and can
 untick it.
@@ -1309,8 +1319,8 @@ restored or brought back.
 Every time Tidy changed audio files: what changed in which file, and
 whether Rekordbox and Engine DJ were updated. **Undo these changes**
 restores the files exactly as they were (byte for byte) and puts the old
-values back in Rekordbox and Engine DJ. Artwork changes (Tidy → Artwork) are
-listed here too; undo those in Tidy → Artwork. Each record shows how much disk
+values back in Rekordbox and Engine DJ. Artwork changes (Tidy → Online → Artwork) are
+listed here too; undo those in Tidy → Online → Artwork. Each record shows how much disk
 space its backups use. **Delete selected…** (or **Delete undone records…**)
 removes records and their backups to free space, after asking; those changes
 can then no longer be undone.
@@ -1579,8 +1589,8 @@ Planned, but not available in this version:
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own
   artwork
-- Removing the extra duplicate tracks from Rekordbox's collection (Tidy →
-  Duplicate files moves their playlist places and rating, but the tracks stay
+- Removing the extra duplicate tracks from Rekordbox's collection (Tidy → Files →
+  Duplicates moves their playlist places and rating, but the tracks stay
   until you remove them in Rekordbox); tags in Rekordbox's My Tags
 - Scheduled backups
 

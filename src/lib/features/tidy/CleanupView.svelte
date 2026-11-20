@@ -28,6 +28,23 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 
   type Tab = "health" | "genres" | "artists" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
+
+  // Four top-level groups keep the tab row short; each group's parts are
+  // switched with a second `.subnav` beside it. Everything below is keyed on
+  // the part (`tab`), as before.
+  const GROUPS: { id: string; label: string; tabs: [Tab, string][] }[] = [
+    { id: "text", label: "Text", tabs: [["health", "Smart fixes"], ["genres", "Genres"], ["artists", "Artists"]] },
+    { id: "files", label: "Files", tabs: [["files", "Health"], ["dups", "Duplicates"], ["moved", "Moved files"]] },
+    { id: "online", label: "Online", tabs: [["artwork", "Artwork"], ["tags", "Tag lookup"]] },
+    { id: "usb", label: "USB stick", tabs: [["usb", "USB stick"]] },
+  ];
+  const group = $derived(GROUPS.find((g) => g.tabs.some(([id]) => id === tab)) ?? GROUPS[0]);
+  /** The part last used in each group, so switching back returns to it. */
+  const lastIn: Record<string, Tab> = {};
+  function go(t: Tab) {
+    tab = t;
+    lastIn[GROUPS.find((g) => g.tabs.some(([id]) => id === t))?.id ?? ""] = t;
+  }
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
   let path: string | null = $state(null);
@@ -243,16 +260,17 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 <div class="cleanup">
   <header>
     <nav class="subnav">
-      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
-      <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
-      <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
-      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
-      <button class:on={tab === "dups"} onclick={() => (tab = "dups")}>Duplicate files</button>
-      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
-      <button class:on={tab === "tags"} onclick={() => (tab = "tags")}>Tag lookup</button>
-      <button class:on={tab === "moved"} onclick={() => (tab = "moved")}>Moved files</button>
-      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
+      {#each GROUPS as g (g.id)}
+        <button class:on={group.id === g.id} onclick={() => go(lastIn[g.id] ?? g.tabs[0][0])}>{g.label}</button>
+      {/each}
     </nav>
+    {#if group.tabs.length > 1}
+      <nav class="subnav">
+        {#each group.tabs as [id, label] (id)}
+          <button class:on={tab === id} onclick={() => go(id)}>{label}</button>
+        {/each}
+      </nav>
+    {/if}
     {#if tab !== "usb" && tab !== "moved" && tab !== "dups"}
       <div class="artlib">
         <span class="muted">Library:</span>
@@ -415,7 +433,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
         directly would make the stick disagree with its own export database, and the next export would overwrite the
         fixes anyway. Tidy the library on this computer, then re-export or sync the stick. To check
-        the stick itself, use <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.
+        the stick itself, use <button class="link" onclick={() => go("usb")}>USB stick</button>.
       </div>
     {:else if !ready}
       <p class="muted">Choose a library above.</p>
