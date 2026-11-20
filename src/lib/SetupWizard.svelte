@@ -111,6 +111,7 @@
   }
   header {
     padding: 16px 20px 6px;
+    text-align: center;
   }
   .hint {
     font-size: 11px;
@@ -138,6 +139,15 @@
     font-size: 14px;
     line-height: 1.5;
   }
+  /* Plain explanations sit in the middle; choices (radio / checkbox rows) keep
+     their controls on the left so they stay easy to scan. */
+  .body :global(section > p),
+  .body :global(.sizer) {
+    text-align: center;
+    justify-content: center;
+    margin-left: auto;
+    margin-right: auto;
+  }
   footer {
     display: flex;
     align-items: center;
@@ -149,6 +159,7 @@
     flex: 1;
   }
   .after {
+    text-align: center;
     padding: 0 20px 12px;
   }
   .banner.error {
