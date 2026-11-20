@@ -6,7 +6,7 @@
   import { onDestroy, onMount } from "svelte";
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { djApps, getSettings, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
+  import { djApps, getSettings, librariesInStep, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
 import { appliedEntries } from "$lib/api";
 import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, tidyRekordboxCloudSync, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
@@ -28,6 +28,13 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 
   type Tab = "health" | "values" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
+
+  // Everything mirrored: no library to choose, changes go everywhere. Only
+  // when both write targets are on too, so the line shown is never untrue.
+  let inStep = $state(false);
+  function refreshInStep() {
+    librariesInStep().then((v) => (inStep = v)).catch(() => (inStep = false));
+  }
   /** Which tag field the Genres & artists part cleans up. */
   let valueField: "genre" | "artist" = $state("genre");
 
@@ -56,6 +63,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   let settings = $state<Settings | null>(null);
   const writeRekordbox = $derived(settings?.write_rekordbox_db ?? true);
   const writeEngine = $derived(settings?.write_engine_db ?? true);
+  const simple = $derived(inStep && writeRekordbox && writeEngine);
   async function setTarget(key: "write_rekordbox_db" | "write_engine_db", on: boolean) {
     if (!settings) return;
     settings = { ...settings, [key]: on };
@@ -65,6 +73,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     getSettings()
       .then((s) => (settings = s))
       .catch(() => {});
+    refreshInStep();
     window.addEventListener("focus", onFocus);
     apps = await djApps();
     app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
@@ -101,7 +110,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     }
   }
   /** OpenCrate's own library is the one being worked on. */
-  const own = $derived((tab as Tab) !== "usb" && artLib === "own");
+  const own = $derived((tab as Tab) !== "usb" && (artLib === "own" || simple));
 
   /** The chosen DJ app library (null = none chosen yet). */
   const dbSource: SourceSpec | null = $derived(
@@ -144,6 +153,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // Rekordbox may have reloaded tags meanwhile: re-check on return.
   function onFocus() {
     loadPending();
+    refreshInStep();
   }
   onDestroy(() => window.removeEventListener("focus", onFocus));
 
@@ -273,7 +283,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         {/each}
       </nav>
     {/if}
-    {#if tab !== "usb" && tab !== "moved" && tab !== "dups"}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && !simple}
       <div class="artlib">
         <span class="muted">Library:</span>
         <select
@@ -287,7 +297,18 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </div>
     {/if}
     <div class="picker" class:hidden={tab === "usb" || tab === "moved" || tab === "dups" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    {#if tab === "dups" && settings}
+    {#if simple && tab !== "usb" && tab !== "moved"}
+      <p class="muted everywhere" title="Everything is kept in step (Settings → Sync → Keep everything in step), so there is no library to choose. Every change is backed up first; Rekordbox and Engine DJ must be closed.">
+        {#if tab === "artwork"}
+          Changes go to your audio files, OpenCrate and Engine DJ (everything is kept in step); in Rekordbox use Reload Tag.
+        {:else if tab === "dups"}
+          Changes go everywhere: OpenCrate, Rekordbox and Engine DJ (everything is kept in step).
+        {:else}
+          Changes go everywhere: your audio files, OpenCrate, Rekordbox and Engine DJ (everything is kept in step).
+        {/if}
+      </p>
+    {/if}
+    {#if tab === "dups" && settings && !simple}
       <div class="targets">
         <span class="muted" title="Removing duplicates always changes OpenCrate's library, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">OpenCrate library</span>
@@ -299,7 +320,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         </label>
       </div>
     {/if}
-    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings && !simple}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
@@ -314,12 +335,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
       </div>
-      {#if cloudSync}
-        <p class="cloud">
-          This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
-          time Rekordbox syncs.
-        </p>
-      {/if}
+    {/if}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings && cloudSync}
+      <p class="cloud">
+        This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
+        time Rekordbox syncs.
+      </p>
     {/if}
   </header>
 
@@ -527,6 +548,9 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   .subnav {
     flex: none;
+  }
+  .everywhere {
+    margin: 0;
   }
   .valuefield {
     margin-bottom: 12px;

@@ -795,6 +795,13 @@ written:
 - **Engine DJ** – if ticked, Engine DJ's library is kept in step (backed
   up first; Engine DJ must be closed).
 
+**When everything is kept in step** (Settings → Sync → *Keep everything in
+step* is on, and Rekordbox and Engine DJ are both ticked under **Changes go
+to** in Settings → Tidy & backups), Tidy hides the library choice and the
+tick boxes: it always works on OpenCrate's whole library and a single line
+says that changes go everywhere. If you untick one of them, or switch the
+mirroring off, the choices come back.
+
 If you change a track in Rekordbox or Engine DJ after Tidy showed its
 preview, OpenCrate notices when you apply: those changes are left out (and
 listed), so Tidy never overwrites an edit you made in the meantime. Scan

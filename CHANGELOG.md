@@ -40,6 +40,10 @@
   FLAC, WAV and AIFF files whose sound stops at a sharp cutoff, the sign of an
   MP3 saved as lossless, and says what it looks like ("about 128 kbps MP3").
   It only reads files.
+- **Tidy asks less when your libraries are kept in step:** with *Keep
+  everything in step* on (and Rekordbox and Engine DJ both switched on for
+  Tidy's changes), there is no library to choose and no tick boxes: Tidy works
+  on everything and one line says so.
 - **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres & artists),
   Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
   USB stick. Each tab's parts are switched with a second row of buttons.
