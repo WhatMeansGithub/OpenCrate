@@ -187,8 +187,8 @@
     letter-spacing: 0.03em;
   }
   .tog.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
   }
   .master.on {

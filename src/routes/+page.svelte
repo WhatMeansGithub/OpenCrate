@@ -685,10 +685,10 @@
     margin-top: 8px;
     padding: 8px 16px;
     font: inherit;
-    font-weight: 600;
+    font-weight: 400;
     border: none;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--accent-solid);
     color: var(--accent-text);
     cursor: pointer;
   }

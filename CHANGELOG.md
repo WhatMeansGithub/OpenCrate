@@ -3,6 +3,10 @@
 ## 0.1.30
 
 ### New
+- **Softer look for controls:** checkboxes, radio buttons and sliders follow the
+  theme's accent colour (with a tick that stays readable on light accents), and
+  the main buttons use a slightly muted version of it instead of the full,
+  bright colour, and all buttons are a little smaller with regular-weight text.
 - **Theme: Match OS theme.** Light or dark as your computer is set, and it
   changes along with it. It is also a step in the first-start setup.
 - **Deck EQ knobs run low to high:** LOW is now on the left and HI on the right (they were the other way round). What each knob does is unchanged.

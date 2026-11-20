@@ -219,7 +219,7 @@
     background: var(--hover);
   }
   .item.sel {
-    background: var(--accent);
+    background: var(--accent-solid);
     color: var(--accent-text);
   }
   .item.locked:not(.sel) {

@@ -332,10 +332,10 @@
     background: var(--hover);
   }
   .devices button.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
-    font-weight: 600;
+    font-weight: 400;
   }
   .ico {
     width: 15px;
@@ -417,10 +417,10 @@
     background: var(--hover);
   }
   .choices button.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
-    font-weight: 600;
+    font-weight: 400;
   }
   .tag {
     font-size: 11px;

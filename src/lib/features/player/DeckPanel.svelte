@@ -329,8 +329,8 @@
     opacity: 0.75;
   }
   .tog.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
   }
   .tag {
