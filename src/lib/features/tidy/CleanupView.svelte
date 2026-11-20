@@ -556,6 +556,23 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   .grip:hover {
     background: var(--accent-bg);
   }
+  /* A small pull tab in the middle of the edge shows it can be dragged. */
+  .grip::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    width: 4px;
+    height: 32px;
+    margin-top: -16px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
+    opacity: 0.6;
+  }
+  .grip:hover::after {
+    background: var(--accent);
+    opacity: 1;
+  }
   .tools h3 {
     font-size: 11px;
     text-transform: uppercase;
