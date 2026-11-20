@@ -74,7 +74,7 @@ export const cleanupValues = (source: SourceSpec | null, field: Field) =>
 export const cleanupRename = (source: SourceSpec | null, field: Field, from: string[], to: string) =>
   invoke<TrackFix[]>("cleanup_rename", { source, field, from, to });
 
-export const healthCheck = (source: SourceSpec | null, sound = false) => invoke<HealthReport>("health_check", { source, sound });
+export const healthCheck = (source: SourceSpec | null) => invoke<HealthReport>("health_check", { source });
 
 /** Write the given (already filtered) changes into files and Engine DJ. */
 export const cleanupApply = (source: SourceSpec | null, fixes: TrackFix[], label: string) =>
