@@ -455,7 +455,7 @@ fn attr_f64(e: &BytesStart, key: &str) -> Result<Option<f64>> {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+    const SAMPLE: &str = r##"<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <NML VERSION="19"><HEAD COMPANY="www.native-instruments.com" PROGRAM="Traktor"></HEAD>
 <COLLECTION ENTRIES="2">
 <ENTRY MODIFIED_DATE="2024/5/1" TITLE="Rock &amp; Roll" ARTIST="A">
@@ -487,7 +487,7 @@ mod tests {
 </PLAYLIST></NODE></SUBNODES></NODE>
 <NODE TYPE="PLAYLIST" NAME="_LOOPS"><PLAYLIST ENTRIES="0" TYPE="LIST" UUID="w"></PLAYLIST></NODE>
 </SUBNODES></NODE></PLAYLISTS>
-</NML>"#;
+</NML>"##;
 
     #[test]
     fn reads_tracks_cues_grid_and_playlists() {
@@ -511,7 +511,14 @@ mod tests {
         assert_eq!(t.beatgrid[0].position_ms, 25.5);
         assert_eq!(t.cues.len(), 2);
         assert_eq!(t.cues[0].slot, Some(1));
-        assert_eq!(t.cues[0].color, Some(Rgb { r: 255, g: 128, b: 0 }));
+        assert_eq!(
+            t.cues[0].color,
+            Some(Rgb {
+                r: 255,
+                g: 128,
+                b: 0
+            })
+        );
         assert_eq!(t.cues[1].slot, None);
         assert_eq!(t.loops.len(), 1);
         assert_eq!(t.loops[0].end_ms, 3500.0);
