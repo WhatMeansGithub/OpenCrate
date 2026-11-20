@@ -499,7 +499,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   /* The tools list on the left (like Settings), the chosen tool on the right. */
   .tidy {
     display: grid;
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 172px minmax(0, 1fr);
     height: 100%;
     min-height: 0;
   }
