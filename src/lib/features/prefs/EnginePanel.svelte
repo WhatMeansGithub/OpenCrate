@@ -374,8 +374,8 @@
     background: var(--hover);
   }
   .cells button.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
     font-weight: 600;
   }

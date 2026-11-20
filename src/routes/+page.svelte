@@ -688,7 +688,7 @@
     font-weight: 600;
     border: none;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--accent-solid);
     color: var(--accent-text);
     cursor: pointer;
   }

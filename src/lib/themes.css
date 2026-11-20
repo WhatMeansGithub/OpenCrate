@@ -18,6 +18,11 @@
   --accent: #4f8cff;
   --accent-bg: #233a63;
   --accent-text: #ffffff;
+  /* Filled buttons and selected toggles: the accent pulled toward the
+     background (the full --accent is for ticks, bars and highlights). */
+  --accent-solid: color-mix(in srgb, var(--accent) 72%, var(--bg));
+  --accent-solid-border: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  --accent-solid-hover: color-mix(in srgb, var(--accent) 82%, var(--bg));
   --danger: #ff6b6b;
   --danger-bg: #3a1d1d;
   --danger-btn-bg: #5a2323;
@@ -283,13 +288,13 @@ button.danger {
 /* Muted solid: the accent pulled toward the background so the main action
    is clear without glaring (the full accent is for selections and ticks). */
 button.primary {
-  background: color-mix(in srgb, var(--accent) 72%, var(--bg));
+  background: var(--accent-solid);
   color: var(--accent-text);
   font-weight: 600;
-  border-color: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  border-color: var(--accent-solid-border);
 }
 button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 82%, var(--bg));
+  background: var(--accent-solid-hover);
 }
 button.secondary,
 summary.secondary {

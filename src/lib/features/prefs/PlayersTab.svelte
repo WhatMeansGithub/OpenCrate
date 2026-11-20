@@ -332,8 +332,8 @@
     background: var(--hover);
   }
   .devices button.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
     font-weight: 600;
   }
@@ -417,8 +417,8 @@
     background: var(--hover);
   }
   .choices button.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
     font-weight: 600;
   }
