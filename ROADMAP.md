@@ -737,9 +737,9 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
   - Still to do: downbeats against a hand-checked reference, speed, a better key model if 59 % isn't enough
 - [ ] BPM, key and beatgrid detection for tracks with no analysis, including tempo drift
 - [x] OpenCrate's own list waveform for tracks in its library (from analysis, `own-waveform`; the deck waveform was always drawn from the decoded file). Still no waveform *written* for Engine / Rekordbox (decision 3)
-- [ ] Energy and loudness analysis
-- [ ] Auto cue points at phrase starts, drops and breakdowns
-- [ ] Fake lossless detection (frequency cutoff)
+- [ ] Energy and loudness analysis (checked 2026-11-20: not built; the only "energy" in the code is Rekordbox's three-band colour waveform, read and drawn). Lower priority than the two below
+- [ ] Auto cue points at phrase starts (developer: wanted; builds on `analysis::structure`, which already finds bar starts and where the sound changes), later drops and breakdowns
+- [x] Fake lossless detection (2026-11-20, branch `fake-lossless`): Tidy → Files → Health → *Also check lossless sound* (`audio::spectrum`: spectrum cliff below 19.5 kHz = likely, 19.5-20.7 = possible; FLAC / WAV / AIFF only, ALAC `.m4a` not yet). Checked on controlled LAME transcodes (128-320 kbps all found, original clean) and 70 real files (69 clean, 1 possible); ~0.16 s per file on one core. Results cached in `sound_checks` (migration 21)
 
 ### M4 — Playlist editing and two-way sync
 - [~] Create, rename, reorder and delete playlists and folders inside OpenCrate. Done 2026-10-21 (reordering included: drag playlists and folders in the sidebar, drag tracks inside a playlist; `PathEdit::Move` / `MoveTracks`; Engine's list chain relinked without breaking its unique (parent, next) rule): sidebar + on hover and menus (new playlist / folder, rename, delete), drag tracks onto a playlist, Remove from playlist; path-based edits (`convert::PathEdit`) into the viewed library (`rekordbox_playlists::apply_path_edits`, `engine_dj::apply_path_edits`) and, for the primary library, the others; the open playlist is found again by path after the re-import. Several tracks at once (⌘/Ctrl- and Shift-click: remove, drag, reorder, rate) done 2026-10-21. Add to playlist ▸ in the track menu done 2026-10-24 (`ContextMenu` submenus; the viewed library's playlists, folders nested; duplicates skipped by the writers). "New playlist from selection" done 2026-11-19 (first entry of that submenu; a window event `krate:new-playlist` from `TrackTable` to the sidebar's name dialog, then `create` + `add_tracks`)
@@ -821,12 +821,12 @@ its own. Start with a short plan and wait for approval.
 ### M7 — Library health, round two
 - [x] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
 - [x] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
-- [~] Online lookup: **cover art done** on branch `metadata-lookup` (this computer, iTunes, Deezer, Discogs with the user's token, MusicBrainz + Cover Art Archive; rate limits kept). Still to do: tag lookup (genre/year/album/label), AcoustID fingerprinting (needs a Chromaprint module)
+- [~] Online lookup: **cover art done** on branch `metadata-lookup` (this computer, iTunes, Deezer, Discogs with the user's token, MusicBrainz + Cover Art Archive; rate limits kept). **Tag lookup done** (Tidy → Tag lookup: album, year, label, genre from iTunes, Discogs, MusicBrainz; empty fields only by default, preview, undo). Still to do: AcoustID fingerprinting (needs a Chromaprint module)
 - [x] Shrink embedded artwork for players (Tidy → Artwork → Shrink; branch `metadata-lookup`)
-- [ ] Relink missing files (fingerprint when available, metadata otherwise)
-- [ ] Duplicate detection by audio fingerprint
+- [x] Relink missing files (Tidy → Moved files, `relocate.rs`: size + duration + artist/title; a fingerprint would only add re-encoded copies)
+- [x] Exact duplicate detection: byte-for-byte (SHA-256, `library/dupfiles.rs`) and audio-data-only (`songs::audio_hash`, ignores tag differences); Tidy → Duplicate files. A fingerprint is only needed for the same song in different encodings (MP3 vs FLAC, re-rips), which is also what AcoustID needs: decided 2026-11-20: build it if easy, as the pure-Rust `rusty-chromaprint` crate inside core (no module; check size first): local fingerprints for cross-format duplicates and relinking, then the AcoustID lookup (needs an application key)
 - [ ] Rename and organize files by template, with preview
-- [ ] Play history across apps; "not played in X months"; tracklist export
+- [ ] Play history across apps; "not played in X months"; tracklist export (nice to have, no priority)
 - [ ] Scheduled backups
 - [ ] Tidy → Health: flag files whose ID3 tags are malformed (invalid language code, a non-numeric track number or year such as "B2", a bad date frame "TDAT"); they show up in the log as `symphonia_metadata` / `lofty` warnings today, Tidy doesn't see them. Offer to repair what can be repaired (found 2026-10-28)
 
@@ -855,8 +855,9 @@ Engine DJ's Preferences (Performance and Library tabs, screenshots from the deve
 - Built 2026-11-20 on `preferences-m3c`. Unverified by hand: audio rate/buffer/channel pair on real multi-channel hardware, Bar sync, the key search and BPM folding on a real library. The Rekordbox writers don't honour the cue-type setting yet (needs a decision on semantics); the deck cue list filter reads the setting when opened.
 
 ### M8 — Import pipeline
-- [ ] Watched inbox folder: convert to default format, organize, tag, add to playlists, sync
-- [ ] Settings: target folder, default format, optional per-track subfolders, auto-add to playlists
+- Decision (developer, 2026-11-20): **no separate inbox / watched folder.** Instead, settings that run the existing tools whenever a track enters the library or a playlist:
+  - [ ] On import: look up missing artwork and tags (the Tidy lookups), apply Smart fixes, shrink oversized artwork, analyse (beats, key), optionally convert to the default format. Each its own setting, off by default except where harmless; every change backed up and undoable like Tidy's
+  - [ ] Same hooks when adding a track to a playlist (only for tracks not yet checked)
 - [ ] Optional: Bandcamp / Beatport purchase downloads (purchases only, store's own login page, sessions in OS keychain, never passwords). Check terms of service and report first.
 
 ### M9 — More DJ apps
@@ -897,3 +898,6 @@ Engine DJ's Preferences (Performance and Library tabs, screenshots from the deve
 - One milestone at a time, in order, unless the developer says otherwise. Start each with a short plan and wait for approval.
 - Tick boxes here in the same branch as the work; move items to "Done" at release.
 - When something needs real software or hardware to verify (Rekordbox opening a library, a CDJ reading a stick), stop and say exactly what to test.
+
+### Tidy restructure (2026-11-20)
+Tidy's ten tabs are now four (Text: Smart fixes + Genres & artists; Files: Health, Duplicates, Moved files; Online: Artwork, Tag lookup; USB stick), each with a second `.subnav` row. When the libraries are kept in step (`libraries_in_step`: push, pull and mirror all on, plus both Tidy write targets on) the library choice and "Changes go to" boxes are hidden; Tidy then works on OpenCrate's whole library. Not yet tried in the running app by hand.
