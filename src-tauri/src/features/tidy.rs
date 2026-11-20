@@ -217,20 +217,36 @@ pub(crate) struct Progress {
 
 /// Health check over a library's audio files. Emits `health-progress`.
 #[tauri::command]
-pub async fn health_check(app: AppHandle, source: Option<SourceSpec>) -> CmdResult<HealthReport> {
+pub async fn health_check(
+    app: AppHandle,
+    source: Option<SourceSpec>,
+    sound: Option<bool>,
+) -> CmdResult<HealthReport> {
     blocking(move || {
         let lib = match &source {
             Some(s) => load_cached(&app, s)?,
             None => load_for_tidy_opt(&app, &None)?.0,
         };
+        // Sound results kept from earlier runs (only read when asked for).
+        let cache = if sound.unwrap_or(false) {
+            let state = app.state::<AppState>();
+            Some(locked(&state)?.cached_sound()?)
+        } else {
+            None
+        };
         let mut last = std::time::Instant::now();
-        Ok(health::check(&lib, |done, total| {
+        let (report, fresh) = health::check_with(&lib, cache.as_ref(), |done, total| {
             // Throttle events to ~10/s; always send the final one.
             if done == total || last.elapsed().as_millis() >= 100 {
                 last = std::time::Instant::now();
                 let _ = app.emit("health-progress", Progress { done, total });
             }
-        }))
+        });
+        if !fresh.is_empty() {
+            let state = app.state::<AppState>();
+            locked(&state)?.store_sound(&fresh)?;
+        }
+        Ok(report)
     })
     .await
 }

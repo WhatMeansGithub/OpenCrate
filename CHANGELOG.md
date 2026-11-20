@@ -28,7 +28,7 @@
   playlist, …) matching all or any. The playlist fills itself, always up to
   date, with a live "N songs match" while you edit, suggestions for genre,
   artist, album and label values, and the song count in the sidebar.
-- **Tidy → Duplicate files** finds audio files that are exact copies of each
+- **Tidy → Files → Duplicates** finds audio files that are exact copies of each
   other (like `Song.aiff` and `Song-1.aiff`) across Rekordbox, Engine DJ and
   OpenCrate, shows which copy stays, and removes the extras from OpenCrate's
   library and, following the "Changes go to" switches, Engine DJ's and
@@ -36,6 +36,17 @@
   cues and tags) move to the copy that stays, and files no library lists any
   more go to the Trash. In Rekordbox the extra tracks themselves stay in the
   collection for now. **Undo last removal** restores the libraries.
+- **Fake lossless check** (Tidy → Files → Health → *Also check lossless sound*): finds
+  FLAC, WAV and AIFF files whose sound stops at a sharp cutoff, the sign of an
+  MP3 saved as lossless, and says what it looks like ("about 128 kbps MP3").
+  It only reads files.
+- **Tidy asks less when your libraries are kept in step:** with *Keep
+  everything in step* on (and Rekordbox and Engine DJ both switched on for
+  Tidy's changes), there is no library to choose and no tick boxes: Tidy works
+  on everything and one line says so.
+- **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres & artists),
+  Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
+  USB stick. Each tab's parts are switched with a second row of buttons.
 
 ## 0.1.29
 

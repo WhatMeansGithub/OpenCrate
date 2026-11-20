@@ -492,6 +492,9 @@ export interface StaleChange {
 
 export const getSettings = () => invoke<Settings>("get_settings");
 
+/** Passing on, taking back and mirroring deletions are all on (Settings → Sync → Keep everything in step). */
+export const librariesInStep = () => invoke<boolean>("libraries_in_step");
+
 export const setSettings = (settings: Settings) => invoke<void>("set_settings", { settings });
 
 /** Which DJ apps are open right now. */

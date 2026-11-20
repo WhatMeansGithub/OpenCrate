@@ -6,7 +6,7 @@
   import { onDestroy, onMount } from "svelte";
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { djApps, getSettings, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
+  import { djApps, getSettings, librariesInStep, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
 import { appliedEntries } from "$lib/api";
 import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, tidyRekordboxCloudSync, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
@@ -26,8 +26,34 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
+  type Tab = "health" | "values" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
+
+  // Everything mirrored: no library to choose, changes go everywhere. Only
+  // when both write targets are on too, so the line shown is never untrue.
+  let inStep = $state(false);
+  function refreshInStep() {
+    librariesInStep().then((v) => (inStep = v)).catch(() => (inStep = false));
+  }
+  /** Which tag field the Genres & artists part cleans up. */
+  let valueField: "genre" | "artist" = $state("genre");
+
+  // Four top-level groups keep the tab row short; each group's parts are
+  // switched with a second `.subnav` beside it. Everything below is keyed on
+  // the part (`tab`), as before.
+  const GROUPS: { id: string; label: string; tabs: [Tab, string][] }[] = [
+    { id: "text", label: "Text", tabs: [["health", "Smart fixes"], ["values", "Genres & artists"]] },
+    { id: "files", label: "Files", tabs: [["files", "Health"], ["dups", "Duplicates"], ["moved", "Moved files"]] },
+    { id: "online", label: "Online", tabs: [["artwork", "Artwork"], ["tags", "Tag lookup"]] },
+    { id: "usb", label: "USB stick", tabs: [["usb", "USB stick"]] },
+  ];
+  const group = $derived(GROUPS.find((g) => g.tabs.some(([id]) => id === tab)) ?? GROUPS[0]);
+  /** The part last used in each group, so switching back returns to it. */
+  const lastIn: Record<string, Tab> = {};
+  function go(t: Tab) {
+    tab = t;
+    lastIn[GROUPS.find((g) => g.tabs.some(([id]) => id === t))?.id ?? ""] = t;
+  }
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
   let path: string | null = $state(null);
@@ -37,6 +63,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   let settings = $state<Settings | null>(null);
   const writeRekordbox = $derived(settings?.write_rekordbox_db ?? true);
   const writeEngine = $derived(settings?.write_engine_db ?? true);
+  const simple = $derived(inStep && writeRekordbox && writeEngine);
   async function setTarget(key: "write_rekordbox_db" | "write_engine_db", on: boolean) {
     if (!settings) return;
     settings = { ...settings, [key]: on };
@@ -46,6 +73,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     getSettings()
       .then((s) => (settings = s))
       .catch(() => {});
+    refreshInStep();
     window.addEventListener("focus", onFocus);
     apps = await djApps();
     app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
@@ -82,7 +110,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     }
   }
   /** OpenCrate's own library is the one being worked on. */
-  const own = $derived((tab as Tab) !== "usb" && artLib === "own");
+  const own = $derived((tab as Tab) !== "usb" && (artLib === "own" || simple));
 
   /** The chosen DJ app library (null = none chosen yet). */
   const dbSource: SourceSpec | null = $derived(
@@ -125,6 +153,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // Rekordbox may have reloaded tags meanwhile: re-check on return.
   function onFocus() {
     loadPending();
+    refreshInStep();
   }
   onDestroy(() => window.removeEventListener("focus", onFocus));
 
@@ -243,17 +272,18 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
 <div class="cleanup">
   <header>
     <nav class="subnav">
-      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
-      <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
-      <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
-      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
-      <button class:on={tab === "dups"} onclick={() => (tab = "dups")}>Duplicate files</button>
-      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
-      <button class:on={tab === "tags"} onclick={() => (tab = "tags")}>Tag lookup</button>
-      <button class:on={tab === "moved"} onclick={() => (tab = "moved")}>Moved files</button>
-      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
+      {#each GROUPS as g (g.id)}
+        <button class:on={group.id === g.id} onclick={() => go(lastIn[g.id] ?? g.tabs[0][0])}>{g.label}</button>
+      {/each}
     </nav>
-    {#if tab !== "usb" && tab !== "moved" && tab !== "dups"}
+    {#if group.tabs.length > 1}
+      <nav class="subnav">
+        {#each group.tabs as [id, label] (id)}
+          <button class:on={tab === id} onclick={() => go(id)}>{label}</button>
+        {/each}
+      </nav>
+    {/if}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && !simple}
       <div class="artlib">
         <span class="muted">Library:</span>
         <select
@@ -267,7 +297,18 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </div>
     {/if}
     <div class="picker" class:hidden={tab === "usb" || tab === "moved" || tab === "dups" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    {#if tab === "dups" && settings}
+    {#if simple && tab !== "usb" && tab !== "moved"}
+      <p class="muted everywhere" title="Everything is kept in step (Settings → Sync → Keep everything in step), so there is no library to choose. Every change is backed up first; Rekordbox and Engine DJ must be closed.">
+        {#if tab === "artwork"}
+          Changes go to your audio files, OpenCrate and Engine DJ (everything is kept in step); in Rekordbox use Reload Tag.
+        {:else if tab === "dups"}
+          Changes go everywhere: OpenCrate, Rekordbox and Engine DJ (everything is kept in step).
+        {:else}
+          Changes go everywhere: your audio files, OpenCrate, Rekordbox and Engine DJ (everything is kept in step).
+        {/if}
+      </p>
+    {/if}
+    {#if tab === "dups" && settings && !simple}
       <div class="targets">
         <span class="muted" title="Removing duplicates always changes OpenCrate's library, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">OpenCrate library</span>
@@ -279,7 +320,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         </label>
       </div>
     {/if}
-    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings && !simple}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
@@ -294,12 +335,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
       </div>
-      {#if cloudSync}
-        <p class="cloud">
-          This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
-          time Rekordbox syncs.
-        </p>
-      {/if}
+    {/if}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings && cloudSync}
+      <p class="cloud">
+        This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
+        time Rekordbox syncs.
+      </p>
     {/if}
   </header>
 
@@ -415,16 +456,20 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
         directly would make the stick disagree with its own export database, and the next export would overwrite the
         fixes anyway. Tidy the library on this computer, then re-export or sync the stick. To check
-        the stick itself, use <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.
+        the stick itself, use <button class="link" onclick={() => go("usb")}>USB stick</button>.
       </div>
     {:else if !ready}
       <p class="muted">Choose a library above.</p>
     {:else if tab === "health"}
       <HealthFixes {source} onapply={apply} applyLabel="Apply selected" {applyDisabled} />
-    {:else if tab === "genres"}
-      <ValueCleanup {source} field="genre" noun="genre" onapply={apply} applyLabel="Apply" {applyDisabled} />
-    {:else if tab === "artists"}
-      <ValueCleanup {source} field="artist" noun="artist" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else if tab === "values"}
+      <nav class="subnav valuefield">
+        <button class:on={valueField === "genre"} onclick={() => (valueField = "genre")}>Genres</button>
+        <button class:on={valueField === "artist"} onclick={() => (valueField = "artist")}>Artists</button>
+      </nav>
+      {#key valueField}
+        <ValueCleanup {source} field={valueField} noun={valueField} onapply={apply} applyLabel="Apply" {applyDisabled} />
+      {/key}
     {:else if tab === "artwork"}
       <ArtworkView {source} {onchanged} />
     {:else if tab === "tags"}
@@ -503,6 +548,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   .subnav {
     flex: none;
+  }
+  .everywhere {
+    margin: 0;
+  }
+  .valuefield {
+    margin-bottom: 12px;
   }
   .cloud {
     flex-basis: 100%;

@@ -286,6 +286,18 @@ pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60];
 
 pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
+/// Whether the libraries are kept in step (Settings → Sync → Keep everything
+/// in step: passing on, taking back and mirroring deletions all on). Tidy and
+/// others use it to skip choosing a library when everything is mirrored.
+#[tauri::command]
+pub fn libraries_in_step(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<bool> {
+    let lib = locked(&state)?;
+    let push = lib.setting(crate::push::PUSH)?.as_deref() != Some("0");
+    let mirror = lib.setting(crate::push::MIRROR)?.as_deref() == Some("1");
+    drop(lib);
+    Ok(push && mirror && crate::pull::enabled(&app))
+}
+
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
     let lib = locked(&state)?;
