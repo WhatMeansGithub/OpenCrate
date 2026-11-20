@@ -24,8 +24,8 @@
 //! The file is streamed with `quick-xml` and only ever opened for reading.
 //! Traktor has no memory cues, so a cue without a hot cue number becomes a
 //! memory cue. Its grid is one constant tempo (the `AutoGrid` cue marks the
-//! first beat). Cue colours, loops' on/off state and Traktor's stripe data
-//! aren't read.
+//! first beat). Cue colours (Traktor 4's `#RRGGBB`) are read; loops' on/off
+//! state and Traktor's stripe data aren't.
 //!
 //! Not yet measured on real files: whether Traktor's MP3 cue positions need
 //! the same offset as Rekordbox ↔ Engine DJ (`audio::mp3`). Positions are
@@ -39,7 +39,7 @@ use std::path::Path;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
-use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Track};
+use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
 use crate::{Error, Result};
 
 /// Parse a Traktor `collection.nml`.
@@ -304,6 +304,7 @@ fn read_cue(e: &BytesStart, o: &mut OpenEntry) -> Result<()> {
     let slot = attr(e, "HOTCUE")?
         .and_then(|n| n.parse::<i32>().ok())
         .and_then(|n| u8::try_from(n).ok());
+    let color = attr(e, "COLOR")?.and_then(|c| hex_color(&c));
     match kind.as_str() {
         // The grid's first beat; not a cue the DJ made.
         "4" => o.grid_start_ms = Some(start),
@@ -317,7 +318,7 @@ fn read_cue(e: &BytesStart, o: &mut OpenEntry) -> Result<()> {
                     start_ms: start,
                     end_ms: start + len,
                     name,
-                    color: None,
+                    color,
                 });
             }
         }
@@ -325,7 +326,7 @@ fn read_cue(e: &BytesStart, o: &mut OpenEntry) -> Result<()> {
             slot,
             position_ms: start,
             name,
-            color: None,
+            color,
         }),
     }
     Ok(())
@@ -413,6 +414,20 @@ fn key_name(value: usize) -> Option<String> {
     }
 }
 
+/// Traktor 4's `#RRGGBB`.
+fn hex_color(s: &str) -> Option<Rgb> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(h, 16).ok()?;
+    Some(Rgb {
+        r: (v >> 16) as u8,
+        g: (v >> 8) as u8,
+        b: v as u8,
+    })
+}
+
 /// `2020/1/2` → `2020-01-02`.
 fn iso_date(s: &str) -> Option<String> {
     let mut parts = s.split('/');
@@ -450,7 +465,7 @@ mod tests {
 <TEMPO BPM="128.000000" BPM_QUALITY="100.000000"></TEMPO>
 <MUSICAL_KEY VALUE="21"></MUSICAL_KEY>
 <CUE_V2 NAME="AutoGrid" DISPL_ORDER="0" TYPE="4" START="25.5" LEN="0" REPEATS="-1" HOTCUE="0"></CUE_V2>
-<CUE_V2 NAME="Drop" DISPL_ORDER="0" TYPE="0" START="71087.5" LEN="0" REPEATS="-1" HOTCUE="1"></CUE_V2>
+<CUE_V2 NAME="Drop" DISPL_ORDER="0" TYPE="0" START="71087.5" LEN="0" REPEATS="-1" HOTCUE="1" COLOR="#FF8000"></CUE_V2>
 <CUE_V2 NAME="n.n." DISPL_ORDER="0" TYPE="0" START="10000" LEN="0" REPEATS="-1" HOTCUE="-1"></CUE_V2>
 <CUE_V2 NAME="L" DISPL_ORDER="0" TYPE="5" START="1500" LEN="2000" REPEATS="-1" HOTCUE="2"></CUE_V2>
 <CUE_V2 NAME="Load" DISPL_ORDER="0" TYPE="3" START="0" LEN="0" REPEATS="-1" HOTCUE="-1"></CUE_V2>
@@ -496,6 +511,7 @@ mod tests {
         assert_eq!(t.beatgrid[0].position_ms, 25.5);
         assert_eq!(t.cues.len(), 2);
         assert_eq!(t.cues[0].slot, Some(1));
+        assert_eq!(t.cues[0].color, Some(Rgb { r: 255, g: 128, b: 0 }));
         assert_eq!(t.cues[1].slot, None);
         assert_eq!(t.loops.len(), 1);
         assert_eq!(t.loops[0].end_ms, 3500.0);

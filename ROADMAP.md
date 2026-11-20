@@ -860,7 +860,7 @@ Engine DJ's Preferences (Performance and Library tabs, screenshots from the deve
 - [ ] Optional: Bandcamp / Beatport purchase downloads (purchases only, store's own login page, sessions in OS keychain, never passwords). Check terms of service and report first.
 
 ### M9 — More DJ apps
-- [x] Traktor (`collection.nml`): read-only import as a snapshot source (`parsers/traktor_nml.rs`, `SourceKind::TraktorNml`, Other… → Traktor collection…): tracks, rating, key, grid (AutoGrid cue + BPM), cues, loops, playlists. **Built from the NML format as documented, tested on a synthetic file only; no real collection.nml was available.** Open: try on the developer's real collection, MP3 cue offset, cue colours, auto-detecting `Documents/Native Instruments/Traktor x.y.z/collection.nml`, Traktor as a sync target (write NML)
+- [x] Traktor (`collection.nml`): read-only import as a snapshot source (`parsers/traktor_nml.rs`, `SourceKind::TraktorNml`, Other… → Traktor collection…): tracks, rating, key, grid (AutoGrid cue + BPM), cues, loops, playlists. **Developer has no Traktor library; checked against four public sample collections (Traktor Pro 4 fixture from surco-app/surco, dj-data-converter, traktor-2-playlist, mixarc samples: Windows and Mac paths, cues, loops, playlists), not against a real library on disk.** Open: MP3 cue offset, auto-detecting `Documents/Native Instruments/Traktor x.y.z/collection.nml`, Traktor as a sync target (write NML)
 - [ ] VirtualDJ (`database.xml`, per-drive databases)
 - [ ] Serato: investigate the 4.0 library format and cue/grid tags in audio files first; back up files before writing
 - [ ] Mixxx (SQLite)

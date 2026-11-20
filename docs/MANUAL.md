@@ -113,8 +113,8 @@ first, or copy the file, so you read a finished one. OpenCrate brings in
 the tracks with their title, artist, album, genre, label, comment, remixer,
 rating, play count, BPM, key, beatgrid, cues, loops and your playlists and
 folders. Traktor has no memory cues, so every cue without a pad number comes in as a
-memory cue; its fade and load markers are skipped. Cue colours aren't
-brought in. Like a Rekordbox XML export, a Traktor collection is a copy: it
+memory cue; its fade and load markers are skipped. Cue colours come in
+when Traktor 4 saved them. Like a Rekordbox XML export, a Traktor collection is a copy: it
 isn't refreshed by itself (import it again to update it) and OpenCrate
 doesn't change it. Cue positions of MP3 files are taken as Traktor gives
 them; whether they need the shift used between Rekordbox and Engine DJ
