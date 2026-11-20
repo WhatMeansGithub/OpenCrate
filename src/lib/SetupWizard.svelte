@@ -132,7 +132,10 @@
     font-size: 15px;
     padding: 8px 20px 12px;
     overflow-y: auto;
-    min-height: 220px;
+    /* One fixed size for every step, so the dialog never grows or shrinks
+       (the size step's preview changes height as the slider moves). */
+    height: 400px;
+    min-height: 0;
   }
   /* The explanations are what people read to choose: keep them comfortable. */
   .body :global(.desc) {
