@@ -830,15 +830,15 @@ preview, OpenCrate notices when you apply: those changes are left out (and
 listed), so Tidy never overwrites an edit you made in the meantime. Scan
 again to see the current values.
 
-Tidy has three tabs, each with parts you switch between in the second row of
-buttons next to it:
+Tidy's tools are listed on the left, in three groups, each with a short line
+saying what it does (drag the list's edge to make it wider or narrower):
 
 - **Tags**: [Smart fixes](#smart-fixes), Genres & artists
   ([Genres and Artists](#genres-and-artists); switch between the two with the
   buttons above the list) and **Find tags online** ([Tag lookup](#tag-lookup)).
 - **Files**: [Health](#health), [Duplicates](#duplicate-files),
   [Moved files](#moved-files) and [Artwork](#artwork).
-- **USB stick**: [USB stick](#usb-stick).
+- **USB stick**: **Check USB stick** ([USB stick](#usb-stick)).
 
 Tidy works on libraries on this computer. It doesn't change Rekordbox XML
 exports (they can be out of date) or USB sticks (those are exported
