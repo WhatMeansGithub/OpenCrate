@@ -964,6 +964,26 @@ problems, grouped by how serious they are:
 Click a group to see its tracks. The check uses all your computer's cores, so
 a big library is read quickly.
 
+**Also check lossless sound** (tick the box next to *Check all files*) finds
+FLAC, WAV and AIFF files that were made from an MP3 or another lossy file.
+Saving an MP3 as FLAC makes the file bigger but doesn't bring the sound back:
+the top of the spectrum stays empty. OpenCrate decodes every lossless file and
+looks for the frequency where the sound stops, and reports it with what that
+usually means (for example "about 128 kbps MP3"):
+
+- **Fake lossless** (a warning): the sound ends below 19.5 kHz, the typical
+  range of MP3 and AAC files up to about 256 kbps.
+- **Possibly fake lossless** (good to know): it ends between 19.5 and 20.7 kHz.
+  A 320 kbps MP3 ends there, but so does a master that was low-passed on
+  purpose.
+
+It's a hint, not proof. Files below 44.1 kHz, very quiet or very short files
+can't be judged and are left out, and ALAC files (`.m4a`) aren't checked yet.
+The check is several times slower than the others because it decodes every
+lossless file, so it's off by default. OpenCrate remembers each file's
+result while the file is unchanged, so the next run only listens to new or
+changed files.
+
 ### Duplicate files
 
 **Tidy → Duplicate files → Find duplicates** looks for audio files that are

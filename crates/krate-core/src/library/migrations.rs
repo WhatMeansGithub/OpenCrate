@@ -295,6 +295,18 @@ const MIGRATIONS: &[&str] = &[
         mtime    INTEGER NOT NULL,
         sha256   TEXT NOT NULL
     );",
+    // 21: results of the lossless sound check (Tidy -> Health); reused while
+    // the file's size and modified time are the same and `algo` matches the
+    // detector's version (audio::spectrum::ALGORITHM)
+    "CREATE TABLE sound_checks (
+        path_key  TEXT PRIMARY KEY,
+        size      INTEGER NOT NULL,
+        mtime     INTEGER NOT NULL,
+        algo      INTEGER NOT NULL,
+        verdict   TEXT NOT NULL,
+        cutoff_hz REAL,
+        drop_db   REAL NOT NULL
+    );",
 ];
 
 /// Bring the database schema up to date. Each migration runs in its own

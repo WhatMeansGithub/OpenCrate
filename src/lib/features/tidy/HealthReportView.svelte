@@ -28,6 +28,8 @@
     duplicate_entry: ["Listed more than once", "The same file appears several times in the library."],
     duplicate_track: ["Duplicate tracks", "The same track (artist, title, length) exists as separate files."],
     unreadable: ["Unreadable tags", "OpenCrate couldn't parse the file's tags; they may be malformed."],
+    fake_lossless: ["Fake lossless", "A FLAC, WAV or AIFF whose sound stops below 19.5 kHz, like an MP3 saved as lossless. The file is big but the quality is not there."],
+    possible_fake_lossless: ["Possibly fake lossless", "The sound stops at 19.5-20.7 kHz: a 320 kbps MP3 saved as lossless, or a master that was low-passed on purpose."],
   };
   const severityOrder: Severity[] = ["error", "warning", "info"];
   const severityLabel: Record<Severity, string> = { error: "Problems", warning: "Warnings", info: "Good to know" };
