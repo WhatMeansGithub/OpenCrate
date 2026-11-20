@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { applyAccent, applyCachedAccent, applyCachedTheme, applyTheme } from "$lib/theme";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { detectLibraries, foundLibraries, getSettings, setupNeeded, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -15,6 +15,7 @@
   import { loadUi } from "$lib/ui.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
+  import SetupWizard from "$lib/SetupWizard.svelte";
   import { startUpdates } from "$lib/updates.svelte";
   import TrackTable from "$lib/features/library/TrackTable.svelte";
   import FoundLibraries from "$lib/features/library/FoundLibraries.svelte";
@@ -255,7 +256,20 @@
         .sort((a, b) => a.order - b.order),
   };
 
+  // First-run setup: offered once on a fresh install; Settings → General can
+  // run it again (then with the current choices, nothing applied by itself).
+  let setup = $state<{ fresh: boolean } | null>(null);
+  function runSetupAgain() {
+    setup = { fresh: false };
+  }
+
   onMount(() => {
+    setupNeeded()
+      .then((needed) => {
+        if (needed) setup = { fresh: true };
+      })
+      .catch(() => {});
+    window.addEventListener("krate:run-setup", runSetupAgain);
     loadUi();
     loadFeatures();
     loadLayout();
@@ -527,6 +541,9 @@
   </header>
   <UpdateBanner />
   <AfterUpdate />
+  {#if setup}
+    <SetupWizard fresh={setup.fresh} onclose={() => (setup = null)} />
+  {/if}
   {#if found.length && hasDjLibrary}
     <FoundLibraries libraries={found} onadd={addFound} onclose={() => (found = [])} />
   {/if}

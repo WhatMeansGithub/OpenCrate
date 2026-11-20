@@ -44,6 +44,11 @@
   everything in step* on (and Rekordbox and Engine DJ both switched on for
   Tidy's changes), there is no library to choose and no tick boxes: Tidy works
   on everything and one line says so.
+- **First-start setup:** on a new install, a short pop-up walks through five
+  choices (one library or separate ones, file backups, automatic analysis and
+  key notation, default conversion format, track list size), each with a
+  recommended pick already selected. Skip it any time; Settings → General →
+  *Run setup again* shows it again. Existing installs don't get it by themselves.
 - **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres & artists),
   Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
   USB stick. Each tab's parts are switched with a second row of buttons.

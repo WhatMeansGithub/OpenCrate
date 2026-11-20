@@ -36,6 +36,24 @@ export interface SettingsPageProps {
   save: (next: Settings) => Promise<void>;
 }
 
+/** What a setup step gets: the current settings and a way to save them. */
+export interface SetupStepProps {
+  settings: Settings;
+  save: (next: Settings) => Promise<void>;
+  /** First run on a fresh install (false for "Run setup again"). */
+  fresh: boolean;
+}
+
+/** One screen of the first-run setup dialog. Kept short: only choices most people want to make once. */
+export interface SetupStep {
+  id: string;
+  title: string;
+  /** One line under the title: what this decides. */
+  blurb: string;
+  order: number;
+  component: Component<SetupStepProps>;
+}
+
 export interface FeatureUI {
   /** Same id as on the Rust side (`features::FEATURES`). */
   id: string;
@@ -45,6 +63,8 @@ export interface FeatureUI {
   subTabs?: SubTab[];
   /** Pages in Settings (listed after the core ones). */
   settingsPages?: { id: string; name: string; hint: string; order: number; component: Component<SettingsPageProps> }[];
+  /** Screens of the first-run setup dialog (see `SetupWizard`); each saves its choices as they are made. */
+  setupSteps?: SetupStep[];
   /** Shown along the bottom of the window (gets the open tab's id). */
   panel?: Component<{ page: string; ctx: AppContext }>;
   /** Runs once at startup while the feature is on (register hooks here). */

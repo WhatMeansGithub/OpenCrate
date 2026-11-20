@@ -6,6 +6,7 @@ import type { FeatureUI } from "$lib/features/types";
 import { flash, progressOf, setBackgroundActivity } from "$lib/status.svelte";
 import ConvertTab from "./ConvertTab.svelte";
 import ConvertSettings from "./ConvertSettings.svelte";
+import SetupConvert from "./SetupConvert.svelte";
 import { convertCancel, convertRun, convertSettings, FORMATS, onAutoConvertProgress, onConvertProgress, type ConvertRunResult, type ConvertSettings as Cfg } from "./api";
 
 let format: Cfg["format"] = "flac";
@@ -54,6 +55,7 @@ async function runSelection(ids: number[]) {
 const convert: FeatureUI = {
   id: "convert",
   tab: { label: "Convert", order: 35, component: ConvertTab },
+  setupSteps: [{ id: "convert", title: "Conversion", blurb: "Which format \"Convert to …\" makes.", order: 40, component: SetupConvert }],
   settingsPages: [{ id: "convert", name: "Convert", hint: "Default format, switching libraries", order: 55, component: ConvertSettings }],
   init: () => {
     const load = () => convertSettings().then((s) => (format = s.format)).catch(() => {});

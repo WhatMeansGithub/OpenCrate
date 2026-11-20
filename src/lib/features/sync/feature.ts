@@ -3,12 +3,14 @@ import type { FeatureUI } from "$lib/features/types";
 import { outboxFlush } from "$lib/api";
 import { flash, track } from "$lib/status.svelte";
 import { syncAuto, syncPullData } from "./api";
+import SetupLibraries from "./SetupLibraries.svelte";
 import SyncSettings from "./SyncSettings.svelte";
 import SyncTab from "./SyncTab.svelte";
 
 const sync: FeatureUI = {
   id: "sync",
   tab: { label: "Sync", order: 20, component: SyncTab },
+  setupSteps: [{ id: "libraries", title: "Your libraries", blurb: "One library or separate ones?", order: 10, component: SetupLibraries }],
   settingsPages: [{ id: "sync", name: "Sync", hint: "Primary library, automatic sync, changes made in both", order: 45, component: SyncSettings }],
   // Automatic sync: Rekordbox (the primary library) was just closed.
   init: () => {
