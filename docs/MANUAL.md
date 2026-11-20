@@ -96,7 +96,28 @@ copy that's still on the disk image.)
 
 ## Getting started
 
-When you first open OpenCrate, it looks for your libraries in their usual
+The very first time you open OpenCrate (a new install with nothing in it), a
+short **setup** walks you through five choices. Each has a recommended pick
+already selected, every step can be left as it is, and **Skip setup** closes
+it at any time:
+
+1. **Your libraries:** *OpenCrate is my main library* (the recommended pick:
+   changes in OpenCrate, Rekordbox and Engine DJ are passed on to each other,
+   and Tidy works on everything without asking which library) or *Keep my DJ
+   apps separate* (you sync by hand).
+2. **Safety:** keep a copy of a file's **tags and artwork** before OpenCrate
+   changes it (recommended), or the **whole file**.
+3. **Analysis:** whether new songs are analysed by themselves, and how keys
+   are shown (sharps, flats, Open Key or Camelot).
+4. **Conversion:** the default format for **Convert to …**, and whether new
+   songs are converted when they are added (off at first).
+5. **Track list size:** how big the text and rows in the track list are.
+
+Everything you pick is a default you can change later in Settings. Settings →
+General → **Run setup again** shows the same steps with your current choices.
+Existing installs never get the setup by themselves.
+
+Then OpenCrate looks for your libraries in their usual
 places:
 
 - **Rekordbox** (6 and 7): your Rekordbox library on this computer.

@@ -396,6 +396,11 @@
           <p class="desc">OpenCrate offers a library again the next time it starts.</p>
         {/if}
       </section>
+      <h3>Setup</h3>
+      <section>
+        <p class="desc">The short walk-through from the first start: libraries, safety, analysis, conversion and track list size.</p>
+        <button class="secondary" onclick={() => window.dispatchEvent(new Event("krate:run-setup"))}>Run setup again</button>
+      </section>
     {:else if current?.id === "appearance"}
       <h3>Theme</h3>
       <section>

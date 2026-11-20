@@ -286,6 +286,32 @@ pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60];
 
 pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
 
+/// The setting that says first-run setup was finished or skipped.
+const SETUP_DONE: &str = "setup_done";
+
+/// Whether to offer first-run setup: only on a fresh install, i.e. it was
+/// never finished or skipped and nothing is in any library yet. Existing
+/// installs never get it forced on them (Settings has "Run setup again").
+#[tauri::command]
+pub fn setup_needed(state: State<'_, AppState>) -> CmdResult<bool> {
+    let lib = locked(&state)?;
+    if lib.setting(SETUP_DONE)?.is_some() {
+        return Ok(false);
+    }
+    Ok(lib
+        .sources()?
+        .iter()
+        .all(|s| s.kind == krate_core::model::SourceKind::OpenCrate && s.track_count == 0))
+}
+
+/// Remember that setup was finished or skipped, so it isn't offered again.
+#[tauri::command]
+pub fn setup_finish(state: State<'_, AppState>) -> CmdResult<()> {
+    locked(&state)?.set_setting(SETUP_DONE, "1")?;
+    log::info!("first-run setup finished or skipped");
+    Ok(())
+}
+
 /// Whether the libraries are kept in step (Settings → Sync → Keep everything
 /// in step: passing on, taking back and mirroring deletions all on). Tidy and
 /// others use it to skip choosing a library when everything is mirrored.
