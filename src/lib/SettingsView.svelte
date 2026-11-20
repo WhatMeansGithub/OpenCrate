@@ -19,6 +19,7 @@
   import { logTail, openLogFolder } from "$lib/logging";
   import { changesFor } from "$lib/whatsnew/changelog";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN, SAMPLE_ROWS, rowVars } from "$lib/features/library/rows";
+  import ThemePicker from "./ThemePicker.svelte";
   import RowPreview from "./RowPreview.svelte";
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { activeFeatures } from "$lib/features/state.svelte";
@@ -254,14 +255,6 @@
     applyAccent(hex);
     save({ ...settings, accent: hex });
   }
-  // Each theme's name and preview colours: background, panel, accent, text.
-  const themes: { id: Theme; name: string; colors: [string, string, string, string] }[] = [
-    { id: "dark", name: "Dark", colors: ["#0f0f12", "#1c1c21", "#4f8cff", "#ececf0"] },
-    { id: "light", name: "Light", colors: ["#f1f1f4", "#ffffff", "#2f6fe4", "#18181b"] },
-    { id: "gray", name: "Gray", colors: ["#34363a", "#26282b", "#7aa7ff", "#eceef1"] },
-    { id: "contrast", name: "High contrast", colors: ["#000000", "#000000", "#ffd400", "#ffffff"] },
-    { id: "winamp", name: "Classic Winamp", colors: ["#000000", "#292937", "#d8b048", "#00ff00"] },
-  ];
 </script>
 
 <div class="settings">
@@ -399,21 +392,7 @@
     {:else if current?.id === "appearance"}
       <h3>Theme</h3>
       <section>
-        <div class="themes">
-          {#each themes as t (t.id)}
-            <button class="theme" class:on={settings.theme === t.id} onclick={() => setTheme(t.id)} aria-pressed={settings.theme === t.id}>
-              <span class="swatch" style="background: {t.colors[0]}; border-color: {t.colors[2]}">
-                <span class="side" style="background: {t.colors[1]}"></span>
-                <span class="lines">
-                  <span style="background: {t.colors[3]}"></span>
-                  <span style="background: {t.colors[3]}; opacity: 0.6"></span>
-                  <span style="background: {t.colors[2]}"></span>
-                </span>
-              </span>
-              <span class="tname">{t.name}</span>
-            </button>
-          {/each}
-        </div>
+        <ThemePicker value={settings.theme} onchoose={setTheme} />
       </section>
       <h3>Accent colour</h3>
       <section>

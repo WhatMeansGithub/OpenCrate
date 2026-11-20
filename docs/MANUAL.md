@@ -97,7 +97,7 @@ copy that's still on the disk image.)
 ## Getting started
 
 The very first time you open OpenCrate (a new install with nothing in it), a
-short **setup** walks you through five choices. Each has a recommended pick
+short **setup** walks you through six choices. Each has a recommended pick
 already selected, every step can be left as it is, and **Skip setup** closes
 it at any time:
 
@@ -111,7 +111,9 @@ it at any time:
    are shown (sharps, flats, Open Key or Camelot).
 4. **Conversion:** the default format for **Convert to …**, and whether new
    songs are converted when they are added (off at first).
-5. **Track list size:** how big the text and rows in the track list are.
+5. **Theme:** light, dark, another look, or **Match device**.
+6. **Track list size:** how big the text and rows in the track list are,
+   with a preview.
 
 Everything you pick is a default you can change later in Settings. Settings →
 General → **Run setup again** shows the same steps with your current choices.
@@ -1406,7 +1408,8 @@ Settings are grouped in a sidebar:
   changes. **Find missing keys** works out the key of songs in OpenCrate's
   own library that have none (it only fills empty keys; the ✕ in the status
   bar stops it).
-- **Appearance → Theme:** Dark, Light, Gray, High contrast or Classic
+- **Appearance → Theme:** Match device (light or dark as your computer is
+  set, changing with it), Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Accent colour:** pick any colour (click the square for a
   colour wheel, or one of the dots) for the highlight of the chosen tab,

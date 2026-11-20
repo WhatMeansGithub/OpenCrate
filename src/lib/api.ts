@@ -339,7 +339,7 @@ export const beforeText = (c: FieldChange) =>
 
 export type FileBackupMode = "tags" | "full";
 
-export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
+export type Theme = "system" | "dark" | "light" | "gray" | "contrast" | "winamp";
 
 export type EngineProfileStyle = "own" | "engine";
 

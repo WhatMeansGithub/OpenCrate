@@ -7,6 +7,7 @@
   import { getSettings, setSettings, setupFinish, type Settings } from "$lib/api";
   import { activeFeatures } from "$lib/features/state.svelte";
   import type { SetupStep } from "$lib/features/types";
+  import SetupTheme from "./SetupTheme.svelte";
   import SetupLook from "./SetupLook.svelte";
 
   interface Props {
@@ -16,6 +17,13 @@
   }
   let { fresh, onclose }: Props = $props();
 
+  const THEME: SetupStep = {
+    id: "theme",
+    title: "Theme",
+    blurb: "Light, dark, or the same as your computer.",
+    order: 45,
+    component: SetupTheme,
+  };
   const LOOK: SetupStep = {
     id: "look",
     title: "Track list size",
@@ -24,7 +32,7 @@
     component: SetupLook,
   };
   const steps = $derived(
-    [...activeFeatures().flatMap((f) => f.setupSteps ?? []), LOOK].sort((a, b) => a.order - b.order),
+    [...activeFeatures().flatMap((f) => f.setupSteps ?? []), THEME, LOOK].sort((a, b) => a.order - b.order),
   );
 
   let settings = $state<Settings | null>(null);
