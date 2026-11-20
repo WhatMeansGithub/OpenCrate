@@ -40,7 +40,7 @@
   FLAC, WAV and AIFF files whose sound stops at a sharp cutoff, the sign of an
   MP3 saved as lossless, and says what it looks like ("about 128 kbps MP3").
   It only reads files.
-- **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres, Artists),
+- **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres & artists),
   Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
   USB stick. Each tab's parts are switched with a second row of buttons.
 

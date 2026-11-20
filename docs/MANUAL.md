@@ -803,8 +803,9 @@ again to see the current values.
 Tidy has four tabs, each with parts you switch between in the second row of
 buttons next to it:
 
-- **Text**: [Smart fixes](#smart-fixes), Genres and Artists
-  ([Genres and Artists](#genres-and-artists)).
+- **Text**: [Smart fixes](#smart-fixes) and Genres & artists
+  ([Genres and Artists](#genres-and-artists); switch between the two with the
+  buttons above the list).
 - **Files**: [Health](#health), [Duplicates](#duplicate-files) and
   [Moved files](#moved-files).
 - **Online**: [Artwork](#artwork) and [Tag lookup](#tag-lookup).

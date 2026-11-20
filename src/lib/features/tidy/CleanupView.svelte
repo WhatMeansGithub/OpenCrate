@@ -26,14 +26,16 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
+  type Tab = "health" | "values" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
+  /** Which tag field the Genres & artists part cleans up. */
+  let valueField: "genre" | "artist" = $state("genre");
 
   // Four top-level groups keep the tab row short; each group's parts are
   // switched with a second `.subnav` beside it. Everything below is keyed on
   // the part (`tab`), as before.
   const GROUPS: { id: string; label: string; tabs: [Tab, string][] }[] = [
-    { id: "text", label: "Text", tabs: [["health", "Smart fixes"], ["genres", "Genres"], ["artists", "Artists"]] },
+    { id: "text", label: "Text", tabs: [["health", "Smart fixes"], ["values", "Genres & artists"]] },
     { id: "files", label: "Files", tabs: [["files", "Health"], ["dups", "Duplicates"], ["moved", "Moved files"]] },
     { id: "online", label: "Online", tabs: [["artwork", "Artwork"], ["tags", "Tag lookup"]] },
     { id: "usb", label: "USB stick", tabs: [["usb", "USB stick"]] },
@@ -439,10 +441,14 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       <p class="muted">Choose a library above.</p>
     {:else if tab === "health"}
       <HealthFixes {source} onapply={apply} applyLabel="Apply selected" {applyDisabled} />
-    {:else if tab === "genres"}
-      <ValueCleanup {source} field="genre" noun="genre" onapply={apply} applyLabel="Apply" {applyDisabled} />
-    {:else if tab === "artists"}
-      <ValueCleanup {source} field="artist" noun="artist" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else if tab === "values"}
+      <nav class="subnav valuefield">
+        <button class:on={valueField === "genre"} onclick={() => (valueField = "genre")}>Genres</button>
+        <button class:on={valueField === "artist"} onclick={() => (valueField = "artist")}>Artists</button>
+      </nav>
+      {#key valueField}
+        <ValueCleanup {source} field={valueField} noun={valueField} onapply={apply} applyLabel="Apply" {applyDisabled} />
+      {/key}
     {:else if tab === "artwork"}
       <ArtworkView {source} {onchanged} />
     {:else if tab === "tags"}
@@ -521,6 +527,9 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   .subnav {
     flex: none;
+  }
+  .valuefield {
+    margin-bottom: 12px;
   }
   .cloud {
     flex-basis: 100%;
