@@ -36,7 +36,7 @@
   cues and tags) move to the copy that stays, and files no library lists any
   more go to the Trash. In Rekordbox the extra tracks themselves stay in the
   collection for now. **Undo last removal** restores the libraries.
-- **Fake lossless check** (Tidy → Files → Health → *Also check lossless sound*): finds
+- **Fake lossless check** (part of Tidy → Files → Health): finds
   FLAC, WAV and AIFF files whose sound stops at a sharp cutoff, the sign of an
   MP3 saved as lossless, and says what it looks like ("about 128 kbps MP3").
   It only reads files.

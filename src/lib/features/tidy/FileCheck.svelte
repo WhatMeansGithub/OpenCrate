@@ -17,8 +17,6 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
   let running = $state(false);
   let progress = $state({ done: 0, total: 0 });
   let error = $state("");
-  /** Also listen to lossless files for MP3-sourced ones (slower). */
-  let sound = $state(false);
 
   let unlisten: UnlistenFn | null = null;
   listen<{ done: number; total: number }>("health-progress", (e) => (progress = e.payload)).then((u) => (unlisten = u));
@@ -34,7 +32,7 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
     error = "";
     progress = { done: 0, total: 0 };
     try {
-      report = await trackRead("Checking audio files…", healthCheck(source, sound));
+      report = await trackRead("Checking audio files…", healthCheck(source));
     } catch (e) {
       if (!isCancelled(e)) error = String(e);
     } finally {
@@ -47,15 +45,12 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
 <div class="health">
   <div class="top">
     <button class="primary" onclick={run} disabled={running}>{report ? "Check again" : "Check all files"}</button>
-    <label class="opt" title="Decodes every FLAC, WAV and AIFF file and looks for the frequency where the sound stops (about 16 kHz for a 128 kbps MP3). Several times slower.">
-      <input type="checkbox" bind:checked={sound} disabled={running} /> Also check lossless sound
-    </label>
     {#if running}
       <span class="muted">Checking {progress.done.toLocaleString()} / {progress.total.toLocaleString()} files…</span>
     {:else if report}
       <span class="muted">{report.scanned.toLocaleString()} tracks checked · {report.tracks.length.toLocaleString()} with something to report</span>
     {:else}
-      <span class="muted">Reads every audio file (nothing is changed) and reports problems that break tracks on players or USB sticks. Tick the box to also find MP3s saved as FLAC/WAV/AIFF.</span>
+      <span class="muted">Reads every audio file (nothing is changed) and reports problems that break tracks on players or USB sticks. Also finds MP3s saved as FLAC, WAV or AIFF (fake lossless). The first check listens to every lossless file and takes longer; later ones only listen to new or changed files.</span>
     {/if}
   </div>
   {#if error}<p class="banner error">{error}</p>{/if}
@@ -75,11 +70,6 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
   }
   .muted {
     color: var(--muted);
-  }
-  .opt {
-    display: flex;
-    align-items: center;
-    gap: 6px;
   }
   .banner.error {
     background: var(--danger-bg);

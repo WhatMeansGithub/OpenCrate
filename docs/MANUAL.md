@@ -982,8 +982,8 @@ problems, grouped by how serious they are:
 Click a group to see its tracks. The check uses all your computer's cores, so
 a big library is read quickly.
 
-**Also check lossless sound** (tick the box next to *Check all files*) finds
-FLAC, WAV and AIFF files that were made from an MP3 or another lossy file.
+Health also finds FLAC, WAV and AIFF files that were made from an MP3 or
+another lossy file.
 Saving an MP3 as FLAC makes the file bigger but doesn't bring the sound back:
 the top of the spectrum stays empty. OpenCrate decodes every lossless file and
 looks for the frequency where the sound stops, and reports it with what that
@@ -997,10 +997,9 @@ usually means (for example "about 128 kbps MP3"):
 
 It's a hint, not proof. Files below 44.1 kHz, very quiet or very short files
 can't be judged and are left out, and ALAC files (`.m4a`) aren't checked yet.
-The check is several times slower than the others because it decodes every
-lossless file, so it's off by default. OpenCrate remembers each file's
-result while the file is unchanged, so the next run only listens to new or
-changed files.
+The first check is slower than the others because it decodes every lossless
+file. OpenCrate remembers each file's result while the file is unchanged, so
+later checks only listen to new or changed files.
 
 ### Duplicate files
 
