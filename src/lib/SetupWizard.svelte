@@ -7,6 +7,7 @@
   import { getSettings, setSettings, setupFinish, type Settings } from "$lib/api";
   import { activeFeatures } from "$lib/features/state.svelte";
   import type { SetupStep } from "$lib/features/types";
+  import SetupTheme from "./SetupTheme.svelte";
   import SetupLook from "./SetupLook.svelte";
 
   interface Props {
@@ -16,6 +17,13 @@
   }
   let { fresh, onclose }: Props = $props();
 
+  const THEME: SetupStep = {
+    id: "theme",
+    title: "Theme",
+    blurb: "Light, dark, or the same as your computer.",
+    order: 45,
+    component: SetupTheme,
+  };
   const LOOK: SetupStep = {
     id: "look",
     title: "Track list size",
@@ -24,7 +32,7 @@
     component: SetupLook,
   };
   const steps = $derived(
-    [...activeFeatures().flatMap((f) => f.setupSteps ?? []), LOOK].sort((a, b) => a.order - b.order),
+    [...activeFeatures().flatMap((f) => f.setupSteps ?? []), THEME, LOOK].sort((a, b) => a.order - b.order),
   );
 
   let settings = $state<Settings | null>(null);
@@ -99,7 +107,7 @@
     padding: 24px;
   }
   .dialog {
-    width: min(560px, 100%);
+    width: min(620px, 100%);
     max-height: min(680px, 100%);
     display: flex;
     flex-direction: column;
@@ -111,6 +119,7 @@
   }
   header {
     padding: 16px 20px 6px;
+    text-align: center;
   }
   .hint {
     font-size: 11px;
@@ -124,13 +133,31 @@
   }
   .muted {
     color: var(--muted);
-    font-size: 13px;
+    font-size: 14px;
     margin: 0;
   }
   .body {
+    font-size: 15px;
     padding: 8px 20px 12px;
     overflow-y: auto;
-    min-height: 220px;
+    /* One fixed size for every step, so the dialog never grows or shrinks
+       (the size step's preview changes height as the slider moves). */
+    height: 400px;
+    min-height: 0;
+  }
+  /* The explanations are what people read to choose: keep them comfortable. */
+  .body :global(.desc) {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  /* Plain explanations sit in the middle; choices (radio / checkbox rows) keep
+     their controls on the left so they stay easy to scan. */
+  .body :global(section > p),
+  .body :global(.sizer) {
+    text-align: center;
+    justify-content: center;
+    margin-left: auto;
+    margin-right: auto;
   }
   footer {
     display: flex;
@@ -143,6 +170,7 @@
     flex: 1;
   }
   .after {
+    text-align: center;
     padding: 0 20px 12px;
   }
   .banner.error {

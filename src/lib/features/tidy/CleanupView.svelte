@@ -41,18 +41,59 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // Four top-level groups keep the tab row short; each group's parts are
   // switched with a second `.subnav` beside it. Everything below is keyed on
   // the part (`tab`), as before.
-  const GROUPS: { id: string; label: string; tabs: [Tab, string][] }[] = [
-    { id: "text", label: "Text", tabs: [["health", "Smart fixes"], ["values", "Genres & artists"]] },
-    { id: "files", label: "Files", tabs: [["files", "Health"], ["dups", "Duplicates"], ["moved", "Moved files"]] },
-    { id: "online", label: "Online", tabs: [["artwork", "Artwork"], ["tags", "Tag lookup"]] },
-    { id: "usb", label: "USB stick", tabs: [["usb", "USB stick"]] },
+  const GROUPS: { id: string; label: string; tabs: [Tab, string, string][] }[] = [
+    {
+      id: "text",
+      label: "Tags",
+      tabs: [
+        ["health", "Smart fixes", "Casing, promo text, broken characters"],
+        ["values", "Genres & artists", "Rename, merge or remove"],
+        ["tags", "Find tags online", "Fill in missing tags"],
+      ],
+    },
+    {
+      id: "files",
+      label: "Files",
+      tabs: [
+        ["files", "Health", "Missing, broken or fake lossless files"],
+        ["dups", "Duplicates", "The same file more than once"],
+        ["moved", "Moved files", "Find songs that moved"],
+        ["artwork", "Artwork", "Find covers, shrink big ones"],
+      ],
+    },
+    { id: "usb", label: "USB stick", tabs: [["usb", "Check USB stick", "Problems players trip over"]] },
   ];
-  const group = $derived(GROUPS.find((g) => g.tabs.some(([id]) => id === tab)) ?? GROUPS[0]);
-  /** The part last used in each group, so switching back returns to it. */
-  const lastIn: Record<string, Tab> = {};
   function go(t: Tab) {
     tab = t;
-    lastIn[GROUPS.find((g) => g.tabs.some(([id]) => id === t))?.id ?? ""] = t;
+  }
+
+  // The tools list's width: drag its right edge (remembered on this computer).
+  const WIDTH_KEY = "krate-tidy-tools-width";
+  const clampWidth = (w: number) => Math.round(Math.min(360, Math.max(140, w)));
+  let toolsWidth = $state(240);
+  try {
+    const saved = Number(localStorage.getItem(WIDTH_KEY));
+    if (saved) toolsWidth = clampWidth(saved);
+  } catch {
+    // Storage unavailable: the default width is used.
+  }
+  function resize(e: PointerEvent) {
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const start = toolsWidth;
+    const move = (m: PointerEvent) => (toolsWidth = clampWidth(start + m.clientX - startX));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      try {
+        localStorage.setItem(WIDTH_KEY, String(toolsWidth));
+      } catch {
+        // Not remembered; fine.
+      }
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
   }
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
@@ -269,20 +310,25 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   const failed = $derived(failedOf(result));
 </script>
 
+<div class="tidy" style:grid-template-columns="{toolsWidth}px minmax(0, 1fr)">
+<nav class="tools" aria-label="Tidy tools">
+  {#each GROUPS as g (g.id)}
+    <h3>{g.label}</h3>
+    {#each g.tabs as [id, label, hint] (id)}
+      <button class:on={tab === id} onclick={() => go(id)} aria-current={tab === id ? "page" : undefined}>
+        <span class="tname">{label}</span>
+        <span class="thint">{hint}</span>
+      </button>
+    {/each}
+  {/each}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="grip" title="Drag to change the width; double-click for the default" onpointerdown={resize} ondblclick={() => {
+    toolsWidth = 240;
+    try { localStorage.removeItem(WIDTH_KEY); } catch { /* fine */ }
+  }}></div>
+</nav>
 <div class="cleanup">
   <header>
-    <nav class="subnav">
-      {#each GROUPS as g (g.id)}
-        <button class:on={group.id === g.id} onclick={() => go(lastIn[g.id] ?? g.tabs[0][0])}>{g.label}</button>
-      {/each}
-    </nav>
-    {#if group.tabs.length > 1}
-      <nav class="subnav">
-        {#each group.tabs as [id, label] (id)}
-          <button class:on={tab === id} onclick={() => go(id)}>{label}</button>
-        {/each}
-      </nav>
-    {/if}
     {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && !simple}
       <div class="artlib">
         <span class="muted">Library:</span>
@@ -481,8 +527,92 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {/if}
   </div>
 </div>
+</div>
 
 <style>
+  /* The tools list on the left (like Settings), the chosen tool on the right. */
+  .tidy {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  .tools {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 10px 10px 14px;
+    overflow-y: auto;
+    position: relative;
+  }
+  /* The drag handle on the list's right edge. */
+  .grip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+  }
+  .grip:hover {
+    background: var(--accent-bg);
+  }
+  /* A small pull tab in the middle of the edge shows it can be dragged. */
+  .grip::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    width: 4px;
+    height: 32px;
+    margin-top: -16px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
+    opacity: 0.6;
+  }
+  .grip:hover::after {
+    background: var(--accent);
+    opacity: 1;
+  }
+  .tools h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 14px 10px 6px;
+  }
+  .tools h3:first-child {
+    margin-top: 4px;
+  }
+  .tools button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+  .tools button:hover {
+    background: var(--hover);
+  }
+  .tools button.on {
+    background: var(--accent-bg);
+  }
+  .tname {
+    display: block;
+    font-weight: 600;
+  }
+  .thint {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 1px;
+  }
   .cleanup {
     display: flex;
     flex-direction: column;

@@ -3,6 +3,8 @@
 ## 0.1.30
 
 ### New
+- **Theme: Match OS theme.** Light or dark as your computer is set, and it
+  changes along with it. It is also a step in the first-start setup.
 - **Deck EQ knobs run low to high:** LOW is now on the left and HI on the right (they were the other way round). What each knob does is unchanged.
 - **More preferences, like Engine DJ's:** Settings → **Analysis** has a BPM
   range, key notation (Sharps, Flats, Open Key or Camelot) and **Find missing
@@ -44,16 +46,22 @@
   everything in step* on (and Rekordbox and Engine DJ both switched on for
   Tidy's changes), there is no library to choose and no tick boxes: Tidy works
   on everything and one line says so.
-- **First-start setup:** on a new install, a short pop-up walks through five
+- **First-start setup:** on a new install, a short pop-up walks through six
   choices (one library or separate ones, file backups, automatic analysis and
-  key notation, default conversion format, track list size), each with a
+  key notation, default conversion format, theme, track list size with a
+  preview), each with a
   recommended pick already selected. Skip it any time; Settings → General →
   *Run setup again* shows it again. Existing installs don't get it by themselves.
-- **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres & artists),
-  Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
-  USB stick. Each tab's parts are switched with a second row of buttons.
+- **Tidy is easier to find your way around:** instead of ten tabs, its tools
+  are listed on the left in three groups, each with a line saying what it
+  does: Tags (Smart fixes, Genres & artists, Find tags online), Files (Health,
+  Duplicates, Moved files, Artwork) and USB stick. Drag the list's edge to
+  change its width.
 
 ### Fixed
+- **Dropdowns open in one place:** every dropdown menu now opens directly below its
+  control, as wide as it, with the current choice ticked (the system's own popup
+  jumped around depending on the choice).
 - **Missing covers and Tag lookup lists:** a song that OpenCrate's library lists
   more than once no longer breaks the list (it stayed empty and the other parts
   of the screen stopped responding). Each file is listed once.

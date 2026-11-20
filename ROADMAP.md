@@ -133,7 +133,30 @@ Rekordbox and Engine DJ without known ways to lose data:
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
 
-## Status and handoff (2026-11-20, 0.1.30 unreleased)
+## Status and handoff (2026-11-20, evening: 0.1.30)
+
+**Released 0.1.30-alpha** (Apple Silicon only, `scripts/release.sh`). Everything below is on `main`. The Traktor import (`traktor-import`, other chat) is **not** in it.
+
+### Built this session (branches merged with `--no-ff`)
+- **Fake lossless** (`fake-lossless`, `health-sound-standard`): `audio::spectrum` (cliff detector, `ALGORITHM` version), always part of Tidy → Files → Health (no checkbox), results cached in `sound_checks` (migration 21, keyed by path + size + mtime + algorithm). `examples/lossless_check.rs` prints verdicts for files.
+- **Tidy layout**: the ten tabs became a side list (`CleanupView.svelte` `GROUPS`: Tags = Smart fixes, Genres & artists, Find tags online; Files = Health, Duplicates, Moved files, Artwork; USB stick), each tool with a hint line; width draggable (pull tab, 140-360 px, `localStorage` `krate-tidy-tools-width`, double-click resets to 240). Genres and Artists are one part with a field switch. The internal `tab` ids are unchanged.
+- **In step = simpler Tidy**: `libraries_in_step` (sync push + pull + mirror on) plus both write targets on hides the library choice and "Changes go to" boxes.
+- **Duplicate list entries fixed** (`fix-duplicate-scan-entries`): artwork and tag lookup scans dedupe by `path_key` (`state::one_per_file`); a file listed twice crashed Svelte's keyed list (`each_key_duplicate`). *Why* OpenCrate's library lists some files twice (seen with PioneerDJ "Imported from Device") is still not known.
+- **First-run setup** (`first-run-setup`, `setup-polish`): `SetupWizard.svelte`; steps contributed by features through `FeatureUI.setupSteps` (sync: libraries, tidy: safety, analysis, convert) plus core Theme and Track list size steps. Shown only when `setup_needed` (no `setup_done` setting and every source is an empty OpenCrate library); `setup_finish` stores it; Settings → General → *Run setup again*. Fixed body height, centred text, larger explanations, row-size preview (`RowPreview.svelte`, shared with Settings).
+- **Match OS theme**: theme value `system` (`theme.ts` resolves it with `prefers-color-scheme` and follows changes; `data-theme` on the page is always a real theme). `ThemePicker.svelte` shared by Settings and setup.
+- **One dropdown everywhere**: `SelectMenus.svelte` (mounted in `+page.svelte`) intercepts clicks / Space / Enter on every plain `<select>` and opens `ContextMenu` below it (control width, current choice ticked), then sets the value and fires `input` + `change`; screens keep using `<select>`. `ContextMenu` gained `checked` / `minWidth` and z-index 300 (above dialogs).
+
+### Not verified / open
+- Not seen by hand: a real fresh install showing setup by itself (needs an empty data folder), dropdowns in every screen (arrow keys don't move through the menu yet), the resize drag on Windows.
+- Fresh installs still start on the Dark theme (developer may prefer Match OS theme as the default).
+- Settings → General → *DJ libraries* is only text unless libraries were dismissed; proposed: hide it then.
+- Duplicate entries in OpenCrate's library: find the cause (above).
+- Older open items (Rekordbox collection removal gated, `cue_types` in Rekordbox writers, hardware checks) are unchanged, see the M3c handoff below.
+
+### Next (developer's interest)
+Traktor import (other chat, branch `traktor-import`), auto cues at phrase starts (M3, on `analysis::structure`), fingerprinting (`rusty-chromaprint` + AcoustID, M7), the M8 "on import" settings, Rekordbox My Tags writer, energy / loudness.
+
+## Status and handoff (2026-11-20, M3c; released in 0.1.30)
 
 **On `main`, not released (versions still 0.1.29; `## 0.1.30` in CHANGELOG has it all):** custom tags + comment column + smart playlists, Tidy → Duplicate files (OpenCrate, Engine DJ, Rekordbox playlists), smart-polish, and **M3c preferences** (branch `preferences-m3c`). M3b is done (developer, 2026-11-20); M3c is done in code, see below.
 
@@ -149,10 +172,10 @@ Rekordbox and Engine DJ without known ways to lose data:
 - Developer tried the app and says it works; not tried on real hardware: multi-channel interfaces, accepted buffer sizes (CoreAudio/WASAPI), Bar sync on real tracks, key search and BPM folding on a real library (analysis module not installed on the dev machine).
 - Rekordbox writers ignore `cue_types` (needs a decision on semantics). Bar-mode sync and "shift" sync button only take effect at the next sync/play.
 - From the duplicates handoff: Rekordbox collection removal (4b) still gated by `COLLECTION_REMOVAL_VERIFIED = false` until a before/after `master.db` from Rekordbox's own removal; Undo refusal case and Rekordbox write on the live library untested.
-- Release 0.1.30 only on the developer's go (bump tauri.conf.json, Cargo.toml, package.json; tag `v0.1.30-alpha`; `scripts/release.sh`).
+- [x] Released as 0.1.30-alpha (2026-11-20, see the handoff above).
 
 ### Next
-Still open: M3 analysis (energy/loudness, auto cues, fake lossless), M8 import inbox, M9 more DJ apps (Traktor first: NML is XML, `quick-xml` already used), M10 cloud sync (report the approach first), M7 health round two, M6/M6b leftovers, Rekordbox My Tags writer and tag sync group.
+Still open: M3 analysis (energy/loudness, auto cues; fake lossless done), M8 "on import" settings (no inbox), M9 more DJ apps (Traktor first: NML is XML, `quick-xml` already used), M10 cloud sync (report the approach first), M7 health round two, M6/M6b leftovers, Rekordbox My Tags writer and tag sync group.
 
 ---
 
@@ -739,7 +762,7 @@ on 2026-10-22 and was rewritten by OpenCrate's export on 2026-10-24.
 - [x] OpenCrate's own list waveform for tracks in its library (from analysis, `own-waveform`; the deck waveform was always drawn from the decoded file). Still no waveform *written* for Engine / Rekordbox (decision 3)
 - [ ] Energy and loudness analysis (checked 2026-11-20: not built; the only "energy" in the code is Rekordbox's three-band colour waveform, read and drawn). Lower priority than the two below
 - [ ] Auto cue points at phrase starts (developer: wanted; builds on `analysis::structure`, which already finds bar starts and where the sound changes), later drops and breakdowns
-- [x] Fake lossless detection (2026-11-20, branch `fake-lossless`): Tidy → Files → Health → *Also check lossless sound* (`audio::spectrum`: spectrum cliff below 19.5 kHz = likely, 19.5-20.7 = possible; FLAC / WAV / AIFF only, ALAC `.m4a` not yet). Checked on controlled LAME transcodes (128-320 kbps all found, original clean) and 70 real files (69 clean, 1 possible); ~0.16 s per file on one core. Results cached in `sound_checks` (migration 21)
+- [x] Fake lossless detection (2026-11-20, branch `fake-lossless`): Tidy → Files → Health, always on (`audio::spectrum`: spectrum cliff below 19.5 kHz = likely, 19.5-20.7 = possible; FLAC / WAV / AIFF only, ALAC `.m4a` not yet). Checked on controlled LAME transcodes (128-320 kbps all found, original clean) and 70 real files (69 clean, 1 possible); ~0.16 s per file on one core. Results cached in `sound_checks` (migration 21)
 
 ### M4 — Playlist editing and two-way sync
 - [~] Create, rename, reorder and delete playlists and folders inside OpenCrate. Done 2026-10-21 (reordering included: drag playlists and folders in the sidebar, drag tracks inside a playlist; `PathEdit::Move` / `MoveTracks`; Engine's list chain relinked without breaking its unique (parent, next) rule): sidebar + on hover and menus (new playlist / folder, rename, delete), drag tracks onto a playlist, Remove from playlist; path-based edits (`convert::PathEdit`) into the viewed library (`rekordbox_playlists::apply_path_edits`, `engine_dj::apply_path_edits`) and, for the primary library, the others; the open playlist is found again by path after the re-import. Several tracks at once (⌘/Ctrl- and Shift-click: remove, drag, reorder, rate) done 2026-10-21. Add to playlist ▸ in the track menu done 2026-10-24 (`ContextMenu` submenus; the viewed library's playlists, folders nested; duplicates skipped by the writers). "New playlist from selection" done 2026-11-19 (first entry of that submenu; a window event `krate:new-playlist` from `TrackTable` to the sidebar's name dialog, then `create` + `add_tracks`)
@@ -821,7 +844,7 @@ its own. Start with a short plan and wait for approval.
 ### M7 — Library health, round two
 - [x] Smart fixes: remove the artist from the title when it repeats the artist field ("Cristina Lazic - Jumpin' (Original Mix)" with artist "Cristina Lazic"; today the split only runs on tracks without an artist)
 - [x] Smart fixes: remove a store-style label suffix from the title when it matches the label or the album's "… - Label" part ("Jumpin' (Original Mix) - Bamboleo", album "Cabeza Ep - Bamboleo Records")
-- [~] Online lookup: **cover art done** on branch `metadata-lookup` (this computer, iTunes, Deezer, Discogs with the user's token, MusicBrainz + Cover Art Archive; rate limits kept). **Tag lookup done** (Tidy → Tag lookup: album, year, label, genre from iTunes, Discogs, MusicBrainz; empty fields only by default, preview, undo). Still to do: AcoustID fingerprinting (needs a Chromaprint module)
+- [~] Online lookup: **cover art done** on branch `metadata-lookup` (this computer, iTunes, Deezer, Discogs with the user's token, MusicBrainz + Cover Art Archive; rate limits kept). **Tag lookup done** (Tidy → Find tags online: album, year, label, genre from iTunes, Discogs, MusicBrainz; empty fields only by default, preview, undo). Still to do: AcoustID fingerprinting (needs a Chromaprint module)
 - [x] Shrink embedded artwork for players (Tidy → Artwork → Shrink; branch `metadata-lookup`)
 - [x] Relink missing files (Tidy → Moved files, `relocate.rs`: size + duration + artist/title; a fingerprint would only add re-encoded copies)
 - [x] Exact duplicate detection: byte-for-byte (SHA-256, `library/dupfiles.rs`) and audio-data-only (`songs::audio_hash`, ignores tag differences); Tidy → Duplicate files. A fingerprint is only needed for the same song in different encodings (MP3 vs FLAC, re-rips), which is also what AcoustID needs: decided 2026-11-20: build it if easy, as the pure-Rust `rusty-chromaprint` crate inside core (no module; check size first): local fingerprints for cross-format duplicates and relinking, then the AcoustID lookup (needs an application key)
@@ -900,4 +923,4 @@ Engine DJ's Preferences (Performance and Library tabs, screenshots from the deve
 - When something needs real software or hardware to verify (Rekordbox opening a library, a CDJ reading a stick), stop and say exactly what to test.
 
 ### Tidy restructure (2026-11-20)
-Tidy's ten tabs are now four (Text: Smart fixes + Genres & artists; Files: Health, Duplicates, Moved files; Online: Artwork, Tag lookup; USB stick), each with a second `.subnav` row. When the libraries are kept in step (`libraries_in_step`: push, pull and mirror all on, plus both Tidy write targets on) the library choice and "Changes go to" boxes are hidden; Tidy then works on OpenCrate's whole library. Not yet tried in the running app by hand.
+Tidy's ten tabs are now a side list in three groups (Tags: Smart fixes, Genres & artists, Find tags online; Files: Health, Duplicates, Moved files, Artwork; USB stick), each tool with a hint line, the list resizable. When the libraries are kept in step (`libraries_in_step`: push, pull and mirror all on, plus both Tidy write targets on) the library choice and "Changes go to" boxes are hidden; Tidy then works on OpenCrate's whole library. Tried by the developer in the running app (2026-11-20).

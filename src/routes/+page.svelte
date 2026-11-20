@@ -16,6 +16,7 @@
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import SetupWizard from "$lib/SetupWizard.svelte";
+  import SelectMenus from "$lib/SelectMenus.svelte";
   import { startUpdates } from "$lib/updates.svelte";
   import TrackTable from "$lib/features/library/TrackTable.svelte";
   import FoundLibraries from "$lib/features/library/FoundLibraries.svelte";
@@ -541,6 +542,7 @@
   </header>
   <UpdateBanner />
   <AfterUpdate />
+  <SelectMenus />
   {#if setup}
     <SetupWizard fresh={setup.fresh} onclose={() => (setup = null)} />
   {/if}

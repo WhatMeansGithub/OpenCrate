@@ -27,7 +27,8 @@ impl std::fmt::Debug for Secret {
 pub struct Settings {
     /// How audio files are backed up before OpenCrate changes their tags.
     pub file_backup_mode: krate_core::backup::files::Mode,
-    /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
+    /// Colour theme: "system" (follows the device's light/dark setting), "dark",
+    /// "light", "gray", "contrast" or "winamp".
     pub theme: String,
     /// Accent colour as `#rrggbb` ("" = the theme's own).
     pub accent: String,
@@ -284,7 +285,7 @@ pub(crate) const FRAME_CAP_BATTERY: &str = "frame_cap_battery";
 /// waveforms stutter too much to be useful.
 pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60];
 
-pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
+pub(crate) const THEMES: &[&str] = &["system", "dark", "light", "gray", "contrast", "winamp"];
 
 /// The setting that says first-run setup was finished or skipped.
 const SETUP_DONE: &str = "setup_done";
