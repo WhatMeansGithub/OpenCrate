@@ -99,7 +99,7 @@
     padding: 24px;
   }
   .dialog {
-    width: min(560px, 100%);
+    width: min(620px, 100%);
     max-height: min(680px, 100%);
     display: flex;
     flex-direction: column;
@@ -124,13 +124,19 @@
   }
   .muted {
     color: var(--muted);
-    font-size: 13px;
+    font-size: 14px;
     margin: 0;
   }
   .body {
+    font-size: 15px;
     padding: 8px 20px 12px;
     overflow-y: auto;
     min-height: 220px;
+  }
+  /* The explanations are what people read to choose: keep them comfortable. */
+  .body :global(.desc) {
+    font-size: 14px;
+    line-height: 1.5;
   }
   footer {
     display: flex;

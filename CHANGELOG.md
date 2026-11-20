@@ -54,6 +54,10 @@
   USB stick. Each tab's parts are switched with a second row of buttons.
 
 ### Fixed
+- **Dropdowns open in one place:** every dropdown menu now opens directly below its
+  control, as wide as it, with the current choice ticked (the system's own popup
+  jumped around depending on the choice).
+- **Setup:** larger explanation text, and the track list size step shows a preview.
 - **Missing covers and Tag lookup lists:** a song that OpenCrate's library lists
   more than once no longer breaks the list (it stayed empty and the other parts
   of the screen stopped responding). Each file is listed once.

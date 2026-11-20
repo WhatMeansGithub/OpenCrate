@@ -18,7 +18,8 @@
   import ModulesSettings from "$lib/modules/ModulesSettings.svelte";
   import { logTail, openLogFolder } from "$lib/logging";
   import { changesFor } from "$lib/whatsnew/changelog";
-  import { ROW_DEFAULT, ROW_MAX, ROW_MIN, rowVars } from "$lib/features/library/rows";
+  import { ROW_DEFAULT, ROW_MAX, ROW_MIN, SAMPLE_ROWS, rowVars } from "$lib/features/library/rows";
+  import RowPreview from "./RowPreview.svelte";
   import MiniWave from "$lib/features/library/MiniWave.svelte";
   import { activeFeatures } from "$lib/features/state.svelte";
   import type { SettingsPageProps } from "$lib/features/types";
@@ -182,12 +183,6 @@
     ui.rowHeight = h;
     save({ ...settings, row_height: h });
   }
-  const sampleRows = [
-    { title: "Laguna", artist: "Deepcast", bpm: "122.0", key: "8A", time: "6:41", hue: 200 },
-    { title: "10AM V6 Pre-master", artist: "Unknown Artist", bpm: "134.0", key: "11B", time: "5:58", hue: 30 },
-    { title: "Night Drive (Extended Mix)", artist: "Someone & Another", bpm: "124.0", key: "5A", time: "7:12", hue: 300 },
-    { title: "Warehouse Tool", artist: "Label Artist", bpm: "128.0", key: "2A", time: "6:05", hue: 120 },
-  ];
   // Track list waveforms: the sample rows show the choice at once.
   function setListWave(patch: Partial<{ place: ListWavePlace; style: WaveformStyle; shape: ListWaveShape }>) {
     if (!settings) return;
@@ -465,24 +460,13 @@
           <span class="muted small">Larger</span>
           <button class="reset" disabled={ui.rowHeight === ROW_DEFAULT} onclick={() => saveRowHeight(ROW_DEFAULT)}>Reset</button>
         </div>
-        <div class="preview" style={rowVars(ui.rowHeight)} aria-hidden="true">
-          {#each sampleRows as r, i (r.title)}
-            <div class="prow" class:odd={i % 2 === 1}>
-              <span class="part" style={ui.showArtwork ? `background: hsl(${r.hue} 45% 45%)` : "width: 0"}></span>
-              <span class="ptitle">{r.title}</span>
-              <span class="pmuted">{r.artist}</span>
-              <span class="pnum">{r.bpm}</span>
-              <span class="pnum">{r.key}</span>
-              <span class="pnum">{r.time}</span>
-            </div>
-          {/each}
-        </div>
+        <RowPreview height={ui.rowHeight} />
         <p class="desc">{ui.rowHeight} px per track: about {Math.floor(800 / ui.rowHeight)} tracks in 800 px of list.</p>
       </section>
       <h3>Track list waveforms</h3>
       <section>
         <div class="preview" style={rowVars(ui.rowHeight)} aria-hidden="true">
-          {#each sampleRows.slice(0, 3) as r, i (r.title)}
+          {#each SAMPLE_ROWS.slice(0, 3) as r, i (r.title)}
             <div class="prow wrow" class:odd={i % 2 === 1}>
               <span class="ptitle titled-sample">
                 {#if ui.listWave.place === "behind"}

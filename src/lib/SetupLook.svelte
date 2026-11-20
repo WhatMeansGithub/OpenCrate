@@ -4,6 +4,7 @@
   import type { SetupStepProps } from "$lib/features/types";
   import { ROW_DEFAULT, ROW_MAX, ROW_MIN } from "$lib/features/library/rows";
   import { ui } from "$lib/ui.svelte";
+  import RowPreview from "./RowPreview.svelte";
 
   let { settings, save }: SetupStepProps = $props();
 
@@ -28,7 +29,8 @@
     />
     <span class="desc">Larger</span>
   </div>
-  <p class="desc">This sets the size of the text and rows in the track list. Theme, waveforms and the rest of the look are in Settings → Appearance.</p>
+  <RowPreview height={ui.rowHeight} />
+  <p class="desc">{ui.rowHeight} px per track. This sets the size of the text and rows in the track list. Theme, waveforms and the rest of the look are in Settings → Appearance.</p>
 </section>
 
 <style>
