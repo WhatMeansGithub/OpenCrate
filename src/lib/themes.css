@@ -3,6 +3,9 @@
 
 /* Dark (default) */
 :root {
+  /* Checkboxes, radio buttons and sliders follow the theme's accent colour
+     (inherited everywhere; the system's blue otherwise). */
+  accent-color: var(--accent);
   --font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --bg: #0f0f12;
   --panel: #1c1c21;
@@ -206,6 +209,64 @@
    danger    = deletes something
    big       = with primary: the Apply / Shrink / Convert bar under a list
    Don't style these again inside a component; use the classes. */
+/* Checkboxes and radio buttons: drawn here so the tick can use the theme's
+   "text on accent" colour (the system's tick is always white and vanishes on
+   light accents). :where() keeps the specificity at zero, so a component can
+   still style its own. */
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+  border: 1.5px solid var(--muted);
+  background: var(--bg);
+  cursor: pointer;
+}
+:where(input[type="checkbox"]) {
+  border-radius: 3px;
+}
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+:where(input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate, input[type="radio"]:checked) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+:where(input[type="checkbox"]:checked)::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--accent-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+:where(input[type="checkbox"]:indeterminate)::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  background: var(--accent-text);
+}
+:where(input[type="radio"]:checked)::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-text);
+}
+:where(input[type="checkbox"], input[type="radio"]):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 button.primary,
 button.secondary,
 summary.secondary,
@@ -219,13 +280,16 @@ button.danger {
   cursor: pointer;
   flex: none;
 }
+/* Muted solid: the accent pulled toward the background so the main action
+   is clear without glaring (the full accent is for selections and ticks). */
 button.primary {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 72%, var(--bg));
   color: var(--accent-text);
   font-weight: 600;
+  border-color: color-mix(in srgb, var(--accent) 85%, var(--bg));
 }
 button.primary:hover:not(:disabled) {
-  filter: brightness(1.1);
+  background: color-mix(in srgb, var(--accent) 82%, var(--bg));
 }
 button.secondary,
 summary.secondary {
