@@ -830,15 +830,14 @@ preview, OpenCrate notices when you apply: those changes are left out (and
 listed), so Tidy never overwrites an edit you made in the meantime. Scan
 again to see the current values.
 
-Tidy has four tabs, each with parts you switch between in the second row of
+Tidy has three tabs, each with parts you switch between in the second row of
 buttons next to it:
 
-- **Text**: [Smart fixes](#smart-fixes) and Genres & artists
+- **Tags**: [Smart fixes](#smart-fixes), Genres & artists
   ([Genres and Artists](#genres-and-artists); switch between the two with the
-  buttons above the list).
-- **Files**: [Health](#health), [Duplicates](#duplicate-files) and
-  [Moved files](#moved-files).
-- **Online**: [Artwork](#artwork) and [Tag lookup](#tag-lookup).
+  buttons above the list) and **Find tags online** ([Tag lookup](#tag-lookup)).
+- **Files**: [Health](#health), [Duplicates](#duplicate-files),
+  [Moved files](#moved-files) and [Artwork](#artwork).
 - **USB stick**: [USB stick](#usb-stick).
 
 Tidy works on libraries on this computer. It doesn't change Rekordbox XML
@@ -1349,8 +1348,8 @@ restored or brought back.
 Every time Tidy changed audio files: what changed in which file, and
 whether Rekordbox and Engine DJ were updated. **Undo these changes**
 restores the files exactly as they were (byte for byte) and puts the old
-values back in Rekordbox and Engine DJ. Artwork changes (Tidy → Online → Artwork) are
-listed here too; undo those in Tidy → Online → Artwork. Each record shows how much disk
+values back in Rekordbox and Engine DJ. Artwork changes (Tidy → Files → Artwork) are
+listed here too; undo those in Tidy → Files → Artwork. Each record shows how much disk
 space its backups use. **Delete selected…** (or **Delete undone records…**)
 removes records and their backups to free space, after asking; those changes
 can then no longer be undone.

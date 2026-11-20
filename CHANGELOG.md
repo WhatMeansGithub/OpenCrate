@@ -51,8 +51,8 @@
   key notation, default conversion format, track list size), each with a
   recommended pick already selected. Skip it any time; Settings → General →
   *Run setup again* shows it again. Existing installs don't get it by themselves.
-- **Tidy has four tabs instead of ten:** Text (Smart fixes, Genres & artists),
-  Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
+- **Tidy has three tabs instead of ten:** Tags (Smart fixes, Genres & artists,
+  Find tags online), Files (Health, Duplicates, Moved files, Artwork) and
   USB stick. Each tab's parts are switched with a second row of buttons.
 
 ### Fixed

@@ -42,9 +42,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // switched with a second `.subnav` beside it. Everything below is keyed on
   // the part (`tab`), as before.
   const GROUPS: { id: string; label: string; tabs: [Tab, string][] }[] = [
-    { id: "text", label: "Text", tabs: [["health", "Smart fixes"], ["values", "Genres & artists"]] },
-    { id: "files", label: "Files", tabs: [["files", "Health"], ["dups", "Duplicates"], ["moved", "Moved files"]] },
-    { id: "online", label: "Online", tabs: [["artwork", "Artwork"], ["tags", "Tag lookup"]] },
+    { id: "text", label: "Tags", tabs: [["health", "Smart fixes"], ["values", "Genres & artists"], ["tags", "Find tags online"]] },
+    { id: "files", label: "Files", tabs: [["files", "Health"], ["dups", "Duplicates"], ["moved", "Moved files"], ["artwork", "Artwork"]] },
     { id: "usb", label: "USB stick", tabs: [["usb", "USB stick"]] },
   ];
   const group = $derived(GROUPS.find((g) => g.tabs.some(([id]) => id === tab)) ?? GROUPS[0]);

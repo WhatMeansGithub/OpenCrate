@@ -900,4 +900,4 @@ Engine DJ's Preferences (Performance and Library tabs, screenshots from the deve
 - When something needs real software or hardware to verify (Rekordbox opening a library, a CDJ reading a stick), stop and say exactly what to test.
 
 ### Tidy restructure (2026-11-20)
-Tidy's ten tabs are now four (Text: Smart fixes + Genres & artists; Files: Health, Duplicates, Moved files; Online: Artwork, Tag lookup; USB stick), each with a second `.subnav` row. When the libraries are kept in step (`libraries_in_step`: push, pull and mirror all on, plus both Tidy write targets on) the library choice and "Changes go to" boxes are hidden; Tidy then works on OpenCrate's whole library. Not yet tried in the running app by hand.
+Tidy's ten tabs are now three (Tags: Smart fixes, Genres & artists, Find tags online; Files: Health, Duplicates, Moved files, Artwork; USB stick), each with a second `.subnav` row. When the libraries are kept in step (`libraries_in_step`: push, pull and mirror all on, plus both Tidy write targets on) the library choice and "Changes go to" boxes are hidden; Tidy then works on OpenCrate's whole library. Not yet tried in the running app by hand.
