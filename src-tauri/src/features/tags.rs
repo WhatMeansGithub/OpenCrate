@@ -112,7 +112,7 @@ pub async fn tags_scan(
         let started = std::time::Instant::now();
         let mut total = 0usize;
         let mut out = Vec::new();
-        for (_, t) in library.tracks.iter() {
+        for t in one_per_file(library.tracks.iter().map(|(_, t)| t)) {
             total += 1;
             let empty = |f: Field| match f {
                 Field::Album => t.album.trim().is_empty(),

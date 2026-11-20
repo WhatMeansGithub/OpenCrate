@@ -48,6 +48,11 @@
   Files (Health, Duplicates, Moved files), Online (Artwork, Tag lookup) and
   USB stick. Each tab's parts are switched with a second row of buttons.
 
+### Fixed
+- **Missing covers and Tag lookup lists:** a song that OpenCrate's library lists
+  more than once no longer breaks the list (it stayed empty and the other parts
+  of the screen stopped responding). Each file is listed once.
+
 ## 0.1.29
 
 ### New
