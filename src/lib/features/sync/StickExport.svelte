@@ -1054,7 +1054,7 @@
     color: var(--accent-text);
     font: inherit;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 400;
     cursor: pointer;
   }
   /* The other action beside it: outlined, same height, left of the main one. */

@@ -335,7 +335,7 @@
     background: var(--accent-solid);
     border-color: var(--accent-solid-border);
     color: var(--accent-text);
-    font-weight: 500;
+    font-weight: 400;
   }
   .ico {
     width: 15px;
@@ -420,7 +420,7 @@
     background: var(--accent-solid);
     border-color: var(--accent-solid-border);
     color: var(--accent-text);
-    font-weight: 500;
+    font-weight: 400;
   }
   .tag {
     font-size: 11px;
