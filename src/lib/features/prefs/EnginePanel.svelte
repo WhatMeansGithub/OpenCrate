@@ -377,7 +377,7 @@
     background: var(--accent-solid);
     border-color: var(--accent-solid-border);
     color: var(--accent-text);
-    font-weight: 600;
+    font-weight: 500;
   }
   .cells input[type="number"] {
     width: 80px;

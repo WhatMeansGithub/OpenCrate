@@ -685,7 +685,7 @@
     margin-top: 8px;
     padding: 8px 16px;
     font: inherit;
-    font-weight: 600;
+    font-weight: 500;
     border: none;
     border-radius: 3px;
     background: var(--accent-solid);

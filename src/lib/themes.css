@@ -277,9 +277,10 @@ button.secondary,
 summary.secondary,
 button.danger {
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.2;
-  padding: 8px 16px;
+  padding: 7px 14px;
   border-radius: 3px;
   border: 1px solid transparent;
   cursor: pointer;
@@ -290,7 +291,6 @@ button.danger {
 button.primary {
   background: var(--accent-solid);
   color: var(--accent-text);
-  font-weight: 600;
   border-color: var(--accent-solid-border);
 }
 button.primary:hover:not(:disabled) {
@@ -318,8 +318,8 @@ button.danger:disabled {
   cursor: default;
 }
 button.primary.big {
-  padding: 11px 22px;
-  font-size: 15px;
+  padding: 10px 20px;
+  font-size: 14px;
   border-radius: 4px;
 }
 summary.secondary {
@@ -333,6 +333,6 @@ summary.secondary::-webkit-details-marker {
 button.primary.compact,
 button.secondary.compact,
 summary.secondary.compact {
-  padding: 5px 12px;
-  font-size: 13px;
+  padding: 4px 11px;
+  font-size: 12px;
 }
