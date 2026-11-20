@@ -7,7 +7,7 @@
 
   // Each theme's name and preview colours: background, panel, accent, text.
   const themes: { id: Theme; name: string; colors: [string, string, string, string] }[] = [
-    { id: "system", name: "Match device", colors: ["#f1f1f4", "#1c1c21", "#4f8cff", "#18181b"] },
+    { id: "system", name: "Match OS theme", colors: ["#f1f1f4", "#1c1c21", "#4f8cff", "#18181b"] },
     { id: "dark", name: "Dark", colors: ["#0f0f12", "#1c1c21", "#4f8cff", "#ececf0"] },
     { id: "light", name: "Light", colors: ["#f1f1f4", "#ffffff", "#2f6fe4", "#18181b"] },
     { id: "gray", name: "Gray", colors: ["#34363a", "#26282b", "#7aa7ff", "#eceef1"] },
@@ -31,4 +31,4 @@
     </button>
   {/each}
 </div>
-{#if value === "system"}<p class="desc">Follows the device: light by day, dark by night, whatever the computer is set to.</p>{/if}
+{#if value === "system"}<p class="desc">Follows your operating system: light or dark, whatever the computer is set to.</p>{/if}

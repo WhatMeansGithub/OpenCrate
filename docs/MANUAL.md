@@ -111,7 +111,7 @@ it at any time:
    are shown (sharps, flats, Open Key or Camelot).
 4. **Conversion:** the default format for **Convert to …**, and whether new
    songs are converted when they are added (off at first).
-5. **Theme:** light, dark, another look, or **Match device**.
+5. **Theme:** light, dark, another look, or **Match OS theme**.
 6. **Track list size:** how big the text and rows in the track list are,
    with a preview.
 
@@ -1408,7 +1408,7 @@ Settings are grouped in a sidebar:
   changes. **Find missing keys** works out the key of songs in OpenCrate's
   own library that have none (it only fills empty keys; the ✕ in the status
   bar stops it).
-- **Appearance → Theme:** Match device (light or dark as your computer is
+- **Appearance → Theme:** Match OS theme (light or dark as your computer is
   set, changing with it), Dark, Light, Gray, High contrast or Classic
   Winamp.
 - **Appearance → Accent colour:** pick any colour (click the square for a
