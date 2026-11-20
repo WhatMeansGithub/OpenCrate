@@ -66,6 +66,35 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   function go(t: Tab) {
     tab = t;
   }
+
+  // The tools list's width: drag its right edge (remembered on this computer).
+  const WIDTH_KEY = "krate-tidy-tools-width";
+  const clampWidth = (w: number) => Math.round(Math.min(360, Math.max(140, w)));
+  let toolsWidth = $state(240);
+  try {
+    const saved = Number(localStorage.getItem(WIDTH_KEY));
+    if (saved) toolsWidth = clampWidth(saved);
+  } catch {
+    // Storage unavailable: the default width is used.
+  }
+  function resize(e: PointerEvent) {
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const start = toolsWidth;
+    const move = (m: PointerEvent) => (toolsWidth = clampWidth(start + m.clientX - startX));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      try {
+        localStorage.setItem(WIDTH_KEY, String(toolsWidth));
+      } catch {
+        // Not remembered; fine.
+      }
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  }
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
   let path: string | null = $state(null);
@@ -281,7 +310,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   const failed = $derived(failedOf(result));
 </script>
 
-<div class="tidy">
+<div class="tidy" style:grid-template-columns="{toolsWidth}px minmax(0, 1fr)">
 <nav class="tools" aria-label="Tidy tools">
   {#each GROUPS as g (g.id)}
     <h3>{g.label}</h3>
@@ -292,6 +321,11 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </button>
     {/each}
   {/each}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="grip" title="Drag to change the width; double-click for the default" onpointerdown={resize} ondblclick={() => {
+    toolsWidth = 240;
+    try { localStorage.removeItem(WIDTH_KEY); } catch { /* fine */ }
+  }}></div>
 </nav>
 <div class="cleanup">
   <header>
@@ -499,7 +533,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   /* The tools list on the left (like Settings), the chosen tool on the right. */
   .tidy {
     display: grid;
-    grid-template-columns: 172px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
     height: 100%;
     min-height: 0;
   }
@@ -508,6 +542,19 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     border-right: 1px solid var(--border);
     padding: 10px 10px 14px;
     overflow-y: auto;
+    position: relative;
+  }
+  /* The drag handle on the list's right edge. */
+  .grip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+  }
+  .grip:hover {
+    background: var(--accent-bg);
   }
   .tools h3 {
     font-size: 11px;
