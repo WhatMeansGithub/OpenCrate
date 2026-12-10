@@ -4,26 +4,30 @@
   import { onMount } from "svelte";
   import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import type { SetupStepProps } from "$lib/features/types";
-  import NeedsModule from "$lib/modules/NeedsModule.svelte";
-  import { track } from "$lib/status.svelte";
   import * as api from "./api";
   import { kinds } from "./kinds";
+  import ServicePicker from "./ServicePicker.svelte";
   import { refreshStatus } from "./state.svelte";
 
   let {}: SetupStepProps = $props();
 
   let view = $state<api.CloudView | null>(null);
-  let rclone = $state<{ installed: boolean; connected: boolean } | null>(null);
+  let services = $state<api.Services | null>(null);
   let auto = $state(true);
-  let connecting = $state(false);
   let error = $state("");
 
   const order: api.Kind[] = ["opencrate", "rekordbox_db", "rekordbox_analysis", "engine_dj", "traktor", "music"];
 
   async function load() {
     view = await api.cloudGet();
-    if (view.destination?.kind === "rclone") rclone = await api.cloudRcloneStatus();
+    services = await api.cloudServices();
   }
+
+  /** The chosen service, when the backups don't go to a folder. */
+  const remote = $derived(view?.destination?.kind === "rclone" ? (view.destination.remote as api.Service) : null);
+  /** What picking "no app needed" starts with. */
+  const firstService = $derived(services?.services.find((s) => s.connected)?.id ?? "dropbox");
+  const chooseService = (id: api.Service) => choose({ kind: "rclone", remote: id });
 
   async function attempt(work: () => Promise<unknown>) {
     error = "";
@@ -53,15 +57,6 @@
     if (typeof picked === "string") await choose({ kind: "folder", path: picked });
     // The radio buttons show what is saved, also after a cancelled picker.
     else await attempt(load);
-  }
-
-  async function connect() {
-    connecting = true;
-    await attempt(async () => {
-      await track("Waiting for you to sign in to Dropbox in the browser…", api.cloudConnectDropbox(), () => void api.cloudStop("connect"));
-      await load();
-    });
-    connecting = false;
   }
 
   const include = (choice: keyof api.Choices, on: boolean) =>
@@ -99,24 +94,16 @@
       </span>
     </label>
     <label class="option">
-      <input
-        type="radio"
-        name="cloud"
-        checked={view.destination?.kind === "rclone"}
-        onchange={() => choose({ kind: "rclone", remote: "dropbox" })}
-      />
-      <span><b>Dropbox (no app needed)</b><span class="desc">With an optional module.</span></span>
+      <input type="radio" name="cloud" checked={!!remote} disabled={!services} onchange={() => chooseService(firstService)} />
+      <span>
+        <b>A cloud service or server (no app needed)</b>
+        <span class="desc">
+          Dropbox, OneDrive, Google Drive, pCloud, Box, or your own WebDAV, SFTP or S3 server. With an optional module.
+        </span>
+      </span>
     </label>
-    {#if view.destination?.kind === "rclone" && rclone}
-      {#if !rclone.installed}
-        <NeedsModule id="rclone" purpose="Backing up to Dropbox without its app" onready={() => attempt(load)} />
-      {:else if rclone.connected}
-        <p class="desc">Dropbox is connected.</p>
-      {:else}
-        <div class="update-row">
-          <button class="secondary" onclick={connect} disabled={connecting}>Connect Dropbox…</button>
-        </div>
-      {/if}
+    {#if remote && services}
+      <ServicePicker info={services} chosen={remote} forms={false} onchoose={chooseService} onchanged={() => attempt(load)} />
     {/if}
   </section>
   {#if view.destination}

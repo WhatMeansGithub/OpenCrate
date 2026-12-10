@@ -110,7 +110,7 @@ jq -n --arg id "$ID" --arg v "$VERSION" --arg min "$MIN_APP" --arg p "$PLATFORM"
     --argjson size "$size" --arg sha "$checksum" --arg sig "$signature" \
     '{
         id: $id, name: "Cloud storage (rclone)",
-        description: "Lets OpenCrate keep backups in Dropbox without the Dropbox app (uses the rclone program).",
+        description: "Lets OpenCrate keep backups in cloud services and on servers without their apps (uses the rclone program).",
         version: $v, min_app_version: $min,
         platforms: {($p): {url: $u, size: $size, sha256: $sha, signature: $sig}}
     }'

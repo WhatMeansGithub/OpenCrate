@@ -73,8 +73,12 @@ pub fn save(db: &Path, state: &State) {
     }
 }
 
-pub fn forget(db: &Path) {
-    let _ = fs::remove_file(path(db));
+/// Forget what was backed up to `destination` (its account was disconnected
+/// or changed). What is remembered about another destination stays.
+pub fn forget_destination(db: &Path, destination: &Destination) {
+    if load(db).is_some_and(|s| &s.destination == destination) {
+        let _ = fs::remove_file(path(db));
+    }
 }
 
 /// A finished backup, to be remembered.
@@ -269,6 +273,20 @@ mod tests {
                 by_hand,
             },
         )
+    }
+
+    #[test]
+    fn only_the_disconnected_account_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("krate.db");
+        save(&db, &State::new(&destination()));
+        let other = Destination::Rclone {
+            remote: "sftp".into(),
+        };
+        forget_destination(&db, &other);
+        assert!(load(&db).is_some());
+        forget_destination(&db, &destination());
+        assert!(load(&db).is_none());
     }
 
     #[test]

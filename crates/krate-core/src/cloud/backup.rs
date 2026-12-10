@@ -48,8 +48,8 @@ pub const KEY_DEVICE_NAME: &str = "cloud_device_name";
 /// Setting: what is backed up ([`Choices`] as JSON).
 pub const KEY_CHOICES: &str = "cloud_include";
 
-/// Settings that are credentials: never uploaded. (Dropbox's sign-in is in
-/// rclone's own config file, which isn't part of the database.)
+/// Settings that are credentials: never uploaded. (Cloud sign-ins and server
+/// passwords are in rclone's own config file, which isn't part of the database.)
 const SECRET_KEYS: &[&str] = &["discogs_token"];
 
 /// Settings that belong to this computer: a restore keeps this computer's

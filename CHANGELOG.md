@@ -22,6 +22,10 @@
   Drive, OneDrive or iCloud Drive syncs, or onto a network drive. Press **Back
   up now**; later backups send only what changed. Restore any part from the
   same screen; restoring music only adds what is missing.
+- **Backup without the service's app:** Settings → **Cloud** can also send the
+  files itself to Dropbox, OneDrive, Google Drive, pCloud or Box (sign in in
+  your browser), or to your own WebDAV, SFTP or S3 server. It needs an extra
+  module that isn't available for download yet.
 - **Automatic backups:** once you've chosen where, OpenCrate backs up your
   libraries by itself when something changed (music joins after your first
   **Back up now**). Without internet it waits for the next start. An

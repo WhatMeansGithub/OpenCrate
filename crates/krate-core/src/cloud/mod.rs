@@ -9,6 +9,7 @@ pub mod merge;
 mod music;
 pub mod paths;
 pub mod rclone;
+pub mod services;
 pub mod snapshot;
 pub mod store;
 

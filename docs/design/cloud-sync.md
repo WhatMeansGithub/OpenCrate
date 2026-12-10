@@ -4,10 +4,20 @@ Roadmap M10. Two destinations behind one interface, built side by side:
 
 - **A folder** (the one Dropbox, Google Drive, OneDrive or iCloud Drive
   keeps on disk, or a NAS share). The service moves the files.
-- **rclone**, a downloadable module (~31 MB), signed like every module:
-  Dropbox first, no desktop app needed. OpenCrate writes no cloud login of
-  its own; rclone does the sign-in and keeps the token in its config file in
-  OpenCrate's data folder (never logged, never uploaded).
+- **rclone**, a downloadable module (~31 MB), signed like every module: no
+  desktop app needed. Dropbox, OneDrive, Google Drive, pCloud and Box (browser
+  sign-in), WebDAV, SFTP and S3 (a form). Sign-ins are kept in
+  `rclone.conf` in OpenCrate's data folder (0600; never logged, never
+  uploaded). See `cloud::services`:
+  - An account is tried against a temporary config before it is saved.
+  - Secrets never go on rclone's command line.
+  - SFTP: the server key is pinned on first connect (`host_keys`); a changed
+    key is refused until the user disconnects.
+  - Google Drive uses OpenCrate's own OAuth client, scope `drive.file`:
+    build with `OPENCRATE_GOOGLE_CLIENT_ID` and `…_SECRET`, or put the JSON
+    Google Console downloads for a "Desktop app" client in the data folder as
+    `google-client.json`. Never in the repo. The Drive API must be enabled
+    for that project.
 
 ## Rules
 

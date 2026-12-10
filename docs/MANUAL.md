@@ -120,8 +120,10 @@ setup** closes it at any time:
    knobs or kill buttons for the EQ.
 6. **Conversion:** the default format for **Convert to …**, and whether new
    songs are converted when they are added (off at first).
-7. **Cloud backup:** none (as it starts), a folder or Dropbox, what to back up,
-   and whether to do it automatically. See [Cloud backup](#cloud-backup).
+7. **Cloud backup:** none (as it starts), a folder, a cloud service or your
+   own server, what to back up, and whether to do it automatically. A server's
+   details are filled in later, in Settings → Cloud. See
+   [Cloud backup](#cloud-backup).
 8. **Theme:** light, dark, another look, or **Match OS theme**.
 9. **Track list size:** how big the text and rows in the track list are,
    with a preview.
@@ -1444,9 +1446,44 @@ the first-start setup.
 
 **Where.** Choose **A folder**: one that Dropbox, Google Drive, OneDrive or
 iCloud Drive keeps in step (that service then uploads it), or a folder on a
-network drive (NAS). OpenCrate makes an `OpenCrate` folder inside it. There is
-also **Dropbox (no app needed)**, which needs an extra module that isn't
-available for download yet.
+network drive (NAS). OpenCrate makes an `OpenCrate` folder inside it. Or
+choose [**A cloud service or server (no app needed)**](#without-the-services-app),
+where OpenCrate sends the files itself.
+
+### Without the service's app
+
+This needs an extra module that isn't available for download yet. Pick a
+**Service**:
+
+- **Dropbox, OneDrive, Google Drive, pCloud, Box:** press **Connect …** and
+  sign in in your browser. You have five minutes; **✕** in the status bar
+  stops it. OneDrive uses your own default drive. With Google Drive,
+  OpenCrate only gets to see the files it put there itself, not the rest of
+  your Drive. Google Drive can show **isn't set up in this copy of
+  OpenCrate**: then use a folder that Google Drive's app keeps in step.
+- **WebDAV server** (many NAS boxes, Nextcloud): the address, user name and
+  password. The address must start with `https://`. For a server without
+  encryption you can tick **Allow http**, but then anyone on the same network
+  can read your password and files.
+- **SFTP server:** the server's name, port (usually 22), your user name, and
+  a password or a private key file (with its passphrase, if it has one).
+  **Folder on the server** is optional; without it your home folder there is
+  used. The first time, OpenCrate saves the server's key and shows its
+  fingerprint. If the server ever presents another key, OpenCrate refuses to
+  talk to it. If you know why it changed (the server was reinstalled),
+  **Disconnect** and connect again.
+- **S3 storage** (Amazon S3, Backblaze B2, Wasabi, MinIO and others): the
+  endpoint (empty for Amazon), the region, an existing bucket, and the access
+  key and secret key.
+
+**Connect** tries the account first (for a server, by writing a small file and
+removing it again), and only an account that works is saved. Sign-ins and
+passwords are kept in a file called `rclone.conf` in OpenCrate's data folder,
+readable only by your user account on the computer. Server passwords there are
+scrambled, not truly encrypted, so treat that file as secret. It is never part
+of a cloud backup. **Disconnect** forgets the sign-in; the backups stay where
+they are. Deleted backups may stay in the service's own bin for a while and
+count towards your storage there.
 
 **What to back up.** Tick what you want; each shows its approximate size.
 Everything is ticked to begin with.
@@ -1508,8 +1545,8 @@ a Mac, OpenCrate asks macOS and shows the checkmark only once the files are
 really uploaded; if the orange cloud stays, check that your iCloud storage
 isn't full. With Dropbox, Google Drive, OneDrive or a network drive as a
 folder, it means the files are copied into that folder: the service's own app
-uploads them, so check it is running and has room. With **Dropbox (no app
-needed)** it means they are uploaded. Libraries with no cloud aren't in the
+uploads them, so check it is running and has room. With a cloud service or
+server without its app it means they are uploaded. Libraries with no cloud aren't in the
 backup (not ticked, never backed up, a Rekordbox XML file or a USB stick).
 
 **Close Rekordbox, Engine DJ and Traktor first.** One that is open is left out, and

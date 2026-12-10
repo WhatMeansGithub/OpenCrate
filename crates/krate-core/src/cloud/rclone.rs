@@ -1,9 +1,10 @@
 //! Cloud destinations through the rclone module (a separate program).
 //!
 //! rclone is only ever run with `--config <OpenCrate's own file>`, never with
-//! the user's rclone setup. That file holds the sign-in token, so neither it
-//! nor anything rclone prints is logged or put into an error: failures are
-//! translated into fixed, plain sentences (see [`explain`]).
+//! the user's rclone setup. That file holds the sign-in tokens and server
+//! passwords, so neither it nor anything rclone prints is logged or put into
+//! an error: failures are translated into fixed, plain sentences (see
+//! [`explain`]). Connecting an account is [`super::services`].
 
 use std::fs;
 use std::io::{Read, Write};
@@ -20,9 +21,6 @@ use crate::{Error, Result};
 
 /// The module's id in the module catalogue.
 pub const MODULE_ID: &str = "rclone";
-
-/// How long the user gets to finish signing in in the browser.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// For operations that can't be stopped.
 static NEVER: AtomicBool = AtomicBool::new(false);
@@ -45,58 +43,25 @@ pub fn binary_in(modules_root: &Path) -> Option<PathBuf> {
     program.is_file().then_some(program)
 }
 
+/// A key of OpenCrate's own in a remote's section (rclone ignores it): the
+/// folder or bucket on the server that everything goes into.
+pub(super) const ROOT_KEY: &str = "opencrate_root";
+
 /// Is `remote` set up in OpenCrate's rclone config file?
 pub fn is_connected(config: &Path, remote: &str) -> bool {
     let Ok(text) = fs::read_to_string(config) else {
         return false;
     };
+    let has = |key| config_value(&text, remote, key).is_some_and(|v| !v.is_empty());
     match config_value(&text, remote, "type") {
-        // A Dropbox entry without a token is a sign-in that never finished.
-        Some("dropbox") => config_value(&text, remote, "token").is_some_and(|t| !t.is_empty()),
+        // A browser sign-in without a token never finished.
+        Some("dropbox" | "drive" | "pcloud" | "box") => has("token"),
+        Some("onedrive") => has("token") && has("drive_id"),
+        // Without the server's key saved, rclone would accept any server.
+        Some("sftp") => has("host_keys"),
         Some(_) => true,
         None => false,
     }
-}
-
-/// Sign in to Dropbox in the browser and save the result as `remote`.
-///
-/// Blocks until the browser sign-in is done, `cancel` is set, or five minutes
-/// pass. Nothing is written unless the sign-in succeeds.
-pub fn connect_dropbox(
-    binary: &Path,
-    config: &Path,
-    remote: &str,
-    cancel: &AtomicBool,
-) -> Result<()> {
-    sign_in(binary, config, remote, &[], cancel, SIGN_IN_TIMEOUT)
-}
-
-/// [`connect_dropbox`] with what tests need to change.
-fn sign_in(
-    binary: &Path,
-    config: &Path,
-    remote: &str,
-    extra_args: &[String],
-    cancel: &AtomicBool,
-    timeout: Duration,
-) -> Result<()> {
-    check_remote(remote)?;
-    let config = std::path::absolute(config)?;
-    // `authorize` opens the browser, waits for Dropbox to answer on
-    // localhost and prints the token. Unlike `config create`, it writes no
-    // file, so a stopped sign-in can't leave half a remote behind.
-    let mut command = rclone(binary, &config);
-    command.args(["authorize", "dropbox"]).args(extra_args);
-    let done = run(command, cancel, Some(timeout))?;
-    // rclone can exit with success after a failed sign-in, so the token in
-    // its output is what counts.
-    let token = token_in(&done.stdout).ok_or_else(|| explain(&done))?;
-
-    let mut text = without_section(&read_config(&config)?, remote);
-    text.push_str(&format!("[{remote}]\ntype = dropbox\ntoken = {token}\n"));
-    write_config(&config, &text)?;
-    log::info!("cloud: signed in to Dropbox");
-    Ok(())
 }
 
 /// Forget the sign-in.
@@ -115,6 +80,8 @@ pub struct RcloneStore {
     binary: PathBuf,
     config: PathBuf,
     remote: String,
+    /// The folder or bucket everything goes into ("" = the account's root).
+    root: String,
     /// Empty except in tests (to slow transfers down).
     extra_args: Vec<String>,
 }
@@ -130,10 +97,21 @@ impl RcloneStore {
                 "not signed in to the cloud account: connect it first".into(),
             ));
         }
+        Self::unchecked(binary, config, remote)
+    }
+
+    /// [`Self::new`] without asking whether the account is fully set up, for
+    /// the check made while connecting.
+    pub(super) fn unchecked(binary: &Path, config: &Path, remote: &str) -> Result<Self> {
+        let config = std::path::absolute(config)?;
+        let root = config_value(&read_config(&config)?, remote, ROOT_KEY)
+            .unwrap_or_default()
+            .to_string();
         Ok(Self {
             binary: binary.to_path_buf(),
-            config: std::path::absolute(config)?,
+            config,
             remote: remote.to_string(),
+            root,
             extra_args: Vec::new(),
         })
     }
@@ -141,10 +119,19 @@ impl RcloneStore {
     /// `path` as rclone names it (`dropbox:OpenCrate/…`).
     fn target(&self, path: &str) -> Result<String> {
         check_path(path)?;
-        Ok(format!("{}:{path}", self.remote))
+        Ok(match self.root.as_str() {
+            "" => format!("{}:{path}", self.remote),
+            // `/` trims to nothing, which leaves the absolute `/path`.
+            root => format!("{}:{}/{path}", self.remote, root.trim_end_matches('/')),
+        })
     }
 
-    fn command(&self) -> Command {
+    /// Where everything goes, as rclone names it.
+    pub(super) fn base(&self) -> String {
+        format!("{}:{}", self.remote, self.root)
+    }
+
+    pub(super) fn command(&self) -> Command {
         let mut command = rclone(&self.binary, &self.config);
         // Give up in a reasonable time when the network is gone (rclone's
         // defaults can take many minutes). `--timeout` is for a silent
@@ -243,9 +230,7 @@ impl Store for RcloneStore {
             free: Option<u64>,
         }
         let mut command = self.command();
-        command
-            .args(["about", "--json"])
-            .arg(format!("{}:", self.remote));
+        command.args(["about", "--json"]).arg(self.base());
         let done = run(command, &NEVER, None)?;
         // Not every service can tell.
         if done.code != Some(0) {
@@ -312,7 +297,7 @@ impl Store for RcloneStore {
 }
 
 /// An rclone command that uses `config` and nothing of the user's own setup.
-fn rclone(binary: &Path, config: &Path) -> Command {
+pub(super) fn rclone(binary: &Path, config: &Path) -> Command {
     let mut command = Command::new(binary);
     command
         .arg("--config")
@@ -339,11 +324,11 @@ fn rclone(binary: &Path, config: &Path) -> Command {
 
 /// What an rclone run left behind. `stderr` may hold secrets: it is only
 /// searched, never shown.
-struct Finished {
+pub(super) struct Finished {
     /// None when the program was killed by a signal.
-    code: Option<i32>,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
+    pub(super) code: Option<i32>,
+    pub(super) stdout: Vec<u8>,
+    pub(super) stderr: Vec<u8>,
 }
 
 /// Read a pipe to its end on another thread: a program stops when a pipe
@@ -360,7 +345,11 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>
 }
 
 /// Run to the end, killing the program if `cancel` is set or `timeout` passes.
-fn run(mut command: Command, cancel: &AtomicBool, timeout: Option<Duration>) -> Result<Finished> {
+pub(super) fn run(
+    mut command: Command,
+    cancel: &AtomicBool,
+    timeout: Option<Duration>,
+) -> Result<Finished> {
     if cancel.load(Ordering::Relaxed) {
         return Err(cancelled());
     }
@@ -395,11 +384,34 @@ fn run(mut command: Command, cancel: &AtomicBool, timeout: Option<Duration>) -> 
 
 /// A plain-language error for a failed run. The text is chosen from a fixed
 /// list; nothing rclone printed is copied into it.
-fn explain(done: &Finished) -> Error {
+pub(super) fn explain(done: &Finished) -> Error {
     let output = String::from_utf8_lossy(&done.stderr).to_lowercase();
     // The first match wins. Network comes before sign-in, because a token
     // that can't be refreshed offline mentions both.
     let known: &[(&[&str], &str)] = &[
+        // Before anything else: the message also mentions the handshake.
+        (
+            &["host key mismatch"],
+            "the server's key isn't the one saved when you connected, so OpenCrate refused it. \
+             If the server was reinstalled, disconnect and connect again",
+        ),
+        // "x509: decryption password incorrect" is about the key file, not a
+        // certificate.
+        (
+            &[
+                "failed to parse private key",
+                "decryption password incorrect",
+            ],
+            "the key file couldn't be read: check that it is a private key, and its passphrase",
+        ),
+        (
+            &["server gave http response to https client"],
+            "the server doesn't speak https at that address",
+        ),
+        (
+            &["failed to verify certificate", "x509:"],
+            "the server's security certificate isn't trusted",
+        ),
         (
             &["didn't find section in config"],
             "not signed in to the cloud account: connect it first",
@@ -414,17 +426,30 @@ fn explain(done: &Finished) -> Error {
             DISK_FULL,
         ),
         (
-            &["insufficient_space", "quota exceeded", "quotaexceeded"],
+            &[
+                "insufficient_space",
+                "insufficient storage",
+                "quota exceeded",
+                "quotaexceeded",
+                "quotalimitreached",
+                "storage_limit_exceeded",
+                "over quota",
+            ],
             CLOUD_FULL,
         ),
         (
-            &["too_many_requests", "too_many_write_operations"],
+            &[
+                "too_many_requests",
+                "too_many_write_operations",
+                "ratelimitexceeded",
+            ],
             "the cloud service is busy; try again in a few minutes",
         ),
         (
             &[
                 "no such host",
                 "dial tcp",
+                "connection refused",
                 "network is unreachable",
                 "connection reset",
                 "i/o timeout",
@@ -445,8 +470,38 @@ fn explain(done: &Finished) -> Error {
             "the cloud account no longer accepts the sign-in: disconnect and connect again",
         ),
         (
+            &[
+                "unable to authenticate",
+                "401 unauthorized",
+                "invalidaccesskeyid",
+                "signaturedoesnotmatch",
+            ],
+            "the server refused the sign-in: check the user name and password (or the keys)",
+        ),
+        (&["nosuchbucket"], "that bucket doesn't exist"),
+        (
+            &[
+                "bucketregionerror",
+                "permanentredirect",
+                "authorizationheadermalformed",
+            ],
+            "the bucket is in another region: check the region",
+        ),
+        (
+            &["accessnotconfigured"],
+            "the Google Drive API isn't switched on for this Google project",
+        ),
+        (
+            &["403 forbidden", "accessdenied"],
+            "the account isn't allowed to do that: check its permissions",
+        ),
+        (
             &["permission denied", "access is denied"],
             "no permission to read or write a file",
+        ),
+        (
+            &["directory not found"],
+            "that folder wasn't found there: check the address",
         ),
     ];
     let message = known
@@ -462,7 +517,7 @@ fn explain(done: &Finished) -> Error {
 
 /// The token in `rclone authorize`'s output: the line of JSON after
 /// `Paste the following into your remote machine --->`.
-fn token_in(stdout: &[u8]) -> Option<String> {
+pub(super) fn token_in(stdout: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(stdout).ok()?;
     let (_, after) = text.split_once("--->")?;
     let (token, _) = after.split_once("<---")?;
@@ -473,7 +528,7 @@ fn token_in(stdout: &[u8]) -> Option<String> {
 }
 
 /// A name that can't be read as a flag, a path or an on-the-fly remote.
-fn check_remote(remote: &str) -> Result<()> {
+pub(super) fn check_remote(remote: &str) -> Result<()> {
     let ok = remote
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -495,7 +550,7 @@ fn section_name(line: &str) -> Option<&str> {
 
 /// The `'a` says the result borrows from `text` (not from the other
 /// arguments), so it stays usable as long as `text` does.
-fn config_value<'a>(text: &'a str, remote: &str, key: &str) -> Option<&'a str> {
+pub(super) fn config_value<'a>(text: &'a str, remote: &str, key: &str) -> Option<&'a str> {
     text.lines()
         .skip_while(|line| section_name(line) != Some(remote))
         .skip(1)
@@ -506,7 +561,7 @@ fn config_value<'a>(text: &'a str, remote: &str, key: &str) -> Option<&'a str> {
 }
 
 /// `text` without `remote`'s section.
-fn without_section(text: &str, remote: &str) -> String {
+pub(super) fn without_section(text: &str, remote: &str) -> String {
     let mut skipping = false;
     let mut out = String::new();
     for line in text.lines() {
@@ -522,7 +577,7 @@ fn without_section(text: &str, remote: &str) -> String {
 }
 
 /// The config file's text; empty if there is none yet.
-fn read_config(config: &Path) -> Result<String> {
+pub(super) fn read_config(config: &Path) -> Result<String> {
     match fs::read_to_string(config) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -533,7 +588,7 @@ fn read_config(config: &Path) -> Result<String> {
 /// Replace the config atomically. A `NamedTempFile` is created readable by
 /// the owner only (on Unix), and keeps that when renamed; rclone keeps the
 /// mode when it later saves a refreshed token.
-fn write_config(config: &Path, text: &str) -> Result<()> {
+pub(super) fn write_config(config: &Path, text: &str) -> Result<()> {
     let config = std::path::absolute(config)?;
     let dir = config
         .parent()
@@ -568,11 +623,35 @@ mod tests {
         assert!(!is_connected(&config, "dropbox"));
         assert!(is_connected(&config, "other"));
         assert!(!fs::read_to_string(&config).unwrap().contains("token"));
-        // A sign-in that never got its token doesn't count.
-        write_config(&config, "[dropbox]\ntype = dropbox\n").unwrap();
-        assert!(!is_connected(&config, "dropbox"));
+        // A sign-in that never got all it needs doesn't count.
+        for half in [
+            "type = dropbox",
+            "type = drive",
+            "type = onedrive\ntoken = {}",
+            "type = sftp\nhost = nas",
+        ] {
+            write_config(&config, &format!("[dropbox]\n{half}\n")).unwrap();
+            assert!(!is_connected(&config, "dropbox"), "{half}");
+        }
         for bad in ["", "-x", ":local", "a b", "a]\n[b"] {
             assert!(check_remote(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn everything_goes_into_the_chosen_folder_of_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("rclone.conf");
+        for (root, target) in [
+            ("", "x:OpenCrate/a"),
+            ("bucket", "x:bucket/OpenCrate/a"),
+            ("/volume1/dj/", "x:/volume1/dj/OpenCrate/a"),
+            ("/", "x:/OpenCrate/a"),
+        ] {
+            let text = format!("[x]\ntype = sftp\n{ROOT_KEY} = {root}\n");
+            write_config(&config, &text).unwrap();
+            let store = RcloneStore::unchecked(Path::new("rclone"), &config, "x").unwrap();
+            assert_eq!(store.target("OpenCrate/a").unwrap(), target);
         }
     }
 
@@ -591,73 +670,6 @@ mod tests {
         assert!(failed("invalid_grant SECRET").contains("connect again"));
         assert_eq!(failed("path/insufficient_space/..."), CLOUD_FULL);
         assert!(!failed("something odd token=SECRET").contains("SECRET"));
-    }
-
-    /// A shell script standing in for rclone.
-    #[cfg(unix)]
-    fn fake_rclone(dir: &Path, script: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("rclone");
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        path
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_sign_in_is_saved_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join("rclone.conf");
-        let binary = fake_rclone(
-            dir.path(),
-            "echo 'Paste the following into your remote machine --->'\n\
-             echo '{\"access_token\":\"FAKE\",\"refresh_token\":\"FAKE\"}'\n\
-             echo '<---End paste'",
-        );
-        let go = AtomicBool::new(false);
-        connect_dropbox(&binary, &config, "dropbox", &go).unwrap();
-        // Signing in again replaces the entry.
-        connect_dropbox(&binary, &config, "dropbox", &go).unwrap();
-        assert!(is_connected(&config, "dropbox"));
-        let text = fs::read_to_string(&config).unwrap();
-        assert_eq!(text.matches("[dropbox]").count(), 1);
-        let mode = fs::metadata(&config).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_stopped_or_failed_sign_in_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join("rclone.conf");
-        let go = AtomicBool::new(false);
-        // `exec` makes the script become `sleep`, so killing it kills that.
-        let slow = fake_rclone(dir.path(), "exec sleep 30");
-        let started = Instant::now();
-        let late = sign_in(
-            &slow,
-            &config,
-            "dropbox",
-            &[],
-            &go,
-            Duration::from_millis(300),
-        );
-        assert!(late.unwrap_err().to_string().contains("too long"));
-        let stop = AtomicBool::new(false);
-        thread::scope(|scope| {
-            scope.spawn(|| {
-                thread::sleep(Duration::from_millis(300));
-                stop.store(true, Ordering::Relaxed);
-            });
-            assert!(connect_dropbox(&slow, &config, "dropbox", &stop).is_err());
-        });
-        assert!(started.elapsed() < Duration::from_secs(10));
-        // Success exit, but no token.
-        let refused = fake_rclone(dir.path(), "echo 'Auth Error: access_denied' >&2");
-        let error = connect_dropbox(&refused, &config, "dropbox", &go).unwrap_err();
-        assert!(error.to_string().contains("refused"));
-        assert!(!config.exists());
     }
 
     // The tests below need the real program: run them with
@@ -766,75 +778,5 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect()
-    }
-
-    /// The whole sign-in against a stand-in for Dropbox's token address; the
-    /// test plays the browser. Checks that rclone still prints what
-    /// [`token_in`] expects.
-    #[cfg(unix)]
-    #[test]
-    fn real_rclone_sign_in_output_is_understood() {
-        use std::net::{TcpListener, TcpStream};
-        let Some(binary) = real_rclone() else { return };
-        let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join("rclone.conf");
-        let log = dir.path().join("log");
-
-        let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let token_url = format!("http://{}/token", server.local_addr().unwrap());
-        thread::spawn(move || {
-            let (mut stream, _) = server.accept().unwrap();
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request);
-            let body = r#"{"access_token":"FAKE","token_type":"bearer","refresh_token":"FAKE","expires_in":14400}"#;
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        });
-        // Keeps a copy of what rclone prints, to learn the address to visit.
-        let wrapper = fake_rclone(
-            dir.path(),
-            &format!("exec '{}' \"$@\" 2>'{}'", binary.display(), log.display()),
-        );
-        let args = [
-            "--auth-no-open-browser".to_string(),
-            format!("--dropbox-token-url={token_url}"),
-        ];
-        let stop = AtomicBool::new(false);
-        thread::scope(|scope| {
-            scope.spawn(|| {
-                for _ in 0..100 {
-                    thread::sleep(Duration::from_millis(100));
-                    let text = fs::read_to_string(&log).unwrap_or_default();
-                    let Some((_, rest)) = text.split_once("/auth?state=") else {
-                        continue;
-                    };
-                    let state = rest.split_whitespace().next().unwrap();
-                    // What the browser does when Dropbox sends it back.
-                    let mut browser = TcpStream::connect("127.0.0.1:53682").unwrap();
-                    write!(
-                        browser,
-                        "GET /?code=abc&state={state} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-                    )
-                    .unwrap();
-                    let _ = browser.read_to_end(&mut Vec::new());
-                    return;
-                }
-                stop.store(true, Ordering::Relaxed);
-            });
-            sign_in(
-                &wrapper,
-                &config,
-                "dropbox",
-                &args,
-                &stop,
-                Duration::from_secs(20),
-            )
-            .unwrap();
-        });
-        assert!(is_connected(&config, "dropbox"));
-        assert!(RcloneStore::new(&binary, &config, "dropbox").is_ok());
     }
 }

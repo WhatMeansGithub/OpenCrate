@@ -7,17 +7,17 @@
   import { ask } from "$lib/dialog.svelte";
   import { relaunch } from "@tauri-apps/plugin-process";
   import type { SettingsPageProps } from "$lib/features/types";
-  import NeedsModule from "$lib/modules/NeedsModule.svelte";
   import { isCancelled, setActivityText, track, trackRead } from "$lib/status.svelte";
   import * as api from "./api";
   import { kinds } from "./kinds";
+  import ServicePicker from "./ServicePicker.svelte";
   import { cloud, refreshStatus } from "./state.svelte";
 
   let {}: SettingsPageProps = $props();
 
   let view = $state<api.CloudView | null>(null);
   let items = $state<api.Item[] | null>(null);
-  let rclone = $state<{ installed: boolean; connected: boolean } | null>(null);
+  let services = $state<api.Services | null>(null);
   let listing = $state<api.Listing | null>(null);
   let listError = $state("");
   let loading = $state(false);
@@ -29,14 +29,17 @@
     bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
   const when = (unix: number) => new Date(unix * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+  /** The chosen service, when the backups don't go to a folder. */
+  const remote = $derived(view?.destination?.kind === "rclone" ? (view.destination.remote as api.Service) : null);
+  const service = $derived(services?.services.find((s) => s.id === remote));
+  /** What picking "no app needed" starts with. */
+  const firstService = $derived(services?.services.find((s) => s.connected)?.id ?? "dropbox");
   /** Ready to back up: a destination that can be used. */
-  const ready = $derived(
-    view?.destination?.kind === "folder" || (view?.destination?.kind === "rclone" && !!rclone?.connected),
-  );
+  const ready = $derived(view?.destination?.kind === "folder" || !!service?.connected);
 
   async function load() {
     view = await api.cloudGet();
-    if (view.destination?.kind === "rclone") rclone = await api.cloudRcloneStatus();
+    services = await api.cloudServices();
     refreshStatus(0);
     loadSpace();
   }
@@ -129,6 +132,16 @@
     }
   }
 
+  const choose = (id: api.Service) => setDestination({ kind: "rclone", remote: id });
+
+  /** A service was connected or disconnected: show what is there now. */
+  async function connectionChanged() {
+    listing = null;
+    listError = "";
+    await load();
+    await loadList();
+  }
+
   async function pickDestination() {
     const picked = await pickFolder({ title: "Choose a folder for cloud backups", directory: true });
     if (typeof picked === "string") await setDestination({ kind: "folder", path: picked });
@@ -163,34 +176,6 @@
       },
       "backup",
     );
-
-  const connect = () =>
-    run(
-      "connect",
-      "Waiting for you to sign in to Dropbox in the browser…",
-      async () => {
-        await api.cloudConnectDropbox();
-        await load();
-        void loadList();
-        return "Dropbox is connected.";
-      },
-      "connect",
-    );
-
-  async function disconnect() {
-    const ok = await ask("OpenCrate forgets its Dropbox sign-in. The backups in Dropbox stay.", {
-      title: "Disconnect Dropbox?",
-      okLabel: "Disconnect",
-    });
-    if (!ok) return;
-    try {
-      await api.cloudDisconnectDropbox();
-      listing = null;
-      await load();
-    } catch (e) {
-      error = String(e);
-    }
-  }
 
   async function restore(backup: api.CloudBackup, part: api.CloudBackup["parts"][number]) {
     const from = `${backup.device_name}, ${when(backup.created_at)}`;
@@ -285,31 +270,17 @@
       </div>
     {/if}
     <label class="option">
-      <input
-        type="radio"
-        name="cloud-where"
-        checked={view.destination?.kind === "rclone"}
-        disabled={!!cloud.busy}
-        onchange={() => setDestination({ kind: "rclone", remote: "dropbox" })}
-      />
+      <input type="radio" name="cloud-where" checked={!!remote} disabled={!!cloud.busy || !services} onchange={() => choose(firstService)} />
       <span>
-        <b>Dropbox (no app needed)</b>
-        <span class="desc">OpenCrate sends the files to Dropbox itself, with an optional module.</span>
+        <b>A cloud service or server (no app needed)</b>
+        <span class="desc">
+          OpenCrate sends the files itself, with an optional module: Dropbox, OneDrive, Google Drive, pCloud, Box, or your own
+          WebDAV, SFTP or S3 server.
+        </span>
       </span>
     </label>
-    {#if view.destination?.kind === "rclone" && rclone}
-      {#if !rclone.installed}
-        <NeedsModule id="rclone" purpose="Backing up to Dropbox without its app" onready={() => load().then(loadList)} />
-      {:else if rclone.connected}
-        <div class="update-row">
-          <span class="muted small">Dropbox is connected.</span>
-          <button class="secondary" onclick={disconnect} disabled={!!cloud.busy}>Disconnect</button>
-        </div>
-      {:else}
-        <div class="update-row">
-          <button class="secondary" onclick={connect} disabled={!!cloud.busy}>Connect Dropbox…</button>
-        </div>
-      {/if}
+    {#if remote && services}
+      <ServicePicker info={services} chosen={remote} forms onchoose={choose} onchanged={connectionChanged} />
     {/if}
   </section>
 
@@ -345,7 +316,9 @@
     {/if}
     {#if space?.free != null}
       <p class="desc">
-        {size(space.free)} free {view.destination?.kind === "folder" ? "on the drive of that folder" : "in Dropbox"}.
+        {size(space.free)} free
+        {#if view.destination?.kind === "folder"}on the drive of that folder.{:else if service?.in_browser}in {service.name}.{:else}on
+          the server.{/if}
         {#if space.service}Your {space.service} storage needs room too; OpenCrate can't see how much is left there.{/if}
       </p>
     {/if}

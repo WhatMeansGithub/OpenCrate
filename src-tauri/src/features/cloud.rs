@@ -1,6 +1,6 @@
 //! Cloud feature: backing up OpenCrate's library and the DJ libraries to a
-//! synced folder or Dropbox (through the rclone module), and getting them
-//! back. The work is `krate_core::cloud`; [`auto`] watches for changes and
+//! synced folder, or a cloud service or server (through the rclone module),
+//! and getting them back. The work is `krate_core::cloud`; [`auto`] watches for changes and
 //! [`state`] remembers what is already there.
 
 pub mod auto;
@@ -10,24 +10,24 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 use krate_core::apps::{self, AppId};
 use krate_core::cloud::backup::{self, Choices, Kind};
 use krate_core::cloud::rclone::{self, RcloneStore};
+use krate_core::cloud::services::{self, Browser, Drive, Login, Prepared, Service};
 use krate_core::cloud::store::{FolderStore, Store};
 use krate_core::cloud::{Destination, ROOT};
 use krate_core::convert::engine_dj::is_engine_running;
 use krate_core::library::Library;
 use krate_core::model::SourceKind;
 use krate_core::parsers::traktor_nml::is_traktor_running;
+use reqwest::header::{AUTHORIZATION, HeaderValue};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::state::*;
 use krate_core::backup as local;
-
-/// The remote's name in OpenCrate's rclone config.
-const DROPBOX: &str = "dropbox";
 
 /// OpenCrate's database file of this run (set at startup).
 static DATABASE: OnceLock<PathBuf> = OnceLock::new();
@@ -137,7 +137,8 @@ fn open_store(app: &AppHandle, destination: &Destination) -> CmdResult<Box<dyn S
                 .ok_or_else(|| CommandError("the rclone module isn't installed".into()))?;
             let config = rclone_config(app)?;
             if !rclone::is_connected(&config, remote) {
-                return Err(CommandError("Dropbox isn't connected".into()));
+                let name = Service::from_remote(remote).map_or("the account", Service::name);
+                return Err(CommandError(format!("{name} isn't connected")));
             }
             Box::new(RcloneStore::new(&binary, &config, remote)?)
         }
@@ -361,7 +362,7 @@ pub fn cloud_set_destination(app: AppHandle, destination: Option<Destination>) -
             log::info!("cloud destination: folder {}", path.display());
         }
         Some(Destination::Rclone { remote }) => {
-            if remote != DROPBOX {
+            if Service::from_remote(remote).is_none() {
                 return Err(CommandError("unknown cloud service".into()));
             }
             log::info!("cloud destination: {remote}");
@@ -710,49 +711,168 @@ pub fn cloud_stop(task: &str) {
     .store(true, Ordering::Relaxed);
 }
 
+/// One service that needs no app of its own.
 #[derive(Serialize)]
-pub struct RcloneStatus {
-    installed: bool,
+pub struct ServiceView {
+    id: Service,
+    name: &'static str,
+    /// Signed in to in the browser; the others take a form.
+    in_browser: bool,
     connected: bool,
+    /// Why it can't be used in this copy of OpenCrate.
+    unavailable: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct Services {
+    /// The rclone module.
+    installed: bool,
+    services: Vec<ServiceView>,
+}
+
+const NO_GOOGLE_CLIENT: &str = "Google Drive isn't set up in this copy of OpenCrate: Google \
+    wants each app to sign in with its own key, and this one has none. Use a folder that \
+    Google Drive's app keeps in step instead.";
+
 #[tauri::command]
-pub async fn cloud_rclone_status(app: AppHandle) -> CmdResult<RcloneStatus> {
+pub async fn cloud_services(app: AppHandle) -> CmdResult<Services> {
     blocking(move || {
-        Ok(RcloneStatus {
+        let config = rclone_config(&app)?;
+        let google = match services::google_client(&data_dir(&app)?) {
+            Ok(Some(_)) => None,
+            Ok(None) => Some(NO_GOOGLE_CLIENT.to_string()),
+            Err(e) => Some(e.to_string()),
+        };
+        Ok(Services {
             installed: rclone_binary(&app)?.is_some(),
-            connected: rclone::is_connected(&rclone_config(&app)?, DROPBOX),
+            services: Service::ALL
+                .into_iter()
+                .map(|id| ServiceView {
+                    id,
+                    name: id.name(),
+                    in_browser: id.in_browser(),
+                    connected: rclone::is_connected(&config, id.remote()),
+                    unavailable: google.clone().filter(|_| id == Service::Gdrive),
+                })
+                .collect(),
         })
     })
     .await
 }
 
-/// Sign in to Dropbox in the browser.
+/// Ask Microsoft which drive is the user's own (rclone has to be told).
+fn onedrive_drive(access_token: &str) -> krate_core::Result<Drive> {
+    let failed = || {
+        krate_core::Error::Invalid(
+            "couldn't ask OneDrive which drive to use: check the internet connection".into(),
+        )
+    };
+    // This runs on a background thread, so it may wait for the request.
+    let answer = tauri::async_runtime::block_on(async {
+        // The updater sets up TLS the same way when it's first used.
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        }
+        let mut auth =
+            HeaderValue::from_str(&format!("Bearer {access_token}")).map_err(|_| failed())?;
+        // Never printed in debug output.
+        auth.set_sensitive(true);
+        let response = reqwest::Client::builder()
+            .user_agent(concat!("OpenCrate/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|_| failed())?
+            .get("https://graph.microsoft.com/v1.0/me/drive")
+            .header(AUTHORIZATION, auth)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|_| failed())?;
+        response.bytes().await.map_err(|_| failed())
+    })?;
+    Drive::from_graph(&answer)
+}
+
+fn module_binary(app: &AppHandle) -> CmdResult<PathBuf> {
+    rclone_binary(app)?.ok_or_else(|| CommandError("the rclone module isn't installed".into()))
+}
+
+/// Save a signed-in account.
+fn save_account(app: &AppHandle, ready: Prepared) -> CmdResult<()> {
+    // Not while a backup is using the config file.
+    let _one = busy()?;
+    let service = ready.service();
+    // Another account or server: nothing is known to be there yet.
+    if ready.commit(&rclone_config(app)?)?
+        && let Ok(db) = database(&app.state::<AppState>())
+    {
+        state::forget_destination(db, &remote_destination(service));
+    }
+    auto::gave_up(String::new());
+    auto::changed(app);
+    Ok(())
+}
+
+fn remote_destination(service: Service) -> Destination {
+    Destination::Rclone {
+        remote: service.remote().to_string(),
+    }
+}
+
+/// Sign in to a service in the browser.
 #[tauri::command]
-pub async fn cloud_connect_dropbox(app: AppHandle) -> CmdResult<()> {
+pub async fn cloud_connect(app: AppHandle, service: Service) -> CmdResult<()> {
     blocking(move || {
         CONNECT_STOP.store(false, Ordering::Relaxed);
-        let binary = rclone_binary(&app)?
-            .ok_or_else(|| CommandError("the rclone module isn't installed".into()))?;
-        rclone::connect_dropbox(&binary, &rclone_config(&app)?, DROPBOX, &CONNECT_STOP)?;
-        log::info!("Dropbox connected");
-        auto::gave_up(String::new());
-        auto::changed(&app);
-        Ok(())
+        let google = match service {
+            Service::Gdrive => services::google_client(&data_dir(&app)?)?,
+            _ => None,
+        };
+        let ready = services::sign_in_browser(
+            &module_binary(&app)?,
+            &rclone_config(&app)?,
+            service,
+            &Browser {
+                google: google.as_ref(),
+                find_drive: &onedrive_drive,
+            },
+            &CONNECT_STOP,
+        )?;
+        save_account(&app, ready)
+    })
+    .await
+}
+
+/// Connect to a server of the user's own. Returns the fingerprint of an SFTP
+/// server's key.
+#[tauri::command]
+pub async fn cloud_connect_server(app: AppHandle, login: Login) -> CmdResult<Option<String>> {
+    blocking(move || {
+        CONNECT_STOP.store(false, Ordering::Relaxed);
+        let ready = services::sign_in_server(
+            &module_binary(&app)?,
+            &rclone_config(&app)?,
+            &login,
+            &CONNECT_STOP,
+        )?;
+        let fingerprint = ready.fingerprint.clone();
+        save_account(&app, ready)?;
+        Ok(fingerprint)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn cloud_disconnect_dropbox(app: AppHandle) -> CmdResult<()> {
+pub async fn cloud_disconnect(app: AppHandle, service: Service) -> CmdResult<()> {
     blocking(move || {
-        rclone::disconnect(&rclone_config(&app)?, DROPBOX)?;
+        let _one = busy()?;
+        rclone::disconnect(&rclone_config(&app)?, service.remote())?;
         // The next sign-in may be another account: nothing is there yet.
         if let Ok(db) = database(&app.state::<AppState>()) {
-            state::forget(db);
+            state::forget_destination(db, &remote_destination(service));
         }
         auto::changed(&app);
-        log::info!("Dropbox disconnected");
+        log::info!("{} disconnected", service.name());
         Ok(())
     })
     .await

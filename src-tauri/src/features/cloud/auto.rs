@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use krate_core::cloud::backup::{Choices, Kind};
+use krate_core::cloud::services::Service;
 use krate_core::cloud::{Destination, ROOT};
 use krate_core::convert::engine_dj::is_engine_running;
 use krate_core::library::signature::{self, MusicFiles};
@@ -352,7 +353,10 @@ fn status(app: &AppHandle) -> CmdResult<CloudStatus> {
 
     // Where "backed up" leaves the files.
     let reached = match &now.destination {
-        Destination::Rclone { .. } => "Uploaded to Dropbox.".to_string(),
+        Destination::Rclone { remote } => format!(
+            "Uploaded to {}.",
+            Service::from_remote(remote).map_or("the cloud", Service::place)
+        ),
         Destination::Folder { path } => match datadir::synced_service(path) {
             Some("iCloud Drive") => "Uploaded to iCloud Drive.".to_string(),
             Some(service) => format!("Copied into the folder; {service} uploads it from there."),
@@ -454,8 +458,8 @@ pub async fn cloud_status(app: AppHandle) -> CmdResult<CloudStatus> {
     .await
 }
 
-/// Can the destination be used right now? Not an unplugged drive or a
-/// Dropbox that isn't connected: those are waited for quietly.
+/// Can the destination be used right now? Not an unplugged drive or an
+/// account that isn't connected: those are waited for quietly.
 fn usable(app: &AppHandle, destination: &Destination) -> bool {
     super::open_store(app, destination).is_ok()
 }
@@ -550,12 +554,15 @@ fn clean_up(app: &AppHandle) {
             // Not one another OpenCrate (a development build) is using.
             .is_some_and(|age| age > Duration::from_secs(24 * 60 * 60))
     };
-    // Folders only: the files there (remembered checksums) are kept.
-    for entry in std::fs::read_dir(dir.join("cloud-temp"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    let entries = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten();
+    // Folders only: the files there (remembered checksums) are kept. The
+    // second kind holds the secrets of a sign-in that was being tried out.
+    let trials = entries(dir.clone()).filter(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with(".opencrate-signin-")
+    });
+    for entry in entries(dir.join("cloud-temp")).chain(trials) {
         if entry.metadata().is_ok_and(|m| m.is_dir() && old(&m)) {
             let _ = std::fs::remove_dir_all(entry.path());
         }

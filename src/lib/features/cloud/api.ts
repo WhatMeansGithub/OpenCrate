@@ -73,6 +73,48 @@ export interface Listing {
   unreadable: number;
 }
 
+/** A service reached without its own app (its rclone remote has the same name). */
+export type Service = "dropbox" | "onedrive" | "gdrive" | "pcloud" | "box" | "webdav" | "sftp" | "s3";
+
+export interface ServiceInfo {
+  id: Service;
+  name: string;
+  /** Signed in to in the browser; the others take a form. */
+  in_browser: boolean;
+  connected: boolean;
+  /** Why it can't be used in this copy of OpenCrate. */
+  unavailable: string | null;
+}
+
+export interface Services {
+  /** The rclone module. */
+  installed: boolean;
+  services: ServiceInfo[];
+}
+
+/** What the form for a server of your own sends. */
+export type Login =
+  | { service: "webdav"; url: string; user: string; password: string; allow_plain: boolean }
+  | {
+      service: "sftp";
+      host: string;
+      port: number;
+      user: string;
+      password: string;
+      key_file: string;
+      key_passphrase: string;
+      folder: string;
+    }
+  | {
+      service: "s3";
+      endpoint: string;
+      region: string;
+      bucket: string;
+      access_key: string;
+      secret_key: string;
+      allow_plain: boolean;
+    };
+
 export type Task = "backup" | "restore" | "list" | "connect" | "auto";
 
 export const cloudGet = () => invoke<CloudView>("cloud_get");
@@ -90,6 +132,9 @@ export const cloudRestore = (id: string, kind: Kind) => invoke<string>("cloud_re
 export const cloudCancelRestore = () => invoke<void>("cloud_cancel_restore");
 export const cloudDeleteBackup = (id: string) => invoke<void>("cloud_delete_backup", { id });
 export const cloudStop = (task: Task) => invoke<void>("cloud_stop", { task });
-export const cloudRcloneStatus = () => invoke<{ installed: boolean; connected: boolean }>("cloud_rclone_status");
-export const cloudConnectDropbox = () => invoke<void>("cloud_connect_dropbox");
-export const cloudDisconnectDropbox = () => invoke<void>("cloud_disconnect_dropbox");
+export const cloudServices = () => invoke<Services>("cloud_services");
+/** Sign in to a service in the browser. */
+export const cloudConnect = (service: Service) => invoke<void>("cloud_connect", { service });
+/** Connect to a server of the user's own; an SFTP server's key fingerprint comes back. */
+export const cloudConnectServer = (login: Login) => invoke<string | null>("cloud_connect_server", { login });
+export const cloudDisconnect = (service: Service) => invoke<void>("cloud_disconnect", { service });

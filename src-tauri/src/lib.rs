@@ -336,9 +336,10 @@ pub fn run() {
             features::cloud::cloud_space,
             features::cloud::auto::cloud_status,
             features::cloud::auto::cloud_set_auto,
-            features::cloud::cloud_rclone_status,
-            features::cloud::cloud_connect_dropbox,
-            features::cloud::cloud_disconnect_dropbox,
+            features::cloud::cloud_services,
+            features::cloud::cloud_connect,
+            features::cloud::cloud_connect_server,
+            features::cloud::cloud_disconnect,
             // audio conversion
             features::convert::convert_status,
             features::convert::convert_preview,

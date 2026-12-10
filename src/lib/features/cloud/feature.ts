@@ -1,6 +1,7 @@
 // The cloud feature: backups of OpenCrate's and the DJ apps' libraries (and
-// the music) in a synced folder or Dropbox (Settings → Cloud), by hand and by
-// itself, with a mark next to each library that is backed up.
+// the music) in a synced folder, a cloud service or a server (Settings →
+// Cloud), by hand and by itself, with a mark next to each library that is
+// backed up.
 import { listen } from "@tauri-apps/api/event";
 import { addSourceMark } from "$lib/features/library/actions";
 import type { FeatureUI } from "$lib/features/types";
@@ -13,7 +14,7 @@ import { refreshStatus } from "./state.svelte";
 
 const cloud: FeatureUI = {
   id: "cloud",
-  settingsPages: [{ id: "cloud", name: "Cloud", hint: "Backups in Dropbox or a folder", order: 48, component: CloudSettings }],
+  settingsPages: [{ id: "cloud", name: "Cloud", hint: "Backups in the cloud or a folder", order: 48, component: CloudSettings }],
   setupSteps: [{ id: "cloud", title: "Cloud backup", blurb: "A copy somewhere other than this computer.", order: 43, component: SetupCloud }],
   init: () => {
     // A restore chosen before the last quit happened while starting: say so.
