@@ -259,7 +259,8 @@
   }
   .tempo {
     flex: 1;
-    min-width: 0;
+    /* Narrower, the fader would overlap its neighbours: wrap instead. */
+    min-width: 90px;
     max-width: 240px;
   }
   .caption.bend {
@@ -318,5 +319,15 @@
   }
   .muted {
     color: var(--muted);
+  }
+  /* Narrow decks (the container is DeckPanel's .main): tighten the row so it
+     stays on one line. */
+  @container (width < 600px) {
+    .mix:not(.inline) {
+      column-gap: 4px;
+    }
+    .phase {
+      width: 40px;
+    }
   }
 </style>

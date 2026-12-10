@@ -6,7 +6,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
 import { markPlayed } from "$lib/ui.svelte";
 import { saveToLibrarySoon } from "./libraryEdits";
-import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetSyncMode, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
+import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetGain, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetSyncMode, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
 import { onBattery } from "$lib/power.svelte";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
@@ -20,6 +20,19 @@ export { DETAIL_PER_SECOND };
 /** Per deck: the heavy drawing data, kept out of reactive state (see
  * render.ts). `DeckView.version` changes whenever this does. */
 export const waveData: (WaveData | null)[] = [null, null];
+
+/** Per deck: the latest channel meter reading (1 = full scale), also kept out
+ * of reactive state; VuMeter.svelte reads it every frame. */
+export const levels = [
+  { rms: 0, peak: 0 },
+  { rms: 0, peak: 0 },
+];
+
+/** The gain knob's range either way, in dB (`GAIN_RANGE_DB` in engine.rs). */
+export const GAIN_RANGE_DB = 12;
+
+/** A peak past this is clipping: 0 dB (with room for the number's rounding). */
+export const CLIP_LEVEL = 10 ** (0.05 / 20);
 
 export interface DeckView {
   loading: boolean;
@@ -38,6 +51,8 @@ export interface DeckView {
   /** Where Cue returns to (CDJ-style). */
   cueMs: number;
   volume: number;
+  /** Gain knob, -1..1 (± GAIN_RANGE_DB). */
+  gain: number;
   /** CUE held at the cue point: playing until released. */
   previewing: boolean;
   /** Play was pressed while previewing: keep playing after release. */
@@ -92,6 +107,7 @@ function emptyDeck(): DeckView {
     settledAt: 0,
     cueMs: 0,
     volume: 1,
+    gain: 0,
     previewing: false,
     keepPlaying: false,
     scratching: false,
@@ -129,6 +145,8 @@ export const view = $state({
   master: null as number | null,
   eqControls: "knobs" as EqControls,
   mixerModel: "djm-900nxs2",
+  /** Peak level in dB under each channel strip. */
+  meterDb: true,
   models: [] as MixerModel[],
   /** Player collapsed to one line. */
   minimized: false,
@@ -183,6 +201,7 @@ export async function initMixer() {
     view.eqControls = s.eq_controls;
     view.waveformStyle = s.waveform_style;
     view.mixerModel = s.mixer_model;
+    view.meterDb = s.meter_db;
     view.frameCap = s.frame_cap;
     view.frameCapBattery = s.frame_cap_battery;
     applyPlaybackSettings(s);
@@ -335,6 +354,8 @@ async function poll() {
     const now = performance.now();
     states.forEach((s, i) => {
       const d = decks[i];
+      // Before the checks below: a scratched deck is audible too.
+      if (levels[i]) levels[i] = { rms: s.rms, peak: s.peak };
       // A reply to a question asked before the deck finished loading still
       // has the old position (the jump to the cue hadn't reached the audio
       // thread): it would put the playhead back at 0.
@@ -360,6 +381,7 @@ function startPolling() {
 function stopPolling() {
   clearInterval(polling);
   polling = undefined;
+  for (const l of levels) l.rms = l.peak = 0;
 }
 
 /** Where the sound starts (CDJ/Rekordbox "auto cue"): the first moment the
@@ -438,6 +460,7 @@ export async function load(deck: number, trackId: number) {
     d.polledAt = performance.now();
     await deckSeek(deck, d.cueMs);
     await deckSetVolume(deck, d.volume);
+    await deckSetGain(deck, d.gain * GAIN_RANGE_DB);
     // Let the audio thread take the jump, then ask where it really is.
     await new Promise((r) => setTimeout(r, 80));
     d.loading = false;
@@ -584,6 +607,11 @@ export async function scratchEnd(deck: number) {
 export async function setVolume(deck: number, volume: number) {
   decks[deck].volume = volume;
   await deckSetVolume(deck, volume);
+}
+
+export async function setGain(deck: number, knob: number) {
+  decks[deck].gain = knob;
+  await deckSetGain(deck, knob * GAIN_RANGE_DB);
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ pub mod eq;
 pub mod ffmpeg;
 pub mod id3_dates;
 pub mod import;
+pub mod limiter;
 pub mod mp3;
 pub mod spectrum;
 pub mod tags;
