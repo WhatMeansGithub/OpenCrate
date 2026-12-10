@@ -408,7 +408,17 @@ On a deck:
   in your DJ library yet (they're saved into it on their own; see
   [Saving cue and grid edits](#saving-cue-and-grid-edits)). Click it to go
   back to the library's own cues, loops or grid.
-- **Volume:** the deck's volume, in percent.
+- **Channel strip:** beside each deck, like a mixer's channel. With two
+  decks the strips sit next to each other in the middle.
+  - **GAIN:** makes the track louder or quieter (up to 12 dB either way)
+    before the volume fader, to even out loud and quiet tracks. Drag up or
+    down, double-click to reset. It stays put when you load another track.
+  - **Level meter:** how loud the deck is after gain and EQ. It moves even
+    with the fader down, so you can match a track before bringing it in. The
+    line marks the highest peak; the red light at the top means the sound
+    goes past full scale, so turn the gain down.
+  - **Volume fader:** drag it (hold Shift for fine steps), scroll, or use
+    the arrow keys.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
   for fine steps), or scroll; double-click puts a knob back in the centre.

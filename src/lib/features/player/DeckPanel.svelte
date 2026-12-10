@@ -1,7 +1,8 @@
 <script lang="ts">
   // A deck's controls: hot cues (click an empty one to set it, right-click
   // to change it), track info, the overview (click to jump), transport with
-  // memory cues and quantize, EQ, volume, and the mixing or grid tools.
+  // memory cues and quantize, EQ and the mixing or grid tools, with the
+  // channel strip (gain, meter, volume) beside them.
   import { getContext, onDestroy, onMount } from "svelte";
   import type { AppContext } from "$lib/features/types";
   import {
@@ -22,7 +23,6 @@
     setCueColor,
     setHotCue,
     setQuantize,
-    setVolume,
     soundingKey,
     toggleMemoryCue,
     togglePlay,
@@ -42,6 +42,7 @@
   import DeckMix from "./DeckMix.svelte";
   import DeckLoops from "./DeckLoops.svelte";
   import DeckCues from "./DeckCues.svelte";
+  import ChannelStrip from "./ChannelStrip.svelte";
 
   interface Props {
     deck: number;
@@ -150,140 +151,142 @@
 </script>
 
 <div class="panel" use:deckDrop={deck}>
-  <div class="hotcues" role="group" aria-label="Hot cues">
-    {#each hotCues as hc, slot (slot)}
-      <button
-        class="hc"
-        class:set={hc}
-        style={hc ? `--hc: ${cueColor(hc)}` : ""}
-        disabled={!d.loaded}
-        onpointerdown={(e) => e.button === 0 && (hc ? hotCue(deck, hc.position_ms) : setHotCue(deck, slot))}
-        onclick={(e) => e.detail === 0 && (hc ? hotCue(deck, hc.position_ms) : setHotCue(deck, slot))}
-        oncontextmenu={(e) => cueMenu(e, slot, hc)}
-        title={hc
-          ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)}): click to jump and play, right-click to change`
-          : `Hot cue ${letter(slot)}: click to set it here`}
-      >
-        {letter(slot)}{#if hc?.name}<span class="hcname">{hc.name}</span>{/if}
-      </button>
-    {/each}
-  </div>
-  <div class="info">
-    <span class="letter">{letter(deck)}</span>
-    {#if track && ui.showArtwork}<Cover url={d.artUrl} />{/if}
-    <div class="title">
-      {#if d.loading}
-        <span class="muted">Loading…</span>
-      {:else if d.error}
-        <span class="err" title={d.error}>{d.error}</span>
-      {:else if track}
-        <b title={track.location}>{track.title}</b>
-        <span class="muted">{track.artist}</span>
-      {:else}
-        <span class="muted">Drag a track here, double-click it, or right-click → Load</span>
+  <!-- The strips of two decks face each other across the middle. -->
+  <div class="body" class:strip-first={mixing && deck === 1}>
+    <div class="main">
+      <div class="hotcues" role="group" aria-label="Hot cues">
+        {#each hotCues as hc, slot (slot)}
+          <button
+            class="hc"
+            class:set={hc}
+            style={hc ? `--hc: ${cueColor(hc)}` : ""}
+            disabled={!d.loaded}
+            onpointerdown={(e) => e.button === 0 && (hc ? hotCue(deck, hc.position_ms) : setHotCue(deck, slot))}
+            onclick={(e) => e.detail === 0 && (hc ? hotCue(deck, hc.position_ms) : setHotCue(deck, slot))}
+            oncontextmenu={(e) => cueMenu(e, slot, hc)}
+            title={hc
+              ? `Hot cue ${letter(slot)}${hc.name ? `: ${hc.name}` : ""} (${fmt(hc.position_ms)}): click to jump and play, right-click to change`
+              : `Hot cue ${letter(slot)}: click to set it here`}
+          >
+            {letter(slot)}{#if hc?.name}<span class="hcname">{hc.name}</span>{/if}
+          </button>
+        {/each}
+      </div>
+      <div class="info">
+        <span class="letter">{letter(deck)}</span>
+        {#if track && ui.showArtwork}<Cover url={d.artUrl} />{/if}
+        <div class="title">
+          {#if d.loading}
+            <span class="muted">Loading…</span>
+          {:else if d.error}
+            <span class="err" title={d.error}>{d.error}</span>
+          {:else if track}
+            <b title={track.location}>{track.title}</b>
+            <span class="muted">{track.artist}</span>
+          {:else}
+            <span class="muted">Drag a track here, double-click it, or right-click → Load</span>
+          {/if}
+        </div>
+        {#if track}
+          <span class="stat" title={track.bpm ? `Track: ${track.bpm.toFixed(2)} BPM` : "No tempo"}>
+            <b class:changed={d.tempo !== 1}>{bpm ? bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span>
+          </span>
+          {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{displayKey(formatKey(key), ui.keyNotation)}</span>{/if}
+          {#if edited}
+            <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo.">EDITED</button>
+          {/if}
+        {/if}
+        <span class="time" title={view.timeFormat === "dynamic" ? "Elapsed / remaining at the current tempo" : "Elapsed / remaining (track time)"}>
+          <span bind:this={elapsed}>0:00.0</span>
+          <span class="muted" bind:this={remaining}>-0:00.0</span>
+        </span>
+        {#if loadButton}
+          <button
+            class="load"
+            disabled={ui.selectedTrackId === null || d.playing}
+            onclick={() => ui.selectedTrackId !== null && load(deck, ui.selectedTrackId)}
+            title={d.playing ? "Stop this deck to load another track" : "Load the track selected in the list into this deck"}
+          >
+            <!-- Narrow decks: just "Load", so the title keeps some room. -->
+          Load<span class="wide">&nbsp;selected</span>
+          </button>
+        {/if}
+      </div>
+
+      <div class="overview-box">
+        <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>
+      </div>
+
+      <div class="controls">
+        <button
+          class="cue"
+          onpointerdown={() => cueDown(deck)}
+          onpointerup={() => cueUp(deck)}
+          onpointerleave={() => cueUp(deck)}
+          disabled={!d.loaded}
+          title="CUE: while playing, back to the cue point. At the cue point, hold to play."
+        >
+          CUE
+        </button>
+        <button
+          class="play"
+          class:on={d.playing}
+          onpointerdown={(e) => e.button === 0 && togglePlay(deck)}
+          onclick={(e) => e.detail === 0 && togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
+          {d.playing ? "❚❚" : "▶"}
+        </button>
+        <div class="memory" role="group" aria-label="Memory cues">
+          <button onclick={() => callMemory(deck, -1)} disabled={!d.loaded} title="Previous memory cue" aria-label="Previous memory cue">◁</button>
+          <button
+            class="mem"
+            class:del={onMemory}
+            onclick={() => toggleMemoryCue(deck)}
+            disabled={!d.loaded}
+            title={onMemory ? "Delete this memory cue" : "Store a memory cue here (the cue point when stopped)"}
+          >
+            {onMemory ? "DELETE" : "MEMORY"}
+          </button>
+          <button onclick={() => callMemory(deck, 1)} disabled={!d.loaded} title="Next memory cue" aria-label="Next memory cue">▷</button>
+        </div>
+        <DeckLoops {deck} />
+        <button
+          class="tog"
+          class:on={view.quantize}
+          onclick={() => setQuantize(!view.quantize)}
+          title="Quantize: new cues snap to the nearest beat, and hot cue jumps keep the beat"
+        >
+          Q
+        </button>
+        <button
+          class="tog"
+          class:on={d.gridEdit}
+          disabled={!d.loaded}
+          onclick={() => (d.gridEdit = !d.gridEdit)}
+          title="Edit the beatgrid: move it, set the downbeat, change the tempo"
+        >
+          GRID
+        </button>
+        <button
+          class="tog"
+          class:on={d.cueList}
+          disabled={!d.loaded}
+          onclick={() => (d.cueList = !d.cueList)}
+          title="The track's cues and saved loops: go to one, name it, change its colour, delete it"
+        >
+          CUES{#if cueCount}<span class="count">{cueCount}</span>{/if}
+        </button>
+        <!-- One deck: the tempo tools share this row (two decks: own row). -->
+        {#if !mixing && !d.gridEdit}<DeckMix {deck} inline />{/if}
+        <div class="eqslot"><DeckEq {deck} /></div>
+      </div>
+      {#if d.gridEdit}
+        <DeckGrid {deck} />
+      {:else if mixing}
+        <DeckMix {deck} {mixing} />
       {/if}
     </div>
-    {#if track}
-      <span class="stat" title={track.bpm ? `Track: ${track.bpm.toFixed(2)} BPM` : "No tempo"}>
-        <b class:changed={d.tempo !== 1}>{bpm ? bpm.toFixed(1) : "–"}</b> <span class="muted">BPM</span>
-      </span>
-      {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{displayKey(formatKey(key), ui.keyNotation)}</span>{/if}
-      {#if edited}
-        <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo.">EDITED</button>
-      {/if}
-    {/if}
-    <span class="time" title={view.timeFormat === "dynamic" ? "Elapsed / remaining at the current tempo" : "Elapsed / remaining (track time)"}>
-      <span bind:this={elapsed}>0:00.0</span>
-      <span class="muted" bind:this={remaining}>-0:00.0</span>
-    </span>
-    {#if loadButton}
-      <button
-        class="load"
-        disabled={ui.selectedTrackId === null || d.playing}
-        onclick={() => ui.selectedTrackId !== null && load(deck, ui.selectedTrackId)}
-        title={d.playing ? "Stop this deck to load another track" : "Load the track selected in the list into this deck"}
-      >
-        Load selected
-      </button>
-    {/if}
+    <ChannelStrip {deck} />
   </div>
-
-  <div class="overview-box">
-    <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>
-  </div>
-
-  <div class="controls">
-    <button
-      class="cue"
-      onpointerdown={() => cueDown(deck)}
-      onpointerup={() => cueUp(deck)}
-      onpointerleave={() => cueUp(deck)}
-      disabled={!d.loaded}
-      title="CUE: while playing, back to the cue point. At the cue point, hold to play."
-    >
-      CUE
-    </button>
-    <button
-      class="play"
-      class:on={d.playing}
-      onpointerdown={(e) => e.button === 0 && togglePlay(deck)}
-      onclick={(e) => e.detail === 0 && togglePlay(deck)} disabled={!d.loaded} title="Play / pause" aria-label={d.playing ? "Pause" : "Play"}>
-      {d.playing ? "❚❚" : "▶"}
-    </button>
-    <div class="memory" role="group" aria-label="Memory cues">
-      <button onclick={() => callMemory(deck, -1)} disabled={!d.loaded} title="Previous memory cue" aria-label="Previous memory cue">◁</button>
-      <button
-        class="mem"
-        class:del={onMemory}
-        onclick={() => toggleMemoryCue(deck)}
-        disabled={!d.loaded}
-        title={onMemory ? "Delete this memory cue" : "Store a memory cue here (the cue point when stopped)"}
-      >
-        {onMemory ? "DELETE" : "MEMORY"}
-      </button>
-      <button onclick={() => callMemory(deck, 1)} disabled={!d.loaded} title="Next memory cue" aria-label="Next memory cue">▷</button>
-    </div>
-    <DeckLoops {deck} />
-    <button
-      class="tog"
-      class:on={view.quantize}
-      onclick={() => setQuantize(!view.quantize)}
-      title="Quantize: new cues snap to the nearest beat, and hot cue jumps keep the beat"
-    >
-      Q
-    </button>
-    <button
-      class="tog"
-      class:on={d.gridEdit}
-      disabled={!d.loaded}
-      onclick={() => (d.gridEdit = !d.gridEdit)}
-      title="Edit the beatgrid: move it, set the downbeat, change the tempo"
-    >
-      GRID
-    </button>
-    <button
-      class="tog"
-      class:on={d.cueList}
-      disabled={!d.loaded}
-      onclick={() => (d.cueList = !d.cueList)}
-      title="The track's cues and saved loops: go to one, name it, change its colour, delete it"
-    >
-      CUES{#if cueCount}<span class="count">{cueCount}</span>{/if}
-    </button>
-    <!-- One deck: the tempo tools share this row (two decks: own row). -->
-    {#if !mixing && !d.gridEdit}<DeckMix {deck} inline />{/if}
-    <div class="eqslot"><DeckEq {deck} /></div>
-    <label class="vol" title="Deck volume">
-      <span class="muted">Volume</span>
-      <input type="range" min="0" max="1" step="0.01" value={d.volume} oninput={(e) => setVolume(deck, +e.currentTarget.value)} />
-      <span class="pct">{Math.round(d.volume * 100)}%</span>
-    </label>
-  </div>
-  {#if d.gridEdit}
-    <DeckGrid {deck} />
-  {:else if mixing}
-    <DeckMix {deck} {mixing} />
-  {/if}
   {#if d.cueList && d.loaded}<DeckCues {deck} />{/if}
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
@@ -295,11 +298,37 @@
     border-radius: 3px;
   }
   .panel {
-    display: grid;
-    grid-template-rows: auto auto 24px auto auto;
+    display: flex;
+    flex-direction: column;
     gap: 6px;
     min-width: 0;
     font-size: 13px;
+  }
+  .body {
+    display: flex;
+    gap: 10px;
+  }
+  .body.strip-first {
+    flex-direction: row-reverse;
+  }
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    container-type: inline-size;
+  }
+  @container (width < 440px) {
+    .info {
+      gap: 7px;
+    }
+    .time {
+      min-width: 0;
+    }
+    .wide {
+      display: none;
+    }
   }
   .memory {
     display: flex;
@@ -504,21 +533,6 @@
   }
   .eqslot {
     margin-left: auto;
-  }
-  .vol {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    font-size: 12px;
-  }
-  .vol input {
-    width: 90px;
-  }
-  .pct {
-    width: 34px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
   }
   .load {
     box-shadow: none;

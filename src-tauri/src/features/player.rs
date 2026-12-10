@@ -163,6 +163,12 @@ pub fn deck_set_volume(state: State<'_, AppState>, deck: usize, volume: f32) -> 
     with_engine(&state, |e| e.set_volume(deck, volume))
 }
 
+/// Gain (trim) in dB.
+#[tauri::command]
+pub fn deck_set_gain(state: State<'_, AppState>, deck: usize, db: f64) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_gain(deck, db))
+}
+
 #[tauri::command]
 pub fn deck_set_tempo(state: State<'_, AppState>, deck: usize, tempo: f64) -> CmdResult<()> {
     with_engine(&state, |e| e.set_tempo(deck, tempo))

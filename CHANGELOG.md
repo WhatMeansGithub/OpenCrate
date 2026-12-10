@@ -1,5 +1,13 @@
 # What's new in OpenCrate
 
+## 0.1.31
+
+### New
+- **Mixer channel for each deck:** a **GAIN** knob (±12 dB), a level meter and
+  an upright volume fader beside the deck, facing each other in the middle
+  with two decks. They replace the sideways volume slider, and the player is
+  no taller than before.
+
 ## 0.1.30
 
 ### New

@@ -11,7 +11,7 @@
 //! write without a lock.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -36,6 +36,9 @@ const MAX_STEP: usize = 9;
 
 /// Speed of a nudge (pitch bend) while held: ±4 %.
 pub const NUDGE: f64 = 0.04;
+
+/// How far a deck's gain (trim) turns either way, in dB.
+pub const GAIN_RANGE_DB: f64 = 12.0;
 
 /// What a synced deck matches to the master.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,6 +72,8 @@ enum Command {
     /// Position in milliseconds of the track's timeline.
     Seek(usize, f64),
     Volume(usize, f32),
+    /// Gain (trim) as a linear factor, before the meter and the volume.
+    Gain(usize, f32),
     /// Tempo fader: 1.0 = normal, 1.08 = +8 %.
     Tempo(usize, f64),
     /// Temporary speed change while a nudge button is held (0 = released).
@@ -128,6 +133,10 @@ struct Shared {
     beat: AtomicU64,
     playing: AtomicBool,
     loaded: AtomicBool,
+    /// Loudest block (RMS) and sample since the meters were last read,
+    /// stored as f32 bits.
+    rms: AtomicU32,
+    peak: AtomicU32,
 }
 
 impl Default for Shared {
@@ -143,6 +152,8 @@ impl Default for Shared {
             beat: AtomicU64::new(f64::NAN.to_bits()),
             playing: AtomicBool::new(false),
             loaded: AtomicBool::new(false),
+            rms: AtomicU32::new(0),
+            peak: AtomicU32::new(0),
         }
     }
 }
@@ -213,6 +224,11 @@ pub struct DeckState {
     pub speed: f64,
     /// Fractional beat number at the position, if the track has a grid.
     pub beat: Option<f64>,
+    /// Channel meter, after gain and EQ but before the volume fader (as on
+    /// a DJ mixer): the loudest block's average level and the highest
+    /// sample since the last snapshot (1.0 = full scale).
+    pub rms: f32,
+    pub peak: f32,
 }
 
 /// Every beat of a grid (in ms), from tempo markers: each marker's tempo
@@ -342,6 +358,11 @@ impl Engine {
         Self::check(deck)?;
         self.send(Command::Volume(deck, volume.clamp(0.0, 1.5)))
     }
+    /// Gain (trim) in dB, within ±`GAIN_RANGE_DB`.
+    pub fn set_gain(&self, deck: usize, db: f64) -> Result<()> {
+        Self::check(deck)?;
+        self.send(Command::Gain(deck, gain_factor(db)))
+    }
     pub fn set_tempo(&self, deck: usize, tempo: f64) -> Result<()> {
         Self::check(deck)?;
         self.send(Command::Tempo(deck, tempo.clamp(0.5, 2.0)))
@@ -455,8 +476,16 @@ impl Engine {
             tempo: Shared::load(&d.tempo),
             speed: Shared::load(&d.speed),
             beat: (!beat.is_nan()).then_some(beat),
+            // Reading resets them, so a short peak is never missed.
+            rms: f32::from_bits(d.rms.swap(0, Ordering::Relaxed)),
+            peak: f32::from_bits(d.peak.swap(0, Ordering::Relaxed)),
         })
     }
+}
+
+/// A gain knob's dB as the factor the samples are multiplied by.
+fn gain_factor(db: f64) -> f32 {
+    10f64.powf(db.clamp(-GAIN_RANGE_DB, GAIN_RANGE_DB) / 20.0) as f32
 }
 
 /// Everything a deck needs for a track, allocated here (not on the audio
@@ -547,6 +576,7 @@ struct Deck {
     position: f64,
     playing: bool,
     volume: f32,
+    gain: f32,
     tempo: f64,
     nudge: f64,
     /// Sync's phase correction (a speed factor near 1).
@@ -581,6 +611,7 @@ impl Deck {
             position: 0.0,
             playing: false,
             volume: 1.0,
+            gain: 1.0,
             tempo: 1.0,
             nudge: 0.0,
             correction: 1.0,
@@ -860,6 +891,7 @@ impl Mixer {
                     }
                 }
                 Command::Volume(i, v) => self.decks[i].volume = v,
+                Command::Gain(i, g) => self.decks[i].gain = g,
                 Command::Tempo(i, t) => self.decks[i].tempo = t,
                 Command::Nudge(i, amount) => {
                     let d = &mut self.decks[i];
@@ -1044,12 +1076,23 @@ impl Mixer {
             self.update_sync();
             let mix = &mut self.mix[..n * 2];
             mix.fill(0.0);
-            for d in self.decks.iter_mut() {
+            for (d, shared) in self.decks.iter_mut().zip(self.shared.iter()) {
                 if !d.render(n, self.output_rate) {
                     continue;
                 }
                 let buf = &mut d.buf[..n * 2];
                 d.eq.process(buf);
+                let (mut peak, mut squares) = (0.0f32, 0.0f32);
+                for s in buf.iter_mut() {
+                    *s *= d.gain;
+                    peak = peak.max(s.abs());
+                    squares += *s * *s;
+                }
+                // For positive floats the bit patterns sort like the numbers,
+                // so an atomic integer maximum keeps the loudest.
+                let rms = (squares / buf.len() as f32).sqrt();
+                shared.rms.fetch_max(rms.to_bits(), Ordering::Relaxed);
+                shared.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
                 for (m, s) in mix.iter_mut().zip(buf.iter()) {
                     *m += s * d.volume;
                 }
@@ -1450,6 +1493,38 @@ mod tests {
             detail: Vec::new(),
             bands: Default::default(),
         }
+    }
+
+    #[test]
+    fn meter_follows_gain_but_not_the_volume_fader() {
+        let tone = TrackAudio {
+            sample_rate: 44_100,
+            samples: vec![8_192; 44_100 * 2], // a quarter of full scale
+            detail: Vec::new(),
+            bands: Default::default(),
+        };
+        let (mut m, tx) = mixer_with(tone);
+        tx.send(Command::Play(0)).unwrap();
+        tx.send(Command::Volume(0, 0.0)).unwrap();
+        let level = |cell: &AtomicU32| f32::from_bits(cell.swap(0, Ordering::Relaxed));
+        let mut out = vec![0.0f32; 4096];
+        // Let the EQ settle, then measure.
+        let mut measure = |m: &mut Mixer| {
+            m.render(&mut out, 2);
+            level(&m.shared[0].rms);
+            level(&m.shared[0].peak);
+            m.render(&mut out, 2);
+            assert!(out.iter().all(|s| *s == 0.0), "the fader is down");
+            (level(&m.shared[0].rms), level(&m.shared[0].peak))
+        };
+        let (rms, peak) = measure(&mut m);
+        assert!((rms - 0.25).abs() < 0.01 && (peak - 0.25).abs() < 0.01);
+        // +6 dB of gain doubles the level.
+        tx.send(Command::Gain(0, gain_factor(6.0206))).unwrap();
+        let (rms, _) = measure(&mut m);
+        assert!((rms - 0.5).abs() < 0.01, "{rms}");
+        // The knob's range is limited.
+        assert!((gain_factor(40.0) - gain_factor(GAIN_RANGE_DB)).abs() < 1e-6);
     }
 
     /// `seconds` of a 220 Hz tone with a click on every beat at `bpm`.
