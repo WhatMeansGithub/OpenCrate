@@ -1442,12 +1442,14 @@ available for download yet.
   Rekordbox account details, so keep the backup folder private.
 - **Engine DJ library:** the databases of your Engine Library on this
   computer.
+- **Traktor collection:** `collection.nml`: songs, playlists, cues, loops and
+  beatgrids.
 - **Rekordbox analysis files:** waveforms, beatgrids and artwork (Rekordbox's
   `share` folder). Rekordbox keeps its beatgrids only here, so without these
   a restore can't bring your grids back. The first upload is large (often
   hundreds of MB); later ones send only what changed.
 
-**Close Rekordbox and Engine DJ first.** One that is open is left out, and
+**Close Rekordbox, Engine DJ and Traktor first.** One that is open is left out, and
 OpenCrate says so. Backing up a DJ library also makes the usual copy under
 **Backups → Libraries**.
 

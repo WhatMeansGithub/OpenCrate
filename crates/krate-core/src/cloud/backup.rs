@@ -84,6 +84,8 @@ pub enum Kind {
     EngineDj,
     /// Rekordbox's `share` folder: waveforms, grids and artwork.
     RekordboxAnalysis,
+    /// Traktor's `collection.nml`.
+    Traktor,
 }
 
 impl Kind {
@@ -93,6 +95,7 @@ impl Kind {
             Kind::RekordboxDb => "Rekordbox library",
             Kind::EngineDj => "Engine DJ library",
             Kind::RekordboxAnalysis => "Rekordbox analysis files",
+            Kind::Traktor => "Traktor collection",
         }
     }
 }
@@ -105,6 +108,7 @@ pub struct Choices {
     pub rekordbox: bool,
     pub engine: bool,
     pub analysis: bool,
+    pub traktor: bool,
 }
 
 impl Default for Choices {
@@ -115,6 +119,7 @@ impl Default for Choices {
             engine: true,
             // Rekordbox's beatgrids exist only in these files.
             analysis: true,
+            traktor: true,
         }
     }
 }
@@ -130,6 +135,8 @@ pub struct Sources {
     pub engine: Option<PathBuf>,
     /// Rekordbox's `share` folder.
     pub analysis: Option<PathBuf>,
+    /// Traktor's `collection.nml`.
+    pub traktor: Option<PathBuf>,
 }
 
 /// A file of a part: where it belongs and which object holds it.
@@ -433,6 +440,7 @@ fn library_part(up: &mut Uploader, kind: Kind, target: Target, run: &Run) -> Res
     let source = match &target {
         Target::EngineDj { library_dir } => library_dir,
         Target::RekordboxDb { db_path } => db_path,
+        Target::TraktorNml { nml_path } => nml_path,
     };
     Ok(Part {
         kind,
@@ -549,6 +557,13 @@ pub fn create(store: &dyn Store, sources: &Sources, device: &Device, run: &Run) 
             library_dir: library_dir.clone(),
         };
         parts.push(library_part(&mut up, Kind::EngineDj, target, run)?);
+    }
+    if let Some(nml_path) = &sources.traktor {
+        (run.progress)("Backing up the Traktor collection");
+        let target = Target::TraktorNml {
+            nml_path: nml_path.clone(),
+        };
+        parts.push(library_part(&mut up, Kind::Traktor, target, run)?);
     }
     if let Some(share) = &sources.analysis {
         parts.push(analysis_part(&mut up, share, work.path(), run)?);
@@ -755,6 +770,10 @@ fn check_library_file(target: &Target, path: &str) -> Result<()> {
                     .iter()
                     .any(|end| name.ends_with(end))
         }),
+        // The collection is one file.
+        Target::TraktorNml { nml_path } => {
+            path == nml_path.file_name().unwrap_or_default().to_string_lossy()
+        }
     };
     if !ok {
         return Err(Error::BackupVerification(format!(
@@ -780,6 +799,12 @@ fn local_target(part: &Part) -> Result<Target> {
                 library_dir: path.clone(),
             },
             path.join("Database2/m.db").is_file(),
+        ),
+        Kind::Traktor => (
+            Target::TraktorNml {
+                nml_path: path.clone(),
+            },
+            path.extension().is_some_and(|e| e == "nml") && path.is_file(),
         ),
         _ => return Err(Error::Invalid("that isn't a DJ library".into())),
     };
@@ -1374,6 +1399,7 @@ mod tests {
             .unwrap();
             fs::write(rb.join("share/PIONEER/art.jpg"), b"picture").unwrap();
             Sources {
+                traktor: None,
                 opencrate: Some(self.db.clone()),
                 rekordbox_db: Some(rb.join("master.db")),
                 engine: Some(engine),

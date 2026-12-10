@@ -15,6 +15,7 @@ use krate_core::cloud::{Destination, ROOT};
 use krate_core::convert::engine_dj::is_engine_running;
 use krate_core::library::Library;
 use krate_core::model::SourceKind;
+use krate_core::parsers::traktor_nml::is_traktor_running;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -168,6 +169,7 @@ struct DjLibraries {
     rekordbox: Option<PathBuf>,
     engine: Option<PathBuf>,
     analysis: Option<PathBuf>,
+    traktor: Option<PathBuf>,
 }
 
 fn dj_libraries(lib: &Library) -> CmdResult<DjLibraries> {
@@ -181,6 +183,7 @@ fn dj_libraries(lib: &Library) -> CmdResult<DjLibraries> {
         rekordbox,
         engine: dj_library(lib, SourceKind::EngineDj, AppId::EngineDj)?,
         analysis,
+        traktor: dj_library(lib, SourceKind::TraktorNml, AppId::TraktorNml)?,
     })
 }
 
@@ -275,6 +278,11 @@ pub async fn cloud_items(app: AppHandle) -> CmdResult<Vec<Item>> {
                 Kind::RekordboxAnalysis,
                 found.analysis.as_ref(),
                 found.analysis.as_deref().map_or(0, tree_size),
+            ),
+            item(
+                Kind::Traktor,
+                found.traktor.as_ref(),
+                found.traktor.as_deref().map_or(0, tree_size),
             ),
         ])
     })
@@ -387,11 +395,19 @@ pub async fn cloud_backup_now(app: AppHandle) -> CmdResult<BackupDone> {
                 rekordbox_open,
                 "Rekordbox",
             ),
+            traktor: wanted(
+                include.traktor,
+                Kind::Traktor,
+                found.traktor,
+                is_traktor_running(),
+                "Traktor",
+            ),
         };
         let nothing = sources.opencrate.is_none()
             && sources.rekordbox_db.is_none()
             && sources.engine.is_none()
-            && sources.analysis.is_none();
+            && sources.analysis.is_none()
+            && sources.traktor.is_none();
         if nothing {
             return Err(CommandError(if skipped.is_empty() {
                 "nothing is ticked that is on this computer".into()
@@ -446,7 +462,7 @@ pub async fn cloud_restore(app: AppHandle, id: String, kind: Kind) -> CmdResult<
                 "Downloaded and checked. OpenCrate's library is restored when you restart OpenCrate."
                     .to_string()
             }
-            Kind::RekordboxDb | Kind::EngineDj => {
+            Kind::RekordboxDb | Kind::EngineDj | Kind::Traktor => {
                 backup::download_library(
                     store.as_ref(),
                     &id,

@@ -4,13 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Destination = { kind: "folder"; path: string } | { kind: "rclone"; remote: string };
 
-export type Kind = "opencrate" | "rekordbox_db" | "engine_dj" | "rekordbox_analysis";
+export type Kind = "opencrate" | "rekordbox_db" | "engine_dj" | "rekordbox_analysis" | "traktor";
 
 export interface Choices {
   opencrate: boolean;
   rekordbox: boolean;
   engine: boolean;
   analysis: boolean;
+  traktor: boolean;
 }
 
 export interface Pending {

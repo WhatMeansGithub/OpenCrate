@@ -34,6 +34,7 @@
       hint: "Rekordbox's database (master.db). It may include your account details.",
     },
     engine_dj: { choice: "engine", name: "Engine DJ library", hint: "The databases of your Engine Library on this computer." },
+    traktor: { choice: "traktor", name: "Traktor collection", hint: "Traktor's collection.nml: songs, playlists, cues, loops and beatgrids." },
     rekordbox_analysis: {
       choice: "analysis",
       name: "Rekordbox analysis files",
@@ -177,6 +178,7 @@
       opencrate: `OpenCrate's library will be replaced with the one from ${from} when you next start OpenCrate. Anything changed in OpenCrate since then won't be in it. The current library is kept beside it, and this computer's sign-in tokens stay.\n\nSongs and libraries are remembered by where they were on that computer.`,
       rekordbox_db: `The Rekordbox library from ${from} is downloaded into OpenCrate's backups. Rekordbox is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
       engine_dj: `The Engine DJ library from ${from} is downloaded into OpenCrate's backups. Engine DJ is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
+      traktor: `The Traktor collection from ${from} is downloaded into OpenCrate's backups. Traktor is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
       rekordbox_analysis: `Rekordbox's analysis files are set back to how they were (${from}). Close Rekordbox first. Files that differ are copied aside before they are replaced, and none are deleted.\n\n${part.source}`,
     };
     const ok = await ask(what[part.kind], { title: `Restore ${kinds[part.kind].name}?`, kind: "warning", okLabel: "Restore" });
