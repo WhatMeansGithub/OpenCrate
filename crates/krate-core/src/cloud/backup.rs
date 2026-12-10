@@ -86,6 +86,8 @@ pub enum Kind {
     RekordboxAnalysis,
     /// Traktor's `collection.nml`.
     Traktor,
+    /// The music files the libraries list.
+    Music,
 }
 
 impl Kind {
@@ -96,6 +98,7 @@ impl Kind {
             Kind::EngineDj => "Engine DJ library",
             Kind::RekordboxAnalysis => "Rekordbox analysis files",
             Kind::Traktor => "Traktor collection",
+            Kind::Music => "Music files",
         }
     }
 }
@@ -109,6 +112,7 @@ pub struct Choices {
     pub engine: bool,
     pub analysis: bool,
     pub traktor: bool,
+    pub music: bool,
 }
 
 impl Default for Choices {
@@ -120,6 +124,7 @@ impl Default for Choices {
             // Rekordbox's beatgrids exist only in these files.
             analysis: true,
             traktor: true,
+            music: true,
         }
     }
 }
@@ -137,6 +142,8 @@ pub struct Sources {
     pub analysis: Option<PathBuf>,
     /// Traktor's `collection.nml`.
     pub traktor: Option<PathBuf>,
+    /// Music files to copy (empty: none).
+    pub music: Vec<PathBuf>,
 }
 
 /// A file of a part: where it belongs and which object holds it.
@@ -187,6 +194,9 @@ pub struct Backup {
     pub created_at: i64,
     pub app_version: String,
     pub parts: Vec<PartSummary>,
+    /// What the user should know about this run (e.g. music that did not
+    /// fit). Only set by [`create`].
+    pub warnings: Vec<String>,
 }
 
 impl Backup {
@@ -197,6 +207,7 @@ impl Backup {
             device_name: manifest.device_name.clone(),
             created_at: manifest.created_at,
             app_version: manifest.app_version.clone(),
+            warnings: Vec::new(),
             parts: manifest
                 .parts
                 .iter()
@@ -227,6 +238,8 @@ pub struct Device<'a> {
 
 /// The rest of what [`create`] needs.
 pub struct Run<'a> {
+    /// Started by the app itself, not by the user.
+    pub automatic: bool,
     pub app_version: &'a str,
     /// Unix seconds.
     pub now: i64,
@@ -942,6 +955,27 @@ fn local_share(part: &Part) -> Result<PathBuf> {
     Ok(share)
 }
 
+/// What [`restore_music`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MusicRestored {
+    /// Files that were missing and are back.
+    pub added: usize,
+    /// Files already there, the same.
+    pub present: usize,
+    /// Files there but different: left as they are.
+    pub different: usize,
+}
+
+/// Bring back music files that are missing on this computer.
+pub fn restore_music(
+    _store: &dyn Store,
+    _id: &str,
+    _cancel: &AtomicBool,
+    _progress: &dyn Fn(&str),
+) -> Result<MusicRestored> {
+    Err(Error::Invalid("restoring music isn't built yet".into()))
+}
+
 /// Put Rekordbox's analysis files back into its `share` folder.
 ///
 /// Everything is downloaded and checked first. Then, with Rekordbox closed, a
@@ -1345,6 +1379,7 @@ mod tests {
                 sources,
                 device,
                 &Run {
+                    automatic: false,
                     app_version: "0.1.31",
                     now,
                     work_dir: work,
@@ -1409,6 +1444,7 @@ mod tests {
             fs::write(rb.join("share/PIONEER/art.jpg"), b"picture").unwrap();
             Sources {
                 traktor: None,
+                music: Vec::new(),
                 opencrate: Some(self.db.clone()),
                 rekordbox_db: Some(rb.join("master.db")),
                 engine: Some(engine),

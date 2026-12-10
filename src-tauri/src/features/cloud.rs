@@ -402,6 +402,7 @@ pub async fn cloud_backup_now(app: AppHandle) -> CmdResult<BackupDone> {
                 is_traktor_running(),
                 "Traktor",
             ),
+            music: Vec::new(),
         };
         let nothing = sources.opencrate.is_none()
             && sources.rekordbox_db.is_none()
@@ -424,6 +425,7 @@ pub async fn cloud_backup_now(app: AppHandle) -> CmdResult<BackupDone> {
                 name: &name,
             },
             &backup::Run {
+                automatic: false,
                 app_version: &app.package_info().version.to_string(),
                 now: krate_core::util::now_unix(),
                 work_dir: &data_dir(&app)?.join("cloud-temp"),
@@ -474,6 +476,9 @@ pub async fn cloud_restore(app: AppHandle, id: String, kind: Kind) -> CmdResult<
                     "Downloaded the {}. Nothing is changed yet: restore it under Backups → Libraries.",
                     kind.name()
                 )
+            }
+            Kind::Music => {
+                return Err(CommandError("restoring music isn't built yet".into()));
             }
             Kind::RekordboxAnalysis => {
                 let progress = progress_to(&app);

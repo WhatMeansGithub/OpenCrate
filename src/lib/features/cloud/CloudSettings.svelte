@@ -36,6 +36,7 @@
     },
     engine_dj: { choice: "engine", name: "Engine DJ library", hint: "The databases of your Engine Library on this computer." },
     traktor: { choice: "traktor", name: "Traktor collection", hint: "Traktor's collection.nml: songs, playlists, cues, loops and beatgrids." },
+    music: { choice: "music", name: "Music files", hint: "The audio files your libraries list." },
     rekordbox_analysis: {
       choice: "analysis",
       name: "Rekordbox analysis files",
@@ -180,6 +181,7 @@
       rekordbox_db: `The Rekordbox library from ${from} is downloaded into OpenCrate's backups. Rekordbox is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
       engine_dj: `The Engine DJ library from ${from} is downloaded into OpenCrate's backups. Engine DJ is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
       traktor: `The Traktor collection from ${from} is downloaded into OpenCrate's backups. Traktor is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
+      music: `Music files from ${from} that are missing here are copied back. Files already on this computer are left as they are.`,
       rekordbox_analysis: `Rekordbox's analysis files are set back to how they were (${from}). Close Rekordbox first. Files that differ are copied aside before they are replaced, and none are deleted.\n\n${part.source}`,
     };
     const ok = await ask(what[part.kind], { title: `Restore ${kinds[part.kind].name}?`, kind: "warning", okLabel: "Restore" });
