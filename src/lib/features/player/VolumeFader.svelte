@@ -54,9 +54,9 @@
   }
 </script>
 
+<div class="column" class:short>
 <div
   class="fader"
-  class:short
   role="slider"
   tabindex="0"
   aria-label="Volume"
@@ -81,9 +81,26 @@
     <div class="cap" style:bottom="{value * 100}%"><span class="line"></span></div>
   </div>
 </div>
+<span class="label">Vol.</span>
+</div>
 
 <style>
+  .column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+  }
+  .label {
+    font-size: 9px;
+    line-height: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
   .fader {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     width: 20px;
@@ -95,8 +112,8 @@
     user-select: none;
     border-radius: 4px;
   }
-  .fader.short {
-    align-self: center;
+  .short .fader {
+    flex: none;
     height: 50%;
     min-height: 48px;
   }

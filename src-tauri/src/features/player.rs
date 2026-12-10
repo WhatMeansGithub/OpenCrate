@@ -31,10 +31,11 @@ pub(crate) fn with_engine<T>(
         .lock()
         .map_err(|_| CommandError("audio engine unavailable".into()))?;
     if guard.is_none() {
-        let (model, output, wanted) = {
+        let (model, limiter, output, wanted) = {
             let lib = locked(state)?;
             (
                 saved_mixer_model(&lib)?,
+                lib.setting(LIMITER)?.as_deref() != Some("0"),
                 lib.setting(AUDIO_OUTPUT)?,
                 saved_output_settings(&lib)?,
             )
@@ -44,6 +45,7 @@ pub(crate) fn with_engine<T>(
             wanted,
         )?;
         engine.set_mixer_model(model)?;
+        engine.set_limiter(limiter)?;
         *guard = Some(engine);
     }
     Ok(f(guard.as_ref().expect("just started"))?)
@@ -386,15 +388,17 @@ pub(crate) fn check_mixer_model(id: &str) -> CmdResult<String> {
 pub(crate) fn settings_saved(
     state: &AppState,
     mixer_model: &str,
+    limiter: bool,
     output_changed: bool,
 ) -> CmdResult<()> {
     if let Ok(mut guard) = state.engine.lock() {
         if output_changed {
             *guard = None;
-        } else if let (Some(engine), Some(model)) =
-            (guard.as_ref(), krate_core::audio::eq::model(mixer_model))
-        {
-            engine.set_mixer_model(model)?;
+        } else if let Some(engine) = guard.as_ref() {
+            engine.set_limiter(limiter)?;
+            if let Some(model) = krate_core::audio::eq::model(mixer_model) {
+                engine.set_mixer_model(model)?;
+            }
         }
     }
     Ok(())

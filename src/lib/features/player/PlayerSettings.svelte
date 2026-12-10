@@ -29,6 +29,10 @@
     view.waveformStyle = style;
     save({ ...settings, waveform_style: style });
   }
+  function setMeterDb(on: boolean) {
+    view.meterDb = on;
+    save({ ...settings, meter_db: on });
+  }
   function setEqControls(kind: EqControls) {
     view.eqControls = kind;
     save({ ...settings, eq_controls: kind });
@@ -185,6 +189,16 @@
       <span><b>{title}</b><span class="desc">{desc}</span></span>
     </label>
   {/each}
+</section>
+<h3>Level meters</h3>
+<section>
+  <label class="option">
+    <input type="checkbox" checked={settings.meter_db} onchange={(e) => setMeterDb(e.currentTarget.checked)} />
+    <span>
+      <b>Peak level in dB</b>
+      <span class="desc">A number under each deck's channel strip: the highest peak just played, in dB below full scale (above 0 is over it).</span>
+    </span>
+  </label>
 </section>
 <h3>EQ controls</h3>
 <section>

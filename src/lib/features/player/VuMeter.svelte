@@ -1,7 +1,7 @@
 <script lang="ts">
   // A deck's channel meter: segments showing the average level (like a VU
-  // meter), a line holding the highest peak, and a red light when a peak goes
-  // past full scale. Updates outside Svelte's rendering, like the waveforms.
+  // meter), a line holding its highest point, and a red light when a peak
+  // goes well past full scale. Updates outside Svelte's rendering, like the waveforms.
   import { onDestroy, onMount } from "svelte";
   import { FrameGate, levels } from "./playback.svelte";
 
@@ -15,6 +15,10 @@
   /** How fast the bar and the held peak fall, dB per second. */
   const FALL = 26;
   const HOLD_MS = 1000;
+  /** Sample peak that lights the red light: +3 dB. Loud masters reach a
+   * little over full scale after the EQ with everything flat (an isolator's
+   * crossovers move peaks), and the limiter takes care of that much. */
+  const CLIP = 10 ** (3 / 20);
 
   const db = (level: number) => Math.max(FLOOR, level > 0 ? 20 * Math.log10(level) : FLOOR);
   const part = (value: number) => Math.min(1, (value - FLOOR) / -FLOOR);
@@ -37,11 +41,11 @@
     last = now;
     const { rms, peak } = levels[deck];
     bar = Math.max(db(rms), bar - fall);
-    if (db(peak) >= held) {
-      held = db(peak);
+    if (bar >= held) {
+      held = bar;
       heldAt = now;
     } else if (now - heldAt > HOLD_MS) held = Math.max(FLOOR, held - fall);
-    if (peak > 1) clippedAt = now;
+    if (peak > CLIP) clippedAt = now;
     const clipped = now - clippedAt < HOLD_MS;
     const state = `${part(bar).toFixed(3)}|${part(held).toFixed(3)}|${clipped}`;
     if (state === drawn || !lit || !hold || !clip) return;

@@ -7,6 +7,9 @@
   an upright volume fader beside the deck, facing each other in the middle
   with two decks. They replace the sideways volume slider, and the player is
   no taller than before.
+- **Limiter** (Settings → Audio, on by default): keeps the decks' output from
+  distorting when it gets too loud.
+- **Peak level in dB** under each deck's channel (Settings → Player & mixer).
 - **No more clicks in the player:** play, pause, cue, jumping and moving the
   volume or gain now fade over a few milliseconds.
 

@@ -20,6 +20,7 @@ use signalsmith_stretch::Stretch;
 
 use super::decode::TrackAudio;
 use super::eq::{self, Eq, MixerModel};
+use super::limiter::Limiter;
 use crate::model::BeatMarker;
 use crate::{Error, Result};
 
@@ -103,6 +104,8 @@ enum Command {
     /// EQ knob (band index from the top) at -1..1.
     Eq(usize, usize, f64),
     EqModel(&'static MixerModel),
+    /// The master limiter on or off.
+    Limiter(bool),
     /// Hand on the "record": the deck follows a target position (ms).
     ScratchStart(usize),
     ScratchMove(usize, f64),
@@ -417,6 +420,11 @@ impl Engine {
     }
     pub fn set_mixer_model(&self, model: &'static MixerModel) -> Result<()> {
         self.send(Command::EqModel(model))
+    }
+
+    /// Switch the master limiter (on when the engine starts).
+    pub fn set_limiter(&self, on: bool) -> Result<()> {
+        self.send(Command::Limiter(on))
     }
 
     /// Start scratching: the deck stops following its own playback and
@@ -896,6 +904,8 @@ struct Mixer {
     /// Unloaded tracks etc. go here to be freed off the audio thread.
     trash: Sender<Garbage>,
     mix: Vec<f32>,
+    limiter: Limiter,
+    limit: bool,
     /// Stamped on every callback (None in tests).
     health: Option<Arc<Health>>,
     /// Which channel pair of the device gets the mix (0 = channels 1/2).
@@ -918,6 +928,8 @@ impl Mixer {
             shared,
             trash,
             mix: vec![0.0; CHUNK * 2],
+            limiter: Limiter::new(output_rate as f32),
+            limit: true,
             health: None,
             pair: 0,
         }
@@ -1010,6 +1022,12 @@ impl Mixer {
                     let _ = self.trash.send(Garbage::Beats(beats));
                 }
                 Command::Master(m) => self.master = m,
+                Command::Limiter(on) => {
+                    if !on {
+                        self.limiter.reset();
+                    }
+                    self.limit = on;
+                }
                 Command::Eq(i, band, knob) => self.decks[i].eq.set_knob(band, knob),
                 Command::EqModel(model) => {
                     for d in &mut self.decks {
@@ -1166,6 +1184,9 @@ impl Mixer {
                 // so an atomic integer maximum keeps the loudest.
                 shared.rms.fetch_max(rms.to_bits(), Ordering::Relaxed);
                 shared.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
+            }
+            if self.limit {
+                self.limiter.process(mix);
             }
             for (frame, lr) in block.chunks_mut(channels).zip(mix.as_chunks::<2>().0) {
                 for (c, sample) in frame.iter_mut().enumerate() {
@@ -1668,6 +1689,7 @@ mod tests {
     #[test]
     fn plays_seeks_pauses_and_reports_position() {
         let (mut m, tx) = mixer_with(ramp(44_100));
+        m.limit = false; // exact samples, without its delay
         let mut out = vec![0.0f32; 2 * 441];
         m.render(&mut out, 2);
         assert!(out.iter().all(|s| *s == 0.0), "silent until play");

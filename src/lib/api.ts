@@ -433,6 +433,10 @@ export interface Settings {
   waveform_zoom: number;
   /** Cues the library shows and syncs: "both" | "hot" | "memory". */
   cue_types: string;
+  /** Hold the decks' mix at full scale instead of letting it clip. */
+  limiter: boolean;
+  /** Show each deck's peak level in dB. */
+  meter_db: boolean;
   /** Library screen layout as JSON (see layout.svelte.ts); "" = defaults. */
   library_layout: string;
 }

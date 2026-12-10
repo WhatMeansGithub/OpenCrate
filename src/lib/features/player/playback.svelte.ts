@@ -142,6 +142,8 @@ export const view = $state({
   master: null as number | null,
   eqControls: "knobs" as EqControls,
   mixerModel: "djm-900nxs2",
+  /** Peak level in dB under each channel strip. */
+  meterDb: true,
   models: [] as MixerModel[],
   /** Player collapsed to one line. */
   minimized: false,
@@ -196,6 +198,7 @@ export async function initMixer() {
     view.eqControls = s.eq_controls;
     view.waveformStyle = s.waveform_style;
     view.mixerModel = s.mixer_model;
+    view.meterDb = s.meter_db;
     view.frameCap = s.frame_cap;
     view.frameCapBattery = s.frame_cap_battery;
     applyPlaybackSettings(s);

@@ -415,8 +415,14 @@ On a deck:
     down, double-click to reset. It stays put when you load another track.
   - **Level meter:** how loud the deck is after gain and EQ. It moves even
     with the fader down, so you can match a track before bringing it in. The
-    line marks the highest peak; the red light at the top means the sound
-    goes past full scale, so turn the gain down.
+    line holds the highest point it just reached; the red light at the top
+    means the deck is far too loud, so turn the gain down.
+  - **Peak in dB:** the number is the highest peak just played, in dB below
+    full scale; red means over it. Settings → Player & mixer → **Level
+    meters** turns it off.
+  - **Limiter:** when the decks together would be too loud, OpenCrate turns
+    the output down for a moment instead of letting it distort. On by
+    default; Settings → Audio → **Limiter**.
   - **Volume fader:** drag it (hold Shift for fine steps), scroll, or use
     the arrow keys.
 - **EQ:** the bands of the mixer chosen in Settings →
