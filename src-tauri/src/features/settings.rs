@@ -733,11 +733,17 @@ pub fn set_settings(
         crate::app_icon::apply(&app, &settings.app_icon);
     }
     crate::features::player::settings_saved(
-        &state,
+        &app,
         &mixer_model,
         settings.limiter,
         &settings.crossfader_curve,
         output_changed,
+        krate_core::deck::DeckSettings::from_values(
+            &settings.track_start,
+            &settings.sync_mode,
+            &settings.sync_button,
+            &settings.quantize,
+        ),
     )?;
     Ok(())
 }

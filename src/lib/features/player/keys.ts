@@ -1,7 +1,6 @@
-// Musical keys for key sync: parse the notations DJ apps use ("Am", "F#m",
-// "Dbm", Camelot "8A", Open Key "1m"), shift them, and find the smallest
-// shift that makes one key fit another (same key or its relative
-// major/minor - the same Camelot number).
+// Musical keys as the decks show them: parse the notations DJ apps use ("Am",
+// "F#m", "Dbm", Camelot "8A", Open Key "1m") and shift them. Key sync itself
+// runs in Rust (krate_core::deck::keys, which reads the same notations).
 
 export interface Key {
   /** 0 = C, 1 = C#/Db, ... 11 = B. */
@@ -61,16 +60,6 @@ export function formatKey(k: Key): string {
 
 export function shiftKey(k: Key, semitones: number): Key {
   return { ...k, pitch: mod12(k.pitch + Math.round(semitones)) };
-}
-
-/** Smallest shift (-6..6 semitones) that puts `key` on `target`'s Camelot
- * number: the same key, or its relative major/minor. */
-export function keySyncShift(key: Key, target: Key): number {
-  const want = camelot(target);
-  for (const s of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) {
-    if (camelot(shiftKey(key, s)) === want) return s;
-  }
-  return 0;
 }
 
 /** Pitch change in semitones from playing at `speed` without keylock. */

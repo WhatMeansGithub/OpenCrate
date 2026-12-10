@@ -430,6 +430,15 @@ export interface Settings {
   buffer_size: number;
   /** Output channel pair: 0 = 1/2, 1 = 3/4, ... */
   output_channels: number;
+  /** "internal" (OpenCrate mixes) or "external" (each deck on its own outputs). */
+  output_mode: string;
+  /** Headphone channel pair, null = no headphone output. */
+  cue_channels: number | null;
+  /** Channel pairs of deck A and B with an external mixer. */
+  deck_a_channels: number;
+  deck_b_channels: number;
+  /** "smooth" or "cut". */
+  crossfader_curve: string;
   /** A loaded track starts at its "cue" or its "start". */
   track_start: string;
   /** Deck sync: "bar" | "beat" | "tempo". */
