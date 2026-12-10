@@ -1,5 +1,18 @@
 # What's new in OpenCrate
 
+## 0.1.31
+
+### Fixed
+- **Cues, loops and beatgrids on MP3s are no longer late in OpenCrate's
+  player.** On many MP3s they played and showed 25 or 50 ms after the sound.
+  Your saved positions and your Rekordbox and Engine DJ libraries are not
+  changed.
+- **Beatgrids OpenCrate analyses** on those MP3s are placed more exactly, in
+  OpenCrate and in Rekordbox. Grids analysed before this version keep their
+  old position: analyse a track again if its grid sits slightly off.
+- Tracks from an Engine DJ USB stick now get the same MP3 timing correction in
+  the player as tracks from your Engine DJ library.
+
 ## 0.1.30
 
 ### New
