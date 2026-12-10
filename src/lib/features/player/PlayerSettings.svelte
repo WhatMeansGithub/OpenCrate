@@ -2,7 +2,7 @@
   // Settings → Player & mixer.
   import type { EqControls, PlayerStart, WaveformStyle } from "$lib/api";
   import type { SettingsPageProps } from "$lib/features/types";
-  import { applyPlaybackSettings, applySyncMode, decks, fps, setMixerModel, setShowFps, view } from "./playback.svelte";
+  import { applyPlaybackSettings, decks, fps, setMixerModel, setShowFps, view } from "./playback.svelte";
 
   let { settings, save }: SettingsPageProps = $props();
 
@@ -79,7 +79,6 @@
   function setPlayback(patch: Partial<typeof settings>) {
     const next = { ...settings, ...patch };
     applyPlaybackSettings(next);
-    if (patch.sync_mode) void applySyncMode(patch.sync_mode);
     save(next);
   }
   function setZoom(seconds: number) {

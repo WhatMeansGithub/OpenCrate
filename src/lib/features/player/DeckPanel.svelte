@@ -22,6 +22,7 @@
     seek,
     setCueColor,
     setHotCue,
+    setPfl,
     setQuantize,
     soundingKey,
     toggleMemoryCue,
@@ -275,6 +276,22 @@
         >
           CUES{#if cueCount}<span class="count">{cueCount}</span>{/if}
         </button>
+        {#if view.headphones}
+          <button
+            class="tog"
+            class:on={d.pfl}
+            onclick={() => setPfl(deck, !d.pfl)}
+            aria-pressed={d.pfl}
+            title="Headphone cue: hear this deck in the headphones, whatever its fader and the crossfader do"
+            aria-label="Headphone cue"
+          >
+            <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true">
+              <path d="M2.5 9 V7 a4.5 4.5 0 0 1 9 0 V9" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <rect x="1.5" y="8" width="3" height="4.5" rx="1" fill="currentColor" />
+              <rect x="9.5" y="8" width="3" height="4.5" rx="1" fill="currentColor" />
+            </svg>
+          </button>
+        {/if}
         <!-- One deck: the tempo tools share this row (two decks: own row). -->
         {#if !mixing && !d.gridEdit}<DeckMix {deck} inline />{/if}
         <div class="eqslot"><DeckEq {deck} /></div>

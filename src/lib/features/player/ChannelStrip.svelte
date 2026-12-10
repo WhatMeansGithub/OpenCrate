@@ -33,7 +33,7 @@
   {#if view.meterDb && mixing}<PeakReadout {deck} />{/if}
   <div class="levels" class:mirrored={mixing && deck === 0}>
     <VuMeter {deck} />
-    <VolumeFader value={d.volume} short={mixing} onchange={(v) => setVolume(deck, v)} />
+    <VolumeFader value={d.volume} short={mixing} disabled={view.externalMixer} onchange={(v) => setVolume(deck, v)} />
   </div>
 </div>
 

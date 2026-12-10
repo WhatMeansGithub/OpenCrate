@@ -7,9 +7,8 @@ import Player from "./Player.svelte";
 import PlayerSettings from "./PlayerSettings.svelte";
 import SetupPlayer from "./SetupPlayer.svelte";
 import AudioSettings from "./AudioSettings.svelte";
-import { decks, initMixer, loadAuto, loadInto, setCuesFromOutside, view } from "./playback.svelte";
-import type { BeatMarker, Cue, Loop } from "./api";
-import { saveWaiting } from "./libraryEdits";
+import { decks, initMixer, loadAuto, loadInto, view } from "./playback.svelte";
+import { saveToLibrarySoon, saveWaiting } from "./libraryEdits";
 
 const deckAction = (deck: number) => {
   const name = String.fromCharCode(65 + deck);
@@ -35,10 +34,8 @@ const player: FeatureUI = {
     // Edits that waited for Rekordbox or Engine DJ to close.
     void saveWaiting();
     window.addEventListener("krate:app-closed", () => void saveWaiting());
-    // A player on the network changed a song's cues: a deck showing it follows.
-    void listen<{ track_id: number; cues: Cue[]; loops: Loop[]; beatgrid: BeatMarker[] }>("track-cues-changed", (e) =>
-      setCuesFromOutside(e.payload.track_id, e.payload.cues, e.payload.loops, e.payload.beatgrid),
-    );
+    // Cues or a grid edited on a deck were saved in OpenCrate.
+    void listen<number>("deck-edits-saved", (e) => saveToLibrarySoon(e.payload));
   },
 };
 

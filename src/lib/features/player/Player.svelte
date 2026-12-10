@@ -9,8 +9,9 @@
   import DeckPanel from "./DeckPanel.svelte";
   import DeckWave from "./DeckWave.svelte";
   import MiniDeck from "./MiniDeck.svelte";
+  import MixerBar from "./MixerBar.svelte";
   import { ask } from "$lib/dialog.svelte";
-  import { decks, fps, initMixer, pause, saveSettings, setLayout, setMaster, view } from "./playback.svelte";
+  import { decks, fps, initMixer, pause, saveSettings, setCrossfader, setLayout, setMaster, view } from "./playback.svelte";
 
   interface Props {
     /** The screen that's open ("library", "sync", ...). */
@@ -75,6 +76,8 @@
     }
     // Deck A leads on its own.
     if (id !== "double" && view.master === 1) await setMaster(decks[0].loaded ? 0 : null);
+    // No crossfader with one deck: it mustn't stay towards B, muting A.
+    if (id !== "double" && view.crossfader !== 0) await setCrossfader(0);
     await setLayout(id);
   }
   const layouts: [PlayerLayout, string, string][] = [
@@ -130,6 +133,7 @@
         <DeckPanel deck={1} loadButton mixing />
       </div>
     {/if}
+    <MixerBar crossfader={view.layout === "double"} />
   {/if}
 </section>
 
