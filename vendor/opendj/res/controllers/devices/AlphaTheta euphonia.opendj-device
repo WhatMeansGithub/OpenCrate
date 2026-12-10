@@ -1,0 +1,40 @@
+{
+  "format": "opendj-device",
+  "version": 2,
+  "name": "AlphaTheta euphonia",
+  "generated": true,
+  "category": "mixers",
+  "mapping": "AlphaTheta-euphonia.midi.xml",
+  "controls": {
+    "mixer.ch1.input": {"kind": "switch", "label": "INPUT SELECT 1", "midi": "90 35", "mode": "USB A"},
+    "mixer.ch1.input.digital": {"kind": "switch", "midi": "90 32", "of": "mixer.ch1.input", "mode": "DIGITAL"},
+    "mixer.ch1.input.line": {"kind": "switch", "midi": "90 33", "of": "mixer.ch1.input", "mode": "LINE"},
+    "mixer.ch1.input.phono": {"kind": "switch", "midi": "90 34", "of": "mixer.ch1.input", "mode": "PHONO"},
+    "mixer.ch2.input": {"kind": "switch", "label": "INPUT SELECT 2", "midi": "90 39", "mode": "USB A"},
+    "mixer.ch2.input.digital": {"kind": "switch", "midi": "90 36", "of": "mixer.ch2.input", "mode": "DIGITAL"},
+    "mixer.ch2.input.line": {"kind": "switch", "midi": "90 37", "of": "mixer.ch2.input", "mode": "LINE"},
+    "mixer.ch2.input.phono": {"kind": "switch", "midi": "90 38", "of": "mixer.ch2.input", "mode": "PHONO"},
+    "mixer.ch3.input": {"kind": "switch", "label": "INPUT SELECT 3", "midi": "90 3D", "mode": "USB A"},
+    "mixer.ch3.input.digital": {"kind": "switch", "midi": "90 3A", "of": "mixer.ch3.input", "mode": "DIGITAL"},
+    "mixer.ch3.input.line": {"kind": "switch", "midi": "90 3B", "of": "mixer.ch3.input", "mode": "LINE"},
+    "mixer.ch3.input.phono": {"kind": "switch", "midi": "90 3C", "of": "mixer.ch3.input", "mode": "PHONO"},
+    "mixer.ch4.input": {"kind": "switch", "label": "INPUT SELECT 4", "midi": "90 41", "mode": "USB A"},
+    "mixer.ch4.input.digital": {"kind": "switch", "midi": "90 3E", "of": "mixer.ch4.input", "mode": "DIGITAL"},
+    "mixer.ch4.input.line": {"kind": "switch", "midi": "90 3F", "of": "mixer.ch4.input", "mode": "LINE"},
+    "mixer.ch4.input.phono": {"kind": "switch", "midi": "90 40", "of": "mixer.ch4.input", "mode": "PHONO"},
+    "mixer.ch1.fader": {"kind": "knob", "label": "VOLUME 1", "midi": "B0 11"},
+    "mixer.ch2.fader": {"kind": "knob", "label": "VOLUME 2", "midi": "B0 12"},
+    "mixer.ch3.fader": {"kind": "knob", "label": "VOLUME 3", "midi": "B0 13", "mode": "Deck 3"},
+    "mixer.ch4.fader": {"kind": "knob", "label": "VOLUME 4", "midi": "B0 14", "mode": "Deck 4"}
+  },
+  "drawing": { "width": 764, "height": 782, "parts": {
+      "mixer.ch1.input": [99, 56, 60, 26],
+      "mixer.ch2.input": [266, 56, 60, 26],
+      "mixer.ch3.input": [434, 56, 60, 26],
+      "mixer.ch4.input": [601, 56, 60, 26],
+      "mixer.ch1.fader": [99, 550, 60, 60],
+      "mixer.ch2.fader": [266, 550, 60, 60],
+      "mixer.ch3.fader": [434, 550, 60, 60],
+      "mixer.ch4.fader": [601, 550, 60, 60]
+    } }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "opendj-script"
+description = "openDJscript: one-line actions for keyboard shortcuts, and later pads, mappings, OSC and MCP"
+# OpenCrate: upstream's workspace values, written out.
+version = "0.9.8-dev"
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+[dependencies]
+opendj-control = { path = "../control" }

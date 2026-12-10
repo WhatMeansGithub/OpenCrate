@@ -1,0 +1,76 @@
+# openDJ's controller support, vendored in OpenCrate
+
+MIDI and HID controller support from **openDJ**
+(https://github.com/openwave-studio/opendj), which runs Mixxx's controller
+mappings.
+
+- Commit: `e7d4292c13680bfb21c7171a279c41a650fb1e0d` (2026-12-10,
+  version 0.9.8-dev).
+- Licence: **GPL-2.0-or-later** (`LICENSE`, `NOTICE`), compatible with
+  OpenCrate's GPL-3.0. `crates/mapping` alone is MIT OR Apache-2.0 (its own
+  licence files).
+- `res/controllers` is Mixxx's mappings (GPL-2.0-or-later, `lodash.mixxx.js`
+  MIT), plus openDJ's own files. Each keeps its authors' notices; see
+  `res/controllers/README.md`.
+- `NOTICE` is openDJ's whole notice, unchanged, so it also names parts that
+  are not vendored here.
+
+Not connected to the app yet: nothing in `src-tauri` depends on these crates.
+How to connect them: `crates/controllers/KRATE-INTEGRATION.md`.
+
+## What was copied
+
+| Here | Upstream |
+| --- | --- |
+| `crates/control` | `crates/control` (`[Group],key` control registry) |
+| `crates/controllers` | `crates/controllers` |
+| `crates/mapping` | `crates/mapping` |
+| `crates/script` | `crates/script` |
+| `res/controllers` | `res/controllers`, unchanged |
+| `crates/mapping/tests/examples` | `website/schema/controller-mapping/2/examples` (CC0) |
+
+The folder layout matches upstream, so relative paths still work. Nothing else
+of openDJ (engine, UI, library, ...) was copied.
+
+## Every change
+
+Workspace:
+
+- The four crates are members of OpenCrate's root `Cargo.toml`.
+- `version`, `edition` (2021) and `license` are written out in each crate
+  instead of coming from `workspace.package`.
+
+`crates/controllers`:
+
+- `Cargo.toml`: `zip` 9 -> 4 (already in OpenCrate's lock file);
+  `opendj-engine` dev-dependency removed; the iOS-only `rquickjs` bindgen
+  dependency removed; `core-foundation-sys` removed.
+- `src/added.rs`: one line, for zip 4's `ZipFile::name()`.
+- NI host agent removed (`src/ni_agent.rs`, its `mod` line, its use in
+  `src/manager.rs`). Only effect: the Komplete Kontrol M32 keyboard's knobs
+  stay in its MIDI mode.
+- `src/layout.rs` test `layouts_cover_their_mappings`: skips openDJ Lite's
+  `-Lite.midi.xml` mappings, which are not vendored.
+- Tests that need openDJ's audio engine removed: `tests/mappings.rs` (80),
+  `tests/hid.rs` (15), `tests/view.rs` (7), `tests/lift.rs` (1),
+  `tests/lite.rs` (9, openDJ's Mac App Store build). Examples
+  `lift_all.rs` and `docs_controls.rs` removed.
+- `tests/load_all.rs` (new): the four tests from `mappings.rs` and `hid.rs`
+  that work without the engine, including "every bundled MIDI and HID mapping
+  loads and takes its messages". It uses an empty control registry.
+
+`crates/mapping`:
+
+- `tests/files.rs`: reads the spec examples from `tests/examples`.
+
+Unchanged on purpose (see the integration notes): the MIDI client name
+"openDJ", `eprintln!` logging, `OPENDJ_*` environment variables, and the
+`cfg(target_os = "ios")` code.
+
+## Updating
+
+Copy the folders from a newer openDJ commit, redo the list above, and run:
+
+```sh
+cargo test -p opendj-control -p opendj-controllers -p opendj-mapping -p opendj-script
+```

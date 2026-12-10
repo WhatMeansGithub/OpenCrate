@@ -1,0 +1,31 @@
+{
+ "format": "opendj-mapping",
+ "version": 2,
+ "name": "Xone K2 shift layer (no device file)",
+ "description": "A mapping can still name controls by MIDI message when there is no device file, as version 1 does.",
+ "controller": {
+  "name": "Allen & Heath Xone:K2",
+  "ports": [
+   "XONE:K2"
+  ]
+ },
+ "modifiers": {
+  "shift": {
+   "type": "hold",
+   "midi": "9E 0F"
+  }
+ },
+ "rows": [
+  {
+   "midi": "BE 00",
+   "script": "deck 1 filter",
+   "steps": true
+  },
+  {
+   "midi": "BE 00",
+   "if": "shift",
+   "script": "adjust '[Master],headGain'",
+   "steps": true
+  }
+ ]
+}

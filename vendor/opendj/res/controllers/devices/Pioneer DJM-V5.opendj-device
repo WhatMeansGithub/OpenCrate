@@ -1,0 +1,32 @@
+{
+  "format": "opendj-device",
+  "version": 2,
+  "name": "Pioneer DJM-V5",
+  "generated": true,
+  "category": "mixers",
+  "mapping": "Pioneer-DJM-V5.midi.xml",
+  "controls": {
+    "mixer.ch1.input": {"kind": "switch", "label": "INPUT SELECT 1", "midi": "90 35", "mode": "USB A"},
+    "mixer.ch1.input.line": {"kind": "switch", "midi": "90 33", "of": "mixer.ch1.input", "mode": "LINE"},
+    "mixer.ch1.input.phono": {"kind": "switch", "midi": "90 34", "of": "mixer.ch1.input", "mode": "PHONO"},
+    "mixer.ch2.input": {"kind": "switch", "label": "INPUT SELECT 2", "midi": "90 39", "mode": "USB A"},
+    "mixer.ch2.input.line": {"kind": "switch", "midi": "90 37", "of": "mixer.ch2.input", "mode": "LINE"},
+    "mixer.ch2.input.phono": {"kind": "switch", "midi": "90 38", "of": "mixer.ch2.input", "mode": "PHONO"},
+    "mixer.ch3.input": {"kind": "switch", "label": "INPUT SELECT 3", "midi": "90 3D", "mode": "USB A"},
+    "mixer.ch3.input.line": {"kind": "switch", "midi": "90 3B", "of": "mixer.ch3.input", "mode": "LINE"},
+    "mixer.ch3.input.phono": {"kind": "switch", "midi": "90 3C", "of": "mixer.ch3.input", "mode": "PHONO"},
+    "mixer.ch1.fader": {"kind": "fader", "label": "CH FADER 1", "midi": "B0 11"},
+    "mixer.ch2.fader": {"kind": "fader", "label": "CH FADER 2", "midi": "B0 12"},
+    "mixer.ch3.fader": {"kind": "fader", "label": "CH FADER 3", "midi": "B0 13", "mode": "Deck 3"},
+    "usb": {"kind": "switch", "label": "USB A/B", "midi": "90 4E", "mode": "USB A"}
+  },
+  "drawing": { "width": 664, "height": 838, "parts": {
+      "mixer.ch1.input": [106, 59, 60, 26],
+      "mixer.ch2.input": [300, 59, 60, 26],
+      "mixer.ch3.input": [494, 59, 60, 26],
+      "mixer.ch1.fader": [124, 491, 24, 196],
+      "mixer.ch2.fader": [318, 491, 24, 196],
+      "mixer.ch3.fader": [512, 491, 24, 196],
+      "usb": [550, 30, 90, 26]
+    } }
+}

@@ -1,0 +1,150 @@
+openDJ is a Rust application compatible with Mixxx (https://mixxx.org).
+
+openDJ is free software; you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version. The full text of version 2 is in LICENSE. openDJ is
+distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.
+
+As an additional permission, the copyright holders of openDJ allow builds
+of openDJ to be distributed through app stores, such as the Mac App Store,
+under those stores' terms, as long as the corresponding source code stays
+available under GPL-2.0-or-later. Every outside contributor whose code is
+in such a build agreed to this (issue #1227).
+
+openDJ Lite, the Mac App Store build (`--features lite`), leaves out the
+controller mappings copied from Mixxx and Ableton Link, whose authors gave
+no such permission, and uses Slint under the Slint Royalty-free License
+(credited in its About window) instead of the GPL.
+
+Its control names, controller mapping format and behaviour follow Mixxx, which is
+Copyright (C) 2001-2026 Mixxx Development Team and licensed under the
+GNU General Public License, version 2 or later. Files that port Mixxx
+code or maths say so in their header and keep that licence.
+
+The timecode decoder for DVS (crates/timecode) is a port of the timecoder
+from xwax, Copyright (C) Mark Hills, as Mixxx ships and extends it in
+lib/xwax (Copyright (C) the Mixxx Development Team). xwax is licensed under
+the GNU General Public License, version 3 only, so that crate is too. The app
+store permission above does not cover it, and openDJ Lite leaves it out.
+
+The controller mappings and scripts in res/controllers are copied from
+Mixxx unchanged and keep their authors' copyright notices; see
+res/controllers/README.md.
+
+openDJ is not affiliated with or endorsed by the Mixxx project.
+
+The Inter typeface in crates/app/ui/fonts is Copyright (c) 2016-2023 The
+Inter Project Authors and is licensed under the SIL Open Font License 1.1
+(see crates/app/ui/fonts/OFL.txt). It is bundled into the application as
+a separate font, not as part of the GPL-licensed code.
+
+The user interface is built with Slint (https://slint.dev), Copyright
+SixtyFPS GmbH, used under the GNU General Public License, version 3.
+Because of that, built copies of the application are distributed under
+GPL-3.0, which the "or later" in this project's licence allows. The
+source files of this project remain GPL-2.0-or-later.
+
+The Windows build includes Steinberg's ASIO SDK (ASIO is a trademark and
+software of Steinberg Media Technologies GmbH), used under the GNU General
+Public License, version 3. The full text of version 3 ships with the
+Windows build as LICENSE-GPL3.txt (res/windows/LICENSE-GPL3.txt).
+
+The Windows build also ships Microsoft's DirectX Shader Compiler
+(dxcompiler.dll and dxil.dll) from the redistributable files of the Windows
+SDK, as separate libraries the graphics library loads at run time.
+
+Ableton Link is Copyright Ableton AG and is used under the GNU General
+Public License, version 2 or later.
+
+Neural beat detection uses Beat This! (Foscarin, Schlüter and Widmer,
+https://github.com/CPJKU/beat_this), Copyright (c) 2024 Institute of
+Computational Perception, JKU Linz, through its Rust port beat-this
+(https://github.com/danigb/beat-this-rs); code and model weights under the
+MIT licence. The weights are downloaded the first time they are needed.
+
+Word timing for lyrics uses whisper.cpp (https://github.com/ggml-org/whisper.cpp),
+Copyright (c) 2023-2026 The ggml authors, under the MIT licence, through
+whisper-rs (Unlicense), with OpenAI's Whisper large-v3-turbo weights
+(https://github.com/openai/whisper), Copyright (c) 2022 OpenAI, under the
+MIT licence. The weights are downloaded the first time they are needed.
+
+The neural key detector's weights (crates/engine/models/keynet.bin) come
+from openkeyscan-analyzer, Copyright (c) 2025 Alexander Sommer, under the
+MIT licence; see crates/engine/models/README.md.
+
+USB export (crates/export) writes Pioneer's stick formats with rbox
+(https://github.com/dylanljones/rbox), Copyright Dylan Jones, under the
+GNU General Public License, version 3 only. Like Slint, it is one more
+reason built copies are GPL-3.0. The byte layouts rbox leaves to its
+caller (waveform encodings, cue colours, the analysis folder hash, MP3
+frame counting, artwork thumbnails) follow Bake'n Deck
+(https://github.com/M-Igashi/baken), Copyright (c) 2025 Masanari Higashi,
+under the MIT licence; the files that use them say so.
+
+The Engine DJ part of USB export (crates/export/src/engine) follows
+EngineX-OS (https://github.com/Cd1s/EngineX-OS), Copyright (c) 2026
+EngineX OS Contributors, under the MIT licence: its m.db schema is copied
+into engine/schema.sql, and the performance data layouts follow its
+pkg/enginedb.
+
+The effects in crates/engine/src/effects.rs and effects/extra.rs are
+openDJ's own code. Some follow published designs: Jon Dattorro's plate
+reverb ("Effect Design, Part 1", JAES 1997), Andrew Simper's and Vadim
+Zavalishin's zero-delay-feedback filters ("The Art of VA Filter Design"),
+antiderivative anti-aliasing (Parker, Zavalishin and Le Bivic, DAFx 2016),
+and the cubic interpolation, oversampling, chorus, crunch and
+feedback-delay-network reverb designs of Signalsmith Audio's DSP and Basics
+libraries and "Let's write a reverb" (Geraint Luff, MIT licence). No code
+was copied from those libraries.
+
+The Analog and Synthetic Groove Box kits are rendered with
+mi-plaits-dsp (https://github.com/sourcebox/mi-plaits-dsp-rs), Oliver
+Rockstedt's Rust port of the drum models in Mutable Instruments Plaits,
+Copyright (c) Emilie Gillet, under the MIT licence.
+
+The Groove Box's genre grooves in crates/engine/data/grooves/mpump.txt
+are drum patterns from mpump (https://github.com/gdamdam/mpump),
+Copyright gdamdam, converted to openDJ's grooves format. They are licensed
+under the GNU Affero General Public License, version 3, so built copies of
+openDJ that include them are distributed under AGPL-3.0. Its full text is
+at https://www.gnu.org/licenses/agpl-3.0.txt. Under section 13 of that
+licence, anyone who uses openDJ over a network (such as its phone remote or
+now-playing overlay) can get the source at
+https://github.com/openwave-studio/opendj. "mpump" is its author's name for
+their project; openDJ is not affiliated with or endorsed by it.
+
+The djay Pro library import (crates/plugins/src/djay) is openDJ's own code.
+How djay keeps its library follows djay-pro-autohotcue
+(https://github.com/dip-proto/djay-pro-autohotcue), Copyright (c) 2026 payne0420,
+tsaf-parser (https://github.com/ArloL/tsaf-parser), Copyright (c) 2026 Arlo O'Keeffe,
+and the djay Pro input of whats-now-playing
+(https://github.com/whatsnowplaying/whats-now-playing), Copyright (c)
+2021-2026 Allen Wittenauer, all under the MIT licence; what to bring across
+follows EngineX-OS's djay reader (https://github.com/Cd1s/EngineX-OS),
+Copyright (c) 2026 EngineX OS Contributors, under the MIT licence. "djay" is
+Algoriddim's trademark; openDJ is not affiliated with or endorsed by
+Algoriddim.
+
+The plugin helper's experimental Pure Data support (feature `pd`) links
+libpd and Pure Data (https://puredata.info), Copyright (c) Miller Puckette
+and others, under the Standard Improved BSD License, built through the
+libpd-sys crate (BSD-3-Clause).
+
+With that feature it also builds in two Pure Data object libraries, in
+third_party/pd-libs: cyclone, Copyright (c) 2003-2020 Krzysztof Czaja, Fred
+Jan Kraan, Alexandre Porres, Derek Kwan, Matt Barber and others, under the
+BSD 3-Clause licence; and ELSE, Copyright (c) 2017-2024 Alexandre Torres
+Porres and others, mostly under the WTFPL version 2, with some objects
+under BSD, MIT and GPL licences as their files say. See
+third_party/pd-libs/OPENDJ.md.
+
+It also builds in pd-lua 0.12.23 (third_party/pd-libs/pdlua), Copyright (c)
+2007-2024 Claude Heiland-Allen, Martin Peach, Albert Gräf, Timothy Schoen
+and others, under the GNU GPL version 2 or later; and Lua 5.4.7
+(third_party/pd-libs/lua), Copyright (c) 1994-2024 Lua.org, PUC-Rio, under
+the MIT licence. On Windows it links pthreads4w (headers in
+third_party/pd-libs/pthreads-win), Copyright (c) 1998 John E. Bossom and
+1999-2018 the Pthreads4w contributors, under the Apache License 2.0.

@@ -1,7 +1,18 @@
 # Cargo workspace: lets several Rust crates share one lockfile and one target/ dir.
 [workspace]
 resolver = "3"
-members = ["src-tauri", "crates/krate-core", "crates/krate-beats", "crates/krate-remote"]
+members = [
+    "src-tauri",
+    "crates/krate-core",
+    "crates/krate-beats",
+    "crates/krate-remote",
+    # MIDI/HID controller support, vendored from openDJ
+    # (vendor/opendj/KRATE-VENDORED.md). Not used by the app yet.
+    "vendor/opendj/crates/control",
+    "vendor/opendj/crates/controllers",
+    "vendor/opendj/crates/mapping",
+    "vendor/opendj/crates/script",
+]
 
 [workspace.package]
 edition = "2024"
