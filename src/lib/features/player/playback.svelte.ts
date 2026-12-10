@@ -428,7 +428,8 @@ export async function load(deck: number, trackId: number) {
     d.loopInMs = null;
     void loadArt(deck, trackId, d.version);
     d.playing = false;
-    d.cueMs = firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail));
+    // (Never before the audio starts: a stored position can sit just ahead of it.)
+    d.cueMs = Math.max(0, firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail)));
     // "Track start" setting: park at 0:00 instead (CUE still returns there).
     if (view.trackStart === "start") d.cueMs = 0;
     if (d.keyShift !== 0 && !d.keySync) await setKeyShift(deck, 0);
@@ -906,7 +907,7 @@ const memories = (d: DeckView) => (d.loaded?.track.cues ?? []).filter((c) => c.s
 export function memoryHere(deck: number): Cue | null {
   const d = decks[deck];
   const pos = livePosition(d);
-  return memories(d).find((c) => Math.abs(c.position_ms - pos) < 30) ?? null;
+  return memories(d).find((c) => Math.abs(Math.max(0, c.position_ms) - pos) < 30) ?? null;
 }
 
 /** MEMORY: store a memory cue where the playhead is (snapped with
@@ -918,12 +919,12 @@ export async function toggleMemoryCue(deck: number) {
   const here = memoryHere(deck);
   if (here) return deleteCue(deck, here);
   const pos = snap(deck, livePosition(d));
-  const existing = memories(d).find((c) => Math.abs(c.position_ms - pos) < 30);
+  const existing = memories(d).find((c) => Math.abs(Math.max(0, c.position_ms) - pos) < 30);
   if (!existing) {
     commit(deck, { cues: [...d.loaded.track.cues, { slot: null, position_ms: pos, name: "", color: null }] });
   }
   if (!d.playing) {
-    d.cueMs = existing?.position_ms ?? pos;
+    d.cueMs = Math.max(0, existing?.position_ms ?? pos);
     await seek(deck, d.cueMs);
   }
 }
@@ -943,7 +944,7 @@ function uniqueCues(cues: Cue[]): Cue[] {
 export async function callMemory(deck: number, direction: -1 | 1) {
   const d = decks[deck];
   const pos = livePosition(d);
-  const list = memories(d).map((c) => c.position_ms);
+  const list = memories(d).map((c) => Math.max(0, c.position_ms));
   const target = direction > 0 ? list.find((t) => t > pos + 30) : list.reverse().find((t) => t < pos - 30);
   if (target === undefined) return;
   d.cueMs = target;
@@ -1129,7 +1130,7 @@ export async function resizeLoop(deck: number, factor: 0.5 | 2) {
 export async function callLoop(deck: number, l: Loop) {
   const d = decks[deck];
   if (!d.loaded) return;
-  if (!d.playing) d.cueMs = l.start_ms;
+  if (!d.playing) d.cueMs = Math.max(0, l.start_ms);
   await seek(deck, l.start_ms);
   await startLoop(deck, l.start_ms, l.end_ms);
 }
@@ -1138,7 +1139,7 @@ export async function callLoop(deck: number, l: Loop) {
 export async function callCue(deck: number, c: Cue) {
   const d = decks[deck];
   if (!d.loaded) return;
-  if (!d.playing) d.cueMs = c.position_ms;
+  if (!d.playing) d.cueMs = Math.max(0, c.position_ms);
   await seek(deck, c.position_ms);
 }
 
