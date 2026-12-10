@@ -14,6 +14,7 @@ pub mod apps;
 pub mod audio;
 pub mod backup;
 pub mod cleanup;
+pub mod cloud;
 pub mod convert;
 pub mod datadir;
 pub mod diff;
