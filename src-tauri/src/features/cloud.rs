@@ -4,6 +4,7 @@
 //! [`state`] remembers what is already there.
 
 pub mod auto;
+pub mod moving;
 mod state;
 
 use std::fs;
@@ -198,6 +199,8 @@ fn dj_libraries(lib: &Library) -> CmdResult<DjLibraries> {
 #[derive(Serialize)]
 pub struct CloudView {
     destination: Option<Destination>,
+    /// Where backups were before, while they can still be moved.
+    previous: Option<Destination>,
     /// Where the copies are inside the destination.
     folder_name: &'static str,
     device_id: String,
@@ -214,6 +217,7 @@ pub fn cloud_get(app: AppHandle) -> CmdResult<CloudView> {
     let (device_id, device_name) = device(&mut lib)?;
     Ok(CloudView {
         destination: destination(&lib)?,
+        previous: moving::previous(&lib)?,
         folder_name: ROOT,
         device_id,
         device_name,
@@ -372,7 +376,17 @@ pub fn cloud_set_destination(app: AppHandle, destination: Option<Destination>) -
         Some(destination) => json(destination)?,
         None => String::new(),
     };
-    locked(&state)?.set_setting(backup::KEY_DESTINATION, &value)?;
+    {
+        let mut lib = locked(&state)?;
+        let old = self::destination(&lib)?;
+        moving::destination_changed(
+            &mut lib,
+            database(&state)?,
+            old.as_ref(),
+            destination.as_ref(),
+        )?;
+        lib.set_setting(backup::KEY_DESTINATION, &value)?;
+    }
     auto::gave_up(String::new());
     auto::changed(&app);
     Ok(())
@@ -705,6 +719,7 @@ pub fn cloud_stop(task: &str) {
         "backup" => &BACKUP_STOP,
         "restore" => &RESTORE_STOP,
         "list" => &LIST_STOP,
+        "move" => &moving::STOP,
         "auto" => &auto::STOP,
         _ => &CONNECT_STOP,
     }

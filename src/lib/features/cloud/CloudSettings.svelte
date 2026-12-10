@@ -121,6 +121,7 @@
 
   async function setDestination(destination: api.Destination) {
     error = "";
+    moved = false;
     listing = null;
     listError = "";
     try {
@@ -222,6 +223,63 @@
     );
   }
 
+  const placeName = (d: api.Destination) =>
+    d.kind === "folder" ? d.path : (services?.services.find((s) => s.id === d.remote)?.name ?? d.remote);
+
+  /** Everything arrived: deleting the old copies can be offered. */
+  let moved = $state(false);
+
+  const moveBackups = () =>
+    run(
+      "move",
+      "Moving cloud backups…",
+      async () => {
+        const done = await api.cloudMove();
+        moved = done.complete;
+        void loadList();
+        refreshStatus(0);
+        loadSpace();
+        const there = done.copied.length + done.already_there.length;
+        if (done.complete) return `All ${there} ${there === 1 ? "backup is" : "backups are"} at the new place.`;
+        const left = done.failed.length + done.not_done.length;
+        const why =
+          done.ended?.kind === "stopped" ? "Stopped." : (done.ended && "reason" in done.ended && done.ended.reason) || done.failed[0]?.reason || "";
+        return `${there} moved, ${left} not yet. ${why} Press Move again to carry on.`;
+      },
+      "move",
+    );
+
+  async function deleteOld() {
+    if (!view?.previous) return;
+    const ok = await ask(
+      `Delete the backups in ${placeName(view.previous)}? Only backups that are checked to be complete at the new place are deleted. This can't be undone. Other computers still set to back up there lose their old backups too, if they were moved.`,
+      { title: "Delete the old copies?", kind: "warning", okLabel: "Delete" },
+    );
+    if (!ok) return;
+    await run(
+      "move",
+      "Deleting the old cloud backups…",
+      async () => {
+        const done = await api.cloudMoveDeleteOld();
+        await load();
+        if (done.kept.length) return `${done.deleted.length} deleted; ${done.kept.length} kept: ${done.kept[0].reason}`;
+        moved = false;
+        return done.stopped ? "Stopped. Press Delete again to finish." : "The old copies are deleted.";
+      },
+      "move",
+    );
+  }
+
+  async function keepOld() {
+    try {
+      await api.cloudMoveForget();
+      moved = false;
+      await load();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function cancelRestore() {
     try {
       await api.cloudCancelRestore();
@@ -281,6 +339,17 @@
     </label>
     {#if remote && services}
       <ServicePicker info={services} chosen={remote} forms onchoose={choose} onchanged={connectionChanged} />
+    {/if}
+    {#if view.previous && ready}
+      <div class="update-row">
+        <span>Your earlier backups are in {placeName(view.previous)}.</span>
+        {#if moved}
+          <button class="danger" onclick={deleteOld} disabled={!!cloud.busy}>Delete old copies…</button>
+        {:else}
+          <button class="secondary" onclick={moveBackups} disabled={!!cloud.busy}>Move them here</button>
+        {/if}
+        <button class="link" onclick={keepOld} disabled={!!cloud.busy}>Leave them there</button>
+      </div>
     {/if}
   </section>
 

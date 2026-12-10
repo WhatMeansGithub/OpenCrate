@@ -340,6 +340,9 @@ pub fn run() {
             features::cloud::cloud_connect,
             features::cloud::cloud_connect_server,
             features::cloud::cloud_disconnect,
+            features::cloud::moving::cloud_move,
+            features::cloud::moving::cloud_move_delete_old,
+            features::cloud::moving::cloud_move_forget,
             // audio conversion
             features::convert::convert_status,
             features::convert::convert_preview,

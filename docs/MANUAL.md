@@ -1452,7 +1452,8 @@ where OpenCrate sends the files itself.
 
 ### Without the service's app
 
-This needs an extra module that isn't available for download yet. Pick a
+This needs an extra module, which OpenCrate offers to download (about 30 MB,
+Apple Silicon Macs for now). Pick a
 **Service**:
 
 - **Dropbox, OneDrive, Google Drive, pCloud, Box:** press **Connect …** and
@@ -1484,6 +1485,15 @@ scrambled, not truly encrypted, so treat that file as secret. It is never part
 of a cloud backup. **Disconnect** forgets the sign-in; the backups stay where
 they are. Deleted backups may stay in the service's own bin for a while and
 count towards your storage there.
+
+**Moving to another place** (say from Dropbox to OneDrive). Choose the new
+place as above. OpenCrate then offers **Move them here**, which copies your
+earlier backups across and checks that every file arrived. The old place is only
+read. The files pass through your computer, so a large music backup can take
+hours; if it's interrupted, press the button again and it carries on. Once
+everything is there you can **Delete old copies…**, or leave them. Nothing is
+deleted unless you ask. If several computers back up to the same place, their
+backups all move, but each computer has to be pointed at the new place itself.
 
 **What to back up.** Tick what you want; each shows its approximate size.
 Everything is ticked to begin with.

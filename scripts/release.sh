@@ -70,6 +70,16 @@ cp "target/$TARGET/release/krate-beats" src-tauri/resources/beat-analysis/krate-
 cp "$model" src-tauri/resources/beat-analysis/beat_this.onnx
 # FFmpeg sidecar (pinned, hash-checked; src-tauri/binaries/ is git-ignored).
 scripts/fetch-ffmpeg.sh "$TARGET"
+# Google Drive sign-in: the client file Google Console downloads, kept on this
+# Mac and never in the repo. Without it the build says Drive isn't set up.
+GOOGLE="$HOME/.tauri/google-client.json"
+if [ -f "$GOOGLE" ]; then
+    OPENCRATE_GOOGLE_CLIENT_ID=$(jq -r '.installed.client_id // empty' "$GOOGLE")
+    OPENCRATE_GOOGLE_CLIENT_SECRET=$(jq -r '.installed.client_secret // empty' "$GOOGLE")
+    export OPENCRATE_GOOGLE_CLIENT_ID OPENCRATE_GOOGLE_CLIENT_SECRET
+else
+    say "No $GOOGLE: this build can't sign in to Google Drive"
+fi
 export TAURI_SIGNING_PRIVATE_KEY
 TAURI_SIGNING_PRIVATE_KEY=$(cat "$KEY")
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""

@@ -23,6 +23,8 @@ export interface Pending {
 
 export interface CloudView {
   destination: Destination | null;
+  /** Where backups were before, while they can still be moved. */
+  previous: Destination | null;
   /** The folder OpenCrate makes inside the destination. */
   folder_name: string;
   device_id: string;
@@ -115,7 +117,17 @@ export type Login =
       allow_plain: boolean;
     };
 
-export type Task = "backup" | "restore" | "list" | "connect" | "auto";
+export type Task = "backup" | "restore" | "list" | "connect" | "auto" | "move";
+
+export interface Moved {
+  /** Everything from the old place is at the new one. */
+  complete: boolean;
+  copied: string[];
+  already_there: string[];
+  failed: { id: string; reason: string }[];
+  not_done: string[];
+  ended: { kind: "stopped" } | { kind: "full" | "gave_up"; reason: string } | null;
+}
 
 export const cloudGet = () => invoke<CloudView>("cloud_get");
 export const cloudStartupNote = () => invoke<string | null>("cloud_startup_note");
@@ -138,3 +150,8 @@ export const cloudConnect = (service: Service) => invoke<void>("cloud_connect", 
 /** Connect to a server of the user's own; an SFTP server's key fingerprint comes back. */
 export const cloudConnectServer = (login: Login) => invoke<string | null>("cloud_connect_server", { login });
 export const cloudDisconnect = (service: Service) => invoke<void>("cloud_disconnect", { service });
+/** Copy the earlier backups to the chosen place; the old one is only read. */
+export const cloudMove = () => invoke<Moved>("cloud_move");
+export const cloudMoveDeleteOld = () =>
+  invoke<{ deleted: string[]; kept: { id: string; reason: string }[]; stopped: boolean }>("cloud_move_delete_old");
+export const cloudMoveForget = () => invoke<void>("cloud_move_forget");
