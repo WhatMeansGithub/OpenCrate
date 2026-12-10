@@ -24,6 +24,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { ask } from "$lib/dialog.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
+  import { sourceMarks } from "./actions";
   import { savePlaylistEdits } from "./playlistEdits";
   import SmartEditor from "./SmartEditor.svelte";
   import { smartDelete, smartList, smartUpdate, type SmartPlaylist } from "./smartApi";
@@ -615,6 +616,7 @@
             <span class="meta">{kindLabel[source.kind]} · {source.track_count.toLocaleString()}</span>
           {/if}
         </button>
+        {#each sourceMarks() as Mark}<Mark {source} />{/each}
         {#if editable(source)}
           <button
             class="add"

@@ -6,6 +6,7 @@
 pub mod backup;
 pub mod matching;
 pub mod merge;
+mod music;
 pub mod paths;
 pub mod rclone;
 pub mod snapshot;

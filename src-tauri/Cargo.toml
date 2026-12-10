@@ -34,4 +34,12 @@ tokio = { version = "1", features = ["sync", "time"] }
 # for Tauri on macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# Whether iCloud Drive has uploaded a file (icloud.rs); also already built.
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
 

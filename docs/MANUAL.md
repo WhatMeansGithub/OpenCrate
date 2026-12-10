@@ -1427,10 +1427,10 @@ can then no longer be undone.
 
 ## Cloud backup
 
-**Settings → Cloud** keeps copies of your libraries somewhere other than your
-computer's drive, so a lost or broken computer doesn't take them with it. A
-backup is made when you press **Back up now**. Music files and USB sticks
-aren't included.
+**Settings → Cloud** keeps copies of your libraries and your music somewhere
+other than your computer's drive, so a lost or broken computer doesn't take
+them with it. You make the first backup with **Back up now**; after that
+OpenCrate can back up by itself. USB sticks aren't included.
 
 **Where.** Choose **A folder**: one that Dropbox, Google Drive, OneDrive or
 iCloud Drive keeps in step (that service then uploads it), or a folder on a
@@ -1439,6 +1439,7 @@ also **Dropbox (no app needed)**, which needs an extra module that isn't
 available for download yet.
 
 **What to back up.** Tick what you want; each shows its approximate size.
+Everything is ticked to begin with.
 
 - **OpenCrate library:** your playlists, cues, grids, tags and settings in
   OpenCrate. Sign-in tokens (such as your Discogs token) are left out.
@@ -1452,12 +1453,56 @@ available for download yet.
   `share` folder). Rekordbox keeps its beatgrids only here, so without these
   a restore can't bring your grids back. The first upload is large (often
   hundreds of MB); later ones send only what changed.
+- **Music files:** the audio files your libraries on this computer list,
+  each once, with their number and total size. Songs that are only on a USB
+  stick aren't taken. Files that are only online (iCloud, OneDrive or Dropbox
+  "online only") are skipped, because reading them would download them. The
+  first upload can take hours; later ones send only new and changed files.
+
+**Room.** Under the list OpenCrate shows how much space is free there, when it
+can tell. For a folder that a cloud service syncs, that is the room on your
+drive: your cloud plan needs room too, which OpenCrate can't see. If your music
+is bigger than the free space, you get a warning. The libraries are always
+backed up first, so music that doesn't fit never costs you the library backup;
+OpenCrate says what was left out. You can stop a backup with **✕** in the
+status bar; what is already uploaded stays, and the next backup carries on.
+
+**Back up automatically** (on by default) starts working after your first
+successful **Back up now** to the place you chose, so picking a folder never
+starts a big upload by itself. It then backs up when OpenCrate starts and a few
+minutes after something changed. It shows in the status bar, with **✕** to stop
+it, and you can quit while it runs: it carries on another time. If there is no
+internet, the drive isn't connected or you stopped it, it waits until the next
+start or until you press **Back up now**. A DJ library whose app is open is
+backed up after you close the app. If you didn't include music in your own
+backup, automatic ones don't send it either.
+
+**The cloud next to a library.** In the sidebar, each library that is backed up
+shows a small cloud. Hover over it to see when it was backed up.
+
+| Icon | Meaning |
+|---|---|
+| Cloud with a checkmark | Backed up, and nothing changed since (including your music, if ticked) |
+| Cloud with dots | Something changed or is missing; the tooltip says what happens next |
+| Cloud with an arrow | Backing up now |
+| Orange cloud with **!** | Copied into iCloud Drive, but iCloud hasn't uploaded it yet |
+
+What the checkmark means depends on where the backups go. With iCloud Drive on
+a Mac, OpenCrate asks macOS and shows the checkmark only once the files are
+really uploaded; if the orange cloud stays, check that your iCloud storage
+isn't full. With Dropbox, Google Drive, OneDrive or a network drive as a
+folder, it means the files are copied into that folder: the service's own app
+uploads them, so check it is running and has room. With **Dropbox (no app
+needed)** it means they are uploaded. Libraries with no cloud aren't in the
+backup (not ticked, never backed up, a Rekordbox XML file or a USB stick).
 
 **Close Rekordbox, Engine DJ and Traktor first.** One that is open is left out, and
 OpenCrate says so. Backing up a DJ library also makes the usual copy under
 **Backups → Libraries**.
 
-Each computer keeps its 10 newest cloud backups. The list shows the backups
+Each computer keeps its 5 newest cloud backups, the newest one of each of the
+last 14 days that had one, and the 5 newest you made yourself. The list shows
+the backups
 of every computer that uses the same folder, with **Restore…** for each part
 and **Delete** for the whole backup.
 
@@ -1474,6 +1519,10 @@ and **Delete** for the whole backup.
   backups; your DJ library isn't changed yet. Close the DJ app and restore it
   under **Backups → Libraries**. This works only if the library is in the same
   place as when it was backed up; otherwise OpenCrate says so.
+- **Music files:** songs that are missing on this computer are copied back to
+  where they were. Files that are already there are never replaced or
+  deleted. If a drive isn't connected, the rest is restored and OpenCrate says
+  how many are left.
 - **Rekordbox analysis files:** close Rekordbox. Files that differ are copied
   into the `cloud-restores` folder in OpenCrate's data folder and then
   replaced, missing ones are added, and none are deleted. To get a whole
@@ -1755,7 +1804,8 @@ Planned, but not available in this version:
 - Removing the extra duplicate tracks from Rekordbox's collection (Tidy → Files →
   Duplicates moves their playlist places and rating, but the tracks stay
   until you remove them in Rekordbox); tags in Rekordbox's My Tags
-- Scheduled backups (cloud and library backups are made by hand)
+- Backups on a fixed schedule (cloud backups can be automatic when something
+  changed; there is no timetable)
 - Syncing OpenCrate's library between two computers
 
 The Windows version hasn't been tested much yet; reports are especially

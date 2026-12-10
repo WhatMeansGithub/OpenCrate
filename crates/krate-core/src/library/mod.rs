@@ -21,6 +21,7 @@ mod own;
 mod own_import;
 mod own_relink;
 mod remote;
+pub mod signature;
 pub mod smart;
 mod soundcache;
 pub mod tags;

@@ -1,11 +1,15 @@
 //! Cloud feature: backing up OpenCrate's library and the DJ libraries to a
 //! synced folder or Dropbox (through the rclone module), and getting them
-//! back. The work is `krate_core::cloud`.
+//! back. The work is `krate_core::cloud`; [`auto`] watches for changes and
+//! [`state`] remembers what is already there.
+
+pub mod auto;
+mod state;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use krate_core::apps::{self, AppId};
 use krate_core::cloud::backup::{self, Choices, Kind};
@@ -36,6 +40,8 @@ static BACKUP_STOP: AtomicBool = AtomicBool::new(false);
 static RESTORE_STOP: AtomicBool = AtomicBool::new(false);
 static LIST_STOP: AtomicBool = AtomicBool::new(false);
 static CONNECT_STOP: AtomicBool = AtomicBool::new(false);
+/// A backup the user started is running (for the libraries' marks).
+static MANUAL: AtomicBool = AtomicBool::new(false);
 
 /// Called during setup, before the database is opened: swap in a restore the
 /// user asked for. Whatever happens, the app then opens `db`.
@@ -228,6 +234,8 @@ pub struct Item {
     path: Option<String>,
     /// Roughly how big it is, in bytes.
     size: u64,
+    /// How many files (music only).
+    count: Option<usize>,
 }
 
 fn tree_size(path: &Path) -> u64 {
@@ -256,6 +264,7 @@ pub async fn cloud_items(app: AppHandle) -> CmdResult<Vec<Item>> {
             kind,
             path: path.map(|p| p.display().to_string()),
             size,
+            count: None,
         };
         let engine_size = found.engine.as_ref().map_or(0, |dir| {
             fs::read_dir(dir.join("Database2"))
@@ -266,6 +275,13 @@ pub async fn cloud_items(app: AppHandle) -> CmdResult<Vec<Item>> {
                 .map(|e| tree_size(&e.path()))
                 .sum()
         });
+        let music = auto::music_now(&app)?;
+        let music = Item {
+            kind: Kind::Music,
+            path: (!music.files.is_empty()).then(String::new),
+            size: music.bytes,
+            count: Some(music.files.len()),
+        };
         Ok(vec![
             item(Kind::Opencrate, Some(db), tree_size(db)),
             item(
@@ -284,7 +300,34 @@ pub async fn cloud_items(app: AppHandle) -> CmdResult<Vec<Item>> {
                 found.traktor.as_ref(),
                 found.traktor.as_deref().map_or(0, tree_size),
             ),
+            music,
         ])
+    })
+    .await
+}
+
+/// Room left where the backups go.
+#[derive(Serialize)]
+pub struct Space {
+    /// Bytes free in the destination, if it says (for a synced folder: on
+    /// this computer's drive).
+    free: Option<u64>,
+    /// The service that syncs the folder: its own storage must have room too.
+    service: Option<&'static str>,
+}
+
+#[tauri::command]
+pub async fn cloud_space(app: AppHandle) -> CmdResult<Space> {
+    blocking(move || {
+        let chosen = destination(&*locked(&app.state::<AppState>())?)?
+            .ok_or_else(|| CommandError("choose where to keep the backups first".into()))?;
+        Ok(Space {
+            free: open_store(&app, &chosen)?.free_space()?,
+            service: match &chosen {
+                Destination::Folder { path } => krate_core::datadir::synced_service(path),
+                Destination::Rclone { .. } => None,
+            },
+        })
     })
     .await
 }
@@ -294,6 +337,7 @@ pub fn cloud_set_include(app: AppHandle, include: Choices) -> CmdResult<()> {
     let state = app.state::<AppState>();
     database(&state)?;
     locked(&state)?.set_setting(backup::KEY_CHOICES, &json(&include)?)?;
+    auto::changed(&app);
     Ok(())
 }
 
@@ -322,6 +366,8 @@ pub fn cloud_set_destination(app: AppHandle, destination: Destination) -> CmdRes
         }
     }
     locked(&state)?.set_setting(backup::KEY_DESTINATION, &json(&destination)?)?;
+    auto::gave_up(String::new());
+    auto::changed(&app);
     Ok(())
 }
 
@@ -330,11 +376,24 @@ pub struct BackupDone {
     backup: backup::Backup,
     /// Ticked things that were left out, and why.
     skipped: Vec<String>,
+    /// Files copied into iCloud Drive that it hasn't uploaded yet.
+    not_uploaded: usize,
 }
 
-fn busy() -> CmdResult<std::sync::MutexGuard<'static, ()>> {
-    BUSY.try_lock()
-        .map_err(|_| CommandError("another cloud task is still running".into()))
+/// Only one cloud task at a time. A manual one doesn't wait for an automatic
+/// backup: that one is asked to stop (what it uploaded stays, so nothing is
+/// sent twice).
+fn busy() -> CmdResult<MutexGuard<'static, ()>> {
+    if let Ok(guard) = BUSY.try_lock() {
+        return Ok(guard);
+    }
+    if !auto::RUNNING.load(Ordering::Relaxed) {
+        return Err(CommandError("another cloud task is still running".into()));
+    }
+    auto::PREEMPTED.store(true, Ordering::Relaxed);
+    auto::STOP.store(true, Ordering::Relaxed);
+    BUSY.lock()
+        .map_err(|_| CommandError("cloud tasks are unavailable after an internal error".into()))
 }
 
 fn progress_to(app: &AppHandle) -> impl Fn(&str) + use<> {
@@ -349,95 +408,156 @@ pub async fn cloud_backup_now(app: AppHandle) -> CmdResult<BackupDone> {
     blocking(move || {
         let _one = busy()?;
         BACKUP_STOP.store(false, Ordering::Relaxed);
-        let state = app.state::<AppState>();
-        let db = database(&state)?;
-        let destination_store = store(&app)?;
-        let (include, found, id, name) = {
-            let mut lib = locked(&state)?;
-            let (id, name) = device(&mut lib)?;
-            (choices(&lib)?, dj_libraries(&lib)?, id, name)
-        };
-        let mut skipped = Vec::new();
-        let rekordbox_open = rbox_running();
-        // A library that is being written to may be copied half-changed.
-        let mut wanted =
-            |on: bool, kind: Kind, path: Option<PathBuf>, open: bool, app_name: &str| {
-                let path = path.filter(|_| on)?;
-                if open {
-                    skipped.push(format!(
-                        "{} (close {app_name} and back up again)",
-                        kind.name()
-                    ));
-                    return None;
-                }
-                Some(path)
-            };
-        let sources = backup::Sources {
-            opencrate: include.opencrate.then(|| db.clone()),
-            rekordbox_db: wanted(
-                include.rekordbox,
-                Kind::RekordboxDb,
-                found.rekordbox,
-                rekordbox_open,
-                "Rekordbox",
-            ),
-            engine: wanted(
-                include.engine,
-                Kind::EngineDj,
-                found.engine,
-                is_engine_running(),
-                "Engine DJ",
-            ),
-            analysis: wanted(
-                include.analysis,
-                Kind::RekordboxAnalysis,
-                found.analysis,
-                rekordbox_open,
-                "Rekordbox",
-            ),
-            traktor: wanted(
-                include.traktor,
-                Kind::Traktor,
-                found.traktor,
-                is_traktor_running(),
-                "Traktor",
-            ),
-            music: Vec::new(),
-        };
-        let nothing = sources.opencrate.is_none()
-            && sources.rekordbox_db.is_none()
-            && sources.engine.is_none()
-            && sources.analysis.is_none()
-            && sources.traktor.is_none();
-        if nothing {
-            return Err(CommandError(if skipped.is_empty() {
-                "nothing is ticked that is on this computer".into()
-            } else {
-                format!("nothing was backed up: {}", skipped.join(", "))
-            }));
+        MANUAL.store(true, Ordering::Relaxed);
+        auto::changed(&app);
+        let result = run_backup(&app, false, &BACKUP_STOP, &progress_to(&app));
+        MANUAL.store(false, Ordering::Relaxed);
+        if result.is_ok() {
+            auto::gave_up(String::new());
         }
-        let progress = progress_to(&app);
-        let backup = backup::create(
-            destination_store.as_ref(),
-            &sources,
-            &backup::Device {
-                id: &id,
-                name: &name,
-            },
-            &backup::Run {
-                automatic: false,
-                app_version: &app.package_info().version.to_string(),
-                now: krate_core::util::now_unix(),
-                work_dir: &data_dir(&app)?.join("cloud-temp"),
-                backups_root: &backups_root(&app)?,
-                keep_local: BACKUPS_TO_KEEP,
-                cancel: &BACKUP_STOP,
-                progress: &progress,
-            },
-        )?;
-        Ok(BackupDone { backup, skipped })
+        auto::changed(&app);
+        result
     })
     .await
+}
+
+/// Back up what is ticked, and remember it. The caller holds [`BUSY`].
+fn run_backup(
+    app: &AppHandle,
+    automatic: bool,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(&str),
+) -> CmdResult<BackupDone> {
+    let state = app.state::<AppState>();
+    let db = database(&state)?;
+    let (chosen, mut include, found, id, name) = {
+        let mut lib = locked(&state)?;
+        let (id, name) = device(&mut lib)?;
+        let chosen = destination(&lib)?
+            .ok_or_else(|| CommandError("choose where to keep the backups first".into()))?;
+        (chosen, choices(&lib)?, dj_libraries(&lib)?, id, name)
+    };
+    let destination_store = open_store(app, &chosen)?;
+    let previous = state::load(db);
+    // Music goes by itself only after the user once sent it.
+    if automatic {
+        include.music &= previous
+            .as_ref()
+            .is_some_and(|s| s.destination == chosen && s.music_by_hand);
+    }
+    let music = if include.music {
+        progress("Looking at your music files");
+        auto::music_now(app)?
+    } else {
+        Default::default()
+    };
+    // Fingerprints from before the copy: a change made while it runs is
+    // still waiting afterwards.
+    let mut sent = auto::found(&include, &found, db, Some(&music))?;
+    if include.music {
+        auto::remember_music(&sent, music.clone());
+    }
+
+    let mut skipped = Vec::new();
+    let rekordbox_open = rbox_running();
+    // A library that is being written to may be copied half-changed.
+    let mut wanted = |on: bool, kind: Kind, path: Option<PathBuf>, open: bool, app_name: &str| {
+        let path = path.filter(|_| on)?;
+        if open {
+            skipped.push(format!(
+                "{} (close {app_name} and back up again)",
+                kind.name()
+            ));
+            return None;
+        }
+        Some(path)
+    };
+    let sources = backup::Sources {
+        opencrate: include.opencrate.then(|| db.clone()),
+        rekordbox_db: wanted(
+            include.rekordbox,
+            Kind::RekordboxDb,
+            found.rekordbox,
+            rekordbox_open,
+            "Rekordbox",
+        ),
+        engine: wanted(
+            include.engine,
+            Kind::EngineDj,
+            found.engine,
+            is_engine_running(),
+            "Engine DJ",
+        ),
+        analysis: wanted(
+            include.analysis,
+            Kind::RekordboxAnalysis,
+            found.analysis,
+            rekordbox_open,
+            "Rekordbox",
+        ),
+        traktor: wanted(
+            include.traktor,
+            Kind::Traktor,
+            found.traktor,
+            is_traktor_running(),
+            "Traktor",
+        ),
+        music: music.files,
+    };
+    sent.retain(|f| match f.kind {
+        Kind::Opencrate => sources.opencrate.is_some(),
+        Kind::RekordboxDb => sources.rekordbox_db.is_some(),
+        Kind::EngineDj => sources.engine.is_some(),
+        Kind::RekordboxAnalysis => sources.analysis.is_some(),
+        Kind::Traktor => sources.traktor.is_some(),
+        Kind::Music => !sources.music.is_empty(),
+    });
+    if sent.is_empty() {
+        return Err(CommandError(if skipped.is_empty() {
+            "nothing is ticked that is on this computer".into()
+        } else {
+            format!("nothing was backed up: {}", skipped.join(", "))
+        }));
+    }
+    let backup = backup::create(
+        destination_store.as_ref(),
+        &sources,
+        &backup::Device {
+            id: &id,
+            name: &name,
+        },
+        &backup::Run {
+            automatic,
+            app_version: &app.package_info().version.to_string(),
+            now: krate_core::util::now_unix(),
+            work_dir: &data_dir(app)?.join("cloud-temp"),
+            backups_root: &backups_root(app)?,
+            keep_local: BACKUPS_TO_KEEP,
+            cancel,
+            progress,
+        },
+    )?;
+    let holds: Vec<Kind> = backup.parts.iter().map(|p| p.kind).collect();
+    state::save(
+        db,
+        &state::record(
+            previous,
+            &chosen,
+            state::Made {
+                id: &backup.id,
+                at: backup.created_at,
+                sent: &sent,
+                holds: &holds,
+                warnings: backup.warnings.clone(),
+                by_hand: !automatic,
+            },
+        ),
+    );
+    Ok(BackupDone {
+        backup,
+        skipped,
+        not_uploaded: auto::waiting_for_icloud(&chosen, &id),
+    })
 }
 
 #[tauri::command]
@@ -478,7 +598,17 @@ pub async fn cloud_restore(app: AppHandle, id: String, kind: Kind) -> CmdResult<
                 )
             }
             Kind::Music => {
-                return Err(CommandError("restoring music isn't built yet".into()));
+                let progress = progress_to(&app);
+                let done =
+                    backup::restore_music(store.as_ref(), &id, &RESTORE_STOP, &progress)?;
+                let different = match done.different {
+                    0 => String::new(),
+                    n => format!(" {n} differ from the backup and were left as they are."),
+                };
+                format!(
+                    "Music restored: {} copied back, {} already there.{different}",
+                    done.added, done.present
+                )
             }
             Kind::RekordboxAnalysis => {
                 let progress = progress_to(&app);
@@ -505,16 +635,26 @@ pub async fn cloud_restore(app: AppHandle, id: String, kind: Kind) -> CmdResult<
 }
 
 #[tauri::command]
-pub fn cloud_cancel_restore(app: AppHandle) -> CmdResult<()> {
-    let _one = busy()?;
-    Ok(backup::cancel_pending(database(&app.state::<AppState>())?)?)
+pub async fn cloud_cancel_restore(app: AppHandle) -> CmdResult<()> {
+    blocking(move || {
+        let _one = busy()?;
+        Ok(backup::cancel_pending(database(&app.state::<AppState>())?)?)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn cloud_delete_backup(app: AppHandle, id: String) -> CmdResult<()> {
     blocking(move || {
         let _one = busy()?;
-        Ok(backup::delete(store(&app)?.as_ref(), &id)?)
+        backup::delete(store(&app)?.as_ref(), &id)?;
+        let db = database(&app.state::<AppState>())?;
+        if let Some(mut remembered) = state::load(db) {
+            remembered.deleted(&id);
+            state::save(db, &remembered);
+        }
+        auto::changed(&app);
+        Ok(())
     })
     .await
 }
@@ -526,6 +666,7 @@ pub fn cloud_stop(task: &str) {
         "backup" => &BACKUP_STOP,
         "restore" => &RESTORE_STOP,
         "list" => &LIST_STOP,
+        "auto" => &auto::STOP,
         _ => &CONNECT_STOP,
     }
     .store(true, Ordering::Relaxed);
@@ -566,6 +707,12 @@ pub async fn cloud_connect_dropbox(app: AppHandle) -> CmdResult<()> {
 pub async fn cloud_disconnect_dropbox(app: AppHandle) -> CmdResult<()> {
     blocking(move || {
         rclone::disconnect(&rclone_config(&app)?, DROPBOX)?;
+        // The next sign-in may be another account: nothing is there yet, and
+        // nothing is sent by itself.
+        if let Ok(db) = database(&app.state::<AppState>()) {
+            state::forget(db);
+        }
+        auto::changed(&app);
         log::info!("Dropbox disconnected");
         Ok(())
     })

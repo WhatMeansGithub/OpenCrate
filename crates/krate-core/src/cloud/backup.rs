@@ -11,6 +11,8 @@
 //! A manifest names the objects it needs, so an unchanged file is uploaded
 //! once and shared by every backup. The manifest is written last: a backup
 //! counts only once it is there. Each computer writes only under its own id.
+//! Music files (see `music.rs`) follow after the libraries' manifest is
+//! already there, and the manifest is then written again to include them.
 //!
 //! Live files are never uploaded or changed. OpenCrate's database is a
 //! finished copy with the secrets removed; DJ libraries go through the
@@ -31,8 +33,8 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::ROOT;
 use super::store::{Store, cancelled};
+use super::{ROOT, music};
 use crate::backup::{self as local, Target};
 use crate::library::Library;
 use crate::{Error, Result, datadir, util};
@@ -61,8 +63,12 @@ const THIS_COMPUTER_KEYS: &[&str] = &[
     "remote_library_id",
 ];
 
-/// How many backups each computer keeps in the destination.
-pub const KEEP: usize = 10;
+/// Which of a computer's backups stay in the destination: the newest ones,
+/// the newest of each of the latest days that have one, and the newest made
+/// by hand.
+pub const KEEP_NEWEST: usize = 5;
+pub const KEEP_DAYS: usize = 14;
+pub const KEEP_MANUAL: usize = 5;
 /// How many replaced databases are kept next to the live one.
 const KEEP_REPLACED: usize = 3;
 /// The analysis files are many small ones; they travel in this many
@@ -149,7 +155,8 @@ pub struct Sources {
 /// A file of a part: where it belongs and which object holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileRef {
-    /// Relative, with `/` separators.
+    /// Relative, with `/` separators. For a music file: its absolute path on
+    /// the computer that made the backup.
     pub path: String,
     pub size: u64,
     pub sha256: String,
@@ -174,6 +181,9 @@ pub struct Manifest {
     /// Seconds since the Unix epoch.
     pub created_at: i64,
     pub app_version: String,
+    /// Made by the app itself, not by the user.
+    #[serde(default)]
+    pub automatic: bool,
     pub parts: Vec<Part>,
 }
 
@@ -258,7 +268,7 @@ pub fn new_device_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-fn check(cancel: &AtomicBool) -> Result<()> {
+pub(super) fn check(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
         return Err(cancelled());
     }
@@ -273,7 +283,7 @@ fn manifest_path(id: &str) -> String {
     format!("{ROOT}/backups/{id}/{MANIFEST}")
 }
 
-fn object_path(device: &str, sha256: &str) -> String {
+pub(super) fn object_path(device: &str, sha256: &str) -> String {
     format!("{}/objects/{sha256}", backups_dir(device))
 }
 
@@ -303,11 +313,11 @@ fn stamp(unix: i64) -> String {
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn sha256(path: &Path) -> Result<String> {
+pub(super) fn sha256(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
@@ -365,13 +375,13 @@ fn strip_secrets(copy: &Path) -> Result<()> {
 }
 
 /// Uploads files as objects, skipping the ones already there.
-struct Uploader<'a> {
-    store: &'a dyn Store,
-    device: &'a str,
+pub(super) struct Uploader<'a> {
+    pub(super) store: &'a dyn Store,
+    pub(super) device: &'a str,
     /// Object name → size of what the destination holds already.
     there: HashMap<String, Option<u64>>,
-    cancel: &'a AtomicBool,
-    uploaded_bytes: u64,
+    pub(super) cancel: &'a AtomicBool,
+    pub(super) uploaded_bytes: u64,
 }
 
 impl<'a> Uploader<'a> {
@@ -394,20 +404,35 @@ impl<'a> Uploader<'a> {
         })
     }
 
+    /// Delete an object that was just uploaded and is no good.
+    pub(super) fn forget(&mut self, object: &str, sha256: &str) -> Result<()> {
+        self.there.remove(sha256);
+        self.store.delete(object)
+    }
+
+    /// Does the destination hold this object already?
+    pub(super) fn has(&self, sha256: &str, size: u64) -> bool {
+        self.there
+            .get(sha256)
+            .is_some_and(|s| s.is_none_or(|s| s == size))
+    }
+
+    /// Upload `file` as the object `sha256`.
+    pub(super) fn put(&mut self, file: &Path, sha256: &str, size: u64) -> Result<()> {
+        self.store
+            .upload(file, &object_path(self.device, sha256), self.cancel)?;
+        self.there.insert(sha256.to_string(), Some(size));
+        self.uploaded_bytes += size;
+        Ok(())
+    }
+
     /// `file` must not change while this runs: pass a copy, never a live file.
     fn add(&mut self, file: &Path, path: &str) -> Result<FileRef> {
         check(self.cancel)?;
         let size = fs::metadata(file)?.len();
         let hash = sha256(file)?;
-        let present = self
-            .there
-            .get(&hash)
-            .is_some_and(|s| s.is_none_or(|s| s == size));
-        if !present {
-            self.store
-                .upload(file, &object_path(self.device, &hash), self.cancel)?;
-            self.there.insert(hash.clone(), Some(size));
-            self.uploaded_bytes += size;
+        if !self.has(&hash, size) {
+            self.put(file, &hash, size)?;
         }
         Ok(FileRef {
             path: path.to_string(),
@@ -432,8 +457,23 @@ fn opencrate_part(up: &mut Uploader, db: &Path, work: &Path) -> Result<Part> {
 }
 
 /// A DJ library: a verified local backup first, then that copy goes up.
-fn library_part(up: &mut Uploader, kind: Kind, target: Target, run: &Run) -> Result<Part> {
-    let proof = local::create(&target, run.backups_root, "cloud backup")?;
+///
+/// An automatic run keeps its copy in a temporary folder instead: it runs
+/// often, and would push the backups made before writes out of the list.
+fn library_part(
+    up: &mut Uploader,
+    kind: Kind,
+    target: Target,
+    run: &Run,
+    work: &Path,
+) -> Result<Part> {
+    // Removed when `temp` goes out of scope.
+    let temp = run
+        .automatic
+        .then(|| tempfile::tempdir_in(work))
+        .transpose()?;
+    let root = temp.as_ref().map_or(run.backups_root, |t| t.path());
+    let proof = local::create(&target, root, "cloud backup")?;
     let manifest: local::Manifest = serde_json::from_slice(&fs::read(proof.dir().join(MANIFEST))?)?;
     let mut files = Vec::new();
     for f in &manifest.files {
@@ -445,8 +485,9 @@ fn library_part(up: &mut Uploader, kind: Kind, target: Target, run: &Run) -> Res
             .join("/");
         files.push(up.add(&proof.dir().join(&f.path), &path)?);
     }
-    if !proof.reused()
-        && let Err(e) = local::prune(&target, run.backups_root, run.keep_local)
+    if !run.automatic
+        && !proof.reused()
+        && let Err(e) = local::prune(&target, root, run.keep_local)
     {
         log::warn!("couldn't remove old local backups: {e}");
     }
@@ -543,8 +584,12 @@ fn analysis_part(up: &mut Uploader, share: &Path, work: &Path, run: &Run) -> Res
     })
 }
 
-/// Back up what `sources` names, then drop this computer's oldest backups
-/// beyond [`KEEP`] and the objects nothing needs any more.
+/// Back up what `sources` names, then drop this computer's old backups (see
+/// [`KEEP_NEWEST`]) and the objects nothing needs any more.
+///
+/// The libraries go first and get their manifest before any music is copied,
+/// so a full or failing cloud never costs the library backup. Whatever
+/// happens to the music is told in [`Backup::warnings`].
 pub fn create(store: &dyn Store, sources: &Sources, device: &Device, run: &Run) -> Result<Backup> {
     check(run.cancel)?;
     check_id(&format!("{}/x", device.id))?;
@@ -555,12 +600,14 @@ pub fn create(store: &dyn Store, sources: &Sources, device: &Device, run: &Run) 
     let mut parts = Vec::new();
     // Which parts were asked for, so a missing one can be explained later.
     log::info!(
-        "cloud backup started: OpenCrate {}, Rekordbox {}, analysis files {}, Engine DJ {}, Traktor {}",
+        "cloud backup started{}: OpenCrate {}, Rekordbox {}, analysis files {}, Engine DJ {}, Traktor {}, music files {}",
+        if run.automatic { " (automatic)" } else { "" },
         sources.opencrate.is_some(),
         sources.rekordbox_db.is_some(),
         sources.analysis.is_some(),
         sources.engine.is_some(),
         sources.traktor.is_some(),
+        sources.music.len(),
     );
     if let Some(db) = &sources.opencrate {
         (run.progress)("Backing up OpenCrate's library");
@@ -571,41 +618,44 @@ pub fn create(store: &dyn Store, sources: &Sources, device: &Device, run: &Run) 
         let target = Target::RekordboxDb {
             db_path: db_path.clone(),
         };
-        parts.push(library_part(&mut up, Kind::RekordboxDb, target, run)?);
+        let part = library_part(&mut up, Kind::RekordboxDb, target, run, work.path())?;
+        parts.push(part);
     }
     if let Some(library_dir) = &sources.engine {
         (run.progress)("Backing up the Engine DJ library");
         let target = Target::EngineDj {
             library_dir: library_dir.clone(),
         };
-        parts.push(library_part(&mut up, Kind::EngineDj, target, run)?);
+        let part = library_part(&mut up, Kind::EngineDj, target, run, work.path())?;
+        parts.push(part);
     }
     if let Some(nml_path) = &sources.traktor {
         (run.progress)("Backing up the Traktor collection");
         let target = Target::TraktorNml {
             nml_path: nml_path.clone(),
         };
-        parts.push(library_part(&mut up, Kind::Traktor, target, run)?);
+        let part = library_part(&mut up, Kind::Traktor, target, run, work.path())?;
+        parts.push(part);
     }
     if let Some(share) = &sources.analysis {
         parts.push(analysis_part(&mut up, share, work.path(), run)?);
     }
-    if parts.is_empty() {
+    if parts.is_empty() && sources.music.is_empty() {
         return Err(Error::Invalid("there is nothing to back up".into()));
     }
 
-    let manifest = Manifest {
+    let mut manifest = Manifest {
         format: FORMAT,
         device_id: device.id.to_string(),
         device_name: device.name.to_string(),
         created_at: run.now,
         app_version: run.app_version.to_string(),
+        automatic: run.automatic,
         parts,
     };
     // Two backups in the same second must not share a folder.
-    let taken: HashSet<String> = manifest_ids(store, &backups_dir(device.id))?
-        .into_iter()
-        .collect();
+    let mut earlier = manifest_ids(store, &backups_dir(device.id))?;
+    let taken: HashSet<&String> = earlier.iter().collect();
     let base = format!("{}/{}", device.id, stamp(run.now));
     let mut id = base.clone();
     let mut n = 1;
@@ -613,22 +663,108 @@ pub fn create(store: &dyn Store, sources: &Sources, device: &Device, run: &Run) 
         n += 1;
         id = format!("{base}-{n}");
     }
-    let file = work.path().join(MANIFEST);
-    fs::write(&file, serde_json::to_vec_pretty(&manifest)?)?;
-    check(run.cancel)?;
-    // The manifest goes last: it's what makes the backup count.
-    store.upload(&file, &manifest_path(&id), run.cancel)?;
+    // Newest first: ids sort by time.
+    earlier.sort_by(|a, b| b.cmp(a));
+    let previous = if sources.music.is_empty() {
+        HashMap::new()
+    } else {
+        previous_music(store, &earlier)
+    };
+
+    // What the cloud already has of the music is in the manifest from the
+    // start, so that it stays referenced however this run ends.
+    let databases = manifest.parts.len();
+    let mut music = music::Music::plan(&up, &sources.music, previous, run);
+    manifest.parts.extend(music.part());
+    // Not stoppable: after the first upload, a stop still keeps what's done.
+    let go = AtomicBool::new(false);
+    let mut published = None;
+    if !manifest.parts.is_empty() {
+        check(run.cancel)?;
+        // The manifest goes last: it's what makes the backup count.
+        publish(store, work.path(), &id, &manifest, run.cancel)?;
+        published = Some(manifest.clone());
+    }
+
+    let base = manifest.clone();
+    let mut warnings = music.copy(&mut up, run, &mut |part| {
+        let mut so_far = base.clone();
+        so_far.parts.truncate(databases);
+        so_far.parts.push(part);
+        if let Err(e) = publish(store, work.path(), &id, &so_far, &go) {
+            log::warn!("couldn't save the list of copied music yet: {e}");
+        }
+    });
+    manifest.parts.truncate(databases);
+    manifest.parts.extend(music.part());
+
+    if manifest.parts.is_empty() {
+        check(run.cancel)?;
+        return Err(Error::Invalid(format!(
+            "nothing was backed up. {}",
+            warnings.join(" ")
+        )));
+    }
+    let mut complete = true;
+    if published.as_ref() != Some(&manifest)
+        && let Err(e) = publish(store, work.path(), &id, &manifest, &go)
+    {
+        let Some(saved) = published else {
+            return Err(e);
+        };
+        warnings.push(format!(
+            "The list of copied music couldn't be saved to the cloud ({e}). The libraries are backed up."
+        ));
+        manifest = saved;
+        complete = false;
+    }
     log::info!(
         "cloud backup {id} done: {} part(s), {} KB uploaded",
         manifest.parts.len(),
         up.uploaded_bytes / 1000
     );
-    // The backup is made: failing to tidy up old ones doesn't undo that.
-    (run.progress)("Removing old cloud backups");
-    if let Err(e) = prune(store, &id) {
-        log::warn!("couldn't remove old cloud backups: {e}");
+    for warning in &warnings {
+        log::warn!("cloud backup {id}: {warning}");
     }
-    Ok(Backup::new(id, &manifest))
+    // The backup is made: failing to tidy up old ones doesn't undo that.
+    // After a stop, nothing more is done.
+    if complete && !run.cancel.load(Ordering::Relaxed) {
+        (run.progress)("Removing old cloud backups");
+        if let Err(e) = prune(store, &id) {
+            log::warn!("couldn't remove old cloud backups: {e}");
+        }
+    }
+    let mut backup = Backup::new(id, &manifest);
+    backup.warnings = warnings;
+    Ok(backup)
+}
+
+fn publish(
+    store: &dyn Store,
+    work: &Path,
+    id: &str,
+    manifest: &Manifest,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let file = work.join(MANIFEST);
+    fs::write(&file, serde_json::to_vec(manifest)?)?;
+    store.upload(&file, &manifest_path(id), cancel)
+}
+
+/// The music of the newest backup that has any, by path.
+fn previous_music(store: &dyn Store, newest_first: &[String]) -> HashMap<String, FileRef> {
+    let go = AtomicBool::new(false);
+    newest_first
+        .iter()
+        .filter_map(|id| read_manifest(store, id, &go).ok())
+        .find_map(|m| m.parts.into_iter().find(|p| p.kind == Kind::Music))
+        .map(|part| {
+            part.files
+                .into_iter()
+                .map(|f| (f.path.clone(), f))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The ids of the backups with a manifest under `dir`.
@@ -644,36 +780,77 @@ fn manifest_ids(store: &dyn Store, dir: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Keep `newest` (just made) and the newest [`KEEP`]` - 1` others of the same
-/// computer.
-fn prune(store: &dyn Store, newest: &str) -> Result<()> {
-    let (device, _) = check_id(newest)?;
-    let mut others = manifest_ids(store, &backups_dir(device))?;
-    others.retain(|id| id != newest);
-    // Ids sort by time.
-    others.sort_by(|a, b| b.cmp(a));
-    for id in others.iter().skip(KEEP - 1) {
-        store.delete(&manifest_path(id))?;
-        log::info!("old cloud backup {id} removed");
+/// Every readable backup of one computer, and whether that is all of them.
+fn read_all(store: &dyn Store, device: &str) -> Result<(Vec<(String, Manifest)>, bool)> {
+    let go = AtomicBool::new(false);
+    let mut out = Vec::new();
+    let mut complete = true;
+    for id in manifest_ids(store, &backups_dir(device))? {
+        match read_manifest(store, &id, &go) {
+            Ok(manifest) => out.push((id, manifest)),
+            Err(e) => {
+                log::warn!("can't read cloud backup {id}: {e}");
+                complete = false;
+            }
+        }
     }
-    collect_objects(store, device)
+    Ok((out, complete))
 }
 
-/// Delete this computer's objects that no remaining manifest names. If any
-/// manifest can't be read, nothing is deleted.
-fn collect_objects(store: &dyn Store, device: &str) -> Result<()> {
-    let go = AtomicBool::new(false);
-    let mut needed = HashSet::new();
-    for id in manifest_ids(store, &backups_dir(device))? {
-        let manifest = read_manifest(store, &id, &go)?;
-        needed.extend(
-            manifest
-                .parts
-                .into_iter()
-                .flat_map(|p| p.files)
-                .map(|f| f.sha256),
-        );
+/// The ids to keep of `backups`, given as (id, made at, automatic).
+fn keepers(mut backups: Vec<(&str, i64, bool)>) -> HashSet<&str> {
+    backups.sort_by(|a, b| (b.1, b.0).cmp(&(a.1, a.0)));
+    let mut keep: HashSet<&str> = backups.iter().take(KEEP_NEWEST).map(|b| b.0).collect();
+    let manual = backups.iter().filter(|b| !b.2);
+    keep.extend(manual.take(KEEP_MANUAL).map(|b| b.0));
+    // Newest first, so the first one met of each (UTC) day is its newest.
+    let mut days = HashSet::new();
+    for (id, at, _) in &backups {
+        if days.len() == KEEP_DAYS {
+            break;
+        }
+        if days.insert(at.div_euclid(86_400)) {
+            keep.insert(id);
+        }
     }
+    keep
+}
+
+/// Remove this computer's backups that [`keepers`] doesn't name, never
+/// `newest` (just made), and then the objects nothing needs.
+fn prune(store: &dyn Store, newest: &str) -> Result<()> {
+    let (device, _) = check_id(newest)?;
+    let (all, complete) = read_all(store, device)?;
+    let keep = keepers(
+        all.iter()
+            .map(|(id, m)| (id.as_str(), m.created_at, m.automatic))
+            .collect(),
+    );
+    let mut kept = Vec::new();
+    for (id, manifest) in &all {
+        if id == newest || keep.contains(id.as_str()) {
+            kept.push(manifest);
+        } else {
+            store.delete(&manifest_path(id))?;
+            log::info!("old cloud backup {id} removed");
+        }
+    }
+    // An unreadable backup may need any of them.
+    if !complete {
+        return Ok(());
+    }
+    remove_unused(store, device, &kept)
+}
+
+/// Delete this computer's objects that none of `manifests` names. They must be
+/// all the backups there are.
+fn remove_unused(store: &dyn Store, device: &str, manifests: &[&Manifest]) -> Result<()> {
+    let needed: HashSet<&str> = manifests
+        .iter()
+        .flat_map(|m| &m.parts)
+        .flat_map(|p| &p.files)
+        .map(|f| f.sha256.as_str())
+        .collect();
     for entry in store.list(&format!("{}/objects", backups_dir(device)))? {
         let name = entry.path.rsplit('/').next().unwrap_or_default();
         if is_sha256(name) && !needed.contains(name) {
@@ -735,8 +912,16 @@ pub fn delete(store: &dyn Store, id: &str) -> Result<()> {
     let (device, _) = check_id(id)?;
     store.delete(&manifest_path(id))?;
     log::info!("cloud backup {id} deleted");
-    // Leftover objects are harmless and go at the next backup.
-    if let Err(e) = collect_objects(store, device) {
+    // Leftover objects are harmless and go at the next backup. If any backup
+    // can't be read, nothing is deleted.
+    let removed = read_all(store, device).and_then(|(all, complete)| {
+        let manifests: Vec<&Manifest> = all.iter().map(|(_, m)| m).collect();
+        if !complete {
+            return Ok(());
+        }
+        remove_unused(store, device, &manifests)
+    });
+    if let Err(e) = removed {
         log::warn!("couldn't remove unused cloud files: {e}");
     }
     Ok(())
@@ -759,7 +944,7 @@ fn part_of(
 }
 
 /// Download one file of a backup and check it against the manifest.
-fn fetch(
+pub(super) fn fetch(
     store: &dyn Store,
     device: &str,
     file: &FileRef,
@@ -967,13 +1152,25 @@ pub struct MusicRestored {
 }
 
 /// Bring back music files that are missing on this computer.
+///
+/// Nothing is ever overwritten or deleted. If some files can't be restored
+/// (their drive isn't connected, say), the others still are, and the error
+/// says what is left.
 pub fn restore_music(
-    _store: &dyn Store,
-    _id: &str,
-    _cancel: &AtomicBool,
-    _progress: &dyn Fn(&str),
+    store: &dyn Store,
+    id: &str,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(&str),
 ) -> Result<MusicRestored> {
-    Err(Error::Invalid("restoring music isn't built yet".into()))
+    let (manifest, part) = part_of(store, id, Kind::Music, cancel)?;
+    let done = music::restore(store, &manifest.device_id, &part.files, cancel, progress)?;
+    log::info!(
+        "cloud backup {id}: music restored ({} added, {} already there, {} different)",
+        done.added,
+        done.present,
+        done.different
+    );
+    Ok(done)
 }
 
 /// Put Rekordbox's analysis files back into its `share` folder.
@@ -1412,7 +1609,8 @@ mod tests {
             self.dir.path().join("cloud").join(path)
         }
         fn manifest(&self, id: &str) -> Manifest {
-            read_manifest(&self.store, id, &self.go).unwrap()
+            // Not `go`: a test may have stopped a run with it.
+            read_manifest(&self.store, id, &AtomicBool::new(false)).unwrap()
         }
         fn object(&self, id: &str, kind: Kind) -> PathBuf {
             let manifest = self.manifest(id);
@@ -1576,7 +1774,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_newest_ten_of_each_computer_are_kept() {
+    fn old_backups_are_thinned_out_per_computer() {
         let t = setup();
         let other = Device {
             id: "bbbb-2222",
@@ -1585,23 +1783,375 @@ mod tests {
         t.back_up_all(&t.own(), &other, 1_000).unwrap();
         let first = t.back_up(2_000);
         let first_object = t.object(&first.id, Kind::Opencrate);
-        for i in 1..12 {
+        for i in 1..7 {
             t.set("theme", &format!("t{i}"));
             t.back_up(2_000 + i);
         }
         // Same second as the last one: a folder of its own.
-        let twin = t.back_up(2_011);
+        let twin = t.back_up(2_006);
         assert!(twin.id.ends_with("-2"), "{}", twin.id);
         let listing = list(&t.store, &t.go).unwrap();
         let mine = |d: &str| listing.backups.iter().filter(|b| b.device_id == d).count();
-        assert_eq!(mine(DEVICE.id), KEEP);
+        // All by hand and on one day: the newest five.
+        assert_eq!(mine(DEVICE.id), KEEP_NEWEST);
         assert_eq!(mine(other.id), 1);
         // The pruned backup's file went with it; shared ones stay.
         assert!(!first_object.exists());
         assert!(t.object(&twin.id, Kind::Opencrate).exists());
         delete(&t.store, &twin.id).unwrap();
-        assert_eq!(list(&t.store, &t.go).unwrap().backups.len(), KEEP);
+        assert_eq!(list(&t.store, &t.go).unwrap().backups.len(), KEEP_NEWEST);
         assert!(delete(&t.store, "../../etc").is_err());
+    }
+
+    #[test]
+    fn the_last_of_each_day_and_manual_backups_stay() {
+        const DAY: i64 = 86_400;
+        let names: Vec<String> = (0..60).map(|i| format!("{i:02}")).collect();
+        // 0-5: by hand, long ago. Then two automatic ones a day for 20 days,
+        // and many on the last day.
+        let backups: Vec<(&str, i64, bool)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let i = i as i64;
+                let at = match i {
+                    0..6 => i,
+                    6..46 => (100 + (i - 6) / 2) * DAY + i,
+                    _ => 119 * DAY + i,
+                };
+                (n.as_str(), at, i >= 6)
+            })
+            .collect();
+        let mut kept: Vec<&str> = keepers(backups).into_iter().collect();
+        kept.sort();
+        let mut expected: Vec<String> = Vec::new();
+        // Manual: the newest five.
+        expected.extend((1..6).map(|i| format!("{i:02}")));
+        // The newest of days 106..=118 (day 119's is among the newest).
+        expected.extend((106..119).map(|d| format!("{:02}", 6 + (d - 100) * 2 + 1)));
+        expected.extend((55..60).map(|i| format!("{i:02}")));
+        assert_eq!(kept, expected);
+    }
+
+    #[test]
+    fn an_automatic_run_leaves_the_local_backups_alone() {
+        let t = setup();
+        let sources = t.dj();
+        let work = t.db.parent().unwrap();
+        let backups = work.join("backups");
+        let made = create(
+            &t.store,
+            &sources,
+            &DEVICE,
+            &Run {
+                automatic: true,
+                app_version: "1",
+                now: 100,
+                work_dir: work,
+                backups_root: &backups,
+                keep_local: 1,
+                cancel: &t.go,
+                progress: &|_| {},
+            },
+        )
+        .unwrap();
+        assert_eq!(made.parts.len(), 4);
+        assert!(!backups.exists());
+        assert!(t.manifest(&made.id).automatic);
+        // Nothing temporary stays either.
+        assert!(
+            fs::read_dir(work)
+                .unwrap()
+                .flatten()
+                .all(|e| e.file_name().to_string_lossy().starts_with("krate.db"))
+        );
+    }
+
+    /// A folder destination that can be small, run full or be stopped.
+    struct Flaky<'a> {
+        inner: &'a FolderStore,
+        free: Option<u64>,
+        /// Music files it takes before `then` happens.
+        room: std::sync::atomic::AtomicUsize,
+        then: Option<Then<'a>>,
+    }
+
+    enum Then<'a> {
+        Full,
+        Stop(&'a AtomicBool),
+    }
+
+    impl<'a> Flaky<'a> {
+        fn new(inner: &'a FolderStore) -> Self {
+            Flaky {
+                inner,
+                free: None,
+                room: Default::default(),
+                then: None,
+            }
+        }
+    }
+
+    impl Store for Flaky<'_> {
+        fn list(&self, dir: &str) -> Result<Vec<crate::cloud::store::Entry>> {
+            self.inner.list(dir)
+        }
+        fn upload(&self, from: &Path, to: &str, cancel: &AtomicBool) -> Result<()> {
+            let music = from.extension().is_some_and(|e| e == "mp3");
+            if music && let Some(then) = &self.then {
+                if self.room.load(Ordering::Relaxed) == 0 {
+                    match then {
+                        Then::Full => {
+                            return Err(
+                                std::io::Error::from(std::io::ErrorKind::StorageFull).into()
+                            );
+                        }
+                        Then::Stop(stop) => {
+                            stop.store(true, Ordering::Relaxed);
+                            return Err(cancelled());
+                        }
+                    }
+                }
+                self.room.fetch_sub(1, Ordering::Relaxed);
+            }
+            self.inner.upload(from, to, cancel)
+        }
+        fn download(&self, from: &str, to: &Path, cancel: &AtomicBool) -> Result<()> {
+            self.inner.download(from, to, cancel)
+        }
+        fn delete(&self, path: &str) -> Result<()> {
+            self.inner.delete(path)
+        }
+        fn free_space(&self) -> Result<Option<u64>> {
+            Ok(self.free)
+        }
+    }
+
+    impl Setup {
+        /// Music files "1.mp3", "2.mp3", ... of the given sizes.
+        fn songs(&self, sizes: &[usize]) -> Vec<PathBuf> {
+            let music = self.dir.path().join("music");
+            fs::create_dir_all(&music).unwrap();
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(i, size)| {
+                    let path = music.join(format!("{}.mp3", i + 1));
+                    fs::write(&path, vec![i as u8 + 1; *size]).unwrap();
+                    path
+                })
+                .collect()
+        }
+        fn with_music(&self, songs: &[PathBuf]) -> Sources {
+            Sources {
+                music: songs.to_vec(),
+                ..self.own()
+            }
+        }
+        fn run_on(&self, store: &dyn Store, sources: &Sources, now: i64) -> Result<Backup> {
+            let work = self.db.parent().unwrap();
+            self.go.store(false, Ordering::Relaxed);
+            create(
+                store,
+                sources,
+                &DEVICE,
+                &Run {
+                    automatic: false,
+                    app_version: "1",
+                    now,
+                    work_dir: work,
+                    backups_root: &work.join("backups"),
+                    keep_local: 20,
+                    cancel: &self.go,
+                    progress: &|_| {},
+                },
+            )
+        }
+        fn music(&self, id: &str) -> Vec<String> {
+            self.manifest(id)
+                .parts
+                .iter()
+                .filter(|p| p.kind == Kind::Music)
+                .flat_map(|p| &p.files)
+                .map(|f| {
+                    let name = Path::new(&f.path).file_name().unwrap();
+                    name.to_string_lossy().into_owned()
+                })
+                .collect()
+        }
+    }
+
+    fn touch(path: &Path, content: &[u8], like: Option<std::time::SystemTime>) {
+        fs::write(path, content).unwrap();
+        if let Some(time) = like {
+            let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(time).unwrap();
+        }
+    }
+
+    #[test]
+    fn music_goes_up_once_and_only_missing_files_come_back() {
+        let t = setup();
+        let songs = t.songs(&[10, 20, 30]);
+        let sources = t.with_music(&songs);
+        let first = t.back_up_all(&sources, &DEVICE, 100).unwrap();
+        assert!(first.warnings.is_empty(), "{:?}", first.warnings);
+        assert_eq!(t.music(&first.id), ["1.mp3", "2.mp3", "3.mp3"]);
+        let objects = t.objects();
+
+        // Same size and date: not read again, so the old copy is still named.
+        let time = fs::metadata(&songs[0]).unwrap().modified().unwrap();
+        touch(&songs[0], &[9; 10], Some(time));
+        let second = t.back_up_all(&sources, &DEVICE, 200).unwrap();
+        assert_eq!(
+            t.manifest(&first.id).parts.last(),
+            t.manifest(&second.id).parts.last()
+        );
+        assert!(t.objects() <= objects + 1);
+
+        fs::remove_file(&songs[1]).unwrap();
+        touch(&songs[2], b"edited since", None);
+        let progress = std::cell::RefCell::new(Vec::new());
+        let restore = || {
+            restore_music(&t.store, &first.id, &t.go, &|text| {
+                progress.borrow_mut().push(text.to_string())
+            })
+        };
+        let done = restore().unwrap();
+        // 1.mp3 was changed too (same size, other bytes).
+        assert_eq!((done.added, done.present, done.different), (1, 0, 2));
+        assert_eq!(fs::read(&songs[1]).unwrap(), vec![2; 20]);
+        assert_eq!(fs::read(&songs[0]).unwrap(), vec![9; 10]);
+        assert_eq!(fs::read(&songs[2]).unwrap(), b"edited since");
+        let done = restore().unwrap();
+        assert_eq!((done.added, done.present, done.different), (0, 1, 2));
+        assert_eq!(fs::read_dir(songs[0].parent().unwrap()).unwrap().count(), 3);
+        assert!(!progress.borrow().is_empty());
+    }
+
+    #[test]
+    fn missing_files_are_warned_about_and_stay_in_the_cloud() {
+        let t = setup();
+        let mut songs = t.songs(&[10, 20]);
+        t.back_up_all(&t.with_music(&songs), &DEVICE, 100).unwrap();
+        fs::remove_file(&songs[0]).unwrap();
+        songs.push(t.dir.path().join("music/never-there.mp3"));
+        songs.push(t.dir.path().join("music/notes.txt"));
+        let cloud_only = t.dir.path().join("music/away.mp3");
+        fs::write(cloud_only.with_file_name(".away.mp3.icloud"), b"").unwrap();
+        songs.push(cloud_only);
+        // Many runs later, the lost file is still there to restore.
+        let mut last = None;
+        for i in 1..8 {
+            last = Some(
+                t.back_up_all(&t.with_music(&songs), &DEVICE, 100 + i)
+                    .unwrap(),
+            );
+        }
+        let last = last.unwrap();
+        assert_eq!(t.music(&last.id), ["1.mp3", "2.mp3"]);
+        let warnings = last.warnings.join("\n");
+        assert!(
+            warnings.contains("2 music files weren't found"),
+            "{warnings}"
+        );
+        assert!(
+            warnings.contains("1 music file is only online"),
+            "{warnings}"
+        );
+        assert!(warnings.contains("not an audio file"), "{warnings}");
+        assert!(warnings.contains("earlier copy of 1"), "{warnings}");
+        let done = restore_music(&t.store, &last.id, &t.go, &|_| {}).unwrap();
+        assert_eq!((done.added, done.present), (1, 1));
+    }
+
+    #[test]
+    fn a_full_cloud_keeps_the_library_backup_and_resumes_later() {
+        let t = setup();
+        let songs = t.songs(&[10, 20, 30]);
+        let sources = t.with_music(&songs);
+        // Room for the small files only.
+        let mut small = Flaky::new(&t.store);
+        small.free = Some(music::RESERVE + 35);
+        let b = t.run_on(&small, &sources, 100).unwrap();
+        assert_eq!(t.music(&b.id), ["1.mp3", "2.mp3"]);
+        assert!(
+            b.warnings[0].contains("Not all music fits"),
+            "{:?}",
+            b.warnings
+        );
+
+        // The service says it's full part way.
+        let t = setup();
+        let songs = t.songs(&[10, 20, 30]);
+        let sources = t.with_music(&songs);
+        let mut full = Flaky::new(&t.store);
+        full.room = 1.into();
+        full.then = Some(Then::Full);
+        let b = t.run_on(&full, &sources, 100).unwrap();
+        assert_eq!(t.music(&b.id), ["1.mp3"]);
+        assert_eq!(b.parts[0].kind, Kind::Opencrate);
+        assert!(b.warnings[0].contains("full"), "{:?}", b.warnings);
+        let b = t.run_on(&t.store, &sources, 200).unwrap();
+        assert_eq!(t.music(&b.id).len(), 3);
+        assert!(b.warnings.is_empty());
+    }
+
+    #[test]
+    fn stopping_during_the_music_keeps_what_is_done() {
+        let t = setup();
+        let songs = t.songs(&[10, 20, 30]);
+        let sources = t.with_music(&songs);
+        let mut stopping = Flaky::new(&t.store);
+        stopping.room = 2.into();
+        stopping.then = Some(Then::Stop(&t.go));
+        let b = t.run_on(&stopping, &sources, 100).unwrap();
+        assert_eq!(t.music(&b.id), ["1.mp3", "2.mp3"]);
+        assert!(b.warnings[0].contains("Stopped"), "{:?}", b.warnings);
+        // Only the third is left: the store would refuse a second one.
+        let mut rest = Flaky::new(&t.store);
+        rest.room = 1.into();
+        rest.then = Some(Then::Full);
+        let b = t.run_on(&rest, &sources, 200).unwrap();
+        assert_eq!(t.music(&b.id).len(), 3);
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    }
+
+    #[test]
+    fn music_is_restored_only_to_safe_places() {
+        let t = setup();
+        let songs = t.songs(&[10]);
+        let b = t.back_up_all(&t.with_music(&songs), &DEVICE, 100).unwrap();
+        let mut manifest = t.manifest(&b.id);
+        let good = manifest.parts[1].files[0].clone();
+        let outside = t.dir.path().join("outside");
+        let bad = [
+            "relative.mp3".to_string(),
+            format!("{}/../escape.mp3", outside.display()),
+            outside.join("script.sh").display().to_string(),
+            "/Volumes/OpenCrate no such drive/a.mp3".to_string(),
+        ];
+        for path in &bad {
+            manifest.parts[1].files.push(FileRef {
+                path: path.clone(),
+                ..good.clone()
+            });
+        }
+        fs::write(
+            t.cloud(&manifest_path(&b.id)),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        fs::remove_file(&songs[0]).unwrap();
+        let error = restore_music(&t.store, &b.id, &t.go, &|_| {})
+            .unwrap_err()
+            .to_string();
+        // The good one is back all the same.
+        assert!(songs[0].is_file());
+        assert!(error.contains("isn't connected"), "{error}");
+        assert!(error.contains("1 added"), "{error}");
+        assert!(!outside.exists());
+        assert!(!t.dir.path().join("escape.mp3").exists());
     }
 
     #[test]

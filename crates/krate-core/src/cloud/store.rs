@@ -26,6 +26,44 @@ pub trait Store: Send + Sync {
     fn download(&self, from: &str, to: &Path, cancel: &AtomicBool) -> Result<()>;
     /// Delete one file (and folders this leaves empty). Missing is fine.
     fn delete(&self, path: &str) -> Result<()>;
+    /// Bytes that can still be stored. `None`: the destination doesn't say.
+    fn free_space(&self) -> Result<Option<u64>>;
+}
+
+/// What a full destination (or disk) is reported as, see [`is_full`].
+pub const CLOUD_FULL: &str = "the cloud account is full";
+pub const DISK_FULL: &str = "this computer's disk is full";
+
+/// Did this fail because there is no room left?
+pub fn is_full(error: &Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    match error {
+        Error::Io(e) => matches!(e.kind(), StorageFull | QuotaExceeded),
+        Error::Invalid(message) => message == CLOUD_FULL || message == DISK_FULL,
+        _ => false,
+    }
+}
+
+/// Free space of the filesystem `folder` is on, if the system lists it.
+fn disk_free(folder: &Path) -> Option<u64> {
+    // Windows' `canonicalize` adds a `\\?\` prefix no mount point has.
+    let folder = if cfg!(windows) {
+        std::path::absolute(folder).ok()?
+    } else {
+        fs::canonicalize(folder).ok()?
+    };
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    // The disk mounted closest above the folder.
+    let disk = disks
+        .list()
+        .iter()
+        .filter(|d| folder.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())?;
+    // A network volume that isn't listed would look like the system disk.
+    if folder.starts_with("/Volumes") && disk.mount_point() == Path::new("/") {
+        return None;
+    }
+    Some(disk.available_space())
 }
 
 /// Refuse paths that could leave the destination.
@@ -147,6 +185,10 @@ impl Store for FolderStore {
         copy_atomic(from, &self.local(to)?, cancel)
     }
 
+    fn free_space(&self) -> Result<Option<u64>> {
+        Ok(disk_free(&self.root))
+    }
+
     fn download(&self, from: &str, to: &Path, cancel: &AtomicBool) -> Result<()> {
         let source = self.local(from)?;
         if !source.is_file() {
@@ -209,6 +251,7 @@ mod tests {
         store.delete("OpenCrate/x/a.txt").unwrap();
         assert!(!cloud.join("OpenCrate").exists());
         assert!(cloud.exists());
+        assert!(store.free_space().unwrap().is_some_and(|free| free > 0));
     }
 
     #[test]

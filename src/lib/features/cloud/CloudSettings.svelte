@@ -10,7 +10,7 @@
   import NeedsModule from "$lib/modules/NeedsModule.svelte";
   import { isCancelled, setActivityText, track, trackRead } from "$lib/status.svelte";
   import * as api from "./api";
-  import { cloud } from "./state.svelte";
+  import { cloud, refreshStatus } from "./state.svelte";
 
   let {}: SettingsPageProps = $props();
 
@@ -22,6 +22,7 @@
   let loading = $state(false);
   let startupNote = $state<string | null>(null);
   let error = $state("");
+  let space = $state<api.Space | null>(null);
 
   const kinds: Record<api.Kind, { choice: keyof api.Choices; name: string; hint: string }> = {
     opencrate: {
@@ -36,7 +37,11 @@
     },
     engine_dj: { choice: "engine", name: "Engine DJ library", hint: "The databases of your Engine Library on this computer." },
     traktor: { choice: "traktor", name: "Traktor collection", hint: "Traktor's collection.nml: songs, playlists, cues, loops and beatgrids." },
-    music: { choice: "music", name: "Music files", hint: "The audio files your libraries list." },
+    music: {
+      choice: "music",
+      name: "Music files",
+      hint: "The audio files your libraries list, each once. The first upload can take hours; later ones send only new and changed files. Files that are only online aren't downloaded or copied.",
+    },
     rekordbox_analysis: {
       choice: "analysis",
       name: "Rekordbox analysis files",
@@ -56,6 +61,37 @@
   async function load() {
     view = await api.cloudGet();
     if (view.destination?.kind === "rclone") rclone = await api.cloudRcloneStatus();
+    refreshStatus(0);
+    loadSpace();
+  }
+
+  /** How much room is left where the backups go, in the background. */
+  function loadSpace() {
+    space = null;
+    if (!view?.destination) return;
+    api.cloudSpace()
+      .then((s) => (space = s))
+      // Not connected or unplugged: the list of backups says so.
+      .catch(() => {});
+  }
+
+  const musicSize = $derived(items?.find((i) => i.kind === "music")?.size ?? 0);
+  /** Only before the music is there: afterwards only what's new is sent. */
+  const wontFit = $derived(
+    !!view?.include.music &&
+      space?.free != null &&
+      musicSize > space.free &&
+      !cloud.status?.music_backed_up,
+  );
+
+  async function setAuto(on: boolean) {
+    if (cloud.status) cloud.status.auto = on;
+    try {
+      await api.cloudSetAuto(on);
+    } catch (e) {
+      error = String(e);
+    }
+    refreshStatus(0);
   }
 
   async function loadList() {
@@ -141,7 +177,13 @@
       async () => {
         const done = await api.cloudBackupNow();
         void loadList();
-        return done.skipped.length ? `Backed up, but not: ${done.skipped.join(", ")}.` : "Backed up.";
+        refreshStatus(0);
+        loadSpace();
+        const left = done.skipped.length ? `, but not: ${done.skipped.join(", ")}` : "";
+        // iCloud takes the copies in at once and uploads them later, if at all.
+        return done.not_uploaded
+          ? `Copied to iCloud Drive${left}. It isn't uploaded yet.`
+          : `Backed up${left}.`;
       },
       "backup",
     );
@@ -231,8 +273,8 @@
 <h3>Cloud backup</h3>
 <section>
   <p class="desc first">
-    Keeps copies of your libraries somewhere other than this computer's drive. Music files and USB sticks aren't included. Backups
-    are made when you press the button.
+    Keeps copies of your libraries and music somewhere other than this computer's drive. USB sticks aren't included. Make the
+    first backup with the button; after that OpenCrate can do it by itself.
   </p>
   {#if error}<p class="banner error">{error}</p>{/if}
   {#if startupNote}<p class="desc">{startupNote}</p>{/if}
@@ -303,29 +345,71 @@
         <label class="option">
           <input
             type="checkbox"
-            checked={!!item.path && view.include[kind.choice]}
-            disabled={!item.path || !!cloud.busy}
+            checked={item.path !== null && view.include[kind.choice]}
+            disabled={item.path === null || !!cloud.busy}
             onchange={(e) => include(kind.choice, e.currentTarget.checked)}
           />
           <span>
-            <b>{kind.name}</b> <span class="muted small">{item.path ? `about ${size(item.size)}` : "not found on this computer"}</span>
+            <b>{kind.name}</b>
+            <span class="muted small">
+              {#if item.path === null}
+                not found on this computer
+              {:else if item.count !== null}
+                {item.count.toLocaleString()} {item.count === 1 ? "file" : "files"}, {size(item.size)}
+              {:else}
+                about {size(item.size)}
+              {/if}
+            </span>
             <span class="desc">{kind.hint}</span>
           </span>
         </label>
       {/each}
     {/if}
-    <p class="desc">Close Rekordbox and Engine DJ first: an open one is left out of the backup.</p>
+    {#if space?.free != null}
+      <p class="desc">
+        {size(space.free)} free {view.destination?.kind === "folder" ? "on the drive of that folder" : "in Dropbox"}.
+        {#if space.service}Your {space.service} storage needs room too; OpenCrate can't see how much is left there.{/if}
+      </p>
+    {/if}
+    {#if wontFit && space?.free != null}
+      <p class="banner error">
+        Your music ({size(musicSize)}) is bigger than the free space there ({size(space.free)}). The libraries are backed up first;
+        music that doesn't fit is left out.
+      </p>
+    {/if}
+    <p class="desc">Close Rekordbox, Engine DJ and Traktor first: an open one is left out of the backup.</p>
     <div class="update-row">
       <button class="primary" onclick={backUp} disabled={!ready || !items || !!cloud.busy}>Back up now</button>
       {#if cloud.note}<span>{cloud.note}</span>{/if}
     </div>
+    {#each cloud.status?.notes ?? [] as note}<p class="desc">{note}</p>{/each}
+    <label class="option">
+      <input
+        type="checkbox"
+        checked={cloud.status?.auto ?? true}
+        disabled={!cloud.status}
+        onchange={(e) => setAuto(e.currentTarget.checked)}
+      />
+      <span>
+        <b>Back up automatically</b>
+        <span class="desc">
+          When OpenCrate starts, and a few minutes after something changed. With no internet it waits until the next start.
+          {#if ready && cloud.status?.auto && !cloud.status.auto_ready}
+            Starts after your first Back up now to this place.
+          {/if}
+        </span>
+      </span>
+    </label>
   </section>
 
   {#if ready}
     <h3>Backups</h3>
     <section>
       <div class="update-row">
-        <span class="muted small">In the {view.folder_name} folder. Each computer keeps its newest 10.</span>
+        <span class="muted small">
+          In the {view.folder_name} folder. Each computer keeps its newest 5, the newest of each of the last 14 days that had one,
+          and the newest 5 you made yourself.
+        </span>
         <button class="secondary" onclick={loadList} disabled={loading || !!cloud.busy}>Refresh</button>
       </div>
       {#if listError}<p class="banner error">{listError}</p>{/if}

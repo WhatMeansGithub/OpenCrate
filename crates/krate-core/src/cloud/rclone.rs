@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::store::{Entry, Store, cancelled, check_path};
+use super::store::{CLOUD_FULL, DISK_FULL, Entry, Store, cancelled, check_path};
 use crate::{Error, Result};
 
 /// The module's id in the module catalogue.
@@ -168,7 +168,11 @@ impl RcloneStore {
         cancel: &AtomicBool,
     ) -> Result<Finished> {
         let mut command = self.command();
-        command.args(["copyto", "--ignore-times"]).arg(from).arg(to);
+        // `--copy-links`: rclone would otherwise silently skip a symlink.
+        command
+            .args(["copyto", "--ignore-times", "--copy-links"])
+            .arg(from)
+            .arg(to);
         run(command, cancel, None)
     }
 }
@@ -231,6 +235,25 @@ impl Store for RcloneStore {
         }
         log::info!("cloud: uploaded {to}");
         Ok(())
+    }
+
+    fn free_space(&self) -> Result<Option<u64>> {
+        #[derive(Deserialize)]
+        struct About {
+            free: Option<u64>,
+        }
+        let mut command = self.command();
+        command
+            .args(["about", "--json"])
+            .arg(format!("{}:", self.remote));
+        let done = run(command, &NEVER, None)?;
+        // Not every service can tell.
+        if done.code != Some(0) {
+            return Ok(None);
+        }
+        Ok(serde_json::from_slice::<About>(&done.stdout)
+            .ok()
+            .and_then(|about| about.free))
     }
 
     fn download(&self, from: &str, to: &Path, cancel: &AtomicBool) -> Result<()> {
@@ -388,9 +411,12 @@ fn explain(done: &Finished) -> Error {
         (&["access_denied"], "the sign-in was refused in the browser"),
         (
             &["no space left on device", "not enough space on the disk"],
-            "this computer's disk is full",
+            DISK_FULL,
         ),
-        (&["insufficient_space"], "the cloud account is full"),
+        (
+            &["insufficient_space", "quota exceeded", "quotaexceeded"],
+            CLOUD_FULL,
+        ),
         (
             &["too_many_requests", "too_many_write_operations"],
             "the cloud service is busy; try again in a few minutes",
@@ -563,6 +589,7 @@ mod tests {
         let offline = failed("couldn't fetch token: Post x: dial tcp: lookup y: no such host");
         assert!(offline.contains("internet"), "{offline}");
         assert!(failed("invalid_grant SECRET").contains("connect again"));
+        assert_eq!(failed("path/insufficient_space/..."), CLOUD_FULL);
         assert!(!failed("something odd token=SECRET").contains("SECRET"));
     }
 
@@ -688,6 +715,8 @@ mod tests {
         }
         // No temporary folders left behind.
         assert_eq!(fs::read_dir(dir.path().join("out")).unwrap().count(), 1);
+
+        assert!(store.free_space().unwrap().is_some_and(|free| free > 0));
 
         store.delete("OpenCrate/y/z/c.txt").unwrap();
         store.delete("OpenCrate/y/z/c.txt").unwrap();

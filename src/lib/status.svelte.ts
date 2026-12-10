@@ -18,24 +18,21 @@ type Run = { id: number; text: string; progress: number | null; cancel: (() => v
 let running: Run[] = [];
 let nextId = 0;
 /** Work the app does by itself in the background (e.g. analysis): shown
- * when no action of the user's is running. */
-let background = "";
-let backgroundCancel: (() => void) | null = null;
-let backgroundProgress: number | null = null;
+ * when no action of the user's is running. One entry per `key`, so two kinds
+ * of background work don't wipe each other out; the one that started last is
+ * shown. */
+type Background = { text: string; cancel: (() => void) | null; progress: number | null };
+const background = new Map<string, Background>();
 
 const fraction = (done: number, total: number) => (total > 0 ? Math.min(1, Math.max(0, done / total)) : null);
 
 /** Show (or, with "", clear) the background work's progress; with
  * `cancel` the status bar offers a stop button next to it. */
-export function setBackgroundActivity(text: string, cancel: (() => void) | null = null, progress: number | null = null) {
-  background = text;
-  backgroundCancel = text ? cancel : null;
-  backgroundProgress = text ? progress : null;
-  if (!running.length) {
-    activity.text = text;
-    activity.cancel = backgroundCancel;
-    activity.progress = backgroundProgress;
-  }
+export function setBackgroundActivity(text: string, cancel: (() => void) | null = null, progress: number | null = null, key = "default") {
+  // Setting an existing key keeps its place in the Map.
+  if (text) background.set(key, { text, cancel, progress });
+  else background.delete(key);
+  if (!running.length) show();
 }
 
 /** The fraction `done` of `total` for the status bar's progress (null when unknown). */
@@ -43,10 +40,10 @@ export const progressOf = fraction;
 
 /** Show the newest running action, or the background work when none runs. */
 function show() {
-  const top = running.at(-1);
-  activity.text = top ? top.text : background;
-  activity.cancel = top ? top.cancel : backgroundCancel;
-  activity.progress = top ? top.progress : backgroundProgress;
+  const top = running.at(-1) ?? [...background.values()].at(-1);
+  activity.text = top?.text ?? "";
+  activity.cancel = top?.cancel ?? null;
+  activity.progress = top?.progress ?? null;
 }
 
 /** Show `text` in the status bar until `work` settles; returns its result.

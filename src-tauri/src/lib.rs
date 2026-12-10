@@ -5,6 +5,7 @@ mod app_icon;
 mod app_icon_data;
 mod display_rate;
 mod features;
+mod icloud;
 mod lookup_net;
 mod pull;
 mod push;
@@ -157,6 +158,8 @@ pub fn run() {
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
             features::remote::start(app.handle().clone());
+            // Cloud backup by itself when something changed.
+            features::cloud::auto::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -330,6 +333,9 @@ pub fn run() {
             features::cloud::cloud_cancel_restore,
             features::cloud::cloud_delete_backup,
             features::cloud::cloud_stop,
+            features::cloud::cloud_space,
+            features::cloud::auto::cloud_status,
+            features::cloud::auto::cloud_set_auto,
             features::cloud::cloud_rclone_status,
             features::cloud::cloud_connect_dropbox,
             features::cloud::cloud_disconnect_dropbox,
