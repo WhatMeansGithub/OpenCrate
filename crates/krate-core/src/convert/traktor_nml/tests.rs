@@ -756,3 +756,28 @@ fn real_collection() {
         source.tracks.len() + 1
     );
 }
+
+#[test]
+fn a_traktor_source_keeps_cues_and_drops_what_cannot_be_timed() {
+    let song = |location: &str| crate::model::Track {
+        location: location.into(),
+        cues: vec![crate::model::Cue {
+            slot: Some(0),
+            position_ms: 500.0,
+            name: String::new(),
+            color: None,
+        }],
+        ..Default::default()
+    };
+    let mut parsed = ParsedLibrary {
+        tracks: vec![
+            ("1".into(), song("/nowhere/a.aif")),
+            ("2".into(), song("/nowhere/b.mp3")),
+        ],
+        playlists: Vec::new(),
+    };
+    // Only the MP3 depends on how its file starts.
+    assert_eq!(onto_rekordbox_timeline(&mut parsed), 1);
+    assert_eq!(parsed.tracks[0].1.cues[0].position_ms, 500.0);
+    assert!(parsed.tracks[1].1.cues.is_empty());
+}

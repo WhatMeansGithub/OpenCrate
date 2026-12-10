@@ -246,6 +246,13 @@
     saveLayout();
   }
 
+  // A feature put a DJ library back (a cloud restore): read it again.
+  $effect(() => {
+    const restored = () => void ctx.refreshLibraries();
+    window.addEventListener("krate:library-restored", restored);
+    return () => window.removeEventListener("krate:library-restored", restored);
+  });
+
   /** What feature screens can ask of the app. */
   const ctx: AppContext = {
     refreshLibraries: async () => {

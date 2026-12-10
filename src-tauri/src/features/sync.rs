@@ -44,7 +44,13 @@ impl Origin {
 
     fn load(&self, app: &AppHandle) -> CmdResult<krate_core::model::ParsedLibrary> {
         match self {
-            Origin::App(s) => Ok(parsers::load(s)?),
+            Origin::App(s) => {
+                let mut parsed = parsers::load(s)?;
+                if matches!(s, SourceSpec::TraktorNml { .. }) {
+                    convert::traktor_nml::onto_rekordbox_timeline(&mut parsed);
+                }
+                Ok(parsed)
+            }
             Origin::Own => Ok(locked(&app.state::<AppState>())?.own_export_library()?),
         }
     }

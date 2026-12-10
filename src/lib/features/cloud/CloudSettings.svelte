@@ -196,9 +196,9 @@
     const from = `${backup.device_name}, ${when(backup.created_at)}`;
     const what: Record<api.Kind, string> = {
       opencrate: `OpenCrate's library will be replaced with the one from ${from} when you next start OpenCrate. Anything changed in OpenCrate since then won't be in it. The current library is kept beside it, and this computer's sign-in tokens stay.\n\nSongs and libraries are remembered by where they were on that computer.`,
-      rekordbox_db: `The Rekordbox library from ${from} is downloaded into OpenCrate's backups. Rekordbox is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
-      engine_dj: `The Engine DJ library from ${from} is downloaded into OpenCrate's backups. Engine DJ is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
-      traktor: `The Traktor collection from ${from} is downloaded into OpenCrate's backups. Traktor is not changed until you restore it under Backups → Libraries.\n\n${part.source}`,
+      rekordbox_db: `The Rekordbox library on this computer is replaced with the one from ${from}, and changes made since then are no longer in it. What it holds now is backed up first, so you can go back under Backups → Libraries. Close Rekordbox first.\n\n${part.source}`,
+      engine_dj: `The Engine DJ library on this computer is replaced with the one from ${from}, and changes made since then are no longer in it. What it holds now is backed up first, so you can go back under Backups → Libraries. Close Engine DJ first.\n\n${part.source}`,
+      traktor: `The Traktor collection on this computer is replaced with the one from ${from}, and changes made since then are no longer in it. What it holds now is backed up first, so you can go back under Backups → Libraries. Close Traktor first.\n\n${part.source}`,
       music: `Music files from ${from} that are missing here are copied back. Files already on this computer are left as they are.`,
       rekordbox_analysis: `Rekordbox's analysis files are set back to how they were (${from}). Close Rekordbox first. Files that differ are copied aside before they are replaced, and none are deleted.\n\n${part.source}`,
     };
@@ -209,6 +209,8 @@
       "Downloading the backup…",
       async () => {
         const message = await api.cloudRestore(backup.id, part.kind);
+        // A restored DJ library is read again.
+        window.dispatchEvent(new Event("krate:library-restored"));
         await load();
         return message;
       },

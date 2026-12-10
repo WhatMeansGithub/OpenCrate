@@ -320,7 +320,7 @@ fn kind_of(source: SourceKind) -> Option<Kind> {
 
 /// The DJ app that must be closed before `kind` can be backed up, if it's
 /// open now.
-fn open_app(kind: Kind) -> Option<&'static str> {
+pub(super) fn open_app(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::RekordboxDb | Kind::RekordboxAnalysis if rbox_running() => Some("Rekordbox"),
         Kind::EngineDj if is_engine_running() => Some("Engine DJ"),

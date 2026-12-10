@@ -24,6 +24,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::state::*;
+use krate_core::backup as local;
 
 /// The remote's name in OpenCrate's rclone config.
 const DROPBOX: &str = "dropbox";
@@ -599,17 +600,40 @@ pub async fn cloud_restore(app: AppHandle, id: String, kind: Kind) -> CmdResult<
                     .to_string()
             }
             Kind::RekordboxDb | Kind::EngineDj | Kind::Traktor => {
-                backup::download_library(
+                let closed = || match auto::open_app(kind) {
+                    Some(app_name) => Err(CommandError(format!(
+                        "{app_name} is running; close it before restoring"
+                    ))),
+                    None => Ok(()),
+                };
+                // Before the download, so nothing is fetched for nothing.
+                closed()?;
+                let root = backups_root(&app)?;
+                let dir = backup::download_library(
                     store.as_ref(),
                     &id,
                     kind,
-                    &backups_root(&app)?,
+                    &root,
                     &RESTORE_STOP,
                 )?;
-                format!(
-                    "Downloaded the {}. Nothing is changed yet: restore it under Backups → Libraries.",
-                    kind.name()
-                )
+                let info = local::list(&root)?
+                    .into_iter()
+                    .find(|b| b.dir == dir)
+                    .ok_or_else(|| CommandError("the download couldn't be found".into()))?;
+                // It may have been opened while downloading.
+                closed()?;
+                match local::restore(&info, &root) {
+                    Ok(_) => format!(
+                        "Restored the {}. What it held before is under Backups → Libraries.",
+                        kind.name()
+                    ),
+                    // The only thing it refuses as unsupported.
+                    Err(krate_core::Error::Unsupported(_)) => format!(
+                        "The {} on this computer is already the same as that backup. Nothing was changed.",
+                        kind.name()
+                    ),
+                    Err(e) => return Err(e.into()),
+                }
             }
             Kind::Music => {
                 let progress = progress_to(&app);

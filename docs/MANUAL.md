@@ -503,7 +503,8 @@ Sync has two parts, switched at the top: **Libraries** (described here)
 and **USB stick** (see below). Cue and grid edits from OpenCrate's player
 don't need a sync: they're saved into your libraries on their own.
 
-1. **From:** your Rekordbox library (or a Rekordbox XML export), or
+1. **From:** your Rekordbox library (or a Rekordbox XML export), your
+   Traktor collection, or
    **OpenCrate**'s own library (its songs, playlists, and the cues, loops
    and grids each song uses). **To:** your Engine DJ library (or
    [Traktor](#syncing-into-traktor)). OpenCrate
@@ -600,14 +601,15 @@ next sync; covers Engine DJ already has stay.
 
 ### Syncing into Traktor
 
-> **New and not yet tried in Traktor itself.** OpenCrate checks what it writes
-> by reading it back, but nobody has opened the result in Traktor yet. Try it
-> on a copy of your collection first.
+> **New.** Synced playlists have been checked in Traktor Pro 4; cues and
+> beatgrids haven't been checked there as thoroughly. Try it on a copy of your
+> collection first.
 
 **To:** **Traktor** writes into Traktor's `collection.nml` (found in
 Documents → Native Instruments → Traktor, newest version; **Change…** picks
 another file, for example a copy). **From** can be OpenCrate, Rekordbox, a
-Rekordbox XML export or Engine DJ. **Quit Traktor first:** it saves its
+Rekordbox XML export or Engine DJ. (A Traktor collection can also be the
+**From** side, into Engine DJ, with its cues, loops and grids.) **Quit Traktor first:** it saves its
 collection when it closes and would undo the sync, so OpenCrate won't write
 while it's open.
 
@@ -1529,10 +1531,12 @@ and **Delete** for the whole backup.
   Anything you changed after the backup isn't in the restored one, including
   changes that were still waiting to be written to Rekordbox or Engine DJ.
   A backup from a newer OpenCrate is refused: update first.
-- **Rekordbox or Engine DJ library:** it is downloaded into OpenCrate's
-  backups; your DJ library isn't changed yet. Close the DJ app and restore it
-  under **Backups → Libraries**. This works only if the library is in the same
-  place as when it was backed up; otherwise OpenCrate says so.
+- **Rekordbox, Engine DJ or Traktor library:** close the DJ app. After you
+  confirm, the library is downloaded, checked and put back. What it held until
+  then is backed up first, so **Backups → Libraries** can take you back. This
+  works only if the library is in the same place as when it was backed up;
+  otherwise OpenCrate says so. The downloaded copy stays under **Backups →
+  Libraries**, marked with a small cloud.
 - **Music files:** songs that are missing on this computer are copied back to
   where they were. Files that are already there are never replaced or
   deleted. If a drive isn't connected, the rest is restored and OpenCrate says

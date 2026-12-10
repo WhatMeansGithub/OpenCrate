@@ -113,7 +113,6 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   // Which apps each dropdown can offer, and why not.
   const sameFamily = (a: AppId | null, b: AppId) => a !== null && a.split("_")[0] === b.split("_")[0];
   function fromUnavailable(a: AppInfo): string | null {
-    if (a.id === "traktor_nml") return "import it first";
     return a.can_read ? null : "not supported yet";
   }
   function toUnavailable(a: AppInfo): string | null {

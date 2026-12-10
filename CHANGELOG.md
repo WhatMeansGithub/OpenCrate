@@ -8,13 +8,14 @@
   OpenCrate reads it again when it has changed.
 - **Traktor is found by itself**, like Rekordbox and Engine DJ, and file
   windows for a Traktor collection open in your Traktor folder.
+- **Sync from Traktor:** a Traktor collection can be the **From** of a sync
+  into Engine DJ, with its cues, loops and beatgrids.
 - **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
   folders to Traktor's `collection.nml`, and fills in missing track info,
   ratings, cues, loops and beatgrids (replacing is opt-in). **Rewrite** can also
   remove songs your source doesn't have from Traktor's collection (off unless
   you tick it). A backup is made
-  first and Traktor must be closed. New: not yet tried in Traktor itself, so
-  try it on a copy of your collection first.
+  first and Traktor must be closed. New: try it on a copy of your collection first.
 - **Cloud backup:** Settings → **Cloud** backs up your OpenCrate library, your
   Rekordbox, Engine DJ and Traktor libraries, Rekordbox's analysis files (waveforms
   and beatgrids) and your **music files** into a folder that Dropbox, Google

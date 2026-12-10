@@ -356,6 +356,52 @@ fn supported(path: &str) -> bool {
     )
 }
 
+/// Make a Traktor collection read as a sync **source**: cues, loops and
+/// grids move onto Rekordbox's timeline (what the writers expect), and
+/// sample rates, which `collection.nml` doesn't hold, are read from the
+/// files (Engine DJ places cues in samples).
+///
+/// A song whose MP3 start can't be read keeps its track info but loses its
+/// cues and grid: their positions couldn't be trusted. Returns how many.
+pub fn onto_rekordbox_timeline(parsed: &mut ParsedLibrary) -> usize {
+    use lofty::file::AudioFile;
+    let mut dropped = 0;
+    for (_, track) in &mut parsed.tracks {
+        if track.sample_rate_hz.is_none_or(|r| r == 0) {
+            // A missing or unreadable file leaves it unknown.
+            track.sample_rate_hz = lofty::read_from_path(&track.location)
+                .ok()
+                .and_then(|f| f.properties().sample_rate());
+        }
+        if track.cues.is_empty() && track.loops.is_empty() && track.beatgrid.is_empty() {
+            continue;
+        }
+        // From Rekordbox to Traktor is an addition; here it is undone.
+        let Some(shift) = shift_ms(track, Timeline::Rekordbox).map(|ms| -ms) else {
+            track.cues.clear();
+            track.loops.clear();
+            track.beatgrid.clear();
+            dropped += 1;
+            continue;
+        };
+        if shift != 0.0 {
+            track.cues.iter_mut().for_each(|c| c.position_ms += shift);
+            for l in &mut track.loops {
+                l.start_ms += shift;
+                l.end_ms += shift;
+            }
+            track
+                .beatgrid
+                .iter_mut()
+                .for_each(|m| m.position_ms += shift);
+        }
+    }
+    if dropped > 0 {
+        log::warn!("Traktor: {dropped} song(s) without usable cue timing (MP3 unreadable)");
+    }
+    dropped
+}
+
 /// Milliseconds to add to a source position to get Traktor's; `None` when
 /// an MP3's start can't be read, so the position can't be trusted.
 fn shift_ms(track: &Track, timeline: Timeline) -> Option<f64> {
