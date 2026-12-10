@@ -203,6 +203,23 @@ fn engine_shift_ms(path: &str, sample_rate: Option<u32>) -> Option<f64> {
     Some(crate::audio::mp3::rekordbox_to_engine_offset_samples(&start) / rate * 1000.0)
 }
 
+/// The same for a Traktor position. Only an MP3 with a header frame moves,
+/// so the sample rate is only needed for those.
+fn traktor_shift_ms(path: &str, sample_rate: Option<u32>) -> Option<f64> {
+    if !path.to_lowercase().ends_with(".mp3") {
+        return Some(0.0);
+    }
+    let start = crate::audio::mp3::inspect(std::path::Path::new(path))
+        .ok()
+        .flatten()?;
+    let samples = crate::audio::mp3::rekordbox_to_traktor_offset_samples(&start);
+    if samples == 0.0 {
+        return Some(0.0);
+    }
+    let rate = f64::from(sample_rate.filter(|&r| r > 0)?);
+    Some(-samples / rate * 1000.0)
+}
+
 impl Library {
     /// Remember what `parsed` (a library of `origin`) holds for the songs
     /// OpenCrate's own library has. Only songs matched for certain
@@ -286,9 +303,16 @@ impl Library {
                         report.filled += 1;
                     }
                 }
-                let shift = if is_engine(origin.kind) {
+                let shift_of = if is_engine(origin.kind) {
+                    Some(engine_shift_ms as fn(&str, Option<u32>) -> Option<f64>)
+                } else if origin.kind == SourceKind::TraktorNml {
+                    Some(traktor_shift_ms as fn(&str, Option<u32>) -> Option<f64>)
+                } else {
+                    None
+                };
+                let shift = if let Some(shift_of) = shift_of {
                     let rate = song.sample_rate_hz.or(t.sample_rate_hz);
-                    match engine_shift_ms(&song.location, rate) {
+                    match shift_of(&song.location, rate) {
                         Some(s) => s,
                         None => {
                             if !t.cues.is_empty() || !t.loops.is_empty() || !t.beatgrid.is_empty() {

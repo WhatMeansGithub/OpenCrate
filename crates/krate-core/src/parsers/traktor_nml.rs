@@ -67,14 +67,17 @@ enum PendingNode {
         name: String,
         keys: Vec<String>,
     },
+    /// A smart list: only its search rule is stored, so it's left out.
+    Smartlist,
 }
 
 /// The track being read, plus what only the end of the entry can settle.
 struct OpenEntry {
     key: String,
     track: Track,
-    /// The grid's first beat (the `AutoGrid` cue's start, ms).
-    grid_start_ms: Option<f64>,
+    /// Grid markers (grid cues): start in ms and the BPM given inside the
+    /// cue (Traktor 4), if any.
+    grid: Vec<(f64, Option<f64>)>,
     volume: String,
     dir: String,
     file: String,
@@ -143,6 +146,12 @@ fn parse<R: std::io::BufRead>(mut reader: Reader<R>) -> Result<ParsedLibrary> {
                         o.track.musical_key = attr(e, "VALUE")?
                             .and_then(|v| v.parse::<usize>().ok())
                             .and_then(key_name);
+                    }
+                }
+                // Traktor 4 puts a grid marker's BPM inside its cue.
+                "GRID" if open.is_some() => {
+                    if let Some(marker) = open.as_mut().and_then(|o| o.grid.last_mut()) {
+                        marker.1 = attr_f64(e, "BPM")?.filter(|b| *b > 0.0);
                     }
                 }
                 "CUE_V2" if open.is_some() => {
@@ -224,13 +233,20 @@ fn finish_entry(
     by_key: &mut HashMap<String, usize>,
 ) {
     entry.track.location = path_of(&entry.volume, &entry.dir, &entry.file);
-    if let (Some(bpm), Some(start)) = (entry.track.bpm, entry.grid_start_ms) {
-        entry.track.beatgrid.push(BeatMarker {
-            position_ms: start,
-            bpm,
-            beats_per_bar: 4,
-            beat_number: 1,
-        });
+    entry.grid.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (start, own_bpm) in &entry.grid {
+        if let Some(bpm) = own_bpm.or(entry.track.bpm) {
+            entry.track.beatgrid.push(BeatMarker {
+                position_ms: *start,
+                bpm,
+                beats_per_bar: 4,
+                beat_number: 1,
+            });
+        }
+    }
+    // A collection without TEMPO elements: take the grid's tempo.
+    if entry.track.bpm.is_none() {
+        entry.track.bpm = entry.track.beatgrid.first().map(|m| m.bpm);
     }
     // The playlist key is volume + dir + file, concatenated.
     entry.key = format!("{}{}{}", entry.volume, entry.dir, entry.file);
@@ -249,7 +265,7 @@ fn read_entry(e: &BytesStart) -> Result<OpenEntry> {
     Ok(OpenEntry {
         key: String::new(),
         track,
-        grid_start_ms: None,
+        grid: Vec::new(),
         volume: String::new(),
         dir: String::new(),
         file: String::new(),
@@ -300,16 +316,39 @@ fn read_cue(e: &BytesStart, o: &mut OpenEntry) -> Result<()> {
         return Ok(());
     };
     let kind = attr(e, "TYPE")?.unwrap_or_default();
-    let name = attr(e, "NAME")?.unwrap_or_default();
+    let mut name = attr(e, "NAME")?.unwrap_or_default();
+    // Traktor's placeholder for a cue without a name.
+    if name == "n.n." {
+        name.clear();
+    }
     let slot = attr(e, "HOTCUE")?
         .and_then(|n| n.parse::<i32>().ok())
         .and_then(|n| u8::try_from(n).ok());
     let color = attr(e, "COLOR")?.and_then(|c| hex_color(&c));
     match kind.as_str() {
         // The grid's first beat; not a cue the DJ made.
-        "4" => o.grid_start_ms = Some(start),
-        // Fade and load markers aren't cues.
-        "1" | "2" | "3" => {}
+        "4" => o.grid.push((start, None)),
+        // Fade-in, fade-out and load markers are Traktor's own cue types.
+        // On a pad the DJ put them there, so they come in as hot cues named
+        // after their type; off a pad they are left out.
+        "1" | "2" | "3" => {
+            if slot.is_some() {
+                if name.is_empty() {
+                    name = match kind.as_str() {
+                        "1" => "Fade in",
+                        "2" => "Fade out",
+                        _ => "Load",
+                    }
+                    .into();
+                }
+                o.track.cues.push(Cue {
+                    slot,
+                    position_ms: start,
+                    name,
+                    color,
+                });
+            }
+        }
         "5" => {
             let len = attr_f64(e, "LEN")?.unwrap_or(0.0);
             if len > 0.0 {
@@ -334,23 +373,23 @@ fn read_cue(e: &BytesStart, o: &mut OpenEntry) -> Result<()> {
 
 fn read_node(e: &BytesStart) -> Result<PendingNode> {
     let name = attr(e, "NAME")?.unwrap_or_default();
-    Ok(if attr(e, "TYPE")?.as_deref() == Some("PLAYLIST") {
-        PendingNode::Playlist {
+    Ok(match attr(e, "TYPE")?.as_deref() {
+        Some("PLAYLIST") => PendingNode::Playlist {
             name,
             keys: Vec::new(),
-        }
-    } else {
-        PendingNode::Folder {
+        },
+        Some("SMARTLIST") => PendingNode::Smartlist,
+        _ => PendingNode::Folder {
             name,
             children: Vec::new(),
-        }
+        },
     })
 }
 
 fn attach_node(node: PendingNode, stack: &mut [PendingNode], roots: &mut Vec<PendingNode>) {
     match stack.last_mut() {
         Some(PendingNode::Folder { children, .. }) => children.push(node),
-        Some(PendingNode::Playlist { .. }) | None => roots.push(node),
+        Some(PendingNode::Playlist { .. } | PendingNode::Smartlist) | None => roots.push(node),
     }
 }
 
@@ -373,6 +412,7 @@ fn resolve_node(node: PendingNode, by_key: &HashMap<String, usize>) -> Option<Pl
             let tracks = keys.iter().filter_map(|k| by_key.get(k).copied()).collect();
             Some(PlaylistNode::Playlist { name, tracks })
         }
+        PendingNode::Smartlist => None,
     }
 }
 
@@ -488,6 +528,57 @@ mod tests {
 <NODE TYPE="PLAYLIST" NAME="_LOOPS"><PLAYLIST ENTRIES="0" TYPE="LIST" UUID="w"></PLAYLIST></NODE>
 </SUBNODES></NODE></PLAYLISTS>
 </NML>"##;
+
+    /// As Traktor 4.4 saves it: no TEMPO element, the BPM inside the grid
+    /// cue, and smart lists among the playlists.
+    #[test]
+    fn reads_the_bpm_inside_a_grid_cue_and_skips_smart_lists() {
+        let lib = parse_str(
+            r#"<NML VERSION="20"><COLLECTION ENTRIES="1"><ENTRY>
+<LOCATION DIR="/:Music/:" FILE="a.mp3" VOLUME=""></LOCATION>
+<CUE_V2 NAME="AutoGrid" TYPE="4" START="1836.3" LEN="0" HOTCUE="-1"><GRID BPM="136.000000"></GRID></CUE_V2>
+</ENTRY></COLLECTION>
+<PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"><SUBNODES COUNT="1">
+<NODE TYPE="SMARTLIST" NAME="Top rated"><SMARTLIST></SMARTLIST></NODE>
+</SUBNODES></NODE></PLAYLISTS></NML>"#,
+        )
+        .unwrap();
+        let t = &lib.tracks[0].1;
+        assert_eq!(t.bpm, Some(136.0));
+        assert_eq!(t.beatgrid.len(), 1);
+        assert_eq!(t.beatgrid[0].bpm, 136.0);
+        assert!(t.cues.is_empty());
+        assert!(lib.playlists.is_empty());
+    }
+
+    #[test]
+    fn keeps_traktors_own_cue_types_when_they_are_on_a_pad() {
+        let cue = |kind: u8, slot: i8| {
+            format!(
+                r#"<CUE_V2 NAME="n.n." TYPE="{kind}" START="{kind}000" LEN="0" HOTCUE="{slot}"></CUE_V2>"#
+            )
+        };
+        let lib = parse_str(&format!(
+            r#"<NML VERSION="20"><COLLECTION ENTRIES="1"><ENTRY>
+<LOCATION DIR="/:Music/:" FILE="a.mp3" VOLUME=""></LOCATION>
+{}{}{}{}</ENTRY></COLLECTION></NML>"#,
+            cue(1, 2),
+            cue(2, 3),
+            cue(3, 4),
+            cue(3, -1),
+        ))
+        .unwrap();
+        let cues = &lib.tracks[0].1.cues;
+        let got: Vec<_> = cues.iter().map(|c| (c.slot, c.name.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                (Some(2), "Fade in"),
+                (Some(3), "Fade out"),
+                (Some(4), "Load")
+            ]
+        );
+    }
 
     #[test]
     fn reads_tracks_cues_grid_and_playlists() {

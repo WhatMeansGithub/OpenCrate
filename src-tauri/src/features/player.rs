@@ -57,14 +57,21 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
         let mut track = locked(&state)?.playback_track(track_id)?;
         let path = PathBuf::from(&track.location);
         let audio = krate_core::audio::decode::decode(&path)?;
-        // Engine DJ counts MP3 positions without the encoder delay that the
-        // decoded audio (like Rekordbox) includes: shift onto our timeline.
-        if track.source_kind == krate_core::model::SourceKind::EngineDj
-            && let Ok(Some(start)) = krate_core::audio::mp3::inspect(&path)
-        {
-            let shift = krate_core::audio::mp3::rekordbox_to_engine_offset_samples(&start)
-                / audio.sample_rate as f64
-                * 1000.0;
+        // Engine DJ and Traktor count MP3 positions differently from
+        // Rekordbox's timeline, which OpenCrate keeps: shift onto it.
+        let shift_samples = match track.source_kind {
+            krate_core::model::SourceKind::EngineDj => krate_core::audio::mp3::inspect(&path)
+                .ok()
+                .flatten()
+                .map(|s| krate_core::audio::mp3::rekordbox_to_engine_offset_samples(&s)),
+            krate_core::model::SourceKind::TraktorNml => krate_core::audio::mp3::inspect(&path)
+                .ok()
+                .flatten()
+                .map(|s| -krate_core::audio::mp3::rekordbox_to_traktor_offset_samples(&s)),
+            _ => None,
+        };
+        if let Some(samples) = shift_samples {
+            let shift = samples / audio.sample_rate as f64 * 1000.0;
             for c in &mut track.cues {
                 c.position_ms += shift;
             }
