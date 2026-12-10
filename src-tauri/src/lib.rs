@@ -83,6 +83,9 @@ pub fn run() {
                 (krate_core::library::Library::open_in_memory()?, false)
             } else {
                 let db_path = library_path(data_folder)?;
+                // A restore from a cloud backup is swapped in before the
+                // database is opened.
+                features::cloud::startup(&db_path);
                 match krate_core::library::Library::open(&db_path) {
                     Ok(library) => (library, false),
                     Err(krate_core::Error::SchemaTooNew { .. }) => {
@@ -133,6 +136,7 @@ pub fn run() {
             features::app::data_location,
             features::app::data_problem,
             features::app::move_data,
+            features::app::synced_service,
             features::app::use_standard_data_folder,
             features::app::open_downloads,
             features::app::open_release,
@@ -276,6 +280,21 @@ pub fn run() {
             features::backups::delete_backups,
             features::backups::history_sizes,
             features::backups::delete_history,
+            // cloud backup
+            features::cloud::cloud_get,
+            features::cloud::cloud_startup_note,
+            features::cloud::cloud_items,
+            features::cloud::cloud_set_include,
+            features::cloud::cloud_set_destination,
+            features::cloud::cloud_backup_now,
+            features::cloud::cloud_backups,
+            features::cloud::cloud_restore,
+            features::cloud::cloud_cancel_restore,
+            features::cloud::cloud_delete_backup,
+            features::cloud::cloud_stop,
+            features::cloud::cloud_rclone_status,
+            features::cloud::cloud_connect_dropbox,
+            features::cloud::cloud_disconnect_dropbox,
             // audio conversion
             features::convert::convert_status,
             features::convert::convert_preview,

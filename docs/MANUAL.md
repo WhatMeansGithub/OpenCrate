@@ -23,10 +23,11 @@ files so they work on every player.
 8. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
 9. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
 10. [Backups: undoing changes](#backups-undoing-changes)
-11. [Settings](#settings)
-12. [The status bar](#the-status-bar)
-13. [Not in OpenCrate yet](#not-in-krate-yet)
-14. [Reporting problems](#reporting-problems)
+11. [Cloud backup](#cloud-backup)
+12. [Settings](#settings)
+13. [The status bar](#the-status-bar)
+14. [Not in OpenCrate yet](#not-in-krate-yet)
+15. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -1420,6 +1421,63 @@ can then no longer be undone.
 
 ---
 
+## Cloud backup
+
+**Settings → Cloud** keeps copies of your libraries somewhere other than your
+computer's drive, so a lost or broken computer doesn't take them with it. A
+backup is made when you press **Back up now**. Music files and USB sticks
+aren't included.
+
+**Where.** Choose **A folder**: one that Dropbox, Google Drive, OneDrive or
+iCloud Drive keeps in step (that service then uploads it), or a folder on a
+network drive (NAS). OpenCrate makes an `OpenCrate` folder inside it. There is
+also **Dropbox (no app needed)**, which needs an extra module that isn't
+available for download yet.
+
+**What to back up.** Tick what you want; each shows its approximate size.
+
+- **OpenCrate library:** your playlists, cues, grids, tags and settings in
+  OpenCrate. Sign-in tokens (such as your Discogs token) are left out.
+- **Rekordbox library:** its database, `master.db`. It may include your
+  Rekordbox account details, so keep the backup folder private.
+- **Engine DJ library:** the databases of your Engine Library on this
+  computer.
+- **Rekordbox analysis files:** waveforms, beatgrids and artwork (Rekordbox's
+  `share` folder). Rekordbox keeps its beatgrids only here, so without these
+  a restore can't bring your grids back. The first upload is large (often
+  hundreds of MB); later ones send only what changed.
+
+**Close Rekordbox and Engine DJ first.** One that is open is left out, and
+OpenCrate says so. Backing up a DJ library also makes the usual copy under
+**Backups → Libraries**.
+
+Each computer keeps its 10 newest cloud backups. The list shows the backups
+of every computer that uses the same folder, with **Restore…** for each part
+and **Delete** for the whole backup.
+
+**Restoring**
+
+- **OpenCrate library:** it is downloaded and checked, and replaces your
+  library when you next start OpenCrate (**Restart OpenCrate now**, or
+  **Don't restore** to change your mind). The library it replaces is kept in
+  OpenCrate's data folder (a file starting `krate.db.before-restore-`).
+  Anything you changed after the backup isn't in the restored one, including
+  changes that were still waiting to be written to Rekordbox or Engine DJ.
+  A backup from a newer OpenCrate is refused: update first.
+- **Rekordbox or Engine DJ library:** it is downloaded into OpenCrate's
+  backups; your DJ library isn't changed yet. Close the DJ app and restore it
+  under **Backups → Libraries**. This works only if the library is in the same
+  place as when it was backed up; otherwise OpenCrate says so.
+- **Rekordbox analysis files:** close Rekordbox. Files that differ are copied
+  into the `cloud-restores` folder in OpenCrate's data folder and then
+  replaced, missing ones are added, and none are deleted. To get a whole
+  Rekordbox library back, restore both the library and its analysis files.
+
+Songs are remembered by where their files are, so on another computer the
+libraries only find music that is in the same place.
+
+---
+
 ## Settings
 
 Settings are grouped in a sidebar:
@@ -1441,7 +1499,10 @@ Settings are grouped in a sidebar:
   is, so you can delete it yourself once you're happy. **Use the standard
   folder** goes back (after a restart) to the standard folder, which holds
   your data as it was when you moved it away; anything done since then
-  stays in your folder. If your folder can't be found when OpenCrate
+  stays in your folder. Don't use a folder that Dropbox, Google Drive,
+  OneDrive or iCloud Drive syncs: a library that is in use can be damaged
+  there (OpenCrate warns you). Use [Cloud backup](#cloud-backup) instead. If
+  your folder can't be found when OpenCrate
   starts (an unplugged drive), OpenCrate says so and doesn't open
   anything else in its place: connect the drive and restart.
 - **General → DJ libraries:** the libraries you chose not to be asked
@@ -1632,6 +1693,8 @@ Settings are grouped in a sidebar:
     (recommended: small backups, and undo still restores the exact original
     file) or **The entire file** (a full copy of every file before it's
     changed).
+- **Cloud:** backups of your libraries in a synced folder; see
+  [Cloud backup](#cloud-backup).
 - **Modules:** optional parts OpenCrate downloads only when you want them, so
   the app itself stays small (audio analysis, file conversion and the
   like, as they become available). Each shows its size with **Download**,
@@ -1686,7 +1749,8 @@ Planned, but not available in this version:
 - Removing the extra duplicate tracks from Rekordbox's collection (Tidy → Files →
   Duplicates moves their playlist places and rating, but the tracks stay
   until you remove them in Rekordbox); tags in Rekordbox's My Tags
-- Scheduled backups
+- Scheduled backups (cloud and library backups are made by hand)
+- Syncing OpenCrate's library between two computers
 
 The Windows version hasn't been tested much yet; reports are especially
 welcome.

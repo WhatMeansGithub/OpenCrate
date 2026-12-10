@@ -15,6 +15,13 @@
   you tick it). A backup is made
   first and Traktor must be closed. New: not yet tried in Traktor itself, so
   try it on a copy of your collection first.
+- **Cloud backup:** Settings → **Cloud** backs up your OpenCrate library, your
+  Rekordbox and Engine DJ libraries and Rekordbox's analysis files (waveforms
+  and beatgrids) into a folder that Dropbox, Google Drive, OneDrive or iCloud
+  Drive syncs, or onto a network drive. Press **Back up now**; later backups
+  send only what changed. Restore any part from the same screen.
+- **A warning when moving OpenCrate's data** into a synced folder, where a
+  library in use can be damaged.
 
 ### Changed
 - **Importing** is now one dropdown with an **Import** button, in place of the
