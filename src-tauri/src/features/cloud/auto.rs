@@ -3,7 +3,8 @@
 //!
 //! A background thread looks every [`TICK`]. Looking is cheap (file sizes and
 //! times); the music files are walked and OpenCrate's database is read only
-//! when something moved. An automatic backup starts at app start if something
+//! when something moved. Choosing a destination is enough for the libraries;
+//! music joins once the user has backed it up by hand. An automatic backup starts at app start if something
 //! is waiting, else after [`QUIET`] without further changes, so it doesn't
 //! run during or right after every edit. If it fails (offline, drive
 //! unplugged, module missing) it waits for the next start or a manual backup.
@@ -299,9 +300,6 @@ pub struct LibraryStatus {
 #[derive(Serialize, Default)]
 pub struct CloudStatus {
     auto: bool,
-    /// A manual backup to the chosen destination has been made, so automatic
-    /// ones may run.
-    auto_ready: bool,
     /// Music was backed up to this destination before.
     music_backed_up: bool,
     libraries: Vec<LibraryStatus>,
@@ -350,7 +348,6 @@ fn status(app: &AppHandle) -> CmdResult<CloudStatus> {
         check_uploaded(&now);
     }
     let not_uploaded = cache().not_uploaded.unwrap_or(0);
-    let auto_ready = saved.is_some();
     let gave_up = why_gave_up();
 
     // Where "backed up" leaves the files.
@@ -430,14 +427,13 @@ fn status(app: &AppHandle) -> CmdResult<CloudStatus> {
     if not_uploaded > 0 {
         notes.push(iclouds_waiting(not_uploaded));
     }
-    if now.auto && auto_ready && !gave_up.is_empty() {
+    if now.auto && !gave_up.is_empty() {
         notes.push(format!(
             "The last automatic backup didn't finish ({gave_up}). It's tried again at the next start."
         ));
     }
     Ok(CloudStatus {
         auto: now.auto,
-        auto_ready,
         music_backed_up: saved
             .as_ref()
             .and_then(|s| s.saved(Kind::Music))
@@ -456,6 +452,12 @@ pub async fn cloud_status(app: AppHandle) -> CmdResult<CloudStatus> {
         Ok(status)
     })
     .await
+}
+
+/// Can the destination be used right now? Not an unplugged drive or a
+/// Dropbox that isn't connected: those are waited for quietly.
+fn usable(app: &AppHandle, destination: &Destination) -> bool {
+    super::open_store(app, destination).is_ok()
 }
 
 /// What changed since the last look, to start the quiet time again.
@@ -477,12 +479,13 @@ fn tick(app: &AppHandle, first: bool, waiting: &mut Waiting, last: &mut Vec<Foun
         let _ = app.emit("cloud-status-changed", ());
     }
 
-    // Only after a manual backup to this very destination.
-    let saved = state::load(now.db).filter(|s| s.destination == now.destination);
-    let Some(saved) = saved.filter(|_| now.auto && why_gave_up().is_empty()) else {
+    if !now.auto || !why_gave_up().is_empty() || !usable(app, &now.destination) {
         *waiting = None;
         return;
-    };
+    }
+    let saved = state::load(now.db)
+        .filter(|s| s.destination == now.destination)
+        .unwrap_or_else(|| state::State::new(&now.destination));
     let pending = saved.pending(&now.found, first);
     // Nothing to do if all that changed belongs to an app that is open.
     if !pending.iter().any(|f| open_app(f.kind).is_none()) {

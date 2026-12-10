@@ -14,6 +14,7 @@
     ["open", "Open Key (12m)"],
     ["camelot", "Camelot (12A)"],
   ];
+  const RANGES = ["auto", "58-115", "68-135", "78-155", "88-175", "98-195"];
   let cfg = $state<AnalysisSettings | null>(null);
   let error = $state("");
 
@@ -52,6 +53,13 @@
       </span>
     </label>
   {/if}
+  <div class="field">
+    <b>BPM range</b>
+    <span class="desc">A tempo that could be read two ways (70 or 140) is put into this range.</span>
+    <select value={settings.bpm_range} onchange={(e) => save({ ...settings, bpm_range: e.currentTarget.value })}>
+      {#each RANGES as r (r)}<option value={r}>{r === "auto" ? "Auto" : r.replace("-", " - ")}</option>{/each}
+    </select>
+  </div>
   <div class="field">
     <b>Show keys as</b>
     <select value={settings.key_notation} onchange={(e) => setNotation(e.currentTarget.value)}>

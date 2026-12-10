@@ -52,8 +52,6 @@ export type Mark = "ok" | "waiting" | "uploading" | "not_uploaded";
 export interface CloudStatus {
   /** The "Back up automatically" switch. */
   auto: boolean;
-  /** A manual backup to this destination has been made, so automatic ones run. */
-  auto_ready: boolean;
   music_backed_up: boolean;
   libraries: { source_id: number; mark: Mark; at: number | null; detail: string }[];
   notes: string[];
@@ -84,7 +82,7 @@ export const cloudStatus = () => invoke<CloudStatus>("cloud_status");
 export const cloudSetAuto = (on: boolean) => invoke<void>("cloud_set_auto", { on });
 export const cloudSpace = () => invoke<Space>("cloud_space");
 export const cloudSetInclude = (include: Choices) => invoke<void>("cloud_set_include", { include });
-export const cloudSetDestination = (destination: Destination) => invoke<void>("cloud_set_destination", { destination });
+export const cloudSetDestination = (destination: Destination | null) => invoke<void>("cloud_set_destination", { destination });
 export const cloudBackupNow = () => invoke<{ backup: CloudBackup; skipped: string[]; not_uploaded: number }>("cloud_backup_now");
 export const cloudBackups = () => invoke<Listing>("cloud_backups");
 /** Restore one part; resolves with what to tell the user. */

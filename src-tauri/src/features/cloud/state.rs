@@ -132,6 +132,33 @@ pub fn record(previous: Option<State>, destination: &Destination, made: Made) ->
 }
 
 impl State {
+    /// Nothing backed up to `destination` yet.
+    pub fn new(destination: &Destination) -> State {
+        State {
+            destination: destination.clone(),
+            music_by_hand: false,
+            parts: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// The user asked for a backup with music: remembered before it starts,
+    /// so quitting halfway doesn't forget it and the next start carries on.
+    pub fn start_music(&mut self, music: &Found) {
+        self.music_by_hand = true;
+        self.parts.retain(|p| p.kind != Kind::Music);
+        self.parts.push(Saved {
+            kind: Kind::Music,
+            source: music.source.clone(),
+            fingerprint: music.fingerprint.clone(),
+            at: 0,
+            backup_id: String::new(),
+            missed: 0,
+            incomplete: true,
+            deleted: false,
+        });
+    }
+
     pub fn saved(&self, kind: Kind) -> Option<&Saved> {
         self.parts.iter().find(|p| p.kind == kind)
     }
@@ -257,6 +284,17 @@ mod tests {
         let state = backed_up(Some(state), &now, true);
         let changed = [found(Kind::Music, "m2")];
         assert_eq!(state.pending(&changed, false).len(), 1);
+    }
+
+    #[test]
+    fn music_that_was_started_is_carried_on_at_the_next_start() {
+        let now = [found(Kind::Opencrate, "a"), found(Kind::Music, "m")];
+        let mut state = State::new(&destination());
+        // Without the button, music never goes by itself.
+        assert_eq!(state.pending(&now, true).len(), 1);
+        state.start_music(&now[1]);
+        let kinds: Vec<Kind> = state.pending(&now, true).iter().map(|f| f.kind).collect();
+        assert_eq!(kinds, [Kind::Opencrate, Kind::Music]);
     }
 
     #[test]

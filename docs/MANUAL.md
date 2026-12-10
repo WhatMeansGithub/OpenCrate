@@ -102,9 +102,9 @@ copy that's still on the disk image.)
 ## Getting started
 
 The very first time you open OpenCrate (a new install with nothing in it), a
-short **setup** walks you through six choices. Each has a recommended pick
-already selected, every step can be left as it is, and **Skip setup** closes
-it at any time:
+short **setup** walks you through ten choices. Each has a default or a
+recommended pick already selected, every step can be left as it is, and **Skip
+setup** closes it at any time:
 
 1. **Your libraries:** *OpenCrate is my main library* (the recommended pick:
    changes in OpenCrate, Rekordbox and Engine DJ are passed on to each other,
@@ -112,13 +112,20 @@ it at any time:
    apps separate* (you sync by hand).
 2. **Safety:** keep a copy of a file's **tags and artwork** before OpenCrate
    changes it (recommended), or the **whole file**.
-3. **Analysis:** whether new songs are analysed by themselves, and how keys
-   are shown (sharps, flats, Open Key or Camelot).
-4. **Conversion:** the default format for **Convert to …**, and whether new
+3. **Cues and beatgrids:** whose to use when Rekordbox, Engine DJ and a stick
+   differ for the same song.
+4. **Analysis:** whether new songs are analysed by themselves, the BPM range,
+   and how keys are shown (sharps, flats, Open Key or Camelot).
+5. **Player:** one or two decks, whether the player is open at the start, and
+   knobs or kill buttons for the EQ.
+6. **Conversion:** the default format for **Convert to …**, and whether new
    songs are converted when they are added (off at first).
-5. **Theme:** light, dark, another look, or **Match OS theme**.
-6. **Track list size:** how big the text and rows in the track list are,
+7. **Cloud backup:** none (as it starts), a folder or Dropbox, what to back up,
+   and whether to do it automatically. See [Cloud backup](#cloud-backup).
+8. **Theme:** light, dark, another look, or **Match OS theme**.
+9. **Track list size:** how big the text and rows in the track list are,
    with a preview.
+10. **Updates:** install them automatically, tell you, or don't check.
 
 Everything you pick is a default you can change later in Settings. Settings →
 General → **Run setup again** shows the same steps with your current choices.
@@ -1429,8 +1436,9 @@ can then no longer be undone.
 
 **Settings → Cloud** keeps copies of your libraries and your music somewhere
 other than your computer's drive, so a lost or broken computer doesn't take
-them with it. You make the first backup with **Back up now**; after that
-OpenCrate can back up by itself. USB sticks aren't included.
+them with it. Once you've chosen where, OpenCrate can back up by itself, or you
+press **Back up now**. USB sticks aren't included. You can also set this up in
+the first-start setup.
 
 **Where.** Choose **A folder**: one that Dropbox, Google Drive, OneDrive or
 iCloud Drive keeps in step (that service then uploads it), or a folder on a
@@ -1467,15 +1475,21 @@ backed up first, so music that doesn't fit never costs you the library backup;
 OpenCrate says what was left out. You can stop a backup with **✕** in the
 status bar; what is already uploaded stays, and the next backup carries on.
 
-**Back up automatically** (on by default) starts working after your first
-successful **Back up now** to the place you chose, so picking a folder never
-starts a big upload by itself. It then backs up when OpenCrate starts and a few
-minutes after something changed. It shows in the status bar, with **✕** to stop
-it, and you can quit while it runs: it carries on another time. If there is no
-internet, the drive isn't connected or you stopped it, it waits until the next
-start or until you press **Back up now**. A DJ library whose app is open is
-backed up after you close the app. If you didn't include music in your own
-backup, automatic ones don't send it either.
+**Back up automatically** (on by default) works as soon as you have chosen a
+place. It backs up your ticked libraries when OpenCrate starts and a few
+minutes after something changed. **Music files** join only after you have
+pressed **Back up now** once with them ticked, so choosing a folder never starts
+a many-gigabyte upload by itself. A backup shows in the status bar, with **✕**
+to stop it, and you can quit while an automatic one runs: it carries on another
+time. If there is no internet or you stopped it, it waits until the next start
+or until you press **Back up now**; an unplugged drive is waited for. A DJ
+library whose app is open is backed up after you close the app.
+
+**Interrupted uploads carry on.** If a backup is cut off (you quit, stop it,
+lose the connection or the computer sleeps), nothing already uploaded is sent
+again; only the file that was halfway starts over. With automatic backups on,
+it continues at the next start, music included; otherwise press **Back up now**.
+To stop an unfinished music upload for good, untick **Music files**.
 
 **The cloud next to a library.** In the sidebar, each library that is backed up
 shows a small cloud. Hover over it to see when it was backed up.

@@ -13,6 +13,7 @@
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import { ui } from "$lib/ui.svelte";
+  import { updateModes } from "$lib/updateModes";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
   import ArtworkCache from "$lib/ArtworkCache.svelte";
   import AppIconDialog from "$lib/AppIconDialog.svelte";
@@ -178,11 +179,6 @@
     save({ ...settings, update_mode: mode });
   }
   const unskip = () => settings && save({ ...settings, skipped_update: "" });
-  const updateModes: [UpdateMode, string, string][] = [
-    ["auto", "Install updates automatically", "Downloads new versions in the background and installs them when you quit OpenCrate."],
-    ["notify", "Tell me about updates", "Shows a banner when a new version is out; you decide when to install it."],
-    ["off", "Don't check for updates", "OpenCrate never looks for new versions. Use Check now to look yourself."],
-  ];
 
   // Track list size: the list follows the slider live; saved on release.
   function saveRowHeight(h: number) {

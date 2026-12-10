@@ -8,11 +8,13 @@ import { flash, setBackgroundActivity } from "$lib/status.svelte";
 import { cloudStartupNote, cloudStop } from "./api";
 import CloudMark from "./CloudMark.svelte";
 import CloudSettings from "./CloudSettings.svelte";
+import SetupCloud from "./SetupCloud.svelte";
 import { refreshStatus } from "./state.svelte";
 
 const cloud: FeatureUI = {
   id: "cloud",
   settingsPages: [{ id: "cloud", name: "Cloud", hint: "Backups in Dropbox or a folder", order: 48, component: CloudSettings }],
+  setupSteps: [{ id: "cloud", title: "Cloud backup", blurb: "A copy somewhere other than this computer.", order: 43, component: SetupCloud }],
   init: () => {
     // A restore chosen before the last quit happened while starting: say so.
     void cloudStartupNote().then((note) => {

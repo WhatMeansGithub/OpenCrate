@@ -21,8 +21,10 @@
   Drive, OneDrive or iCloud Drive syncs, or onto a network drive. Press **Back
   up now**; later backups send only what changed. Restore any part from the
   same screen; restoring music only adds what is missing.
-- **Automatic backups:** after your first backup, OpenCrate backs up by itself
-  when something changed. Without internet it waits for the next start.
+- **Automatic backups:** once you've chosen where, OpenCrate backs up your
+  libraries by itself when something changed (music joins after your first
+  **Back up now**). Without internet it waits for the next start. An
+  interrupted upload carries on without sending anything twice.
 - **See what's in the cloud:** a cloud with a checkmark next to a library means
   it is backed up and unchanged. With iCloud Drive, only once iCloud has really
   uploaded it.
@@ -30,6 +32,9 @@
   library in use can be damaged.
 
 ### Changed
+- **First-start setup asks more:** whose cues and beatgrids to use, the BPM
+  range, the player, cloud backup and updates. Settings → General → **Run setup
+  again** shows them too.
 - **Quitting while OpenCrate is working** (a sync, backup, copy or other change)
   now asks first.
 - **Warnings and confirmations** look like the rest of OpenCrate instead of

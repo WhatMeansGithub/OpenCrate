@@ -342,11 +342,12 @@ pub fn cloud_set_include(app: AppHandle, include: Choices) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub fn cloud_set_destination(app: AppHandle, destination: Destination) -> CmdResult<()> {
+pub fn cloud_set_destination(app: AppHandle, destination: Option<Destination>) -> CmdResult<()> {
     let state = app.state::<AppState>();
     database(&state)?;
     match &destination {
-        Destination::Folder { path } => {
+        None => log::info!("cloud destination: none"),
+        Some(Destination::Folder { path }) => {
             if !path.is_absolute() || !path.is_dir() {
                 return Err(CommandError("choose an existing folder".into()));
             }
@@ -358,14 +359,18 @@ pub fn cloud_set_destination(app: AppHandle, destination: Destination) -> CmdRes
             }
             log::info!("cloud destination: folder {}", path.display());
         }
-        Destination::Rclone { remote } => {
+        Some(Destination::Rclone { remote }) => {
             if remote != DROPBOX {
                 return Err(CommandError("unknown cloud service".into()));
             }
             log::info!("cloud destination: {remote}");
         }
     }
-    locked(&state)?.set_setting(backup::KEY_DESTINATION, &json(&destination)?)?;
+    let value = match &destination {
+        Some(destination) => json(destination)?,
+        None => String::new(),
+    };
+    locked(&state)?.set_setting(backup::KEY_DESTINATION, &value)?;
     auto::gave_up(String::new());
     auto::changed(&app);
     Ok(())
@@ -512,6 +517,15 @@ fn run_backup(
         Kind::Traktor => sources.traktor.is_some(),
         Kind::Music => !sources.music.is_empty(),
     });
+    let started = sent.iter().find(|f| f.kind == Kind::Music);
+    if let Some(music) = started.filter(|_| !automatic) {
+        let mut state = previous
+            .clone()
+            .filter(|s| s.destination == chosen)
+            .unwrap_or_else(|| state::State::new(&chosen));
+        state.start_music(music);
+        state::save(db, &state);
+    }
     if sent.is_empty() {
         return Err(CommandError(if skipped.is_empty() {
             "nothing is ticked that is on this computer".into()
@@ -698,6 +712,8 @@ pub async fn cloud_connect_dropbox(app: AppHandle) -> CmdResult<()> {
             .ok_or_else(|| CommandError("the rclone module isn't installed".into()))?;
         rclone::connect_dropbox(&binary, &rclone_config(&app)?, DROPBOX, &CONNECT_STOP)?;
         log::info!("Dropbox connected");
+        auto::gave_up(String::new());
+        auto::changed(&app);
         Ok(())
     })
     .await
@@ -707,8 +723,7 @@ pub async fn cloud_connect_dropbox(app: AppHandle) -> CmdResult<()> {
 pub async fn cloud_disconnect_dropbox(app: AppHandle) -> CmdResult<()> {
     blocking(move || {
         rclone::disconnect(&rclone_config(&app)?, DROPBOX)?;
-        // The next sign-in may be another account: nothing is there yet, and
-        // nothing is sent by itself.
+        // The next sign-in may be another account: nothing is there yet.
         if let Ok(db) = database(&app.state::<AppState>()) {
             state::forget(db);
         }

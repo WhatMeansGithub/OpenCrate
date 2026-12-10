@@ -10,6 +10,7 @@
   import NeedsModule from "$lib/modules/NeedsModule.svelte";
   import { isCancelled, setActivityText, track, trackRead } from "$lib/status.svelte";
   import * as api from "./api";
+  import { kinds } from "./kinds";
   import { cloud, refreshStatus } from "./state.svelte";
 
   let {}: SettingsPageProps = $props();
@@ -23,31 +24,6 @@
   let startupNote = $state<string | null>(null);
   let error = $state("");
   let space = $state<api.Space | null>(null);
-
-  const kinds: Record<api.Kind, { choice: keyof api.Choices; name: string; hint: string }> = {
-    opencrate: {
-      choice: "opencrate",
-      name: "OpenCrate library",
-      hint: "OpenCrate's playlists, cues, grids, tags and settings. Sign-in tokens are left out.",
-    },
-    rekordbox_db: {
-      choice: "rekordbox",
-      name: "Rekordbox library",
-      hint: "Rekordbox's database (master.db). It may include your account details.",
-    },
-    engine_dj: { choice: "engine", name: "Engine DJ library", hint: "The databases of your Engine Library on this computer." },
-    traktor: { choice: "traktor", name: "Traktor collection", hint: "Traktor's collection.nml: songs, playlists, cues, loops and beatgrids." },
-    music: {
-      choice: "music",
-      name: "Music files",
-      hint: "The audio files your libraries list, each once. The first upload can take hours; later ones send only new and changed files. Files that are only online aren't downloaded or copied.",
-    },
-    rekordbox_analysis: {
-      choice: "analysis",
-      name: "Rekordbox analysis files",
-      hint: "Waveforms, beatgrids and artwork. Rekordbox keeps its beatgrids only here, so a backup without these can't bring grids back. The first upload is large; later ones send only what changed.",
-    },
-  };
 
   const size = (bytes: number) =>
     bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
@@ -273,8 +249,8 @@
 <h3>Cloud backup</h3>
 <section>
   <p class="desc first">
-    Keeps copies of your libraries and music somewhere other than this computer's drive. USB sticks aren't included. Make the
-    first backup with the button; after that OpenCrate can do it by itself.
+    Keeps copies of your libraries and music somewhere other than this computer's drive. USB sticks aren't included. A backup
+    that was interrupted carries on where it was: files already there aren't sent again.
   </p>
   {#if error}<p class="banner error">{error}</p>{/if}
   {#if startupNote}<p class="desc">{startupNote}</p>{/if}
@@ -393,10 +369,8 @@
       <span>
         <b>Back up automatically</b>
         <span class="desc">
-          When OpenCrate starts, and a few minutes after something changed. With no internet it waits until the next start.
-          {#if ready && cloud.status?.auto && !cloud.status.auto_ready}
-            Starts after your first Back up now to this place.
-          {/if}
+          When OpenCrate starts, and a few minutes after something changed, once a place is chosen. With no internet it waits
+          until the next start. Music files join after you've pressed Back up now once with them ticked.
         </span>
       </span>
     </label>
