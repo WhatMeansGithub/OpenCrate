@@ -2,6 +2,8 @@
 [workspace]
 resolver = "3"
 members = ["src-tauri", "crates/krate-core", "crates/krate-beats", "crates/krate-remote"]
+# Vendored third-party code: built as a dependency, not linted as our own.
+exclude = ["vendor/opendj-timecode"]
 
 [workspace.package]
 edition = "2024"

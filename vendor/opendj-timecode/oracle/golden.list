@@ -1,0 +1,15 @@
+serato_2a scratch 0 0 serato_2a-scratch
+serato_2b drop 0 0 serato_2b-drop
+serato_cd noise 0 0 serato_cd-noise
+traktor_a reverse 0 0 traktor_a-reverse
+traktor_b fast 0 1 traktor_b-fast-alphabeta
+mixvibes_v2 scratch 0 0 mixvibes_v2-scratch
+mixvibes_7inch slow 0 0 mixvibes_7inch-slow
+pioneer_a lift 0 0 pioneer_a-lift
+pioneer_b drop 0 0 pioneer_b-drop
+algoriddim_a play 0 0 algoriddim_a-play
+algoriddim_b reverse 0 0 algoriddim_b-reverse
+serato_2a phono 1 0 serato_2a-phono
+traktor_mk2_a scratch 0 0 traktor_mk2_a-scratch
+traktor_mk2_b noise 0 1 traktor_mk2_b-noise-alphabeta
+traktor_mk2_cd reverse 0 0 traktor_mk2_cd-reverse

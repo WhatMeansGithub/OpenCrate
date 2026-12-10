@@ -4,6 +4,7 @@ pub mod artwork;
 pub mod artwork_cache;
 pub mod artwork_write;
 pub mod decode;
+pub mod dvs;
 pub mod engine;
 pub mod eq;
 pub mod ffmpeg;
