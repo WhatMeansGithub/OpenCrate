@@ -7,6 +7,8 @@
   an upright volume fader beside the deck, facing each other in the middle
   with two decks. They replace the sideways volume slider, and the player is
   no taller than before.
+- **No more clicks in the player:** play, pause, cue, jumping and moving the
+  volume or gain now fade over a few milliseconds.
 
 ## 0.1.30
 

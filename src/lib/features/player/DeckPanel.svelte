@@ -285,7 +285,7 @@
         <DeckMix {deck} {mixing} />
       {/if}
     </div>
-    <ChannelStrip {deck} />
+    <ChannelStrip {deck} {mixing} />
   </div>
   {#if d.cueList && d.loaded}<DeckCues {deck} />{/if}
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}

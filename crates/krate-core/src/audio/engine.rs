@@ -40,6 +40,14 @@ pub const NUDGE: f64 = 0.04;
 /// How far a deck's gain (trim) turns either way, in dB.
 pub const GAIN_RANGE_DB: f64 = 12.0;
 
+/// Gain and volume changes are spread over this long (for a change from
+/// silent to full), so a moving knob or fader doesn't crackle.
+const RAMP_SECONDS: f32 = 0.01;
+
+/// A sudden jump in a deck's sound (play, pause, seek) is faded out with
+/// this time constant instead of being heard as a click.
+const DECLICK_SECONDS: f32 = 0.003;
+
 /// What a synced deck matches to the master.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SyncMode {
@@ -602,6 +610,17 @@ struct Deck {
     eq: Eq,
     /// This deck's output for the current block.
     buf: Vec<f32>,
+    /// `gain` and `volume` as applied right now, moving towards them.
+    gain_now: f32,
+    volume_now: f32,
+    /// The deck was playing (or scratching) in the previous block.
+    was_sounding: bool,
+    /// The next frame doesn't continue from the last one (see `declick`).
+    jumped: bool,
+    /// What the deck last added to the mix, and what's left of the step
+    /// being faded out.
+    last: [f32; 2],
+    declick: [f32; 2],
 }
 
 impl Deck {
@@ -628,6 +647,12 @@ impl Deck {
             looping: None,
             eq: Eq::new(default_model(), rate),
             buf: vec![0.0; CHUNK * 2],
+            gain_now: 1.0,
+            volume_now: 1.0,
+            was_sounding: false,
+            jumped: false,
+            last: [0.0; 2],
+            declick: [0.0; 2],
         }
     }
 
@@ -652,6 +677,60 @@ impl Deck {
         self.track
             .as_ref()
             .and_then(|t| typical_beat_len(&t.beats, self.position))
+    }
+
+    /// Add the deck's next block to `mix` (stereo), through EQ, gain and
+    /// volume. Returns the channel meter's (RMS, peak), or None when the
+    /// deck is silent and has nothing left to fade out.
+    fn add_to(&mut self, mix: &mut [f32], output_rate: f64) -> Option<(f32, f32)> {
+        let n = mix.len() / 2;
+        let sounding = self.render(n, output_rate);
+        if sounding != self.was_sounding {
+            self.jumped = true;
+            self.was_sounding = sounding;
+        }
+        if sounding {
+            self.eq.process(&mut self.buf[..n * 2]);
+        } else {
+            // Nothing to ramp while silent.
+            self.gain_now = self.gain;
+            self.volume_now = self.volume;
+            if self.last == [0.0; 2] && self.declick == [0.0; 2] {
+                self.jumped = false;
+                return None;
+            }
+            self.buf[..n * 2].fill(0.0);
+        }
+        let rate = output_rate as f32;
+        let step = 1.0 / (RAMP_SECONDS * rate);
+        let decay = (-1.0 / (DECLICK_SECONDS * rate)).exp();
+        let (mut peak, mut squares) = (0.0f32, 0.0f32);
+        let blocks = self.buf[..n * 2].as_chunks::<2>().0;
+        for (frame, out) in blocks.iter().zip(mix.as_chunks_mut::<2>().0) {
+            self.gain_now += (self.gain - self.gain_now).clamp(-step, step);
+            self.volume_now += (self.volume - self.volume_now).clamp(-step, step);
+            let mut heard = [0.0; 2];
+            for c in 0..2 {
+                let level = frame[c] * self.gain_now;
+                peak = peak.max(level.abs());
+                squares += level * level;
+                heard[c] = level * self.volume_now;
+            }
+            if self.jumped {
+                self.jumped = false;
+                self.declick = [self.last[0] - heard[0], self.last[1] - heard[1]];
+            }
+            for c in 0..2 {
+                heard[c] += self.declick[c];
+                self.declick[c] *= decay;
+                if self.declick[c].abs() < 1e-5 {
+                    self.declick[c] = 0.0;
+                }
+                out[c] += heard[c];
+            }
+            self.last = heard;
+        }
+        Some(((squares / (n * 2) as f32).sqrt(), peak))
     }
 
     /// Render `n` frames into `buf`; false if the deck is silent.
@@ -855,6 +934,7 @@ impl Mixer {
                     }
                     d.position = 0.0;
                     d.playing = false;
+                    d.jumped = true;
                     d.stretch_read = None;
                     d.sync_offset = 0.0;
                     d.bar_phase = 0.0;
@@ -888,6 +968,7 @@ impl Mixer {
                         d.position = (ms / 1000.0 * t.audio.sample_rate as f64)
                             .clamp(0.0, t.audio.frames() as f64);
                         d.stretch_read = None;
+                        d.jumped = true;
                     }
                 }
                 Command::Volume(i, v) => self.decks[i].volume = v,
@@ -909,6 +990,7 @@ impl Mixer {
                     d.sync_offset = 0.0;
                     d.correction = 1.0;
                     if on && d.playing {
+                        d.jumped = true;
                         self.snap_to_master(i);
                     }
                 }
@@ -1077,25 +1159,13 @@ impl Mixer {
             let mix = &mut self.mix[..n * 2];
             mix.fill(0.0);
             for (d, shared) in self.decks.iter_mut().zip(self.shared.iter()) {
-                if !d.render(n, self.output_rate) {
+                let Some((rms, peak)) = d.add_to(mix, self.output_rate) else {
                     continue;
-                }
-                let buf = &mut d.buf[..n * 2];
-                d.eq.process(buf);
-                let (mut peak, mut squares) = (0.0f32, 0.0f32);
-                for s in buf.iter_mut() {
-                    *s *= d.gain;
-                    peak = peak.max(s.abs());
-                    squares += *s * *s;
-                }
+                };
                 // For positive floats the bit patterns sort like the numbers,
                 // so an atomic integer maximum keeps the loudest.
-                let rms = (squares / buf.len() as f32).sqrt();
                 shared.rms.fetch_max(rms.to_bits(), Ordering::Relaxed);
                 shared.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
-                for (m, s) in mix.iter_mut().zip(buf.iter()) {
-                    *m += s * d.volume;
-                }
             }
             for (frame, lr) in block.chunks_mut(channels).zip(mix.as_chunks::<2>().0) {
                 for (c, sample) in frame.iter_mut().enumerate() {
@@ -1527,6 +1597,39 @@ mod tests {
         assert!((gain_factor(40.0) - gain_factor(GAIN_RANGE_DB)).abs() < 1e-6);
     }
 
+    #[test]
+    fn play_pause_seek_and_the_fader_never_click() {
+        // A constant level: any step in the output is the engine's doing.
+        let flat = TrackAudio {
+            sample_rate: 44_100,
+            samples: vec![16_384; 44_100 * 2],
+            detail: Vec::new(),
+            bands: Default::default(),
+        };
+        let (mut m, tx) = mixer_with(flat);
+        let mut out = vec![0.0f32; 4096];
+        let mut previous = 0.0f32;
+        let mut biggest = 0.0f32;
+        for cmd in [
+            Command::Play(0),
+            Command::Volume(0, 0.2),
+            Command::Volume(0, 1.0),
+            Command::Seek(0, 500.0),
+            Command::Pause(0),
+            Command::Play(0),
+        ] {
+            tx.send(cmd).unwrap();
+            m.render(&mut out, 2);
+            for frame in out.as_chunks::<2>().0 {
+                biggest = biggest.max((frame[0] - previous).abs());
+                previous = frame[0];
+            }
+        }
+        // Half of full scale, reached in small steps.
+        assert!(previous > 0.4, "{previous}");
+        assert!(biggest < 0.01, "{biggest}");
+    }
+
     /// `seconds` of a 220 Hz tone with a click on every beat at `bpm`.
     fn clicks(seconds: usize, bpm: f64) -> TrackAudio {
         let rate = 44_100;
@@ -1767,7 +1870,8 @@ mod tests {
             let f = (v * 32768.0).round() as i64;
             (4410..8820).any(|frame| frame % 1000 == f)
         };
-        assert!(out.iter().step_by(2).all(|v| inside(*v)));
+        // (After the few ms play fades in over.)
+        assert!(out.iter().step_by(2).skip(2_000).all(|v| inside(*v)));
         // Leaving the loop: playback runs on past its end.
         tx.send(Command::Loop(0, None)).unwrap();
         m.render(&mut out, 2);

@@ -8,8 +8,10 @@
 
   interface Props {
     deck: number;
+    /** Two decks: a shorter fader, and the meters side by side in the middle. */
+    mixing?: boolean;
   }
-  let { deck }: Props = $props();
+  let { deck, mixing = false }: Props = $props();
   const d = $derived(decks[deck]);
   const db = $derived(d.gain * GAIN_RANGE_DB);
 </script>
@@ -21,9 +23,9 @@
     title="Gain: {db > 0 ? '+' : ''}{db.toFixed(1)} dB. Turn it so both decks' meters match. Double-click to reset."
     onchange={(v) => setGain(deck, v)}
   />
-  <div class="levels">
+  <div class="levels" class:mirrored={mixing && deck === 0} class:two={mixing}>
     <VuMeter {deck} />
-    <VolumeFader value={d.volume} onchange={(v) => setVolume(deck, v)} />
+    <VolumeFader value={d.volume} short={mixing} onchange={(v) => setVolume(deck, v)} />
   </div>
 </div>
 
@@ -41,7 +43,16 @@
     flex: 1;
     min-height: 48px;
     display: flex;
+    align-self: stretch;
     justify-content: center;
     gap: 6px;
+  }
+  /* Two decks: each meter against the middle divider (deck A's strip is
+     left of it, so its meter goes on the right). */
+  .levels.two {
+    justify-content: flex-start;
+  }
+  .levels.mirrored {
+    flex-direction: row-reverse;
   }
 </style>
