@@ -11,6 +11,7 @@ pub mod paths;
 pub mod rclone;
 pub mod snapshot;
 pub mod store;
+pub mod transfer;
 
 use std::path::PathBuf;
 

@@ -293,7 +293,7 @@ fn is_part_of_id(part: &str) -> bool {
 
 /// Ids come back from the window and from the destination: only
 /// `<letters, digits, ->/<letters, digits, ->` is accepted.
-fn check_id(id: &str) -> Result<(&str, &str)> {
+pub(super) fn check_id(id: &str) -> Result<(&str, &str)> {
     match id.split_once('/') {
         Some((device, stamp))
             if is_part_of_id(device) && is_part_of_id(stamp) && stamp != "objects" =>
@@ -860,7 +860,7 @@ fn remove_unused(store: &dyn Store, device: &str, manifests: &[&Manifest]) -> Re
     Ok(())
 }
 
-fn read_manifest(store: &dyn Store, id: &str, cancel: &AtomicBool) -> Result<Manifest> {
+pub(super) fn read_manifest(store: &dyn Store, id: &str, cancel: &AtomicBool) -> Result<Manifest> {
     let (device, _) = check_id(id)?;
     let work = tempfile::tempdir()?;
     let file = work.path().join(MANIFEST);
