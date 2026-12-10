@@ -1,5 +1,16 @@
 # What's new in OpenCrate
 
+## 0.1.31
+
+### New
+- **Cloud backup:** Settings → **Cloud** backs up your OpenCrate library, your
+  Rekordbox and Engine DJ libraries and Rekordbox's analysis files (waveforms
+  and beatgrids) into a folder that Dropbox, Google Drive, OneDrive or iCloud
+  Drive syncs, or onto a network drive. Press **Back up now**; later backups
+  send only what changed. Restore any part from the same screen.
+- **A warning when moving OpenCrate's data** into a synced folder, where a
+  library in use can be damaged.
+
 ## 0.1.30
 
 ### New

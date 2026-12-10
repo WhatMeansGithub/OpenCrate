@@ -3,7 +3,7 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type VersionPrefer, type WaveformStyle } from "$lib/api";
+  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, syncedService, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type VersionPrefer, type WaveformStyle } from "$lib/api";
   import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
@@ -50,9 +50,13 @@
   async function changeDataFolder() {
     const picked = await pickFolder({ title: "Choose an empty folder for OpenCrate's data", directory: true });
     if (typeof picked !== "string") return;
+    const service = await syncedService(picked).catch(() => null);
+    const warning = service
+      ? `Warning: this folder is synced by ${service}. A library that is in use can be damaged there. To keep a copy in ${service}, use Settings → Cloud instead.\n\n`
+      : "";
     const ok = await ask(
-      `OpenCrate will copy its library, backups and modules to:\n\n${picked}\n\nThe copy is checked, and then used after you restart OpenCrate. The current folder isn't changed or deleted; you can delete it yourself once you're happy. Your music and your DJ libraries aren't touched.`,
-      { title: "Move OpenCrate's data?", kind: "warning", okLabel: "Copy and switch" },
+      `${warning}OpenCrate will copy its library, backups and modules to:\n\n${picked}\n\nThe copy is checked, and then used after you restart OpenCrate. The current folder isn't changed or deleted; you can delete it yourself once you're happy. Your music and your DJ libraries aren't touched.`,
+      { title: "Move OpenCrate's data?", kind: "warning", okLabel: service ? "Move it there anyway" : "Copy and switch" },
     );
     if (!ok) return;
     moving = "Copying…";

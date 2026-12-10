@@ -148,6 +148,40 @@ pub fn check_destination(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The sync service whose folder `path` is in, if it looks like one. A live
+/// database there can be corrupted: the service copies and replaces files
+/// while they're being written.
+pub fn synced_service(path: &Path) -> Option<&'static str> {
+    // Links resolved too (~/Dropbox often points into ~/Library/CloudStorage).
+    [path.to_path_buf(), canonical(path)]
+        .iter()
+        .find_map(|p| service_by_name(&p.to_string_lossy()))
+}
+
+fn service_by_name(path: &str) -> Option<&'static str> {
+    // Either separator, whatever system the path came from.
+    let path = path.replace('\\', "/").to_lowercase();
+    path.split('/').find_map(|part| {
+        // "Dropbox (Work)", "OneDrive - Company", "GoogleDrive-name@mail".
+        let starts = |name: &str| {
+            part.strip_prefix(name).is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with(" (") || rest.starts_with(['-', ' '])
+            })
+        };
+        if part == "dropbox" || part.starts_with("dropbox (") {
+            Some("Dropbox")
+        } else if part == "google drive" || part == "my drive" || starts("googledrive") {
+            Some("Google Drive")
+        } else if starts("onedrive") {
+            Some("OneDrive")
+        } else if ["mobile documents", "icloud drive", "iclouddrive"].contains(&part) {
+            Some("iCloud Drive")
+        } else {
+            None
+        }
+    })
+}
+
 /// What a copy did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Copied {
@@ -311,6 +345,35 @@ mod tests {
         );
         assert!(is_database_companion(Path::new("x/krate.db-wal")));
         assert!(!is_database_companion(Path::new("krate.db")));
+    }
+
+    #[test]
+    fn folders_of_sync_services_are_recognised() {
+        for (path, service) in [
+            ("/Users/a/Dropbox/OpenCrate", "Dropbox"),
+            ("/Users/a/Dropbox (Work)/x", "Dropbox"),
+            ("/Users/a/Library/CloudStorage/Dropbox/x", "Dropbox"),
+            (
+                "/Users/a/Library/CloudStorage/GoogleDrive-a@b.com/My Drive",
+                "Google Drive",
+            ),
+            ("G:\\My Drive\\data", "Google Drive"),
+            ("C:\\Users\\a\\OneDrive - Company\\data", "OneDrive"),
+            (
+                "/Users/a/Library/CloudStorage/OneDrive-Personal",
+                "OneDrive",
+            ),
+            (
+                "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/x",
+                "iCloud Drive",
+            ),
+            ("C:\\Users\\a\\iCloudDrive\\x", "iCloud Drive"),
+        ] {
+            assert_eq!(synced_service(Path::new(path)), Some(service), "{path}");
+        }
+        for path in ["/Users/a/Music/OpenCrate", "/Volumes/Dropboxes/x"] {
+            assert_eq!(synced_service(Path::new(path)), None, "{path}");
+        }
     }
 
     fn write(root: &Path, rel: &str, bytes: &[u8]) {

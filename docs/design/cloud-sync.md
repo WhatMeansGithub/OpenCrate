@@ -21,17 +21,45 @@ Roadmap M10. Two destinations behind one interface, built side by side:
 
 ## Layout in the destination (`OpenCrate/`)
 
-    backups/<device id>/<yyyymmdd-hhmmss>/krate.db, manifest.json
+    backups/<device id>/objects/<sha256>
+    backups/<device id>/<yyyymmdd-hhmmss>/manifest.json
     devices/<device id>/snapshot.json.gz, manifest.json
 
 ## Step 1: cloud backup
 
-OpenCrate's own database (`VACUUM INTO` copy, integrity-checked, secrets
-removed), with SHA-256, schema and app version in the manifest. The newest
-10 per computer are kept. Restore downloads and verifies, stages the file in
-the data folder and swaps it in at the next start; the database it replaces
-is kept beside it. This computer's secrets and device id stay. A backup from
-a newer schema is refused.
+The user ticks what a backup holds (`cloud::backup::Kind`; a new DJ app is a
+new kind). No music files, no USB sticks.
+
+- **OpenCrate library** (on): a `VACUUM INTO` copy, integrity-checked,
+  secrets removed.
+- **Rekordbox library** (on when found): `master.db` and the files that
+  belong to it. Uploaded as they are, so they may hold account data.
+- **Engine DJ library** (on when found): the local library's databases.
+- **Rekordbox analysis files** (on): the `share` folder. Rekordbox's
+  beatgrids exist only there. Sent as 64 tar archives with no timestamps, so
+  an unchanged one isn't uploaded again.
+
+DJ libraries first get a verified local backup (`backup::create`); that copy
+is uploaded. A library whose app is open is left out, and the user is told.
+
+Files are stored once per computer under their SHA-256. The manifest names
+them, is written last, and records schema and app version. The newest 10
+backups per computer are kept; an object goes when no remaining manifest of
+that computer names it.
+
+Restore, one part at a time, everything verified against the manifest:
+
+- OpenCrate: staged in the data folder and swapped in at the next start; the
+  database it replaces is kept beside it. This computer's secrets, device id
+  and destination stay. Changes waiting to be written to DJ apps are dropped
+  from the restored copy (they're out of date). A newer schema is refused.
+- Rekordbox / Engine DJ library: downloaded into the local backups folder in
+  its usual layout; the Backups tab restores it (`backup::restore`). Only if
+  the library is at the same path on this computer.
+- Analysis files: back into `share`, with Rekordbox closed. A file that
+  differs is copied into `cloud-restores/` in the data folder before it is
+  replaced, missing ones are added, nothing is deleted. (`backup::restore`
+  only handles analysis files that still exist, alongside a database.)
 
 ## Step 2: two computers
 

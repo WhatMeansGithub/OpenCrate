@@ -564,6 +564,8 @@ export const dataLocation = () => invoke<DataLocation>("data_location");
 export const dataProblem = () => invoke<string | null>("data_problem");
 /** Copy OpenCrate's data into an empty folder and use it from the next start. */
 export const moveData = (folder: string) => invoke<string>("move_data", { folder });
+/** The sync service ("Dropbox", ...) whose folder this is in, if any. */
+export const syncedService = (folder: string) => invoke<string | null>("synced_service", { folder });
 /** Use the standard data folder from the next start. */
 export const useStandardDataFolder = () => invoke<void>("use_standard_data_folder");
 
