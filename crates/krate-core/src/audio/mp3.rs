@@ -60,7 +60,17 @@ pub fn inspect(path: &Path) -> Result<Option<Mp3Start>> {
     Ok(inspect_bytes(&data))
 }
 
-pub fn inspect_bytes(d: &[u8]) -> Option<Mp3Start> {
+/// The sample rate of an MP3, from its first audio frame.
+pub fn sample_rate(path: &Path) -> Result<Option<u32>> {
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut data)?;
+    Ok(first_frame(&data).map(|(_, frame)| frame.sample_rate))
+}
+
+/// Where the first audio frame is, skipping an ID3v2 tag.
+fn first_frame(d: &[u8]) -> Option<(usize, FrameHeader)> {
     let mut i = 0;
     if d.len() >= 10 && &d[..3] == b"ID3" {
         let size = (usize::from(d[6]) << 21)
@@ -71,16 +81,20 @@ pub fn inspect_bytes(d: &[u8]) -> Option<Mp3Start> {
         i = 10 + size + footer;
     }
     // The first real frame is where three consecutive valid headers chain.
-    let (pos, frame) = loop {
+    loop {
         let frame = frame_header(d, i)?;
         let next = frame_header(d, i + frame.size);
         if let Some(next) = next
             && frame_header(d, i + frame.size + next.size).is_some()
         {
-            break (i, frame);
+            return Some((i, frame));
         }
         i += 1;
-    };
+    }
+}
+
+pub fn inspect_bytes(d: &[u8]) -> Option<Mp3Start> {
+    let (pos, frame) = first_frame(d)?;
     let side_info = match (frame.mpeg1, frame.mono) {
         (true, false) => 32,
         (true, true) => 17,
@@ -122,6 +136,7 @@ struct FrameHeader {
     size: usize,
     mpeg1: bool,
     mono: bool,
+    sample_rate: u32,
 }
 
 /// Parse an MPEG audio Layer III frame header at `i`, if there is one.
@@ -155,6 +170,7 @@ fn frame_header(d: &[u8], i: usize) -> Option<FrameHeader> {
         size: size as usize,
         mpeg1,
         mono: h[3] >> 6 == 3,
+        sample_rate,
     })
 }
 

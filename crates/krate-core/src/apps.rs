@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::parsers::{engine_dj, rekordbox_db};
+use crate::parsers::{engine_dj, rekordbox_db, traktor_nml};
 use crate::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +17,9 @@ pub enum AppId {
     RekordboxDb,
     RekordboxXml,
     EngineDj,
+    /// Traktor's `collection.nml`: a sync target only (importing it is under
+    /// Other…).
+    TraktorNml,
 }
 
 /// What the user picks when locating a library by hand.
@@ -80,6 +83,17 @@ pub fn all() -> Vec<AppInfo> {
             pick: Pick::Folder,
             locate_hint: "Choose the folder named “Engine Library” (it contains a Database2 folder with m.db). On this computer it's normally in your Music folder; on a USB drive it's at the top level of the drive.".into(),
         },
+        AppInfo {
+            id: AppId::TraktorNml,
+            name: "Traktor".into(),
+            can_read: false,
+            can_write: true,
+            detected: traktor_nml::detect().map(|p| p.to_string_lossy().into_owned()),
+            pick: Pick::File {
+                extensions: vec!["nml".into()],
+            },
+            locate_hint: "Choose Traktor's collection.nml, normally in Documents › Native Instruments › Traktor (your version).".into(),
+        },
     ]
 }
 
@@ -98,6 +112,7 @@ pub struct FoundLibrary {
 pub fn found_libraries(skip: &[String]) -> Vec<FoundLibrary> {
     all()
         .into_iter()
+        .filter(|a| a.can_read)
         .filter_map(|a| {
             let path = a.detected?;
             (!skip.iter().any(|s| same_path(s, &path))).then_some(FoundLibrary {
@@ -165,6 +180,22 @@ pub fn resolve(id: AppId, path: &Path) -> Result<PathBuf> {
             }
             Err(not_it("an Engine Library folder"))
         }
+        AppId::TraktorNml => {
+            let candidate = if path.is_dir() {
+                path.join("collection.nml")
+            } else {
+                path.to_path_buf()
+            };
+            let mut head = [0u8; 512];
+            let n = std::fs::File::open(&candidate)
+                .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+                .map_err(|_| not_it("a Traktor collection"))?;
+            if String::from_utf8_lossy(&head[..n]).contains("<NML") {
+                Ok(candidate)
+            } else {
+                Err(not_it("a Traktor collection"))
+            }
+        }
     }
 }
 
@@ -229,6 +260,7 @@ mod tests {
 pub struct Running {
     pub rekordbox: bool,
     pub engine: bool,
+    pub traktor: bool,
 }
 
 /// One cheap scan of process names (no CPU/memory details are loaded).
@@ -243,6 +275,8 @@ pub fn running() -> Running {
         match name.trim_end_matches(".exe") {
             "rekordbox" => out.rekordbox = true,
             "engine dj" => out.engine = true,
+            // "Traktor Pro 4", "Traktor Pro 3", "Traktor.exe", ...
+            n if n.starts_with("traktor") => out.traktor = true,
             _ => {}
         }
     }

@@ -116,7 +116,8 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       .catch(() => {});
     refreshInStep();
     window.addEventListener("focus", onFocus);
-    apps = await djApps();
+    // Traktor is only a sync target so far: Tidy can't work on it.
+    apps = (await djApps()).filter((a) => a.id !== "traktor_nml");
     app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
   });
 

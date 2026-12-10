@@ -34,13 +34,46 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 use crate::model::{BeatMarker, Cue, Loop, ParsedLibrary, PlaylistNode, Rgb, Track};
 use crate::{Error, Result};
+
+/// True if Traktor is running on this computer. Traktor rewrites
+/// `collection.nml` when it quits, so OpenCrate never writes it then.
+pub fn is_traktor_running() -> bool {
+    crate::apps::running().traktor
+}
+
+/// The collection of the newest Traktor version on this computer
+/// (`Documents/Native Instruments/Traktor x.y.z/collection.nml`).
+pub fn detect() -> Option<PathBuf> {
+    // HOME on macOS, USERPROFILE on Windows.
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    newest_collection(&PathBuf::from(home).join("Documents/Native Instruments"))
+}
+
+fn newest_collection(native_instruments: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(native_instruments)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // "Traktor 4.4.1" → [4, 4, 1], so 4.10 sorts after 4.9.
+            let version: Vec<u32> = name
+                .strip_prefix("Traktor ")?
+                .split('.')
+                .map(|part| part.parse().ok())
+                .collect::<Option<_>>()?;
+            let nml = entry.path().join("collection.nml");
+            nml.is_file().then_some((version, nml))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, nml)| nml)
+}
 
 /// Parse a Traktor `collection.nml`.
 pub fn parse_file(path: &Path) -> Result<ParsedLibrary> {
@@ -289,10 +322,10 @@ fn read_info(e: &BytesStart, t: &mut Track) -> Result<()> {
         .and_then(|v| v.parse::<u32>().ok())
         .map(|b| b / 1000)
         .filter(|b| *b > 0);
-    // FILESIZE is in kilobytes.
+    // FILESIZE is in units of 1024 bytes.
     t.file_size_bytes = attr(e, "FILESIZE")?
         .and_then(|v| v.parse::<u64>().ok())
-        .map(|kb| kb * 1000)
+        .map(|kb| kb * 1024)
         .filter(|b| *b > 0);
     t.duration_ms = attr_f64(e, "PLAYTIME_FLOAT")?
         .or(attr_f64(e, "PLAYTIME")?)
@@ -420,7 +453,7 @@ fn resolve_node(node: PendingNode, by_key: &HashMap<String, usize>) -> Option<Pl
 /// "/:". A Windows volume is a drive ("C:"); on a Mac the volume is the
 /// disk's name: an external disk lives under `/Volumes`, the startup disk
 /// is the root.
-fn path_of(volume: &str, dir: &str, file: &str) -> String {
+pub(crate) fn path_of(volume: &str, dir: &str, file: &str) -> String {
     let folders = dir.replace("/:", "/");
     let is_drive = volume.len() == 2 && volume.ends_with(':');
     if is_drive {
@@ -591,7 +624,7 @@ mod tests {
         assert_eq!(t.genre, "House");
         assert_eq!(t.rating, Some(4));
         assert_eq!(t.bitrate_kbps, Some(320));
-        assert_eq!(t.file_size_bytes, Some(7_000_000));
+        assert_eq!(t.file_size_bytes, Some(7_168_000));
         assert_eq!(t.duration_ms, Some(300_500.0));
         assert_eq!(t.date_added.as_deref(), Some("2020-01-02"));
         assert_eq!(t.year, Some(2019));
@@ -636,6 +669,22 @@ mod tests {
                 name: "Inner".into(),
                 tracks: vec![0]
             }
+        );
+    }
+
+    #[test]
+    fn detects_the_newest_traktor_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        for v in ["Traktor 3.11.0", "Traktor 4.9.0", "Traktor 4.10.0"] {
+            std::fs::create_dir_all(tmp.path().join(v)).unwrap();
+            std::fs::write(tmp.path().join(v).join("collection.nml"), "x").unwrap();
+        }
+        // A newer folder without a collection, and other NI folders.
+        std::fs::create_dir_all(tmp.path().join("Traktor 5.0.0")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("Maschine 2")).unwrap();
+        assert_eq!(
+            newest_collection(tmp.path()),
+            Some(tmp.path().join("Traktor 4.10.0/collection.nml"))
         );
     }
 

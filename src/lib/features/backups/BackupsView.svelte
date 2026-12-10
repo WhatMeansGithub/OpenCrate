@@ -81,9 +81,11 @@
       .finally(() => mine === request && (loadingChanges = false));
   });
 
-  const appName = (b: BackupInfo) => (b.manifest.target.kind === "engine_dj" ? "Engine DJ" : "Rekordbox");
-  const location = (b: BackupInfo) =>
-    b.manifest.target.kind === "engine_dj" ? b.manifest.target.library_dir : b.manifest.target.db_path;
+  const appName = (b: BackupInfo) => ({ engine_dj: "Engine DJ", rekordbox_db: "Rekordbox", traktor_nml: "Traktor" })[b.manifest.target.kind];
+  const location = (b: BackupInfo) => {
+    const t = b.manifest.target;
+    return t.kind === "engine_dj" ? t.library_dir : t.kind === "traktor_nml" ? t.nml_path : t.db_path;
+  };
   const when = (b: BackupInfo) => new Date(b.manifest.created_at * 1000).toLocaleString();
   const size = (b: BackupInfo) => formatBytes(backupBytes(b));
 

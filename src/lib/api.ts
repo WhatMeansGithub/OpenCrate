@@ -308,7 +308,7 @@ export interface SyncSummary {
 export const refreshSources = () => invoke<ImportSummary[]>("refresh_sources");
 
 /** The DJ apps OpenCrate reads (and writes), plus OpenCrate's own library as a sync target. */
-export type AppId = "rekordbox_db" | "rekordbox_xml" | "engine_dj" | "opencrate";
+export type AppId = "rekordbox_db" | "rekordbox_xml" | "engine_dj" | "traktor_nml" | "opencrate";
 
 export interface AppInfo {
   id: AppId;

@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::Result;
 use crate::backup::{BackupInfo, Target};
 use crate::model::{ParsedLibrary, PlaylistNode, Track};
-use crate::parsers::{engine_dj, rekordbox_db};
+use crate::parsers::{engine_dj, rekordbox_db, traktor_nml};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct LibraryDiff {
@@ -134,6 +134,10 @@ pub fn since_backup(backup: &BackupInfo) -> Result<LibraryDiff> {
             };
             (rekordbox_db::parse(&copy)?, rekordbox_db::parse(&live)?)
         }
+        Target::TraktorNml { nml_path } => (
+            traktor_nml::parse_file(&backup.dir.join(nml_path.file_name().unwrap_or_default()))?,
+            traktor_nml::parse_file(nml_path)?,
+        ),
     };
     Ok(diff(&old, &new))
 }

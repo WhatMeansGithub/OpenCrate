@@ -1015,6 +1015,8 @@ pub async fn set_ratings(
                 Target::EngineDj { library_dir } => {
                     convert::engine_dj::update_ratings(library_dir, &ratings, &proof, &root)?;
                 }
+                // Not in `todo`: ratings reach Traktor by syncing.
+                Target::TraktorNml { .. } => {}
             }
             let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
             written.push(id);

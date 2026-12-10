@@ -152,6 +152,9 @@ pub fn undo(library: &mut Library, run: i64, backups_root: &Path) -> Result<()> 
             Target::RekordboxDb { .. } if crate::parsers::rekordbox_db::is_rekordbox_running() => {
                 return Err(Error::AppRunning("Rekordbox".into()));
             }
+            Target::TraktorNml { .. } if crate::parsers::traktor_nml::is_traktor_running() => {
+                return Err(Error::AppRunning("Traktor".into()));
+            }
             _ => {}
         }
     }
