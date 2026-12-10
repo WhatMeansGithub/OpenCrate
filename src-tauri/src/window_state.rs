@@ -11,7 +11,7 @@ use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent}
 use crate::state::AppState;
 
 /// Settings key (JSON, physical pixels).
-const KEY: &str = "window_state";
+pub(crate) const KEY: &str = "window_state";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 struct Saved {

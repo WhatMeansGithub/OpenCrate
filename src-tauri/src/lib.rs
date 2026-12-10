@@ -5,6 +5,7 @@ mod app_icon;
 mod app_icon_data;
 mod display_rate;
 mod features;
+mod icloud;
 mod lookup_net;
 mod pull;
 mod push;
@@ -39,12 +40,48 @@ fn library_path(data_dir: PathBuf) -> std::io::Result<PathBuf> {
     Ok(dev)
 }
 
+const QUIT_ID: &str = "quit";
+
+/// macOS's built-in Quit item ends the app at once, with no chance to ask.
+/// Swap it for our own, which closes the window instead. (Quitting from the
+/// Dock or logging out can't be intercepted.)
+#[cfg(target_os = "macos")]
+fn quit_asks_first(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    // The first submenu is the app's own; Quit is its last item.
+    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.first() {
+        let count = own.items()?.len();
+        if count > 0 {
+            own.remove_at(count - 1)?;
+            let name = &app.package_info().name;
+            own.append(&MenuItem::with_id(
+                app,
+                QUIT_ID,
+                format!("Quit {name}"),
+                true,
+                Some("Cmd+Q"),
+            )?)?;
+        }
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .on_menu_event(|app, event| {
+            if event.id() == QUIT_ID
+                && let Some(window) = app.get_webview_window("main")
+            {
+                // Closing (not exiting) lets the window warn about work.
+                let _ = window.close();
+            }
+        })
         .setup(|app| {
             // The log comes first, so everything after it can be recorded.
             // Development builds keep their own.
@@ -83,6 +120,9 @@ pub fn run() {
                 (krate_core::library::Library::open_in_memory()?, false)
             } else {
                 let db_path = library_path(data_folder)?;
+                // A restore from a cloud backup is swapped in before the
+                // database is opened.
+                features::cloud::startup(&db_path);
                 match krate_core::library::Library::open(&db_path) {
                     Ok(library) => (library, false),
                     Err(krate_core::Error::SchemaTooNew { .. }) => {
@@ -98,7 +138,10 @@ pub fn run() {
                 parsed: Mutex::new(None),
                 apply_stop: Default::default(),
                 engine: Mutex::new(None),
+                deck_timelines: Default::default(),
             });
+            #[cfg(target_os = "macos")]
+            quit_asks_first(app.handle())?;
             if let Some(window) = app.get_webview_window("main") {
                 display_rate::unlock(&window);
                 window_state::restore(&window);
@@ -115,6 +158,8 @@ pub fn run() {
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
             features::remote::start(app.handle().clone());
+            // Cloud backup by itself when something changed.
+            features::cloud::auto::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -132,6 +177,7 @@ pub fn run() {
             features::app::data_location,
             features::app::data_problem,
             features::app::move_data,
+            features::app::synced_service,
             features::app::use_standard_data_folder,
             features::app::open_downloads,
             features::app::open_release,
@@ -188,6 +234,7 @@ pub fn run() {
             features::analysis::analysis_set_settings,
             // library
             features::library::import_rekordbox_xml,
+            features::library::import_traktor_nml,
             features::library::remove_own_tracks,
             features::library::track_thumb,
             features::library::thumb_save,
@@ -226,6 +273,8 @@ pub fn run() {
             features::sync::sync_preview,
             features::sync::sync_rekordbox_preview,
             features::sync::sync_rekordbox_apply,
+            features::sync::sync_traktor_preview,
+            features::sync::sync_traktor_apply,
             features::sync::sync_apply,
             features::sync::sync_rules_get,
             features::sync::sync_rules_set,
@@ -272,6 +321,28 @@ pub fn run() {
             features::backups::delete_backups,
             features::backups::history_sizes,
             features::backups::delete_history,
+            // cloud backup
+            features::cloud::cloud_get,
+            features::cloud::cloud_startup_note,
+            features::cloud::cloud_items,
+            features::cloud::cloud_set_include,
+            features::cloud::cloud_set_destination,
+            features::cloud::cloud_backup_now,
+            features::cloud::cloud_backups,
+            features::cloud::cloud_restore,
+            features::cloud::cloud_cancel_restore,
+            features::cloud::cloud_delete_backup,
+            features::cloud::cloud_stop,
+            features::cloud::cloud_space,
+            features::cloud::auto::cloud_status,
+            features::cloud::auto::cloud_set_auto,
+            features::cloud::cloud_services,
+            features::cloud::cloud_connect,
+            features::cloud::cloud_connect_server,
+            features::cloud::cloud_disconnect,
+            features::cloud::moving::cloud_move,
+            features::cloud::moving::cloud_move_delete_old,
+            features::cloud::moving::cloud_move_forget,
             // audio conversion
             features::convert::convert_status,
             features::convert::convert_preview,

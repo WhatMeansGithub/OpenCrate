@@ -6,7 +6,7 @@ use krate_core::apps::FoundLibrary;
 use krate_core::convert;
 use krate_core::library::{ImportSummary, PlaylistRow, Source, TrackPage, TrackQuery};
 use krate_core::model::SourceKind;
-use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml};
+use krate_core::parsers::{self, engine_dj, rekordbox_db, rekordbox_xml, traktor_nml};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -29,6 +29,34 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
         Ok(lib.import(SourceKind::RekordboxXml, &path, &name, &parsed, None)?)
+    })
+    .await
+    .map_err(|e| CommandError(format!("import task failed: {e}")))?
+}
+
+/// Import (or re-import) a Traktor `collection.nml`. The file is only read.
+#[tauri::command]
+pub async fn import_traktor_nml(app: AppHandle, path: String) -> CmdResult<ImportSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = PathBuf::from(&path);
+        // Taken before reading, so a change made meanwhile is picked up later.
+        let fingerprint = parsers::fingerprint(SourceKind::TraktorNml, &file);
+        let parsed = traktor_nml::parse_file(&file)?;
+        let name = format!(
+            "Traktor ({})",
+            file.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone())
+        );
+        let state = app.state::<AppState>();
+        let mut lib = locked(&state)?;
+        Ok(lib.import(
+            SourceKind::TraktorNml,
+            &path,
+            &name,
+            &parsed,
+            fingerprint.as_deref(),
+        )?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
@@ -144,6 +172,9 @@ pub fn remove_own_tracks(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<usize
 pub struct DetectedLibraries {
     pub rekordbox_db: Option<String>,
     pub engine_dj: Option<String>,
+    pub traktor_nml: Option<String>,
+    /// Where the file dialog for a Traktor collection opens.
+    pub traktor_folder: Option<String>,
 }
 
 #[tauri::command]
@@ -151,6 +182,8 @@ pub fn detect_libraries() -> DetectedLibraries {
     DetectedLibraries {
         rekordbox_db: rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned()),
         engine_dj: engine_dj::detect().map(|p| p.to_string_lossy().into_owned()),
+        traktor_nml: traktor_nml::detect().map(|p| p.to_string_lossy().into_owned()),
+        traktor_folder: traktor_nml::default_folder().map(|p| p.to_string_lossy().into_owned()),
     }
 }
 
@@ -278,7 +311,7 @@ pub async fn import_rekordbox_db(app: AppHandle, path: Option<String>) -> CmdRes
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
 }
 
-/// Re-import every database library (Rekordbox, Engine DJ) whose files
+/// Re-import every library (Rekordbox, Engine DJ, Traktor) whose files
 /// changed since OpenCrate last imported it. XML imports are left alone.
 /// Returns the libraries that were refreshed.
 #[tauri::command]
@@ -287,6 +320,8 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
         let state = app.state::<AppState>();
         let sources = locked(&state)?.sources()?;
         let mut refreshed = Vec::new();
+        // One unreadable library mustn't leave the others' counts out of date.
+        let mut failed = None;
         for source in sources {
             let path = PathBuf::from(&source.path);
             let Some(now) = parsers::fingerprint(source.kind, &path) else {
@@ -296,7 +331,14 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
                 continue;
             }
             // Parse without holding the lock, so browsing stays responsive.
-            let parsed = parsers::parse_source(source.kind, &path)?;
+            let parsed = match parsers::parse_source(source.kind, &path) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    log::warn!("couldn't read {} again: {e}", source.name);
+                    failed.get_or_insert(e);
+                    continue;
+                }
+            };
             let mut lib = locked(&state)?;
             refreshed.push(lib.import(
                 source.kind,
@@ -306,7 +348,11 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
                 Some(&now),
             )?);
         }
-        Ok(refreshed)
+        match failed {
+            // Report it only if there's nothing new to show instead.
+            Some(e) if refreshed.is_empty() => Err(e.into()),
+            _ => Ok(refreshed),
+        }
     })
     .await
 }
@@ -928,7 +974,7 @@ pub async fn set_ratings(
             let open = match own.kind {
                 SourceKind::RekordboxDb => rbox_running().then_some("Rekordbox"),
                 SourceKind::EngineDj => convert::engine_dj::is_engine_running().then_some("Engine DJ"),
-                SourceKind::RekordboxXml | SourceKind::OpenCrate => None,
+                SourceKind::RekordboxXml | SourceKind::TraktorNml | SourceKind::OpenCrate => None,
                 SourceKind::RekordboxUsb
                 | SourceKind::RekordboxUsbLegacy
                 | SourceKind::EngineUsb => {
@@ -971,6 +1017,7 @@ pub async fn set_ratings(
                 )),
                 SourceKind::OpenCrate => own.push(s.id),
                 SourceKind::RekordboxXml
+                | SourceKind::TraktorNml
                 | SourceKind::RekordboxUsb
                 | SourceKind::RekordboxUsbLegacy
                 | SourceKind::EngineUsb => {}
@@ -994,6 +1041,8 @@ pub async fn set_ratings(
                 Target::EngineDj { library_dir } => {
                     convert::engine_dj::update_ratings(library_dir, &ratings, &proof, &root)?;
                 }
+                // Not in `todo`: ratings reach Traktor by syncing.
+                Target::TraktorNml { .. } => {}
             }
             let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
             written.push(id);
@@ -1141,9 +1190,9 @@ pub async fn edit_playlists(
             let (name, open) = match s.kind {
                 SourceKind::RekordboxDb => ("Rekordbox", rbox_running()),
                 SourceKind::EngineDj => ("Engine DJ", convert::engine_dj::is_engine_running()),
-                SourceKind::RekordboxXml => {
+                SourceKind::RekordboxXml | SourceKind::TraktorNml => {
                     return Err(CommandError(
-                        "playlists can't be edited in an XML export".into(),
+                        "playlists can't be edited in an XML export or a Traktor collection".into(),
                     ));
                 }
                 SourceKind::OpenCrate => {

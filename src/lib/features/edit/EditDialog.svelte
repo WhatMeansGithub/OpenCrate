@@ -54,7 +54,7 @@
     }
   });
 
-  const readOnly = $derived(infos.some((i) => i.source_kind.includes("usb") || i.source_kind === "rekordbox_xml"));
+  const readOnly = $derived(infos.some((i) => i.source_kind.includes("usb") || i.source_kind === "rekordbox_xml" || i.source_kind === "traktor_nml"));
   const changed = $derived(FIELDS.filter((f) => dirty[f.id]));
   const title = $derived(infos.length === 1 ? (infos[0].artist ? `${infos[0].artist} – ${infos[0].title}` : infos[0].title) : `${infos.length} tracks`);
 

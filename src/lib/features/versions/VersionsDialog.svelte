@@ -2,7 +2,7 @@
   // One song: every version of its cues and loops, beatgrid and track info
   // OpenCrate holds (OpenCrate's own, Rekordbox's, Engine DJ's, each stick's)
   // and which one the song uses. Choosing applies at once.
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { onMount } from "svelte";
   import { versionsChoose, versionsSong, type SongVersions, type VersionItem, type VersionKind } from "./api";
 

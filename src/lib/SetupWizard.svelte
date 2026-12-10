@@ -9,6 +9,7 @@
   import type { SetupStep } from "$lib/features/types";
   import SetupTheme from "./SetupTheme.svelte";
   import SetupLook from "./SetupLook.svelte";
+  import SetupUpdates from "./SetupUpdates.svelte";
 
   interface Props {
     /** A fresh install (not "Run setup again"): steps may apply their recommended picks. */
@@ -31,8 +32,15 @@
     order: 50,
     component: SetupLook,
   };
+  const UPDATES: SetupStep = {
+    id: "updates",
+    title: "Updates",
+    blurb: "How new versions of OpenCrate arrive.",
+    order: 55,
+    component: SetupUpdates,
+  };
   const steps = $derived(
-    [...activeFeatures().flatMap((f) => f.setupSteps ?? []), THEME, LOOK].sort((a, b) => a.order - b.order),
+    [...activeFeatures().flatMap((f) => f.setupSteps ?? []), THEME, LOOK, UPDATES].sort((a, b) => a.order - b.order),
   );
 
   let settings = $state<Settings | null>(null);

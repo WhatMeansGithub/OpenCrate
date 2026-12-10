@@ -3,7 +3,7 @@
   // plus deleting junk that's always safe to remove.
   import { isCancelled, track, trackRead } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import {
     usbCheck,

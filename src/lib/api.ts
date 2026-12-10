@@ -4,7 +4,7 @@
 // The interfaces mirror the Rust structs in krate-core (serde field names).
 import { invoke } from "@tauri-apps/api/core";
 
-export type SourceKind = "rekordbox_xml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "rekordbox_usb_legacy" | "engine_usb" | "opencrate";
+export type SourceKind = "rekordbox_xml" | "traktor_nml" | "rekordbox_db" | "engine_dj" | "rekordbox_usb" | "rekordbox_usb_legacy" | "engine_usb" | "opencrate";
 
 /** A library on a USB stick (read-only, shown while plugged in). */
 export const isDevice = (s: { kind: SourceKind }) => s.kind === "rekordbox_usb" || s.kind === "rekordbox_usb_legacy" || s.kind === "engine_usb";
@@ -149,12 +149,18 @@ export interface ImportSummary {
 
 export const coreVersion = () => invoke<string>("core_version");
 
+export const importTraktorNml = (path: string) =>
+  invoke<ImportSummary>("import_traktor_nml", { path });
+
 export const importRekordboxXml = (path: string) =>
   invoke<ImportSummary>("import_rekordbox_xml", { path });
 
 export interface DetectedLibraries {
   rekordbox_db: string | null;
   engine_dj: string | null;
+  traktor_nml: string | null;
+  /** Where the file dialog for a Traktor collection opens. */
+  traktor_folder: string | null;
 }
 
 export const detectLibraries = () => invoke<DetectedLibraries>("detect_libraries");
@@ -242,6 +248,7 @@ export const setRatings = (sourceId: number, ratings: [string, number][]) =>
 export type SourceSpec =
   | { kind: "rekordbox_db"; path: string | null }
   | { kind: "rekordbox_xml"; path: string }
+  | { kind: "traktor_nml"; path: string }
   | { kind: "engine_dj"; path: string | null };
 
 export interface TrackChange {
@@ -291,6 +298,8 @@ export interface SyncSummary {
   playlists_created: string[];
   playlists_changed: { path: string; added: number; removed: number }[];
   playlists_removed: string[];
+  /** Songs taken out of the target's collection (Traktor, on request). */
+  tracks_removed: string[];
   skipped: { title: string; reason: string }[];
   mp3_offsets_estimated: number;
   two_way: TwoWayReport;
@@ -304,12 +313,14 @@ export interface SyncSummary {
 export const refreshSources = () => invoke<ImportSummary[]>("refresh_sources");
 
 /** The DJ apps OpenCrate reads (and writes), plus OpenCrate's own library as a sync target. */
-export type AppId = "rekordbox_db" | "rekordbox_xml" | "engine_dj" | "opencrate";
+export type AppId = "rekordbox_db" | "rekordbox_xml" | "engine_dj" | "traktor_nml" | "opencrate";
 
 export interface AppInfo {
   id: AppId;
   name: string;
   can_read: boolean;
+  /** The folder the file dialog opens in when locating by hand. */
+  browse_from?: string | null;
   can_write: boolean;
   detected: string | null;
   pick: { kind: "file"; extensions: string[] } | { kind: "folder" };
@@ -568,6 +579,8 @@ export const dataLocation = () => invoke<DataLocation>("data_location");
 export const dataProblem = () => invoke<string | null>("data_problem");
 /** Copy OpenCrate's data into an empty folder and use it from the next start. */
 export const moveData = (folder: string) => invoke<string>("move_data", { folder });
+/** The sync service ("Dropbox", ...) whose folder this is in, if any. */
+export const syncedService = (folder: string) => invoke<string | null>("synced_service", { folder });
 /** Use the standard data folder from the next start. */
 export const useStandardDataFolder = () => invoke<void>("use_standard_data_folder");
 

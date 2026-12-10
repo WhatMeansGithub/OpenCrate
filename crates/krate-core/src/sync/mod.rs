@@ -51,6 +51,7 @@ impl LibraryRef {
                 Self::new("rekordbox_db", db)
             }
             SourceSpec::RekordboxXml { path } => Self::new("rekordbox_xml", path),
+            SourceSpec::TraktorNml { path } => Self::new("traktor_nml", path),
             SourceSpec::EngineDj { path } => {
                 let dir = match path {
                     Some(p) => PathBuf::from(p),

@@ -103,9 +103,12 @@ pub struct ArtGap {
 /// `art-scan-progress`.
 #[tauri::command]
 pub async fn art_scan(app: AppHandle, source: Option<SourceSpec>) -> CmdResult<Vec<ArtGap>> {
-    if matches!(source, Some(SourceSpec::RekordboxXml { .. })) {
+    if matches!(
+        source,
+        Some(SourceSpec::RekordboxXml { .. } | SourceSpec::TraktorNml { .. })
+    ) {
         return Err(CommandError(
-            "Artwork lookup doesn't change Rekordbox XML libraries".into(),
+            "Artwork lookup doesn't change Rekordbox XML or Traktor libraries".into(),
         ));
     }
     blocking(move || {

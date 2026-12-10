@@ -246,6 +246,11 @@ cargo fmt --all            # Rust formatting
   ones, `src/lib/features/<name>/api.ts` per feature); IPC types mirror Rust
   structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
+- **Counts are always current** (developer, 2026-12-10): any change to a
+  library (sync, undo, restore, import, convert, tidy, edits, or one made in
+  the DJ app) must update the shown song and playlist counts by itself. After
+  a write, call `ctx.refreshLibraries()`; a new kind of library needs a
+  `parsers::fingerprint` so changed files are read again.
 
 **Design language (developer, 2026-11-19)**: the app must feel uniform.
 - Buttons use only the shared classes in `src/lib/themes.css`: `primary`
@@ -254,6 +259,11 @@ cargo fmt --all            # Rust formatting
   Convert bar under a list), `compact` (headers, banners, small panels),
   `link` (inline text actions). Never restyle buttons inside a component.
 - Switching between parts of one screen uses `.subnav` (themes.css).
+- Warnings and confirmations use the app's own dialog (`ask` from
+  `$lib/dialog.svelte`), never the system's (developer, 2026-12-10). Only the
+  file and folder pickers are the system's.
+- Quitting warns while work run with `track` is unfinished
+  (`$lib/closeGuard.svelte`), so every write must be run through `track`.
 - Tools that find things follow one flow: one main button that does the whole
   search ("Find covers", "Find tags"), an optional "Just list them", a list to
   review, then one `primary big` apply button, then Undo.

@@ -111,6 +111,13 @@ pub async fn move_data(app: AppHandle, folder: String) -> CmdResult<String> {
     .await
 }
 
+/// The sync service (Dropbox, ...) whose folder `folder` is in, to warn
+/// before the data is moved there.
+#[tauri::command]
+pub fn synced_service(folder: String) -> Option<&'static str> {
+    krate_core::datadir::synced_service(std::path::Path::new(&folder))
+}
+
 /// Go back to the standard data folder from the next start (nothing is
 /// copied: it holds what it held when the data was moved away).
 #[tauri::command]

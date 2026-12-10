@@ -5,7 +5,7 @@
   import { isCancelled, setActivityText, trackRead, progressOf } from "$lib/status.svelte";
   import { onDestroy } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import {
     findDuplicateFiles,
     removeDuplicateFiles,

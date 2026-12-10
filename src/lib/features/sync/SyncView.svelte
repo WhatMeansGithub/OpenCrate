@@ -4,9 +4,9 @@
   // target is always taken first.
   import { isCancelled, track, trackRead } from "$lib/status.svelte";
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { djApps, getSettings, type AppId, type AppInfo, type Settings, type SourceSpec, type SyncSummary } from "$lib/api";
-import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview, syncRekordboxApply, syncRekordboxPreview, syncRunsList, syncSourcePlaylists, syncUndo, type OwnImportDone, type OwnImportLibraryPreview, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
+import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview, syncRekordboxApply, syncRekordboxPreview, syncRunsList, syncSourcePlaylists, syncTraktorApply, syncTraktorPreview, syncUndo, type OwnImportDone, type OwnImportLibraryPreview, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
   import type { SyncConflict, SyncSide } from "$lib/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
   import PlaylistPicker from "$lib/features/sync/PlaylistPicker.svelte";
@@ -26,11 +26,15 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   let toPath: string | null = $state(null);
   let scope: "full" | "playlists" = $state("full");
   let selected: string[][] = $state([]);
-  let mode: SyncMode = $state("merge");
+  let mode = $state<SyncMode>("merge");
   let cues: CueSelection = $state("hot_only");
   let keepDuplicates = $state(false);
   let overwrite = $state(false);
   let lockGrids = $state(true);
+  // Traktor only: replace the track info it already has.
+  let overwriteInfo = $state(false);
+  /** Traktor, Rewrite: take other songs out of the collection. */
+  let removeSongs = $state(false);
   // Copy changes made in Engine back into Rekordbox (Rekordbox's own
   // library only, not an XML export).
   let twoWay = $state(true);
@@ -132,7 +136,8 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   $effect(() => {
     if (toRekordbox && scope !== "full") scope = "full";
   });
-  const targetLabel = $derived(toApp === "engine_dj" || toApp === "rekordbox_db" ? (toPath ?? "") : "");
+  const toTraktor = $derived(toApp === "traktor_nml");
+  const targetLabel = $derived(toApp === "engine_dj" || toApp === "rekordbox_db" || toTraktor ? (toPath ?? "") : "");
   // Picks for conflicts listed in the preview (cleared when the choices
   // above change; a pick refreshes the preview).
   let resolutions: Resolution[] = $state([]);
@@ -146,6 +151,14 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     two_way: twoWay && fromApp === "rekordbox_db",
   });
   const options: SyncOptions = $derived({ ...baseOptions, resolutions });
+  const traktorOptions = $derived({
+    mode,
+    cues,
+    overwrite_performance: overwrite,
+    overwrite_info: overwriteInfo,
+    playlists: baseOptions.playlists,
+    remove_songs: removeSongs && mode === "rewrite" && scope === "full",
+  });
   const fromName = $derived(apps.find((a) => a.id === fromApp)?.name ?? "the source");
   const toName = $derived(apps.find((a) => a.id === toApp)?.name ?? "the target");
   const groupNames: Record<string, string> = { tags: "Track info", rating: "Rating", cues: "Cues", loops: "Loops", grid: "Beatgrid" };
@@ -167,6 +180,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       ? [
           s.tracks_added.length && `${count(s.tracks_added.length, "track")} added`,
           s.tracks_updated.length && `${s.tracks_updated.length} updated`,
+          s.tracks_removed?.length && `${s.tracks_removed.length} removed`,
           s.two_way?.copied_back.length && `${s.two_way.copied_back.length} copied back`,
           s.playlists_created.length && `${count(s.playlists_created.length, "playlist")} created`,
         ]
@@ -206,6 +220,15 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       (scope === "full" || selected.length > 0) &&
       busy === "",
   );
+  /** A preview with something to write is waiting for the user's yes. */
+  const syncReady = $derived.by(() => {
+    if (toOwn) return ownPreview !== null;
+    const p = preview as SyncSummary | null;
+    if (!p) return false;
+    const tw = p.two_way;
+    const changes = [p.tracks_added, p.tracks_updated, p.tracks_removed, p.playlists_created, p.playlists_changed, p.playlists_removed, tw.conflicts, tw.copied_back, tw.playlists_copied_back];
+    return changes.some((c) => c.length > 0) || p.artwork_missing > 0 || p.waveforms_missing > 0;
+  });
   /** The leaf playlists ticked in the picker, as "Folder / Name" paths. */
   function leafPaths(tree: PlaylistOutline[], ticked: string[][]): string[] {
     const out: string[] = [];
@@ -233,7 +256,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
 
   // Any change to the choices invalidates the preview.
   $effect(() => {
-    void [source, toPath, toApp, baseOptions, ownPicked, ownChoose, ownReplace, ownInfo, ownSampler];
+    void [source, toPath, toApp, baseOptions, overwriteInfo, removeSongs, ownPicked, ownChoose, ownReplace, ownInfo, ownSampler];
     preview = null;
     ownPreview = null;
     ownResult = null;
@@ -266,6 +289,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       if (!source) return;
       if (toRekordbox) {
         preview = await trackRead("Preparing sync preview…", syncRekordboxPreview(toPath, mode === "rewrite"));
+        return;
+      }
+      if (toTraktor) {
+        preview = await trackRead("Preparing sync preview…", syncTraktorPreview(source, fromOwn, toPath, traktorOptions));
         return;
       }
       preview = await trackRead("Preparing sync preview…", syncPreview(source, fromOwn, toPath, options));
@@ -317,22 +344,33 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       }
       return;
     }
-    running = await engineRunning();
+    // (Traktor: the backend refuses while it runs.)
+    running = !toTraktor && (await engineRunning());
     if (running) {
       error = "Engine DJ is open. Close it, then sync again.";
       return;
     }
     if (mode === "rewrite" && (preview.playlists_removed.length > 0 || preview.playlists_changed.some((p) => p.removed > 0))) {
       const ok = await ask(
-        "Rewrite will remove playlists and playlist entries from Engine DJ that aren't in the source. A backup is taken first and can be restored.",
-        { title: "Remove items from Engine DJ?", kind: "warning", okLabel: "Sync and remove" },
+         `Rewrite will remove playlists and playlist entries from ${toName} that aren't in the source. A backup is taken first and can be restored.`,
+        { title: `Remove items from ${toName}?`, kind: "warning", okLabel: "Sync and remove" },
+      );
+      if (!ok) return;
+    }
+    if (preview.tracks_removed.length > 0) {
+      const ok = await ask(
+        `${count(preview.tracks_removed.length, "song")} will be removed from Traktor's collection, with their cues and grids there. Your music files stay. A backup is taken first and can be restored.`,
+        { title: "Remove songs from Traktor?", kind: "warning", okLabel: "Sync and remove" },
       );
       if (!ok) return;
     }
     busy = "Backing up and syncing…";
     error = "";
     try {
-      result = await track("Syncing…", syncApply(source, fromOwn, toPath, options, preview));
+      result = await track(
+        "Syncing…",
+        toTraktor ? syncTraktorApply(source, fromOwn, toPath, traktorOptions, preview) : syncApply(source, fromOwn, toPath, options, preview),
+      );
       preview = null;
       void loadRuns();
       onsynced();
@@ -442,13 +480,27 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     </div>
     <p class="hint">
       {#if mode === "merge"}
-        Adds what's missing. Never removes anything from Engine DJ.
+        Adds what's missing. Never removes anything from {toName}.
       {:else}
-        <strong class="warn">Makes Engine's playlists match the source:</strong> playlists and entries not in the
-        source are removed.
+        <strong class="warn">Makes {toName}'s playlists match the source:</strong> playlists and entries not in the
+        source are removed.{#if toTraktor}{" "}Songs stay in the collection unless you tick the box below. Traktor's smart lists and its own lists stay.{/if}
       {/if}
     </p>
-    {#if fromApp === "rekordbox_db"}
+    {#if toTraktor && mode === "rewrite"}
+      <label class="check">
+        <input type="checkbox" bind:checked={removeSongs} disabled={scope !== "full"} />
+        Also remove songs the source doesn't have
+      </label>
+      <p class="hint">
+        {#if scope === "full"}
+          They leave Traktor's collection, with their cues and grids there. Music files are never deleted. Songs in Traktor's
+          loops, recordings and Preparation lists stay.
+        {:else}
+          Only when syncing the full library.
+        {/if}
+      </p>
+    {/if}
+    {#if fromApp === "rekordbox_db" && !toTraktor}
       <label class="check">
         <input type="checkbox" bind:checked={twoWay} />
         Two-way: also copy changes made in {toName} back into {fromName}
@@ -468,29 +520,52 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         <option value="both">Hot and memory cues</option>
       </select>
     </label>
-    <p class="hint">Engine DJ has no memory cues; they're placed in free hot cue slots.</p>
-    <label class="check">
-      <input type="checkbox" bind:checked={overwrite} />
-      Overwrite cues & beatgrids on tracks Engine already has
-    </label>
-    <label class="check">
-      <input type="checkbox" bind:checked={keepDuplicates} />
-      Keep duplicate cues (same position as an existing cue)
-    </label>
-    <label class="check">
-      <input type="checkbox" bind:checked={lockGrids} />
-      Lock beatgrids so Engine doesn't re-analyse them
-    </label>
+    {#if toTraktor}
+      <p class="hint">Memory cues become Traktor cues without a pad. Tracks Traktor has get only what they lack.</p>
+      <label class="check">
+        <input type="checkbox" bind:checked={overwrite} />
+        Overwrite cues & beatgrids on tracks Traktor already has
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={overwriteInfo} />
+        Overwrite track info & ratings on tracks Traktor already has
+      </label>
+      <p class="hint">Fade-in, fade-out and load markers, and locked beatgrids, are never changed.</p>
+    {:else}
+      <p class="hint">Engine DJ has no memory cues; they're placed in free hot cue slots.</p>
+      <label class="check">
+        <input type="checkbox" bind:checked={overwrite} />
+        Overwrite cues & beatgrids on tracks Engine already has
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={keepDuplicates} />
+        Keep duplicate cues (same position as an existing cue)
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={lockGrids} />
+        Lock beatgrids so Engine doesn't re-analyse them
+      </label>
+    {/if}
 
     {/if}
 
     <div class="actions">
-      <button type="submit" class="primary" disabled={!canPreview}>{busy && !preview ? busy : "Preview changes"}</button>
+      {#if syncReady}
+        <!-- `detail`: the second click of a double-click on Preview must not sync. -->
+        <button type="button" class="primary confirm" onclick={(e) => e.detail < 2 && (toOwn ? runOwnImport() : runSync())} disabled={busy !== ""}>
+          {busy || (toOwn ? "Import into OpenCrate" : "Sync now")}
+        </button>
+      {:else}
+        <button type="submit" class="primary" disabled={!canPreview}>{busy || "Preview changes"}</button>
+      {/if}
     </div>
+    {#if syncReady}
+      <p class="hint"><b>Nothing is written yet.</b> Check the preview, then press the button above to go ahead.</p>
+    {/if}
     {#if toOwn}
       <p class="hint">Only OpenCrate's own library changes; nothing in {fromName} is written.</p>
     {:else}
-      <p class="hint">A verified backup of the Engine library is always made before syncing.</p>
+      <p class="hint">A verified backup of {toName}'s library is always made before syncing. {toTraktor ? "Close Traktor first." : ""}</p>
     {/if}
   </form>
 
@@ -534,9 +609,6 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         {/if}
       {/each}
       <p class="hint">Only adds. Nothing is removed from OpenCrate, and the libraries you picked aren't changed.</p>
-      <div class="actions">
-        <button class="primary" onclick={runOwnImport} disabled={busy !== ""}>{busy || "Import into OpenCrate"}</button>
-      </div>
     {:else if result}
       <div class="done">
         <h2>Sync complete</h2>
@@ -556,13 +628,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       {#if running}
         <p class="banner error">Engine DJ is open. Close it before syncing.</p>
       {/if}
-      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length + preview.two_way.playlists_copied_back.length + preview.artwork_missing + preview.waveforms_missing === 0}
+      {#if !syncReady}
         <p class="muted">Everything is already in sync. Nothing to do.</p>
       {:else}
         {@render summaryView(preview)}
-        <div class="actions">
-          <button class="primary" onclick={runSync} disabled={busy !== ""}>{busy || "Sync now"}</button>
-        </div>
       {/if}
     {:else}
       <div class="empty">
@@ -588,6 +657,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   <ul class="stats">
     <li><b>{s.tracks_added.length}</b> tracks added</li>
     <li><b>{s.tracks_updated.length}</b> tracks updated</li>
+    {#if s.tracks_removed?.length}<li class="warn"><b>{s.tracks_removed.length}</b> songs removed</li>{/if}
     {#if s.artwork_missing}<li><b>{s.artwork_missing}</b> tracks get their album art (they had none in Engine DJ)</li>{/if}
     {#if s.waveforms_missing}<li><b>{s.waveforms_missing}</b> tracks get their waveform (so Engine DJ doesn't analyse them again)</li>{/if}
     <li><b>{s.playlists_created.length}</b> playlists created</li>
@@ -654,9 +724,16 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   {/if}
   {#if s.mp3_offsets_estimated}
     <p class="hint">
-      {count(s.mp3_offsets_estimated, "MP3")}: cue and grid timing converted with OpenCrate's MP3 offset rule (matches Engine for
-      ~98% of files).
+      {count(s.mp3_offsets_estimated, "MP3")}: cue and grid timing converted with OpenCrate's MP3 offset rule{toTraktor
+        ? " for Traktor."
+        : " (matches Engine for ~98% of files)."}
     </p>
+  {/if}
+  {#if s.tracks_removed?.length}
+    <details open>
+      <summary class="warn">Songs removed from the collection ({s.tracks_removed.length})</summary>
+      <ul>{#each s.tracks_removed as t}<li>{t}</li>{/each}</ul>
+    </details>
   {/if}
   {#if s.playlists_removed.length}
     <details open>
@@ -813,6 +890,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   }
   .actions {
     margin: 18px 0 10px;
+  }
+  /* The same width whatever the button says. */
+  .actions button.primary {
+    min-width: 190px;
   }
   .results {
     padding: 16px 24px;

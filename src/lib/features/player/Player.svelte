@@ -9,7 +9,7 @@
   import DeckPanel from "./DeckPanel.svelte";
   import DeckWave from "./DeckWave.svelte";
   import MiniDeck from "./MiniDeck.svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { decks, fps, initMixer, pause, saveSettings, setLayout, setMaster, view } from "./playback.svelte";
 
   interface Props {

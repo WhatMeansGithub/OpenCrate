@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     RekordboxXml,
+    /// A Traktor collection (`collection.nml`): a read-only snapshot, like an
+    /// XML export.
+    TraktorNml,
     RekordboxDb,
     EngineDj,
     /// A Rekordbox export on a USB stick, the newer players' database
@@ -43,6 +46,7 @@ impl SourceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             SourceKind::RekordboxXml => "rekordbox_xml",
+            SourceKind::TraktorNml => "traktor_nml",
             SourceKind::RekordboxDb => "rekordbox_db",
             SourceKind::EngineDj => "engine_dj",
             SourceKind::RekordboxUsb => "rekordbox_usb",
@@ -70,6 +74,7 @@ impl SourceKind {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "rekordbox_xml" => Some(SourceKind::RekordboxXml),
+            "traktor_nml" => Some(SourceKind::TraktorNml),
             "rekordbox_db" => Some(SourceKind::RekordboxDb),
             "engine_dj" => Some(SourceKind::EngineDj),
             "rekordbox_usb" => Some(SourceKind::RekordboxUsb),

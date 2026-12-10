@@ -2,7 +2,8 @@
   // Tidy → Artwork: add missing covers from online lookups, shrink oversized
   // covers, undo either. Scan → pick → apply, like the other Tidy sections.
   import { onDestroy, onMount } from "svelte";
-  import { ask, save } from "@tauri-apps/plugin-dialog";
+  import { save } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getSettings, type SourceSpec } from "$lib/api";
   import { isCancelled, progressOf, setActivityText, track, trackRead } from "$lib/status.svelte";

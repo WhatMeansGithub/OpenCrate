@@ -5,6 +5,7 @@ pub mod rekordbox_db;
 pub mod rekordbox_pdb;
 pub mod rekordbox_usb;
 pub mod rekordbox_xml;
+pub mod traktor_nml;
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ use crate::{Error, Result};
 pub enum SourceSpec {
     RekordboxDb { path: Option<String> },
     RekordboxXml { path: String },
+    TraktorNml { path: String },
     EngineDj { path: Option<String> },
 }
 
@@ -35,6 +37,7 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
             rekordbox_db::parse(&location)
         }
         SourceSpec::RekordboxXml { path } => rekordbox_xml::parse_file(Path::new(path)),
+        SourceSpec::TraktorNml { path } => traktor_nml::parse_file(Path::new(path)),
         SourceSpec::EngineDj { path } => {
             let dir = match path {
                 Some(p) => PathBuf::from(p),
@@ -49,10 +52,11 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
 /// A cheap summary of a database library's files (name, size, modification
 /// time), to tell whether it changed since OpenCrate imported it. `None` for
 /// XML exports, which are snapshots and aren't refreshed automatically.
+/// Traktor's collection is a file too, but a live library, so it counts.
 pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String> {
     use crate::model::SourceKind;
     let files: Vec<PathBuf> = match kind {
-        SourceKind::RekordboxDb => vec![path.to_path_buf()],
+        SourceKind::RekordboxDb | SourceKind::TraktorNml => vec![path.to_path_buf()],
         SourceKind::EngineDj | SourceKind::EngineUsb => vec![engine_dj::database_path(path)],
         SourceKind::RekordboxUsb => vec![path.join("PIONEER/rekordbox/exportLibrary.db")],
         SourceKind::RekordboxUsbLegacy => vec![path.join("PIONEER/rekordbox/export.pdb")],
@@ -88,6 +92,7 @@ pub fn parse_source(kind: crate::model::SourceKind, path: &Path) -> Result<Parse
         SourceKind::RekordboxDb => rekordbox_db::parse(&rekordbox_db::Location::from_db_path(path)),
         SourceKind::EngineDj | SourceKind::EngineUsb => engine_dj::parse(path),
         SourceKind::RekordboxXml => rekordbox_xml::parse_file(path),
+        SourceKind::TraktorNml => traktor_nml::parse_file(path),
         // The two databases of a stick are separate libraries, as in Rekordbox.
         SourceKind::RekordboxUsb => rekordbox_usb::parse(path),
         SourceKind::RekordboxUsbLegacy => rekordbox_pdb::parse(path),
@@ -116,7 +121,7 @@ pub fn source_fingerprint(spec: &SourceSpec) -> Option<String> {
             };
             fingerprint(SourceKind::EngineDj, &dir)
         }
-        SourceSpec::RekordboxXml { path } => {
+        SourceSpec::RekordboxXml { path } | SourceSpec::TraktorNml { path } => {
             let meta = std::fs::metadata(path).ok()?;
             let modified = meta
                 .modified()
@@ -182,4 +187,23 @@ pub fn outline_sized(lib: &ParsedLibrary) -> Vec<PlaylistOutline> {
     let mut out = outline(&lib.playlists);
     walk(&lib.playlists, &mut out, lib);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_traktor_collection_is_checked_for_changes_but_an_xml_export_is_not() {
+        use crate::model::SourceKind;
+        let file = std::env::temp_dir().join(format!("krate-fp-{}.nml", std::process::id()));
+        std::fs::write(&file, "one").unwrap();
+        let before = fingerprint(SourceKind::TraktorNml, &file);
+        std::fs::write(&file, "one and two").unwrap();
+        let after = fingerprint(SourceKind::TraktorNml, &file);
+        assert!(before.is_some());
+        assert_ne!(before, after);
+        assert_eq!(fingerprint(SourceKind::RekordboxXml, &file), None);
+        let _ = std::fs::remove_file(&file);
+    }
 }

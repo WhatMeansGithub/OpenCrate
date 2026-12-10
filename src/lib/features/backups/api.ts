@@ -4,7 +4,8 @@ import type { ChangeSet, EngineOutcome, SyncSummary } from "$lib/api";
 
 export type BackupTarget =
   | { kind: "engine_dj"; library_dir: string }
-  | { kind: "rekordbox_db"; db_path: string };
+  | { kind: "rekordbox_db"; db_path: string }
+  | { kind: "traktor_nml"; nml_path: string };
 
 export interface BackupInfo {
   dir: string;

@@ -4,7 +4,7 @@
   // change settings, save: the old files are backed up first. Rekordbox's
   // My Settings, or Engine DJ's profile (a stick only).
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { devices, type Device } from "$lib/api";
   import { flash, track } from "$lib/status.svelte";
   import type { TabProps } from "$lib/features/types";

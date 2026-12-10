@@ -3,15 +3,75 @@
 ## 0.1.31
 
 ### New
+- **Import from Traktor:** the **Import** dropdown → **Traktor collection** reads Traktor's
+  `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
+  OpenCrate reads it again when it has changed. [Go to your library](app:library)
+- **Traktor is found by itself**, like Rekordbox and Engine DJ, and file
+  windows for a Traktor collection open in your Traktor folder.
+- **Sync from Traktor:** a Traktor collection can be the **From** of a sync
+  into Engine DJ, with its cues, loops and beatgrids. [Open Sync](app:sync)
+- **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
+  folders to Traktor's `collection.nml`, and fills in missing track info,
+  ratings, cues, loops and beatgrids (replacing is opt-in). **Rewrite** can also
+  remove songs your source doesn't have from Traktor's collection (off unless
+  you tick it). A backup is made
+  first and Traktor must be closed. New: try it on a copy of your collection first. [Open Sync](app:sync)
+- **Cloud backup:** Settings → **Cloud** backs up your OpenCrate library, your
+  Rekordbox, Engine DJ and Traktor libraries, Rekordbox's analysis files (waveforms
+  and beatgrids) and your **music files** into a folder that Dropbox, Google
+  Drive, OneDrive or iCloud Drive syncs, or onto a network drive. Press **Back
+  up now**; later backups send only what changed. Restore any part from the
+  same screen; restoring music only adds what is missing. [Open Cloud settings](app:settings/cloud)
+- **Backup without the service's app:** Settings → **Cloud** can also send the
+  files itself to Dropbox, OneDrive, Google Drive, pCloud or Box (sign in in
+  your browser), or to your own WebDAV, SFTP or S3 server. It needs an extra
+  module OpenCrate offers to download. Moving to another place later brings your
+  earlier backups with you. [Choose a service](app:settings/cloud)
+- **Automatic backups:** once you've chosen where, OpenCrate backs up your
+  libraries by itself when something changed (music joins after your first
+  **Back up now**). Without internet it waits for the next start. An
+  interrupted upload carries on without sending anything twice.
+- **See what's in the cloud:** a cloud with a checkmark next to a library means
+  it is backed up and unchanged. With iCloud Drive, only once iCloud has really
+  uploaded it.
+- **A warning when moving OpenCrate's data** into a synced folder, where a
+  library in use can be damaged.
 - **Mixer channel for each deck:** a **GAIN** knob (±12 dB), a level meter and
   an upright volume fader beside the deck, facing each other in the middle
   with two decks. They replace the sideways volume slider, and the player is
   no taller than before.
 - **Limiter** (Settings → Audio, on by default): keeps the decks' output from
-  distorting when it gets too loud.
-- **Peak level in dB** on each deck's channel (Settings → Player & mixer).
+  distorting when it gets too loud. [Open Audio settings](app:settings/audio)
+- **Peak level in dB** on each deck's channel (Settings → Player & mixer). [Open Player settings](app:settings/player)
 - **No more clicks in the player:** play, pause, cue, jumping and moving the
   volume or gain now fade over a few milliseconds.
+
+### Changed
+- **First-start setup asks more:** whose cues and beatgrids to use, the BPM
+  range, the player, cloud backup and updates. Settings → General → **Run setup
+  again** shows them too. [Run setup now](app:setup)
+- **Quitting while OpenCrate is working** (a sync, backup, copy or other change)
+  now asks first.
+- **Warnings and confirmations** look like the rest of OpenCrate instead of
+  the system's pop-ups.
+- **Importing** is now one dropdown with an **Import** button, in place of the
+  separate buttons.
+- **Sync:** after **Preview changes**, the same button turns into **Sync now**
+  in another colour, so it's clear nothing is written until you press it.
+
+### Fixed
+- **Cues, loops and beatgrids on MP3s are no longer late in OpenCrate's
+  player.** On many MP3s they played and showed 25 or 50 ms after the sound.
+  Your saved positions and your Rekordbox and Engine DJ libraries are not
+  changed.
+- **Beatgrids OpenCrate analyses** on those MP3s are placed correctly, in
+  OpenCrate and in Rekordbox.
+- **Check older work on those MP3s:** grids OpenCrate analysed, and cues and
+  loops you set in OpenCrate's player, before this version were saved 25 or
+  50 ms early. They now show early in the player (as they already did in
+  Rekordbox). Analyse the track again, or set the cue again.
+- Tracks from an Engine DJ USB stick now get the same MP3 timing correction in
+  the player as tracks from your Engine DJ library.
 
 ## 0.1.30
 

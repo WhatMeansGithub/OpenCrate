@@ -102,9 +102,12 @@ pub async fn tags_scan(
     fields: Vec<Field>,
     only_missing: bool,
 ) -> CmdResult<Vec<TagGap>> {
-    if matches!(source, Some(SourceSpec::RekordboxXml { .. })) {
+    if matches!(
+        source,
+        Some(SourceSpec::RekordboxXml { .. } | SourceSpec::TraktorNml { .. })
+    ) {
         return Err(CommandError(
-            "Tag lookup doesn't change Rekordbox XML libraries".into(),
+            "Tag lookup doesn't change Rekordbox XML or Traktor libraries".into(),
         ));
     }
     blocking(move || {

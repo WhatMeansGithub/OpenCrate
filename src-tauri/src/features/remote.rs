@@ -63,6 +63,9 @@ struct OcBackend {
 #[derive(Clone, Serialize)]
 struct CuesChanged {
     track_id: i64,
+    /// The audio file, to find the deck timeline (not sent).
+    #[serde(skip)]
+    location: String,
     cues: Vec<krate_core::model::Cue>,
     loops: Vec<krate_core::model::Loop>,
     beatgrid: Vec<krate_core::model::BeatMarker>,
@@ -515,15 +518,24 @@ impl Backend for OcBackend {
                 }
                 Ok(lib.remote_track_model(id)?.map(|t| CuesChanged {
                     track_id: id,
+                    location: t.location,
                     cues: t.cues,
                     loops: t.loops,
                     beatgrid: t.beatgrid,
                 }))
             })
             .await;
-        if let Some(Some(changed)) = stored {
+        if let Some(Some(mut changed)) = stored {
             log::info!("remote library: {player} changed the cues of {}", entry.id);
-            // Decks with the song loaded show the new cues at once.
+            // Decks with the song loaded show the new cues at once (on their
+            // decoded audio, not the stored timeline).
+            if let Some(t) = self
+                .app
+                .state::<AppState>()
+                .deck_timeline(&changed.location)
+            {
+                t.to_decoded(&mut changed.cues, &mut changed.loops, &mut changed.beatgrid);
+            }
             let _ = self.app.emit("track-cues-changed", changed);
             let _ = self.app.emit("remote-cues-stored", ());
         }

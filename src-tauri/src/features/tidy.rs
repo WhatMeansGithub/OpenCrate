@@ -257,9 +257,12 @@ pub async fn cleanup_apply(
     fixes: Vec<TrackFix>,
     label: String,
 ) -> CmdResult<krate_core::cleanup::apply::ChangeSet> {
-    if matches!(source, Some(SourceSpec::RekordboxXml { .. })) {
+    if matches!(
+        source,
+        Some(SourceSpec::RekordboxXml { .. } | SourceSpec::TraktorNml { .. })
+    ) {
         return Err(CommandError(
-            "Tidy doesn't change Rekordbox XML libraries".into(),
+            "Tidy doesn't change Rekordbox XML or Traktor libraries".into(),
         ));
     }
     blocking(move || {
@@ -305,6 +308,7 @@ fn source_name(source: &Option<SourceSpec>) -> &'static str {
         None => "OpenCrate",
         Some(SourceSpec::RekordboxDb { .. } | SourceSpec::RekordboxXml { .. }) => "Rekordbox",
         Some(SourceSpec::EngineDj { .. }) => "Engine DJ",
+        Some(SourceSpec::TraktorNml { .. }) => "Traktor",
     }
 }
 

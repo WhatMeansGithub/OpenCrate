@@ -3,11 +3,13 @@
 // The right-click menu opens its dialogs (shown by `VersionsHost`).
 import { addTrackActions } from "$lib/features/library/actions";
 import type { FeatureUI } from "$lib/features/types";
+import SetupVersions from "./SetupVersions.svelte";
 import VersionsHost from "./VersionsHost.svelte";
 
 const versions: FeatureUI = {
   id: "versions",
   panel: VersionsHost,
+  setupSteps: [{ id: "versions", title: "Cues and beatgrids", blurb: "Whose to use when your apps differ.", order: 25, component: SetupVersions }],
   init: () => {
     addTrackActions(
       {

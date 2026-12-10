@@ -70,9 +70,9 @@ pub async fn track_edit_save(
         let infos = locked(&app.state::<AppState>())?.track_infos(&track_ids)?;
         for info in &infos {
             let kind = SourceKind::parse(&info.source_kind);
-            if kind.is_none_or(|k| k.is_device() || k == SourceKind::RekordboxXml) {
+            if kind.is_none_or(|k| k.is_device() || matches!(k, SourceKind::RekordboxXml | SourceKind::TraktorNml)) {
                 return Err(CommandError(
-                    "Songs from a USB stick or a Rekordbox XML export can't be edited: they're copies. Edit the song in the library on this computer, then export again".into(),
+                    "Songs from a USB stick or a Rekordbox XML export or Traktor collection can't be edited: they're copies. Edit the song in the library on this computer, then export again".into(),
                 ));
             }
         }

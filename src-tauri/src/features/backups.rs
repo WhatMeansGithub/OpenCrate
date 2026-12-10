@@ -75,6 +75,9 @@ pub async fn restore_backup(app: AppHandle, dir: String) -> CmdResult<backup::Re
                 convert::engine_dj::is_engine_running().then_some("Engine DJ")
             }
             Target::RekordboxDb { .. } => rbox_running().then_some("Rekordbox"),
+            Target::TraktorNml { .. } => {
+                krate_core::parsers::traktor_nml::is_traktor_running().then_some("Traktor")
+            }
         };
         if let Some(app_name) = running {
             return Err(CommandError(format!(

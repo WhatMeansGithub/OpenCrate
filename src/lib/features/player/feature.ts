@@ -5,6 +5,7 @@ import type { FeatureUI } from "$lib/features/types";
 import { addTrackActions, setPrimaryTrackAction } from "$lib/features/library/actions";
 import Player from "./Player.svelte";
 import PlayerSettings from "./PlayerSettings.svelte";
+import SetupPlayer from "./SetupPlayer.svelte";
 import AudioSettings from "./AudioSettings.svelte";
 import { decks, initMixer, loadAuto, loadInto, setCuesFromOutside, view } from "./playback.svelte";
 import type { BeatMarker, Cue, Loop } from "./api";
@@ -22,6 +23,7 @@ const deckAction = (deck: number) => {
 const player: FeatureUI = {
   id: "player",
   panel: Player,
+  setupSteps: [{ id: "player", title: "Player", blurb: "How many decks, and what you see at the start.", order: 35, component: SetupPlayer }],
   settingsPages: [
     { id: "player", name: "Player & mixer", hint: "Start-up, waveforms, EQ, mixer model", order: 30, component: PlayerSettings },
     { id: "audio", name: "Audio", hint: "Output device", order: 40, component: AudioSettings },

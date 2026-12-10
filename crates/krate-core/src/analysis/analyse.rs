@@ -1,12 +1,12 @@
 //! Analysing a track: audio file → beatgrid and tempo.
 //!
-//! [`analyse`] decodes the file with OpenCrate's own decoder (whose MP3
-//! timeline matches Rekordbox's), finds beats and downbeats with the Beat
-//! This! model ([`super::beats`]), fits them to one straight grid
-//! ([`super::grid`]) and applies [`BEAT_OFFSET_MS`]. The model runs in the
-//! beat analysis module, a separate program ([`ModuleModel`]). The key
-//! ([`super::key`]) and the list's waveform preview come from the same
-//! decoded audio.
+//! [`analyse`] decodes the file with OpenCrate's own decoder, finds beats and
+//! downbeats with the Beat This! model ([`super::beats`]), fits them to one
+//! straight grid ([`super::grid`]), applies [`BEAT_OFFSET_MS`] and moves the
+//! grid onto Rekordbox's timeline ([`crate::audio::mp3::Timeline`]). The
+//! model runs in the beat analysis module, a separate program
+//! ([`ModuleModel`]). The key ([`super::key`]) and the list's waveform preview
+//! come from the same decoded audio.
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
@@ -16,6 +16,7 @@ use super::beats::{self, BeatModel, Frame, N_MELS};
 use super::grid;
 use super::onsets;
 use super::structure;
+use crate::audio::mp3::Timeline;
 use crate::model::BeatMarker;
 use crate::{Error, Result};
 
@@ -23,13 +24,6 @@ use crate::{Error, Result};
 /// Rekordbox does (median +5 ms on AIFF / WAV / other MP3s; measured on
 /// the developer's 793 tracks, ROADMAP M3).
 pub const BEAT_OFFSET_MS: f64 = -5.0;
-
-/// Added for MP3s whose first frame is a Xing/Info header written by LAME or
-/// Lavc: Rekordbox's timeline for them starts ~27 ms later than the
-/// decoded audio's (the 1105-sample decoder delay), so beats found in the
-/// audio sit that much early (median -22.8 ms against -3.8 ms for the
-/// other MP3s).
-pub const MP3_HEADER_OFFSET_MS: f64 = 27.0;
 
 /// What analysing a track found.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,13 +61,16 @@ pub fn analyse_in_range(
             if let Some((lo, hi)) = bpm_range {
                 line = line.folded_into(lo, hi);
             }
-            line.offset_ms += BEAT_OFFSET_MS + format_offset_ms(path);
+            line.offset_ms += BEAT_OFFSET_MS;
             // A grid clearly off the audio's own onsets (soft-attack kicks)
             // slides onto them.
             let mono = beats::mono_22050(&audio.samples, audio.sample_rate);
             line.offset_ms += onsets::shift_ms(&mono, line.at(line.first), line.step_ms);
             // Which beat (counted from the first) starts a bar.
             let phase = bar_start(&line, &detected.downbeats, &mono) as i64;
+            // So far on the decoded audio; grids are stored on Rekordbox's
+            // timeline, which is later for some MP3s.
+            line.offset_ms += Timeline::of(path)?.ahead_ms;
             // The grid runs from the start of the track: beats are carried
             // back through the intro (where the model found none), to the
             // first one at or after 0 (no negative marker). The bar count
@@ -126,24 +123,6 @@ fn bar_start(line: &grid::Line, downbeats: &[f64], mono: &[f32]) -> usize {
     (0..4)
         .max_by(|&a, &b| total[a].total_cmp(&total[b]))
         .unwrap_or(0)
-}
-
-/// Extra offset for this file's format (only MP3s with a LAME / Lavc
-/// header frame need one, see [`MP3_HEADER_OFFSET_MS`]).
-fn format_offset_ms(path: &Path) -> f64 {
-    let is_mp3 = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
-    match crate::audio::mp3::inspect(path) {
-        Ok(Some(start))
-            if is_mp3
-                && start.has_header_frame
-                && matches!(start.encoder.as_str(), "LAME" | "Lavc") =>
-        {
-            MP3_HEADER_OFFSET_MS
-        }
-        _ => 0.0,
-    }
 }
 
 /// The model in the beat analysis module's program (`krate-beats`),

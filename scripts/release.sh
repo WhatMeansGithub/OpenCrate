@@ -51,7 +51,9 @@ if [ "$DRY" = 0 ]; then
         die "$REPO already has a release $tag"
     fi
 fi
-changes=$(awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md)
+# Links into the app (`app:…`) only work in the app's own notes.
+changes=$(awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md \
+    | sed -E 's/ *\[[^]]*\]\(app:[^)]*\)//g')
 [ -n "$changes" ] || die "CHANGELOG.md has no section for $version"
 
 # 2. Build, signed for the updater (the key goes in through the
@@ -70,6 +72,16 @@ cp "target/$TARGET/release/krate-beats" src-tauri/resources/beat-analysis/krate-
 cp "$model" src-tauri/resources/beat-analysis/beat_this.onnx
 # FFmpeg sidecar (pinned, hash-checked; src-tauri/binaries/ is git-ignored).
 scripts/fetch-ffmpeg.sh "$TARGET"
+# Google Drive sign-in: the client file Google Console downloads, kept on this
+# Mac and never in the repo. Without it the build says Drive isn't set up.
+GOOGLE="$HOME/.tauri/google-client.json"
+if [ -f "$GOOGLE" ]; then
+    OPENCRATE_GOOGLE_CLIENT_ID=$(jq -r '.installed.client_id // empty' "$GOOGLE")
+    OPENCRATE_GOOGLE_CLIENT_SECRET=$(jq -r '.installed.client_secret // empty' "$GOOGLE")
+    export OPENCRATE_GOOGLE_CLIENT_ID OPENCRATE_GOOGLE_CLIENT_SECRET
+else
+    say "No $GOOGLE: this build can't sign in to Google Drive"
+fi
 export TAURI_SIGNING_PRIVATE_KEY
 TAURI_SIGNING_PRIVATE_KEY=$(cat "$KEY")
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""

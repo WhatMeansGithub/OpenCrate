@@ -13,7 +13,7 @@
   import { COLUMN_MIN, hiddenColumns, layout, saveLayout, setColumnShown } from "$lib/features/library/layout.svelte";
   import { listPlaylists, playlistPath, queryTracks, removeOwnTracks, type PlaylistRow, type SortColumn, type TrackQuery, type TrackRow } from "$lib/api";
   import { savePlaylistEdits } from "./playlistEdits";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { displayKey } from "$lib/keyNotation";
   import { forgetSaved, key, rate, ratingOverrides } from "./ratings.svelte";
   import { flash } from "$lib/status.svelte";

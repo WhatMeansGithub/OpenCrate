@@ -3,7 +3,7 @@
   // Apply), with undo. Each file was backed up before it was changed.
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { type ChangeSet, type Field } from "$lib/api";
 import { appliedEntries, beforeText } from "$lib/api";
 import {

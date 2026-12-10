@@ -3,7 +3,7 @@
   // exactly what restoring it would revert - then restore.
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import {
     backupBytes,
     backupChanges,
@@ -81,9 +81,11 @@
       .finally(() => mine === request && (loadingChanges = false));
   });
 
-  const appName = (b: BackupInfo) => (b.manifest.target.kind === "engine_dj" ? "Engine DJ" : "Rekordbox");
-  const location = (b: BackupInfo) =>
-    b.manifest.target.kind === "engine_dj" ? b.manifest.target.library_dir : b.manifest.target.db_path;
+  const appName = (b: BackupInfo) => ({ engine_dj: "Engine DJ", rekordbox_db: "Rekordbox", traktor_nml: "Traktor" })[b.manifest.target.kind];
+  const location = (b: BackupInfo) => {
+    const t = b.manifest.target;
+    return t.kind === "engine_dj" ? t.library_dir : t.kind === "traktor_nml" ? t.nml_path : t.db_path;
+  };
   const when = (b: BackupInfo) => new Date(b.manifest.created_at * 1000).toLocaleString();
   const size = (b: BackupInfo) => formatBytes(backupBytes(b));
 
@@ -141,6 +143,9 @@
     return removeBackups(older);
   }
   /** One-line summary of what the sync after this backup did. */
+  /** Downloaded by a cloud restore (the others were made on this computer). */
+  const fromCloud = (b: BackupInfo) => b.manifest.reason.startsWith("downloaded from the cloud");
+
   function syncLine(b: BackupInfo): string {
     const d = b.details;
     if (!d) {
@@ -185,6 +190,14 @@
   }
 </script>
 
+{#snippet cloudIcon()}
+  <span class="cloud" role="img" aria-label="From the cloud" title="Downloaded from your cloud backup">
+    <svg viewBox="0 0 24 18" width="16" height="12" aria-hidden="true">
+      <path d="M6.5 16a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5-1.2A5 5 0 0 1 18 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+    </svg>
+  </span>
+{/snippet}
+
 <div class="manager">
   <aside>
     <h2>Backups</h2>
@@ -220,7 +233,7 @@
             <input type="checkbox" checked={checked.includes(b.dir)} onchange={() => toggle(b.dir)} aria-label="Select backup" />
             <button class:on={b.dir === selectedDir} onclick={() => (selectedDir = b.dir)}>
               <span class="top">
-                <span class="app">{appName(b)}{#if b.is_current}<span class="badge">Current</span>{/if}</span>
+                <span class="app">{appName(b)}{#if b.is_current}<span class="badge">Current</span>{/if}{#if fromCloud(b)}{@render cloudIcon()}{/if}</span>
                 <span class="date">{when(b)}</span>
               </span>
               <span class="line">{size(b)} · {syncLine(b) || b.manifest.reason}</span>
@@ -238,7 +251,7 @@
     {#if selected}
       <header>
         <div>
-          <h2>{appName(selected)} · {when(selected)}</h2>
+          <h2>{appName(selected)} · {when(selected)}{#if fromCloud(selected)}{@render cloudIcon()}{/if}</h2>
           <dl>
             <dt>Library</dt><dd title={location(selected)}>{location(selected)}</dd>
             <dt>Reason</dt><dd>{selected.manifest.reason}</dd>
@@ -342,6 +355,12 @@
 {/snippet}
 
 <style>
+  .cloud {
+    display: inline-block;
+    margin-left: 6px;
+    vertical-align: -1px;
+    color: var(--muted);
+  }
   .manager {
     display: grid;
     grid-template-columns: 320px 1fr;

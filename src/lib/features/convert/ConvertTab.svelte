@@ -107,7 +107,7 @@
       const c = await convertSettings();
       format = c.format;
       switchOn = c.switch_libraries;
-      sources = (await listSources()).filter((x) => x.kind !== "rekordbox_xml");
+      sources = (await listSources()).filter((x) => x.kind !== "rekordbox_xml" && x.kind !== "traktor_nml");
     } catch (e) {
       error = String(e);
     }

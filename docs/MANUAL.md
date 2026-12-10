@@ -23,10 +23,11 @@ files so they work on every player.
 8. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
 9. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
 10. [Backups: undoing changes](#backups-undoing-changes)
-11. [Settings](#settings)
-12. [The status bar](#the-status-bar)
-13. [Not in OpenCrate yet](#not-in-krate-yet)
-14. [Reporting problems](#reporting-problems)
+11. [Cloud backup](#cloud-backup)
+12. [Settings](#settings)
+13. [The status bar](#the-status-bar)
+14. [Not in OpenCrate yet](#not-in-krate-yet)
+15. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -81,12 +82,16 @@ copy that's still on the disk image.)
   (syncing, Tidy, restoring), it makes a backup and checks that the backup
   is complete. Before it changes an audio file's tags, it backs up that
   file's tags and artwork (or the whole file, see [Settings](#settings)).
-- **Only while the DJ app is closed.** OpenCrate won't change Rekordbox's or
-  Engine DJ's library while that app is open. The
-  [status bar](#the-status-bar) shows when an app is open.
+- **Only while the DJ app is closed.** OpenCrate won't change Rekordbox's,
+  Engine DJ's or Traktor's library while that app is open. The
+  [status bar](#the-status-bar) shows when Rekordbox or Engine DJ is open.
 - **Checked after writing.** After writing to a library, OpenCrate checks the
   database is intact and the values read back correctly. If not, it puts
   the backup back automatically.
+- **It warns before quitting mid-task.** Closing the window or pressing
+  Cmd+Q while a sync, backup, copy or other change is running asks first.
+  Quitting from the Dock or logging out can't be stopped, so let OpenCrate
+  finish before you do that.
 - **Your music is never deleted or re-encoded.** OpenCrate only edits tags
   (title, artist, …); the audio itself is never touched.
 - **Everything can be undone** from the [Backups](#backups-undoing-changes)
@@ -97,9 +102,9 @@ copy that's still on the disk image.)
 ## Getting started
 
 The very first time you open OpenCrate (a new install with nothing in it), a
-short **setup** walks you through six choices. Each has a recommended pick
-already selected, every step can be left as it is, and **Skip setup** closes
-it at any time:
+short **setup** walks you through ten choices. Each has a default or a
+recommended pick already selected, every step can be left as it is, and **Skip
+setup** closes it at any time:
 
 1. **Your libraries:** *OpenCrate is my main library* (the recommended pick:
    changes in OpenCrate, Rekordbox and Engine DJ are passed on to each other,
@@ -107,13 +112,22 @@ it at any time:
    apps separate* (you sync by hand).
 2. **Safety:** keep a copy of a file's **tags and artwork** before OpenCrate
    changes it (recommended), or the **whole file**.
-3. **Analysis:** whether new songs are analysed by themselves, and how keys
-   are shown (sharps, flats, Open Key or Camelot).
-4. **Conversion:** the default format for **Convert to …**, and whether new
+3. **Cues and beatgrids:** whose to use when Rekordbox, Engine DJ and a stick
+   differ for the same song.
+4. **Analysis:** whether new songs are analysed by themselves, the BPM range,
+   and how keys are shown (sharps, flats, Open Key or Camelot).
+5. **Player:** one or two decks, whether the player is open at the start, and
+   knobs or kill buttons for the EQ.
+6. **Conversion:** the default format for **Convert to …**, and whether new
    songs are converted when they are added (off at first).
-5. **Theme:** light, dark, another look, or **Match OS theme**.
-6. **Track list size:** how big the text and rows in the track list are,
+7. **Cloud backup:** none (as it starts), a folder, a cloud service or your
+   own server, what to back up, and whether to do it automatically. A server's
+   details are filled in later, in Settings → Cloud. See
+   [Cloud backup](#cloud-backup).
+8. **Theme:** light, dark, another look, or **Match OS theme**.
+9. **Track list size:** how big the text and rows in the track list are,
    with a preview.
+10. **Updates:** install them automatically, tell you, or don't check.
 
 Everything you pick is a default you can change later in Settings. Settings →
 General → **Run setup again** shows the same steps with your current choices.
@@ -124,10 +138,28 @@ places:
 
 - **Rekordbox** (6 and 7): your Rekordbox library on this computer.
 - **Engine DJ**: the `Engine Library` folder in your Music folder.
+- **Traktor**: the `collection.nml` of your newest Traktor version, in
+  Documents → Native Instruments.
 
-Click **Import Rekordbox library** or **Import Engine DJ library** (later on, these buttons are at the top of the window). Under
-**Other…** you can import a **Rekordbox XML** export or an Engine Library
-folder somewhere else (for example on a USB drive).
+Pick a library in the dropdown and click **Import** (later on, both are at the
+top of the window). The libraries OpenCrate found are listed first. Below them
+you can pick a **Rekordbox XML** export, a **Traktor collection** file or an
+Engine Library folder somewhere else (for example on a USB drive).
+
+**Traktor:** pick **Traktor collection**, or **Traktor collection file…** to
+choose a `collection.nml` yourself (the file window opens in your Traktor
+folder). Quit Traktor
+first, or copy the file, so you read a finished one. OpenCrate brings in
+the tracks with their title, artist, album, genre, label, comment, remixer,
+rating, play count, BPM, key, beatgrid, cues, loops and your playlists and
+folders. Traktor has no memory cues, so every cue without a pad number comes in as a
+memory cue; its fade and load markers are skipped unless they are on a pad. Cue colours come in
+when Traktor 4 saved them. OpenCrate reads the collection again by itself
+when it has changed (after a sync into Traktor, or after you've used
+Traktor and come back to OpenCrate). Importing never changes the file; only
+[Syncing into Traktor](#syncing-into-traktor) does. Some MP3s (with a Lavc or Lavf header, as FFmpeg makes them) are timed 26 ms later by Traktor;
+OpenCrate corrects for that when it plays them. Fade-in, fade-out and load
+cues on a pad come in as hot cues named after their type.
 
 You can import several libraries; pick one in the sidebar. Imported
 libraries update themselves: every time OpenCrate starts, when you switch
@@ -269,7 +301,7 @@ that in Settings → General.
   Engine DJ's library and (if Settings allow it) Rekordbox's for the tracks
   they have, and into OpenCrate's own library. Each file and library is
   backed up first, and **Backups** can undo it. Rekordbox and Engine DJ must
-  be closed. Songs from a USB stick or a Rekordbox XML export can't be
+  be closed. Songs from a USB stick, a Rekordbox XML export or a Traktor collection can't be
   edited (they're copies): edit the song on this computer, then export again.
 - **Your own tags:** right-click one or more tracks → **Tags ▸** to tick
   the tags they should have (a dash means only some of the selected songs
@@ -490,9 +522,11 @@ Sync has two parts, switched at the top: **Libraries** (described here)
 and **USB stick** (see below). Cue and grid edits from OpenCrate's player
 don't need a sync: they're saved into your libraries on their own.
 
-1. **From:** your Rekordbox library (or a Rekordbox XML export), or
+1. **From:** your Rekordbox library (or a Rekordbox XML export), your
+   Traktor collection, or
    **OpenCrate**'s own library (its songs, playlists, and the cues, loops
-   and grids each song uses). **To:** your Engine DJ library. OpenCrate
+   and grids each song uses). **To:** your Engine DJ library (or
+   [Traktor](#syncing-into-traktor)). OpenCrate
    finds both automatically; use **Change…** to pick another location.
    From OpenCrate you can also choose **Rekordbox** as the target: songs
    Rekordbox doesn't have are added (with their tags and rating, not
@@ -527,7 +561,8 @@ don't need a sync: they're saved into your libraries on their own.
 5. Click **Preview changes**. OpenCrate lists exactly which tracks and
    playlists will be added, changed or removed. Nothing has been written
    yet.
-6. Click **Sync now** to write it. Engine DJ must be closed.
+6. The same button now says **Sync now**, in another colour: click it to write.
+   Until you do, nothing is changed. Engine DJ must be closed.
 
 Cue points line up exactly between the apps, including the small timing
 difference Rekordbox and Engine DJ have with some MP3 files.
@@ -582,6 +617,51 @@ current state is backed up first, so you can go back from Backups.
 file, stored the way Engine DJ stores it, so it shows in Engine DJ and on
 Denon players. Tracks already in Engine DJ without a cover get it with the
 next sync; covers Engine DJ already has stay.
+
+### Syncing into Traktor
+
+> **New.** Synced playlists have been checked in Traktor Pro 4; cues and
+> beatgrids haven't been checked there as thoroughly. Try it on a copy of your
+> collection first.
+
+**To:** **Traktor** writes into Traktor's `collection.nml` (found in
+Documents → Native Instruments → Traktor, newest version; **Change…** picks
+another file, for example a copy). **From** can be OpenCrate, Rekordbox, a
+Rekordbox XML export or Engine DJ. (A Traktor collection can also be the
+**From** side, into Engine DJ, with its cues, loops and grids.) **Quit Traktor first:** it saves its
+collection when it closes and would undo the sync, so OpenCrate won't write
+while it's open.
+
+- **What** and **Mode** work as above. **Merge** adds the songs, playlists
+  and folders Traktor lacks. **Rewrite** also removes playlists, folders and
+  playlist entries the source doesn't have (with the full library; with
+  ticked playlists, only those are made to match). Traktor's smart lists,
+  loops, recordings and Preparation lists stay.
+- Songs stay in the collection unless you tick **Also remove songs the source
+  doesn't have** (Rewrite of the full library only). Those songs leave
+  Traktor's collection, with their cues and grids there; your music files are
+  never deleted, and songs in the loops, recordings and Preparation lists
+  stay. The preview lists them and OpenCrate asks once more before removing
+  them. This includes songs only Traktor had, such as its demo tracks.
+- **Songs added** to the collection come with their tags, rating, key, cues,
+  loops and beatgrid. Traktor analyses them (waveform) itself. Your audio
+  files aren't touched.
+- **Songs Traktor already has** get only what they lack: empty tags and
+  rating, cues and loops on free pads, and a beatgrid if there's none. Two
+  options replace instead: **Overwrite cues & beatgrids** and **Overwrite
+  track info & ratings** (an empty value never replaces one Traktor has).
+- Traktor's fade-in, fade-out and load markers are never changed, nor the
+  beatgrid of a song locked in Traktor.
+- Traktor has eight pads for cues and loops together. A hot cue whose pad is
+  taken moves to a free one; if none is free it's left out and listed under
+  **Skipped**.
+- Not copied: cue colours, beatgrids whose tempo changes, artwork and
+  OpenCrate's tags.
+- MP3s with a Lavc or Lavf header are written 26 ms later, which is where
+  Traktor hears them.
+
+A verified backup of `collection.nml` is made before writing; **Undo this
+sync** and [Backups](#backups-undoing-changes) put it back.
 
 ### Exporting to a USB stick
 
@@ -656,7 +736,7 @@ again and takes a while; to update a few playlists, tick just those.
 **Sync → Libraries**: choose **OpenCrate** under *To*. *From* then lists the
 libraries found on this computer (Rekordbox, Engine DJ); tick one or both. With
 one library you can import the full library or just some playlists; with
-several, the whole of each comes in. **Preview changes**, then **Import into
+several, the whole of each comes in. **Preview changes**, then the same button, now **Import into
 OpenCrate**. This is a one-time import by hand, and it only adds: songs
 OpenCrate doesn't have yet, and playlists (playlists OpenCrate already has get
 only the songs they lack). Nothing in OpenCrate is removed and the other
@@ -1373,6 +1453,168 @@ can then no longer be undone.
 
 ---
 
+## Cloud backup
+
+**Settings → Cloud** keeps copies of your libraries and your music somewhere
+other than your computer's drive, so a lost or broken computer doesn't take
+them with it. Once you've chosen where, OpenCrate can back up by itself, or you
+press **Back up now**. USB sticks aren't included. You can also set this up in
+the first-start setup.
+
+**Where.** Choose **A folder**: one that Dropbox, Google Drive, OneDrive or
+iCloud Drive keeps in step (that service then uploads it), or a folder on a
+network drive (NAS). OpenCrate makes an `OpenCrate` folder inside it. Or
+choose [**A cloud service or server (no app needed)**](#without-the-services-app),
+where OpenCrate sends the files itself.
+
+### Without the service's app
+
+This needs an extra module, which OpenCrate offers to download (about 30 MB,
+Apple Silicon Macs for now). Pick a
+**Service**:
+
+- **Dropbox, OneDrive, Google Drive, pCloud, Box:** press **Connect …** and
+  sign in in your browser. You have five minutes; **✕** in the status bar
+  stops it. OneDrive uses your own default drive. With Google Drive,
+  OpenCrate only gets to see the files it put there itself, not the rest of
+  your Drive. Google Drive can show **isn't set up in this copy of
+  OpenCrate**: then use a folder that Google Drive's app keeps in step.
+- **WebDAV server** (many NAS boxes, Nextcloud): the address, user name and
+  password. The address must start with `https://`. For a server without
+  encryption you can tick **Allow http**, but then anyone on the same network
+  can read your password and files.
+- **SFTP server:** the server's name, port (usually 22), your user name, and
+  a password or a private key file (with its passphrase, if it has one).
+  **Folder on the server** is optional; without it your home folder there is
+  used. The first time, OpenCrate saves the server's key and shows its
+  fingerprint. If the server ever presents another key, OpenCrate refuses to
+  talk to it. If you know why it changed (the server was reinstalled),
+  **Disconnect** and connect again.
+- **S3 storage** (Amazon S3, Backblaze B2, Wasabi, MinIO and others): the
+  endpoint (empty for Amazon), the region, an existing bucket, and the access
+  key and secret key.
+
+**Connect** tries the account first (for a server, by writing a small file and
+removing it again), and only an account that works is saved. Sign-ins and
+passwords are kept in a file called `rclone.conf` in OpenCrate's data folder,
+readable only by your user account on the computer. Server passwords there are
+scrambled, not truly encrypted, so treat that file as secret. It is never part
+of a cloud backup. **Disconnect** forgets the sign-in; the backups stay where
+they are. Deleted backups may stay in the service's own bin for a while and
+count towards your storage there.
+
+**Moving to another place** (say from Dropbox to OneDrive). Choose the new
+place as above. OpenCrate then offers **Move them here**, which copies your
+earlier backups across and checks that every file arrived. The old place is only
+read. The files pass through your computer, so a large music backup can take
+hours; if it's interrupted, press the button again and it carries on. Once
+everything is there you can **Delete old copies…**, or leave them. Nothing is
+deleted unless you ask. If several computers back up to the same place, their
+backups all move, but each computer has to be pointed at the new place itself.
+
+**What to back up.** Tick what you want; each shows its approximate size.
+Everything is ticked to begin with.
+
+- **OpenCrate library:** your playlists, cues, grids, tags and settings in
+  OpenCrate. Sign-in tokens (such as your Discogs token) are left out.
+- **Rekordbox library:** its database, `master.db`. It may include your
+  Rekordbox account details, so keep the backup folder private.
+- **Engine DJ library:** the databases of your Engine Library on this
+  computer.
+- **Traktor collection:** `collection.nml`: songs, playlists, cues, loops and
+  beatgrids.
+- **Rekordbox analysis files:** waveforms, beatgrids and artwork (Rekordbox's
+  `share` folder). Rekordbox keeps its beatgrids only here, so without these
+  a restore can't bring your grids back. The first upload is large (often
+  hundreds of MB); later ones send only what changed.
+- **Music files:** the audio files your libraries on this computer list,
+  each once, with their number and total size. Songs that are only on a USB
+  stick aren't taken. Files that are only online (iCloud, OneDrive or Dropbox
+  "online only") are skipped, because reading them would download them. The
+  first upload can take hours; later ones send only new and changed files.
+
+**Room.** Under the list OpenCrate shows how much space is free there, when it
+can tell. For a folder that a cloud service syncs, that is the room on your
+drive: your cloud plan needs room too, which OpenCrate can't see. If your music
+is bigger than the free space, you get a warning. The libraries are always
+backed up first, so music that doesn't fit never costs you the library backup;
+OpenCrate says what was left out. You can stop a backup with **✕** in the
+status bar; what is already uploaded stays, and the next backup carries on.
+
+**Back up automatically** (on by default) works as soon as you have chosen a
+place. It backs up your ticked libraries when OpenCrate starts and a few
+minutes after something changed. **Music files** join only after you have
+pressed **Back up now** once with them ticked, so choosing a folder never starts
+a many-gigabyte upload by itself. A backup shows in the status bar, with **✕**
+to stop it, and you can quit while an automatic one runs: it carries on another
+time. If there is no internet or you stopped it, it waits until the next start
+or until you press **Back up now**; an unplugged drive is waited for. A DJ
+library whose app is open is backed up after you close the app.
+
+**Interrupted uploads carry on.** If a backup is cut off (you quit, stop it,
+lose the connection or the computer sleeps), nothing already uploaded is sent
+again; only the file that was halfway starts over. With automatic backups on,
+it continues at the next start, music included; otherwise press **Back up now**.
+To stop an unfinished music upload for good, untick **Music files**.
+
+**The cloud next to a library.** In the sidebar, each library that is backed up
+shows a small cloud. Hover over it to see when it was backed up.
+
+| Icon | Meaning |
+|---|---|
+| Cloud with a checkmark | Backed up, and nothing changed since (including your music, if ticked) |
+| Cloud with dots | Something changed or is missing; the tooltip says what happens next |
+| Cloud with an arrow | Backing up now |
+| Orange cloud with **!** | Copied into iCloud Drive, but iCloud hasn't uploaded it yet |
+
+What the checkmark means depends on where the backups go. With iCloud Drive on
+a Mac, OpenCrate asks macOS and shows the checkmark only once the files are
+really uploaded; if the orange cloud stays, check that your iCloud storage
+isn't full. With Dropbox, Google Drive, OneDrive or a network drive as a
+folder, it means the files are copied into that folder: the service's own app
+uploads them, so check it is running and has room. With a cloud service or
+server without its app it means they are uploaded. Libraries with no cloud aren't in the
+backup (not ticked, never backed up, a Rekordbox XML file or a USB stick).
+
+**Close Rekordbox, Engine DJ and Traktor first.** One that is open is left out, and
+OpenCrate says so. Backing up a DJ library also makes the usual copy under
+**Backups → Libraries**.
+
+Each computer keeps its 5 newest cloud backups, the newest one of each of the
+last 14 days that had one, and the 5 newest you made yourself. The list shows
+the backups
+of every computer that uses the same folder, with **Restore…** for each part
+and **Delete** for the whole backup.
+
+**Restoring**
+
+- **OpenCrate library:** it is downloaded and checked, and replaces your
+  library when you next start OpenCrate (**Restart OpenCrate now**, or
+  **Don't restore** to change your mind). The library it replaces is kept in
+  OpenCrate's data folder (a file starting `krate.db.before-restore-`).
+  Anything you changed after the backup isn't in the restored one, including
+  changes that were still waiting to be written to Rekordbox or Engine DJ.
+  A backup from a newer OpenCrate is refused: update first.
+- **Rekordbox, Engine DJ or Traktor library:** close the DJ app. After you
+  confirm, the library is downloaded, checked and put back. What it held until
+  then is backed up first, so **Backups → Libraries** can take you back. This
+  works only if the library is in the same place as when it was backed up;
+  otherwise OpenCrate says so. The downloaded copy stays under **Backups →
+  Libraries**, marked with a small cloud.
+- **Music files:** songs that are missing on this computer are copied back to
+  where they were. Files that are already there are never replaced or
+  deleted. If a drive isn't connected, the rest is restored and OpenCrate says
+  how many are left.
+- **Rekordbox analysis files:** close Rekordbox. Files that differ are copied
+  into the `cloud-restores` folder in OpenCrate's data folder and then
+  replaced, missing ones are added, and none are deleted. To get a whole
+  Rekordbox library back, restore both the library and its analysis files.
+
+Songs are remembered by where their files are, so on another computer the
+libraries only find music that is in the same place.
+
+---
+
 ## Settings
 
 Settings are grouped in a sidebar:
@@ -1394,7 +1636,10 @@ Settings are grouped in a sidebar:
   is, so you can delete it yourself once you're happy. **Use the standard
   folder** goes back (after a restart) to the standard folder, which holds
   your data as it was when you moved it away; anything done since then
-  stays in your folder. If your folder can't be found when OpenCrate
+  stays in your folder. Don't use a folder that Dropbox, Google Drive,
+  OneDrive or iCloud Drive syncs: a library that is in use can be damaged
+  there (OpenCrate warns you). Use [Cloud backup](#cloud-backup) instead. If
+  your folder can't be found when OpenCrate
   starts (an unplugged drive), OpenCrate says so and doesn't open
   anything else in its place: connect the drive and restart.
 - **General → DJ libraries:** the libraries you chose not to be asked
@@ -1585,6 +1830,8 @@ Settings are grouped in a sidebar:
     (recommended: small backups, and undo still restores the exact original
     file) or **The entire file** (a full copy of every file before it's
     changed).
+- **Cloud:** backups of your libraries in a synced folder; see
+  [Cloud backup](#cloud-backup).
 - **Modules:** optional parts OpenCrate downloads only when you want them, so
   the app itself stays small (audio analysis, file conversion and the
   like, as they become available). Each shows its size with **Download**,
@@ -1639,7 +1886,9 @@ Planned, but not available in this version:
 - Removing the extra duplicate tracks from Rekordbox's collection (Tidy → Files →
   Duplicates moves their playlist places and rating, but the tracks stay
   until you remove them in Rekordbox); tags in Rekordbox's My Tags
-- Scheduled backups
+- Backups on a fixed schedule (cloud backups can be automatic when something
+  changed; there is no timetable)
+- Syncing OpenCrate's library between two computers
 
 The Windows version hasn't been tested much yet; reports are especially
 welcome.

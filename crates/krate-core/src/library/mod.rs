@@ -21,6 +21,7 @@ mod own;
 mod own_import;
 mod own_relink;
 mod remote;
+pub mod signature;
 pub mod smart;
 mod soundcache;
 pub mod tags;
@@ -1309,6 +1310,57 @@ mod tests {
         // A chosen library that's gone: back to the default.
         lib.set_setting(PRIMARY_LIBRARY, "999").unwrap();
         assert_eq!(lib.primary_library().unwrap(), Some(rb));
+    }
+
+    /// What a deck does: stored positions moved onto the decoded audio, then
+    /// saved again without an edit. Nothing stored may change.
+    #[test]
+    fn deck_load_then_save_keeps_the_stored_positions() {
+        use crate::audio::mp3::Timeline;
+        let mut lib = Library::open_in_memory().unwrap();
+        let path = "/music/a.mp3";
+        let stored = TrackEdits {
+            cues: Some(vec![crate::model::Cue {
+                slot: Some(0),
+                position_ms: 28.0,
+                name: "Start".into(),
+                color: None,
+            }]),
+            loops: Some(vec![crate::model::Loop {
+                slot: None,
+                start_ms: 30_000.123,
+                end_ms: 37_500.456,
+                name: String::new(),
+                color: None,
+            }]),
+            beatgrid: Some(vec![crate::model::BeatMarker {
+                position_ms: 54.0,
+                bpm: 128.0,
+                beats_per_bar: 4,
+                beat_number: 1,
+            }]),
+        };
+        lib.save_track_edits(path, &stored).unwrap();
+        for samples in [0.0, 1105.0, 2257.0] {
+            let timeline = Timeline {
+                ahead_ms: samples / 44_100.0 * 1000.0,
+            };
+            let mut deck = lib.track_edits(path).unwrap();
+            for to_deck in [true, false] {
+                let (cues, loops, grid) = (
+                    deck.cues.as_deref_mut().unwrap(),
+                    deck.loops.as_deref_mut().unwrap(),
+                    deck.beatgrid.as_deref_mut().unwrap(),
+                );
+                if to_deck {
+                    timeline.to_decoded(cues, loops, grid);
+                } else {
+                    timeline.to_stored(cues, loops, grid);
+                }
+            }
+            lib.save_track_edits(path, &deck).unwrap();
+            assert_eq!(lib.track_edits(path).unwrap(), stored);
+        }
     }
 
     #[test]

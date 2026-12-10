@@ -58,6 +58,17 @@ pub struct AppState {
     pub apply_stop: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// The playback engine, started when the first track is loaded.
     pub engine: Mutex<Option<krate_core::audio::engine::Engine>>,
+    /// Per file loaded into a deck: where stored positions sit against the
+    /// audio the deck plays. Whatever sends positions to a deck's screen, or
+    /// takes them back, converts with this.
+    pub deck_timelines: Mutex<std::collections::HashMap<String, krate_core::audio::mp3::Timeline>>,
+}
+
+impl AppState {
+    /// The timeline of a file a deck has loaded.
+    pub fn deck_timeline(&self, location: &str) -> Option<krate_core::audio::mp3::Timeline> {
+        self.deck_timelines.lock().ok()?.get(location).copied()
+    }
 }
 
 /// Errors as the frontend sees them: a plain message. Tauri requires a

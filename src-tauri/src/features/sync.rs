@@ -1,10 +1,12 @@
-//! Sync feature: Rekordbox (or OpenCrate's own library) → Engine DJ, and
+//! Sync feature: Rekordbox (or OpenCrate's own library) → Engine DJ or
+//! Traktor, and
 //! cue / grid edits made in OpenCrate → Engine DJ, each with a preview.
 
 use krate_core::backup::{self, Target};
+use krate_core::convert::traktor_nml::{Timeline, TraktorOptions};
 use krate_core::convert::{self, SyncOptions, SyncSummary};
 use krate_core::parsers::rekordbox_db;
-use krate_core::parsers::{self, PlaylistOutline, SourceSpec};
+use krate_core::parsers::{self, PlaylistOutline, SourceSpec, traktor_nml};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
@@ -42,8 +44,25 @@ impl Origin {
 
     fn load(&self, app: &AppHandle) -> CmdResult<krate_core::model::ParsedLibrary> {
         match self {
-            Origin::App(s) => Ok(parsers::load(s)?),
+            Origin::App(s) => {
+                let mut parsed = parsers::load(s)?;
+                if matches!(s, SourceSpec::TraktorNml { .. }) {
+                    convert::traktor_nml::onto_rekordbox_timeline(&mut parsed);
+                }
+                Ok(parsed)
+            }
             Origin::Own => Ok(locked(&app.state::<AppState>())?.own_export_library()?),
+        }
+    }
+
+    /// Which timeline the cue and grid positions are on.
+    fn timeline(&self) -> CmdResult<Timeline> {
+        match self {
+            Origin::App(SourceSpec::EngineDj { .. }) => Ok(Timeline::Engine),
+            Origin::App(SourceSpec::TraktorNml { .. }) => Err(CommandError(
+                "Syncing a Traktor collection into Traktor does nothing".into(),
+            )),
+            _ => Ok(Timeline::Rekordbox),
         }
     }
 
@@ -140,6 +159,90 @@ pub async fn sync_rekordbox_apply(
             })?;
             let summary =
                 convert::rekordbox_add::apply(&db, &own, rewrite, &expected, &proof, &root)?;
+            let _ = backup::attach_details(&proof, &summary);
+            Ok((summary, proof))
+        })();
+        match done {
+            Ok((summary, proof)) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, true, Some(&summary)));
+                let _ = backup::prune(&target, &root, BACKUPS_TO_KEEP);
+                Ok(SyncResult {
+                    summary,
+                    backup_dir: proof.dir().to_string_lossy().into_owned(),
+                })
+            }
+            Err(e) => {
+                let _ = with_library(&app, |l| sync::runs::finish(l, run, false, None::<&()>));
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+/// Where Traktor's `collection.nml` is: the one chosen, else the newest
+/// version's. Resolved, so the file itself is written, not a link to it.
+fn traktor_target(path: Option<String>) -> CmdResult<PathBuf> {
+    let path = path
+        .map(PathBuf::from)
+        .or_else(traktor_nml::detect)
+        .ok_or_else(|| CommandError("No Traktor collection found on this computer".into()))?;
+    Ok(path.canonicalize().map_err(krate_core::Error::from)?)
+}
+
+/// What syncing `source` into Traktor would change. Read-only.
+#[tauri::command]
+pub async fn sync_traktor_preview(
+    app: AppHandle,
+    source: SourceSpec,
+    own: bool,
+    target: Option<String>,
+    options: TraktorOptions,
+) -> CmdResult<SyncSummary> {
+    blocking(move || {
+        let source = Origin::new(source, own);
+        let timeline = source.timeline()?;
+        let parsed = source.load(&app)?;
+        let nml = traktor_target(target)?;
+        Ok(convert::traktor_nml::plan(
+            &nml, &parsed, timeline, &options,
+        )?)
+    })
+    .await
+}
+
+/// Back the collection up, then make the changes the user previewed.
+#[tauri::command]
+pub async fn sync_traktor_apply(
+    app: AppHandle,
+    source: SourceSpec,
+    own: bool,
+    target: Option<String>,
+    options: TraktorOptions,
+    expected: SyncSummary,
+) -> CmdResult<SyncResult> {
+    let root = backups_root(&app)?;
+    blocking(move || {
+        if traktor_nml::is_traktor_running() {
+            return Err(CommandError(
+                "Traktor is open. Close it, then sync again.".into(),
+            ));
+        }
+        let source = Origin::new(source, own);
+        let timeline = source.timeline()?;
+        let parsed = source.load(&app)?;
+        let nml = traktor_target(target)?;
+        let target = Target::TraktorNml {
+            nml_path: nml.clone(),
+        };
+        let run = with_library(&app, |l| sync::runs::start(l, "sync"))?;
+        let done = (|| -> CmdResult<_> {
+            let proof = backup::create(&target, &root, "before syncing into Traktor")?;
+            with_library(&app, |l| {
+                sync::runs::add_backup(l, run, "Traktor", proof.dir())
+            })?;
+            let summary =
+                convert::traktor_nml::apply(&nml, &parsed, timeline, &options, &expected, &proof)?;
             let _ = backup::attach_details(&proof, &summary);
             Ok((summary, proof))
         })();

@@ -2,6 +2,7 @@
   // "What's new" pop-up: the changes in a version, from the update server
   // (before updating) or the bundled changelog (after).
   import { render } from "./changelog";
+  import { goTo } from "./go";
   import { openDownloads, openRelease } from "$lib/api";
 
   interface Props {
@@ -14,12 +15,18 @@
   let { version, notes, title, onclose }: Props = $props();
   const html = $derived(render(notes));
 
-  // Links can't open inside the app: send release-page links to the
-  // browser; anything else is ignored.
+  // Links into the app close the notes and go there. Web pages can't open
+  // inside the app: send release-page links to the browser; anything else is
+  // ignored.
   function click(e: MouseEvent) {
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
     e.preventDefault();
+    if (a.dataset.app) {
+      onclose();
+      goTo(a.dataset.app);
+      return;
+    }
     if (a.href.startsWith("https://github.com/WhatMeansGithub/OpenCrate-releases")) openDownloads();
   }
 </script>

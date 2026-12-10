@@ -3,7 +3,7 @@
   // preferences: Category and Sort (an active list in order, an inactive
   // one), the default right-hand Column and the Color names. Edited here,
   // written to both of the stick's formats on Save (Rekordbox closed).
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { flash, track } from "$lib/status.svelte";
   import { prefsMenusRead, prefsMenusWrite, type MenuEntry, type Menus } from "./api";
 

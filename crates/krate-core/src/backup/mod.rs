@@ -31,6 +31,8 @@ pub enum Target {
     EngineDj { library_dir: PathBuf },
     /// A Rekordbox 6/7 `master.db`.
     RekordboxDb { db_path: PathBuf },
+    /// Traktor's `collection.nml`.
+    TraktorNml { nml_path: PathBuf },
 }
 
 impl Target {
@@ -73,6 +75,14 @@ impl Target {
                     }
                 }
             }
+            Target::TraktorNml { nml_path } => {
+                // The collection is the whole library (tracks, playlists).
+                if nml_path.is_file()
+                    && let Some(name) = nml_path.file_name()
+                {
+                    files.push(PathBuf::from(name));
+                }
+            }
         }
         let root = self.root();
         files.retain(|rel| {
@@ -94,6 +104,9 @@ impl Target {
             Target::RekordboxDb { db_path } => {
                 db_path.parent().map(Path::to_path_buf).unwrap_or_default()
             }
+            Target::TraktorNml { nml_path } => {
+                nml_path.parent().map(Path::to_path_buf).unwrap_or_default()
+            }
         }
     }
 
@@ -103,6 +116,7 @@ impl Target {
         let (kind, path) = match self {
             Target::EngineDj { library_dir } => ("engine_dj", library_dir),
             Target::RekordboxDb { db_path } => ("rekordbox_db", db_path),
+            Target::TraktorNml { nml_path } => ("traktor_nml", nml_path),
         };
         let name = path
             .file_name()
@@ -367,6 +381,11 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(bytes)?;
+    // A temporary file is private to the user; a file being replaced keeps
+    // the permissions it had.
+    if let Ok(meta) = fs::metadata(path) {
+        tmp.as_file().set_permissions(meta.permissions())?;
+    }
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|e| Error::Io(e.error))?;
     Ok(())

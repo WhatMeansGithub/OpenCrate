@@ -3,14 +3,17 @@
   // that the active features provide (their `feature.ts`).
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
-  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type VersionPrefer, type WaveformStyle } from "$lib/api";
-  import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, syncedService, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type VersionPrefer, type WaveformStyle } from "$lib/api";
+  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
+  import { track } from "$lib/status.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
   import { applyAccent, applyTheme } from "$lib/theme";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import { ui } from "$lib/ui.svelte";
+  import { updateModes } from "$lib/updateModes";
   import WhatsNew from "$lib/whatsnew/WhatsNew.svelte";
   import ArtworkCache from "$lib/ArtworkCache.svelte";
   import AppIconDialog from "$lib/AppIconDialog.svelte";
@@ -50,15 +53,19 @@
   async function changeDataFolder() {
     const picked = await pickFolder({ title: "Choose an empty folder for OpenCrate's data", directory: true });
     if (typeof picked !== "string") return;
+    const service = await syncedService(picked).catch(() => null);
+    const warning = service
+      ? `Warning: this folder is synced by ${service}. A library that is in use can be damaged there. To keep a copy in ${service}, use Settings → Cloud instead.\n\n`
+      : "";
     const ok = await ask(
-      `OpenCrate will copy its library, backups and modules to:\n\n${picked}\n\nThe copy is checked, and then used after you restart OpenCrate. The current folder isn't changed or deleted; you can delete it yourself once you're happy. Your music and your DJ libraries aren't touched.`,
-      { title: "Move OpenCrate's data?", kind: "warning", okLabel: "Copy and switch" },
+      `${warning}OpenCrate will copy its library, backups and modules to:\n\n${picked}\n\nThe copy is checked, and then used after you restart OpenCrate. The current folder isn't changed or deleted; you can delete it yourself once you're happy. Your music and your DJ libraries aren't touched.`,
+      { title: "Move OpenCrate's data?", kind: "warning", okLabel: service ? "Move it there anyway" : "Copy and switch" },
     );
     if (!ok) return;
     moving = "Copying…";
     movedNote = "";
     try {
-      movedNote = await moveData(picked);
+      movedNote = await track("Copying OpenCrate's data…", moveData(picked));
       needsRestart = true;
     } catch (e) {
       movedNote = `Nothing was changed: ${e}`;
@@ -131,6 +138,12 @@
       // Ignore.
     }
   }
+  // A link elsewhere asks for a page while Settings is already open.
+  onMount(() => {
+    const goToPage = (e: Event) => open((e as CustomEvent<string>).detail);
+    window.addEventListener("krate:settings-page", goToPage);
+    return () => window.removeEventListener("krate:settings-page", goToPage);
+  });
   let error = $state("");
   let saved = $state(false);
 
@@ -172,11 +185,6 @@
     save({ ...settings, update_mode: mode });
   }
   const unskip = () => settings && save({ ...settings, skipped_update: "" });
-  const updateModes: [UpdateMode, string, string][] = [
-    ["auto", "Install updates automatically", "Downloads new versions in the background and installs them when you quit OpenCrate."],
-    ["notify", "Tell me about updates", "Shows a banner when a new version is out; you decide when to install it."],
-    ["off", "Don't check for updates", "OpenCrate never looks for new versions. Use Check now to look yourself."],
-  ];
 
   // Track list size: the list follows the slider live; saved on release.
   function saveRowHeight(h: number) {

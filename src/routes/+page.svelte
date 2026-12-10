@@ -1,12 +1,17 @@
 <script lang="ts">
+  import ImportPicker from "$lib/features/library/ImportPicker.svelte";
+  import type { ImportChoice } from "$lib/features/library/importChoice";
   import { track } from "$lib/status.svelte";
   import { relaunch } from "@tauri-apps/plugin-process";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import "$lib/themes.css";
   import { onMount } from "svelte";
   import { applyAccent, applyCachedAccent, applyCachedTheme, applyTheme } from "$lib/theme";
-  import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { detectLibraries, foundLibraries, getSettings, setupNeeded, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
+  import ConfirmDialog from "$lib/ConfirmDialog.svelte";
+  import { startCloseGuard } from "$lib/closeGuard.svelte";
+  import { detectLibraries, foundLibraries, getSettings, setupNeeded, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, importTraktorNml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
@@ -143,6 +148,7 @@
       // Each app's importer; a new app adds its line here.
       if (l.app === "rekordbox_db") await runImport(() => importRekordboxDb(l.path));
       else if (l.app === "engine_dj") await runImport(() => importEngineDj(l.path));
+      else if (l.app === "traktor_nml") await runImport(() => importTraktorNml(l.path));
     }
   }
 
@@ -156,7 +162,7 @@
   }
 
   // DJ libraries found in their default locations.
-  let detected: DetectedLibraries = $state({ rekordbox_db: null, engine_dj: null });
+  let detected: DetectedLibraries = $state({ rekordbox_db: null, engine_dj: null, traktor_nml: null, traktor_folder: null });
 
   // Debounce: only search once the user pauses typing for 150 ms.
   $effect(() => {
@@ -240,6 +246,13 @@
     saveLayout();
   }
 
+  // A feature put a DJ library back (a cloud restore): read it again.
+  $effect(() => {
+    const restored = () => void ctx.refreshLibraries();
+    window.addEventListener("krate:library-restored", restored);
+    return () => window.removeEventListener("krate:library-restored", restored);
+  });
+
   /** What feature screens can ask of the app. */
   const ctx: AppContext = {
     refreshLibraries: async () => {
@@ -292,11 +305,11 @@
       .then((d) => (detected = d))
       .catch(() => {});
     startUpdates();
+    startCloseGuard();
   });
 
   // Shared by all import buttons: run the import, then select the result.
   async function runImport(task: () => Promise<ImportSummary>) {
-    document.querySelectorAll("details.menu").forEach((d) => d.removeAttribute("open"));
     error = "";
     notice = "";
     busy = "Importing…";
@@ -336,6 +349,30 @@
     });
     if (typeof path !== "string") return;
     await runImport(() => importRekordboxXml(path));
+  }
+
+  async function importTraktor() {
+    const path = await open({
+      title: "Import Traktor collection (collection.nml)",
+      multiple: false,
+      directory: false,
+      defaultPath: detected.traktor_folder ?? undefined,
+      filters: [{ name: "Traktor collection", extensions: ["nml"] }],
+    });
+    if (typeof path !== "string") return;
+    await runImport(() => importTraktorNml(path));
+  }
+
+  function importChoice(choice: ImportChoice) {
+    const run: Record<ImportChoice, () => Promise<void>> = {
+      rekordbox_db: importDb,
+      engine_dj: importEngine,
+      traktor_nml: () => runImport(() => importTraktorNml(detected.traktor_nml!)),
+      rekordbox_xml: importXml,
+      traktor_file: importTraktor,
+      engine_folder: importEngineFolder,
+    };
+    void run[choice]();
   }
 
   // Files dragged in from Finder / Explorer (the window's native file drop;
@@ -458,8 +495,6 @@
   }
 
   async function remove(source: Source) {
-    // The dialog plugin's `ask`, not `window.confirm`: native webviews
-    // don't all implement the browser dialogs.
     const own = source.kind === "opencrate";
     const ok = await ask(
       own
@@ -525,17 +560,7 @@
       bind:value={searchInput}
     />
     <div class="actions">
-      {#if detected.rekordbox_db}
-        <button class="primary compact" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
-          Import Rekordbox
-        </button>
-      {/if}
-      {#if detected.engine_dj}
-        <button class="primary compact" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
-          Import Engine DJ
-        </button>
-      {/if}
-      {@render otherImports("Other…")}
+      <ImportPicker {detected} busy={busy !== ""} onimport={importChoice} />
     </div>
     {/if}
     <div class="corner"><BatteryStatus /></div>
@@ -610,17 +635,7 @@
             backed up first), or add music straight to OpenCrate's own library with the + next to it in the sidebar.
           </p>
           <div class="welcome-actions">
-            {#if detected.rekordbox_db}
-              <button class="primary compact" onclick={importDb} disabled={busy !== ""} title={detected.rekordbox_db}>
-                Import Rekordbox library
-              </button>
-            {/if}
-            {#if detected.engine_dj}
-              <button class="primary compact" onclick={importEngine} disabled={busy !== ""} title={detected.engine_dj}>
-                Import Engine DJ library
-              </button>
-            {/if}
-            {@render otherImports("Other…")}
+            <ImportPicker {detected} busy={busy !== ""} onimport={importChoice} />
           </div>
           {#if busy}<p class="hint">{busy}</p>{/if}
         </div>
@@ -645,15 +660,7 @@
 </div>
 {/if}
 
-{#snippet otherImports(label: string)}
-  <details class="menu">
-    <summary class="secondary compact">{label}</summary>
-    <div class="menu-items">
-      <button onclick={importXml} disabled={busy !== ""}>Rekordbox XML file…</button>
-      <button onclick={importEngineFolder} disabled={busy !== ""}>Engine Library folder…</button>
-    </div>
-  </details>
-{/snippet}
+<ConfirmDialog />
 
 <style>
   /* The OpenCrate library or playlist a Finder file is held over. */
@@ -788,45 +795,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .menu {
-    position: relative;
-  }
-  .menu summary {
-    list-style: none;
-    display: block;
-  }
-  .menu summary::-webkit-details-marker {
-    display: none;
-  }
-  .menu-items {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 10;
-    min-width: 200px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    padding: 4px;
-    box-shadow: 0 8px 24px var(--shadow);
-    text-align: left;
-  }
-  .menu-items button {
-    display: block;
-    width: 100%;
-    background: none;
-    border: none;
-    color: var(--text);
-    font: inherit;
-    font-size: 13px;
-    text-align: left;
-    padding: 6px 10px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  .menu-items button:hover {
-    background: var(--hover);
   }
   /* Top right on every screen (the battery). */
   .corner {

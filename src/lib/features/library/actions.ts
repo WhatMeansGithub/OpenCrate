@@ -1,6 +1,8 @@
 // What can be done with a track from the list. Other features add actions
 // here (the player adds "Load to Deck A/B" and double-click), so the
 // library doesn't depend on them and works without them.
+import type { Component } from "svelte";
+import type { Source } from "$lib/api";
 import type { MenuItem } from "$lib/ContextMenu.svelte";
 
 
@@ -19,6 +21,20 @@ export interface TrackSubmenu {
   label: (trackIds: number[]) => string;
   hint?: () => string | undefined;
   items: (trackId: number, trackIds: number[], x: number, y: number) => MenuItem[] | Promise<MenuItem[]>;
+}
+
+/** A small mark next to a library in the sidebar (e.g. "backed up"); it
+ * draws nothing for libraries it has nothing to say about. */
+export type SourceMark = Component<{ source: Source }>;
+
+const marks: SourceMark[] = [];
+
+export function addSourceMark(mark: SourceMark) {
+  marks.push(mark);
+}
+
+export function sourceMarks(): SourceMark[] {
+  return marks;
 }
 
 const submenus: TrackSubmenu[] = [];
