@@ -65,6 +65,10 @@ export interface DeckState {
   speed: number;
   /** Fractional beat number at the position, if the track has a grid. */
   beat: number | null;
+  /** Channel meter since the last poll (1 = full scale), after gain and EQ,
+   * before the volume fader. */
+  rms: number;
+  peak: number;
 }
 
 export const deckLoad = (deck: number, trackId: number) => invoke<DeckLoaded>("deck_load", { deck, trackId });
@@ -92,6 +96,9 @@ export const deckSetSync = (deck: number, on: boolean, mode: string) => invoke<v
 export const deckSetSyncMode = (mode: string) => invoke<void>("deck_set_sync_mode", { mode });
 
 export const deckSetMaster = (deck: number | null) => invoke<void>("deck_set_master", { deck });
+
+/** Gain (trim) in dB. */
+export const deckSetGain = (deck: number, db: number) => invoke<void>("deck_set_gain", { deck, db });
 
 export const deckSetEq = (deck: number, band: number, knob: number) =>
   invoke<void>("deck_set_eq", { deck, band, knob });

@@ -125,6 +125,10 @@ pub struct Settings {
     pub waveform_zoom: u32,
     /// Cues the library shows and syncs: "both", "hot" or "memory".
     pub cue_types: String,
+    /// Hold the decks' mix at full scale instead of letting it clip.
+    pub limiter: bool,
+    /// Show each deck's peak level in dB.
+    pub meter_db: bool,
 }
 
 /// Choice settings added in M3c: (key, allowed values, default). The first
@@ -262,6 +266,11 @@ pub(crate) const PLAYER_MINIMIZE_ELSEWHERE: &str = "minimize_other_screens";
 pub(crate) const PLAYER_MINIMIZED: &str = "player_minimized";
 
 pub(crate) const SHOW_ARTWORK: &str = "show_artwork";
+
+// Both on unless turned off.
+pub(crate) const LIMITER: &str = "limiter";
+
+pub(crate) const METER_DB: &str = "meter_db";
 
 // Since 0.1.5 (default 24 px). Before, every settings save wrote the old
 // default (28) as if chosen; only a different size is carried over.
@@ -480,6 +489,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
             WAVEFORM_ZOOM_DEFAULT,
         )?,
         cue_types: choice(&lib, "cue_types")?,
+        limiter: lib.setting(LIMITER)?.as_deref() != Some("0"),
+        meter_db: lib.setting(METER_DB)?.as_deref() != Some("0"),
     })
 }
 
@@ -635,6 +646,8 @@ pub fn set_settings(
     )?;
     lib.set_setting(PLAYER_MINIMIZED, flag(settings.player_minimized))?;
     lib.set_setting(SHOW_ARTWORK, flag(settings.show_artwork))?;
+    lib.set_setting(LIMITER, flag(settings.limiter))?;
+    lib.set_setting(METER_DB, flag(settings.meter_db))?;
     lib.set_setting(
         ROW_HEIGHT,
         &settings
@@ -683,7 +696,12 @@ pub fn set_settings(
         log::info!("app icon: {}", settings.app_icon);
         crate::app_icon::apply(&app, &settings.app_icon);
     }
-    crate::features::player::settings_saved(&state, &mixer_model, output_changed)?;
+    crate::features::player::settings_saved(
+        &state,
+        &mixer_model,
+        settings.limiter,
+        output_changed,
+    )?;
     Ok(())
 }
 

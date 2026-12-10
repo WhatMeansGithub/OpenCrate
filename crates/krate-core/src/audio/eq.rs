@@ -411,6 +411,10 @@ pub struct Eq {
     /// lows | rest at `low_hz`, then mids | highs at `high_hz`, plus a
     /// copy of the second split for the lows so all bands stay in phase.
     xo: Option<[Crossover; 3]>,
+    /// How much of the isolator is heard (0 = knobs centred, passed
+    /// through). The crossovers keep levels but shift phases, which raises
+    /// the peaks of loud tracks above full scale for no audible gain.
+    xo_mix: f64,
 }
 
 impl Eq {
@@ -424,6 +428,7 @@ impl Eq {
             filter_db: [0.0; MAX_BANDS],
             filters: [Biquad::identity(); MAX_BANDS],
             xo: None,
+            xo_mix: 0.0,
         };
         eq.set_model(model);
         eq
@@ -443,6 +448,11 @@ impl Eq {
         self.filter_db = [f64::NAN; MAX_BANDS]; // recompute on the next block
         self.update_targets();
         self.split_gain = self.split_target;
+        self.xo_mix = if self.split_flat() { 0.0 } else { 1.0 };
+    }
+
+    fn split_flat(&self) -> bool {
+        self.split_gain == [1.0; 3] && self.split_target == [1.0; 3]
     }
 
     pub fn set_knob(&mut self, band: usize, knob: f64) {
@@ -507,6 +517,15 @@ impl Eq {
             }
         }
         let bands = self.model.bands.len();
+        // Blend the isolator in or out over a few blocks (the filters keep
+        // running either way, so there's nothing to start up).
+        let wet_start = self.xo_mix;
+        let wet_end = if self.split_flat() {
+            (wet_start - 0.25).max(0.0)
+        } else {
+            (wet_start + 0.25).min(1.0)
+        };
+        self.xo_mix = wet_end;
         for (n, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             // Gains glide across the block (no zipper noise).
             let t = n as f64 / frames;
@@ -517,7 +536,8 @@ impl Eq {
                     let (low, rest) = xo[0].split(x, ch);
                     let (mid, high) = xo[1].split(rest, ch);
                     let (l1, l2) = xo[2].split(low, ch);
-                    x = g[0] * (l1 + l2) + g[1] * mid + g[2] * high;
+                    let split = g[0] * (l1 + l2) + g[1] * mid + g[2] * high;
+                    x += (wet_start + (wet_end - wet_start) * t) * (split - x);
                 }
                 for f in &mut self.filters[..bands] {
                     x = f.run(x, ch);
@@ -556,6 +576,25 @@ mod tests {
 
     fn db(x: f64) -> f64 {
         20.0 * x.max(1e-9).log10()
+    }
+
+    #[test]
+    fn centred_knobs_never_raise_the_peaks() {
+        for m in MODELS {
+            let mut eq = Eq::new(m, RATE);
+            // A full-scale square wave, the worst case for phase shifts.
+            let mut buf: Vec<f32> = (0..44_100)
+                .flat_map(|i| {
+                    let v = if (i / 100) % 2 == 0 { 1.0 } else { -1.0 };
+                    [v, v]
+                })
+                .collect();
+            for chunk in buf.chunks_mut(512) {
+                eq.process(chunk);
+            }
+            let peak = buf.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+            assert!(peak <= 1.0001, "{}: {peak}", m.id);
+        }
     }
 
     #[test]

@@ -400,6 +400,7 @@ pub fn run() {
             features::player::deck_pause,
             features::player::deck_seek,
             features::player::deck_set_volume,
+            features::player::deck_set_gain,
             features::player::deck_set_tempo,
             features::player::deck_nudge,
             features::player::deck_set_keylock,

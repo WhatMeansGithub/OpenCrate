@@ -5,28 +5,28 @@
 ### New
 - **Import from Traktor:** the **Import** dropdown → **Traktor collection** reads Traktor's
   `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
-  OpenCrate reads it again when it has changed.
+  OpenCrate reads it again when it has changed. [Go to your library](app:library)
 - **Traktor is found by itself**, like Rekordbox and Engine DJ, and file
   windows for a Traktor collection open in your Traktor folder.
 - **Sync from Traktor:** a Traktor collection can be the **From** of a sync
-  into Engine DJ, with its cues, loops and beatgrids.
+  into Engine DJ, with its cues, loops and beatgrids. [Open Sync](app:sync)
 - **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
   folders to Traktor's `collection.nml`, and fills in missing track info,
   ratings, cues, loops and beatgrids (replacing is opt-in). **Rewrite** can also
   remove songs your source doesn't have from Traktor's collection (off unless
   you tick it). A backup is made
-  first and Traktor must be closed. New: try it on a copy of your collection first.
+  first and Traktor must be closed. New: try it on a copy of your collection first. [Open Sync](app:sync)
 - **Cloud backup:** Settings → **Cloud** backs up your OpenCrate library, your
   Rekordbox, Engine DJ and Traktor libraries, Rekordbox's analysis files (waveforms
   and beatgrids) and your **music files** into a folder that Dropbox, Google
   Drive, OneDrive or iCloud Drive syncs, or onto a network drive. Press **Back
   up now**; later backups send only what changed. Restore any part from the
-  same screen; restoring music only adds what is missing.
+  same screen; restoring music only adds what is missing. [Open Cloud settings](app:settings/cloud)
 - **Backup without the service's app:** Settings → **Cloud** can also send the
   files itself to Dropbox, OneDrive, Google Drive, pCloud or Box (sign in in
   your browser), or to your own WebDAV, SFTP or S3 server. It needs an extra
   module OpenCrate offers to download. Moving to another place later brings your
-  earlier backups with you.
+  earlier backups with you. [Choose a service](app:settings/cloud)
 - **Automatic backups:** once you've chosen where, OpenCrate backs up your
   libraries by itself when something changed (music joins after your first
   **Back up now**). Without internet it waits for the next start. An
@@ -36,11 +36,20 @@
   uploaded it.
 - **A warning when moving OpenCrate's data** into a synced folder, where a
   library in use can be damaged.
+- **Mixer channel for each deck:** a **GAIN** knob (±12 dB), a level meter and
+  an upright volume fader beside the deck, facing each other in the middle
+  with two decks. They replace the sideways volume slider, and the player is
+  no taller than before.
+- **Limiter** (Settings → Audio, on by default): keeps the decks' output from
+  distorting when it gets too loud. [Open Audio settings](app:settings/audio)
+- **Peak level in dB** on each deck's channel (Settings → Player & mixer). [Open Player settings](app:settings/player)
+- **No more clicks in the player:** play, pause, cue, jumping and moving the
+  volume or gain now fade over a few milliseconds.
 
 ### Changed
 - **First-start setup asks more:** whose cues and beatgrids to use, the BPM
   range, the player, cloud backup and updates. Settings → General → **Run setup
-  again** shows them too.
+  again** shows them too. [Run setup now](app:setup)
 - **Quitting while OpenCrate is working** (a sync, backup, copy or other change)
   now asks first.
 - **Warnings and confirmations** look like the rest of OpenCrate instead of

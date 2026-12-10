@@ -230,10 +230,10 @@
   .panels {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 20px;
+    gap: 3px;
   }
   .panels > :global(:last-child) {
     border-left: 1px solid var(--border);
-    padding-left: 20px;
+    padding-left: 3px;
   }
 </style>

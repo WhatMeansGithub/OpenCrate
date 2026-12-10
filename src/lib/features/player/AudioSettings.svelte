@@ -123,6 +123,17 @@
   {#if notice}<p class="banner error">{notice}</p>{/if}
 </section>
 
+<h3>Limiter</h3>
+<section>
+  <label class="option">
+    <input type="checkbox" checked={settings.limiter} onchange={(e) => save({ ...settings, limiter: e.currentTarget.checked })} />
+    <span>
+      <b>Limit the output</b>
+      <span class="desc">Turns the sound down for a moment when the decks together would be too loud, instead of letting it distort. Quieter sound isn't changed.</span>
+    </span>
+  </label>
+</section>
+
 <style>
   .caps {
     display: flex;
