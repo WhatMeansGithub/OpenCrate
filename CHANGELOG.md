@@ -24,6 +24,10 @@
   library in use can be damaged.
 
 ### Changed
+- **Quitting while OpenCrate is working** (a sync, backup, copy or other change)
+  now asks first.
+- **Warnings and confirmations** look like the rest of OpenCrate instead of
+  the system's pop-ups.
 - **Importing** is now one dropdown with an **Import** button, in place of the
   separate buttons.
 - **Sync:** after **Preview changes**, the same button turns into **Sync now**

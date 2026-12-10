@@ -3,7 +3,7 @@
   // Renders nothing.
   import { onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import type { AppContext } from "$lib/features/types";
   import { remoteAnswer } from "./api";
 

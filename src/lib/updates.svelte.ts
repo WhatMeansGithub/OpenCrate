@@ -7,7 +7,6 @@
 // first. Installing is refused while OpenCrate is busy writing.
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSettings, setSettings, type UpdateMode } from "$lib/api";
 import { activity } from "$lib/status.svelte";
 
@@ -125,20 +124,19 @@ export async function skipThisVersion(): Promise<void> {
   updates.state = "idle";
 }
 
-/** At startup: check after the first screen is up; in "auto" mode, install
- * a downloaded update when the window is closed. */
+/** At startup: check after the first screen is up. */
 export function startUpdates(): void {
   setTimeout(() => checkForUpdates().catch(() => {}), 5000);
-  getCurrentWindow()
-    .onCloseRequested(async () => {
-      if (updates.mode === "auto" && pending && canInstall()) {
-        updates.state = "installing";
-        try {
-          await pending.install();
-        } catch {
-          // Quit anyway; the update is offered again next time.
-        }
-      }
-    })
-    .catch(() => {});
+}
+
+/** In "auto" mode, install a downloaded update as the window closes. */
+export async function installOnClose(): Promise<void> {
+  if (updates.mode === "auto" && pending && canInstall()) {
+    updates.state = "installing";
+    try {
+      await pending.install();
+    } catch {
+      // Quit anyway; the update is offered again next time.
+    }
+  }
 }

@@ -88,6 +88,10 @@ copy that's still on the disk image.)
 - **Checked after writing.** After writing to a library, OpenCrate checks the
   database is intact and the values read back correctly. If not, it puts
   the backup back automatically.
+- **It warns before quitting mid-task.** Closing the window or pressing
+  Cmd+Q while a sync, backup, copy or other change is running asks first.
+  Quitting from the Dock or logging out can't be stopped, so let OpenCrate
+  finish before you do that.
 - **Your music is never deleted or re-encoded.** OpenCrate only edits tags
   (title, artist, …); the audio itself is never touched.
 - **Everything can be undone** from the [Backups](#backups-undoing-changes)

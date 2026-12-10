@@ -3,7 +3,7 @@
   // exactly what restoring it would revert - then restore.
   import { track } from "$lib/status.svelte";
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import {
     backupBytes,
     backupChanges,

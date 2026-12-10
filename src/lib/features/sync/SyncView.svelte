@@ -4,7 +4,7 @@
   // target is always taken first.
   import { isCancelled, track, trackRead } from "$lib/status.svelte";
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { djApps, getSettings, type AppId, type AppInfo, type Settings, type SourceSpec, type SyncSummary } from "$lib/api";
 import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview, syncRekordboxApply, syncRekordboxPreview, syncRunsList, syncSourcePlaylists, syncTraktorApply, syncTraktorPreview, syncUndo, type OwnImportDone, type OwnImportLibraryPreview, type SyncRun, type CueSelection, type PlaylistOutline, type Resolution, type SyncMode, type SyncOptions, type SyncResult } from "$lib/features/sync/api";
   import type { SyncConflict, SyncSide } from "$lib/api";

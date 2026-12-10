@@ -4,7 +4,8 @@
   // library on this computer.
   import { progressOf, setActivityText, track } from "$lib/status.svelte";
   import { onDestroy, onMount } from "svelte";
-  import { ask, save } from "@tauri-apps/plugin-dialog";
+  import { save } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { djApps, getSettings, librariesInStep, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
 import { appliedEntries } from "$lib/api";

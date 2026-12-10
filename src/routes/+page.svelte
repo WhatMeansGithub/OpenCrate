@@ -7,7 +7,10 @@
   import "$lib/themes.css";
   import { onMount } from "svelte";
   import { applyAccent, applyCachedAccent, applyCachedTheme, applyTheme } from "$lib/theme";
-  import { ask, open } from "@tauri-apps/plugin-dialog";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
+  import ConfirmDialog from "$lib/ConfirmDialog.svelte";
+  import { startCloseGuard } from "$lib/closeGuard.svelte";
   import { detectLibraries, foundLibraries, getSettings, setupNeeded, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, importTraktorNml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
@@ -295,6 +298,7 @@
       .then((d) => (detected = d))
       .catch(() => {});
     startUpdates();
+    startCloseGuard();
   });
 
   // Shared by all import buttons: run the import, then select the result.
@@ -484,8 +488,6 @@
   }
 
   async function remove(source: Source) {
-    // The dialog plugin's `ask`, not `window.confirm`: native webviews
-    // don't all implement the browser dialogs.
     const own = source.kind === "opencrate";
     const ok = await ask(
       own
@@ -650,6 +652,8 @@
   <StatusBar onappclosed={() => void refreshChanged()} />
 </div>
 {/if}
+
+<ConfirmDialog />
 
 <style>
   /* The OpenCrate library or playlist a Finder file is held over. */

@@ -39,12 +39,48 @@ fn library_path(data_dir: PathBuf) -> std::io::Result<PathBuf> {
     Ok(dev)
 }
 
+const QUIT_ID: &str = "quit";
+
+/// macOS's built-in Quit item ends the app at once, with no chance to ask.
+/// Swap it for our own, which closes the window instead. (Quitting from the
+/// Dock or logging out can't be intercepted.)
+#[cfg(target_os = "macos")]
+fn quit_asks_first(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    // The first submenu is the app's own; Quit is its last item.
+    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.first() {
+        let count = own.items()?.len();
+        if count > 0 {
+            own.remove_at(count - 1)?;
+            let name = &app.package_info().name;
+            own.append(&MenuItem::with_id(
+                app,
+                QUIT_ID,
+                format!("Quit {name}"),
+                true,
+                Some("Cmd+Q"),
+            )?)?;
+        }
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .on_menu_event(|app, event| {
+            if event.id() == QUIT_ID
+                && let Some(window) = app.get_webview_window("main")
+            {
+                // Closing (not exiting) lets the window warn about work.
+                let _ = window.close();
+            }
+        })
         .setup(|app| {
             // The log comes first, so everything after it can be recorded.
             // Development builds keep their own.
@@ -103,6 +139,8 @@ pub fn run() {
                 engine: Mutex::new(None),
                 deck_timelines: Default::default(),
             });
+            #[cfg(target_os = "macos")]
+            quit_asks_first(app.handle())?;
             if let Some(window) = app.get_webview_window("main") {
                 display_rate::unlock(&window);
                 window_state::restore(&window);

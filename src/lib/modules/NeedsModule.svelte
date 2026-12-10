@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { track } from "$lib/status.svelte";
   // Shown by a feature that needs a module that isn't installed yet:
   // "<name> needs the <module> (N MB)" with a Download button. Calls
   // `onready` once it's installed (or straight away if it already is).
@@ -40,7 +41,7 @@
     busy = true;
     problem = "";
     try {
-      await moduleInstall(id);
+      await track("Downloading module…", moduleInstall(id));
       onready();
     } catch (e) {
       problem = String(e);

@@ -22,7 +22,7 @@
   import { flash, track } from "$lib/status.svelte";
   import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { savePlaylistEdits } from "./playlistEdits";
   import SmartEditor from "./SmartEditor.svelte";

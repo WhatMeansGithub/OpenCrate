@@ -4,7 +4,9 @@
   import { onMount, type Component } from "svelte";
   import "$lib/settings.css";
   import { dataLocation, getSettings, ignoredLibraries, moveData, setSettings, syncedService, unignoreLibrary, useStandardDataFolder, type DataLocation, type FoundLibrary, type ListWavePlace, type ListWaveShape, type Settings, type EngineProfileStyle, type Theme, type UpdateMode, type VersionPrefer, type WaveformStyle } from "$lib/api";
-  import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
+  import { track } from "$lib/status.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
   import { applyAccent, applyTheme } from "$lib/theme";
@@ -62,7 +64,7 @@
     moving = "Copying…";
     movedNote = "";
     try {
-      movedNote = await moveData(picked);
+      movedNote = await track("Copying OpenCrate's data…", moveData(picked));
       needsRestart = true;
     } catch (e) {
       movedNote = `Nothing was changed: ${e}`;

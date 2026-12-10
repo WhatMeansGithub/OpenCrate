@@ -14,7 +14,7 @@
 /** `progress` is how far along (0-1), when known: the status bar then shows a bar with a percentage instead of a spinner. */
 export const activity = $state<{ text: string; cancel: (() => void) | null; progress: number | null }>({ text: "", cancel: null, progress: null });
 
-type Run = { id: number; text: string; progress: number | null; cancel: (() => void) | null };
+type Run = { id: number; text: string; progress: number | null; cancel: (() => void) | null; read: boolean };
 let running: Run[] = [];
 let nextId = 0;
 /** Work the app does by itself in the background (e.g. analysis): shown
@@ -51,9 +51,9 @@ function show() {
 
 /** Show `text` in the status bar until `work` settles; returns its result.
  * With `stop`, the status bar offers ✕ that calls it. */
-export async function track<T>(text: string, work: Promise<T>, stop: (() => void) | null = null): Promise<T> {
+export async function track<T>(text: string, work: Promise<T>, stop: (() => void) | null = null, read = false): Promise<T> {
   const id = nextId++;
-  running.push({ id, text, progress: null, cancel: stop });
+  running.push({ id, text, progress: null, cancel: stop, read });
   show();
   try {
     return await work;
@@ -61,6 +61,12 @@ export async function track<T>(text: string, work: Promise<T>, stop: (() => void
     running = running.filter((r) => r.id !== id);
     show();
   }
+}
+
+/** What quitting now would interrupt (null: nothing). Read-only work and the
+ * app's own background work can be dropped without asking. */
+export function runningWork(): string | null {
+  return running.findLast((r) => !r.read)?.text ?? null;
 }
 
 /** What a stopped `trackRead` rejects with. */
@@ -86,6 +92,7 @@ export function trackRead<T>(text: string, work: Promise<T>, stop: (() => void) 
       stop?.();
       giveUp();
     },
+    true,
   );
 }
 

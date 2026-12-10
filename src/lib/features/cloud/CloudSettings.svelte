@@ -3,7 +3,8 @@
   // backups to restore or delete.
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { ask, open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import { relaunch } from "@tauri-apps/plugin-process";
   import type { SettingsPageProps } from "$lib/features/types";
   import NeedsModule from "$lib/modules/NeedsModule.svelte";

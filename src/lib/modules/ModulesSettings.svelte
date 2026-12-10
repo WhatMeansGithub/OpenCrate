@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { track } from "$lib/status.svelte";
   // Settings → Modules: optional parts OpenCrate downloads only when wanted
   // (signed by OpenCrate, checked before installing), with Download / Update /
   // Remove.
   import { onDestroy, onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { megabytes, moduleInstall, moduleRemove, modulesList, onModuleProgress, type ModuleRow, type ModulesView } from "./api";
 
@@ -33,7 +34,7 @@
     progress = null;
     error = "";
     try {
-      await moduleInstall(m.id);
+      await track("Downloading module…", moduleInstall(m.id));
       await refresh();
     } catch (e) {
       error = String(e);

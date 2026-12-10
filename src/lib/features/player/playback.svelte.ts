@@ -2,7 +2,7 @@
 // itself plays in the Rust engine; this mirrors each deck's state, polling
 // it while something plays and extrapolating between polls for smooth
 // drawing.
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "$lib/dialog.svelte";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
 import { markPlayed } from "$lib/ui.svelte";
 import { saveToLibrarySoon } from "./libraryEdits";

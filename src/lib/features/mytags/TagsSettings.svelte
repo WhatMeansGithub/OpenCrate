@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings → Tags: your tags with how many songs have each; rename or delete.
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "$lib/dialog.svelte";
   import type { SettingsPageProps } from "$lib/features/types";
   import { flash } from "$lib/status.svelte";
   import { mytagsDelete, mytagsList, mytagsRename, type TagInfo } from "./api";
