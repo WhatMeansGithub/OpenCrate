@@ -9,7 +9,7 @@
   no taller than before.
 - **Limiter** (Settings → Audio, on by default): keeps the decks' output from
   distorting when it gets too loud.
-- **Peak level in dB** under each deck's channel (Settings → Player & mixer).
+- **Peak level in dB** on each deck's channel (Settings → Player & mixer).
 - **No more clicks in the player:** play, pause, cue, jumping and moving the
   volume or gain now fade over a few milliseconds.
 

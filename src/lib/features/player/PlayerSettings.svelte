@@ -196,7 +196,7 @@
     <input type="checkbox" checked={settings.meter_db} onchange={(e) => setMeterDb(e.currentTarget.checked)} />
     <span>
       <b>Peak level in dB</b>
-      <span class="desc">A number under each deck's channel strip: the highest peak just played, in dB below full scale (above 0 is over it).</span>
+      <span class="desc">A number above each deck's level meter: the highest peak just played. 0 dB is full scale; over it the number turns red.</span>
     </span>
   </label>
 </section>

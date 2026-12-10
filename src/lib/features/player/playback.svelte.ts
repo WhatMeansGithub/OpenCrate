@@ -31,6 +31,9 @@ export const levels = [
 /** The gain knob's range either way, in dB (`GAIN_RANGE_DB` in engine.rs). */
 export const GAIN_RANGE_DB = 12;
 
+/** A peak past this is clipping: 0 dB (with room for the number's rounding). */
+export const CLIP_LEVEL = 10 ** (0.05 / 20);
+
 export interface DeckView {
   loading: boolean;
   error: string;

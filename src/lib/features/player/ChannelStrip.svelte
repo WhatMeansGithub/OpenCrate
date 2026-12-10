@@ -21,19 +21,20 @@
 
 <div class="strip" class:two={mixing} role="group" aria-label="Deck {String.fromCharCode(65 + deck)} channel">
   <div class="top">
+    {#if view.meterDb && !mixing}<PeakReadout {deck} />{/if}
     <Knob
       value={d.gain}
       label="GAIN"
       title="Gain: {db > 0 ? '+' : ''}{db.toFixed(1)} dB. Turn it so both decks' meters match. Double-click to reset."
       onchange={(v) => setGain(deck, v)}
     />
-    {#if view.meterDb && !mixing}<PeakReadout {deck} />{/if}
   </div>
+  <!-- Two decks: the number right above the meter. -->
+  {#if view.meterDb && mixing}<PeakReadout {deck} />{/if}
   <div class="levels" class:mirrored={mixing && deck === 0}>
     <VuMeter {deck} />
     <VolumeFader value={d.volume} short={mixing} onchange={(v) => setVolume(deck, v)} />
   </div>
-  {#if view.meterDb && mixing}<PeakReadout {deck} />{/if}
 </div>
 
 <style>
@@ -47,8 +48,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 4px;
+    gap: 6px;
     width: 36px;
   }
   /* No height of its own: the meter and fader fill what's left. */

@@ -2,7 +2,7 @@
   // A deck's highest recent peak in dB below full scale. Updates outside
   // Svelte's rendering, like the meter.
   import { onDestroy, onMount } from "svelte";
-  import { FrameGate, levels } from "./playback.svelte";
+  import { CLIP_LEVEL, FrameGate, levels } from "./playback.svelte";
 
   interface Props {
     deck: number;
@@ -26,10 +26,11 @@
       heldAt = now;
     }
     const db = held > 0.001 ? 20 * Math.log10(held) : null;
-    const shown = db === null ? "–" : `${db > 0.05 ? "+" : ""}${(Math.abs(db) < 0.05 ? 0 : db).toFixed(1)}`;
+    const over = held > CLIP_LEVEL;
+    const shown = db === null ? "–" : `${over ? "+" : ""}${(Math.abs(db) < 0.05 ? 0 : db).toFixed(1)}`;
     if (text.textContent !== shown) {
       text.textContent = shown;
-      text.classList.toggle("over", db !== null && db > 0.05);
+      text.classList.toggle("over", over);
     }
   }
   onMount(() => (frame = requestAnimationFrame(draw)));
