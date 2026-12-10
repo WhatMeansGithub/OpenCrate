@@ -137,9 +137,10 @@ the tracks with their title, artist, album, genre, label, comment, remixer,
 rating, play count, BPM, key, beatgrid, cues, loops and your playlists and
 folders. Traktor has no memory cues, so every cue without a pad number comes in as a
 memory cue; its fade and load markers are skipped unless they are on a pad. Cue colours come in
-when Traktor 4 saved them. Like a Rekordbox XML export, a Traktor collection is a copy: it
-isn't refreshed by itself (import it again to update it) and OpenCrate
-doesn't change it. Some MP3s (with a Lavc or Lavf header, as FFmpeg makes them) are timed 26 ms later by Traktor;
+when Traktor 4 saved them. OpenCrate reads the collection again by itself
+when it has changed (after a sync into Traktor, or after you've used
+Traktor and come back to OpenCrate). Importing never changes the file; only
+[Syncing into Traktor](#syncing-into-traktor) does. Some MP3s (with a Lavc or Lavf header, as FFmpeg makes them) are timed 26 ms later by Traktor;
 OpenCrate corrects for that when it plays them. Fade-in, fade-out and load
 cues on a pad come in as hot cues named after their type.
 

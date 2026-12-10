@@ -5,7 +5,7 @@
 ### New
 - **Import from Traktor:** Other… → **Traktor collection…** reads Traktor's
   `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
-  It's a read-only copy, like a Rekordbox XML export.
+  OpenCrate reads it again when it has changed.
 - **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
   folders to Traktor's `collection.nml`, and fills in missing track info,
   ratings, cues, loops and beatgrids (replacing is opt-in). A backup is made

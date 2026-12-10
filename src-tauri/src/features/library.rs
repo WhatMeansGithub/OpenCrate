@@ -39,6 +39,8 @@ pub async fn import_rekordbox_xml(app: AppHandle, path: String) -> CmdResult<Imp
 pub async fn import_traktor_nml(app: AppHandle, path: String) -> CmdResult<ImportSummary> {
     tauri::async_runtime::spawn_blocking(move || {
         let file = PathBuf::from(&path);
+        // Taken before reading, so a change made meanwhile is picked up later.
+        let fingerprint = parsers::fingerprint(SourceKind::TraktorNml, &file);
         let parsed = traktor_nml::parse_file(&file)?;
         let name = format!(
             "Traktor ({})",
@@ -48,7 +50,13 @@ pub async fn import_traktor_nml(app: AppHandle, path: String) -> CmdResult<Impor
         );
         let state = app.state::<AppState>();
         let mut lib = locked(&state)?;
-        Ok(lib.import(SourceKind::TraktorNml, &path, &name, &parsed, None)?)
+        Ok(lib.import(
+            SourceKind::TraktorNml,
+            &path,
+            &name,
+            &parsed,
+            fingerprint.as_deref(),
+        )?)
     })
     .await
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
@@ -298,7 +306,7 @@ pub async fn import_rekordbox_db(app: AppHandle, path: Option<String>) -> CmdRes
     .map_err(|e| CommandError(format!("import task failed: {e}")))?
 }
 
-/// Re-import every database library (Rekordbox, Engine DJ) whose files
+/// Re-import every library (Rekordbox, Engine DJ, Traktor) whose files
 /// changed since OpenCrate last imported it. XML imports are left alone.
 /// Returns the libraries that were refreshed.
 #[tauri::command]

@@ -52,15 +52,16 @@ pub fn load(spec: &SourceSpec) -> Result<ParsedLibrary> {
 /// A cheap summary of a database library's files (name, size, modification
 /// time), to tell whether it changed since OpenCrate imported it. `None` for
 /// XML exports, which are snapshots and aren't refreshed automatically.
+/// Traktor's collection is a file too, but a live library, so it counts.
 pub fn fingerprint(kind: crate::model::SourceKind, path: &Path) -> Option<String> {
     use crate::model::SourceKind;
     let files: Vec<PathBuf> = match kind {
-        SourceKind::RekordboxDb => vec![path.to_path_buf()],
+        SourceKind::RekordboxDb | SourceKind::TraktorNml => vec![path.to_path_buf()],
         SourceKind::EngineDj | SourceKind::EngineUsb => vec![engine_dj::database_path(path)],
         SourceKind::RekordboxUsb => vec![path.join("PIONEER/rekordbox/exportLibrary.db")],
         SourceKind::RekordboxUsbLegacy => vec![path.join("PIONEER/rekordbox/export.pdb")],
         // XML exports and OpenCrate's own library aren't read from files.
-        SourceKind::RekordboxXml | SourceKind::TraktorNml | SourceKind::OpenCrate => return None,
+        SourceKind::RekordboxXml | SourceKind::OpenCrate => return None,
     };
     let mut parts = Vec::new();
     for (db, suffix) in files
@@ -186,4 +187,23 @@ pub fn outline_sized(lib: &ParsedLibrary) -> Vec<PlaylistOutline> {
     let mut out = outline(&lib.playlists);
     walk(&lib.playlists, &mut out, lib);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_traktor_collection_is_checked_for_changes_but_an_xml_export_is_not() {
+        use crate::model::SourceKind;
+        let file = std::env::temp_dir().join(format!("krate-fp-{}.nml", std::process::id()));
+        std::fs::write(&file, "one").unwrap();
+        let before = fingerprint(SourceKind::TraktorNml, &file);
+        std::fs::write(&file, "one and two").unwrap();
+        let after = fingerprint(SourceKind::TraktorNml, &file);
+        assert!(before.is_some());
+        assert_ne!(before, after);
+        assert_eq!(fingerprint(SourceKind::RekordboxXml, &file), None);
+        let _ = std::fs::remove_file(&file);
+    }
 }
