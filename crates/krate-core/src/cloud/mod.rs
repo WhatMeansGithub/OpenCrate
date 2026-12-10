@@ -4,8 +4,11 @@
 //! look the same to the rest of the code.
 
 pub mod backup;
+pub mod matching;
 pub mod merge;
+pub mod paths;
 pub mod rclone;
+pub mod snapshot;
 pub mod store;
 
 use std::path::PathBuf;
