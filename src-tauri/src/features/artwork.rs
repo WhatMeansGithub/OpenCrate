@@ -113,7 +113,7 @@ pub async fn art_scan(app: AppHandle, source: Option<SourceSpec>) -> CmdResult<V
     }
     blocking(move || {
         let library = tracks_of(&app, &source)?;
-        let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
+        let tracks = one_per_file(library.tracks.iter().map(|(_, t)| t));
         let total = tracks.len();
         let started = std::time::Instant::now();
         let out = krate_core::parallel::filter_map_parallel(
@@ -509,7 +509,7 @@ pub async fn art_shrink_scan(
 ) -> CmdResult<Vec<ShrinkItem>> {
     blocking(move || {
         let library = tracks_of(&app, &source)?;
-        let tracks: Vec<_> = library.tracks.iter().map(|(_, t)| t).collect();
+        let tracks = one_per_file(library.tracks.iter().map(|(_, t)| t));
         let total = tracks.len();
         let started = std::time::Instant::now();
         // Decoding and resizing each flagged cover (to know the exact size

@@ -374,10 +374,10 @@
     background: var(--hover);
   }
   .cells button.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
-    font-weight: 600;
+    font-weight: 400;
   }
   .cells input[type="number"] {
     width: 80px;

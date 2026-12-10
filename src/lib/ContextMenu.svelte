@@ -11,6 +11,8 @@
     action?: () => void;
     disabled?: boolean;
     hint?: string;
+    /** Shown with a tick (the current choice in a dropdown). */
+    checked?: boolean;
     submenu?: MenuItem[];
   }
   interface Props {
@@ -21,8 +23,10 @@
     /** A submenu: where it goes if it doesn't fit to the right of `x` (its
      * parent menu's left edge). The top menu listens for closing. */
     leftX?: number;
+    /** At least this wide in px (a dropdown is as wide as its control). */
+    minWidth?: number;
   }
-  let { x, y, items, onclose, leftX }: Props = $props();
+  let { x, y, items, onclose, leftX, minWidth }: Props = $props();
   const nested = $derived(leftX !== undefined);
   let menu: HTMLDivElement | undefined = $state();
   /** The open submenu: its item and where it goes. */
@@ -80,6 +84,7 @@
   bind:this={menu}
   style:left="{pos.left}px"
   style:top="{pos.top}px"
+  style:min-width={minWidth ? `${minWidth}px` : undefined}
   onscroll={() => (open = null)}
 >
   {#each items as item, index (index)}
@@ -100,6 +105,7 @@
         item.action?.();
       }}
     >
+      {#if items.some((i) => i.checked !== undefined)}<span class="tick">{item.checked ? "✓" : ""}</span>{/if}
       <span class="label">{item.label}</span>
       {#if item.submenu}<span class="arrow">▸</span>{/if}
     </button>
@@ -113,7 +119,7 @@
 <style>
   .menu {
     position: fixed;
-    z-index: 100;
+    z-index: 300;
     min-width: 180px;
     max-width: 320px;
     max-height: calc(100vh - 8px);
@@ -144,6 +150,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .tick {
+    width: 12px;
+    color: var(--accent);
   }
   .arrow {
     color: var(--muted);

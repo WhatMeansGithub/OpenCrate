@@ -68,8 +68,8 @@
     transform: translateY(1px);
   }
   .kill.on {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid-border);
     color: var(--accent-text);
   }
 </style>

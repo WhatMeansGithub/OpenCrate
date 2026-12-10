@@ -141,6 +141,9 @@ pub fn run() {
             features::app::running_apps,
             // settings
             features::settings::get_settings,
+            features::settings::libraries_in_step,
+            features::settings::setup_needed,
+            features::settings::setup_finish,
             features::settings::set_settings,
             // player settings
             features::prefs::prefs_rekordbox_read,

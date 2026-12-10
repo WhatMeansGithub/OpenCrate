@@ -27,7 +27,8 @@ impl std::fmt::Debug for Secret {
 pub struct Settings {
     /// How audio files are backed up before OpenCrate changes their tags.
     pub file_backup_mode: krate_core::backup::files::Mode,
-    /// Colour theme: "dark", "light", "gray", "contrast" or "winamp".
+    /// Colour theme: "system" (follows the device's light/dark setting), "dark",
+    /// "light", "gray", "contrast" or "winamp".
     pub theme: String,
     /// Accent colour as `#rrggbb` ("" = the theme's own).
     pub accent: String,
@@ -284,7 +285,45 @@ pub(crate) const FRAME_CAP_BATTERY: &str = "frame_cap_battery";
 /// waveforms stutter too much to be useful.
 pub(crate) const FRAME_CAPS: &[u32] = &[0, 120, 60];
 
-pub(crate) const THEMES: &[&str] = &["dark", "light", "gray", "contrast", "winamp"];
+pub(crate) const THEMES: &[&str] = &["system", "dark", "light", "gray", "contrast", "winamp"];
+
+/// The setting that says first-run setup was finished or skipped.
+const SETUP_DONE: &str = "setup_done";
+
+/// Whether to offer first-run setup: only on a fresh install, i.e. it was
+/// never finished or skipped and nothing is in any library yet. Existing
+/// installs never get it forced on them (Settings has "Run setup again").
+#[tauri::command]
+pub fn setup_needed(state: State<'_, AppState>) -> CmdResult<bool> {
+    let lib = locked(&state)?;
+    if lib.setting(SETUP_DONE)?.is_some() {
+        return Ok(false);
+    }
+    Ok(lib
+        .sources()?
+        .iter()
+        .all(|s| s.kind == krate_core::model::SourceKind::OpenCrate && s.track_count == 0))
+}
+
+/// Remember that setup was finished or skipped, so it isn't offered again.
+#[tauri::command]
+pub fn setup_finish(state: State<'_, AppState>) -> CmdResult<()> {
+    locked(&state)?.set_setting(SETUP_DONE, "1")?;
+    log::info!("first-run setup finished or skipped");
+    Ok(())
+}
+
+/// Whether the libraries are kept in step (Settings → Sync → Keep everything
+/// in step: passing on, taking back and mirroring deletions all on). Tidy and
+/// others use it to skip choosing a library when everything is mirrored.
+#[tauri::command]
+pub fn libraries_in_step(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<bool> {
+    let lib = locked(&state)?;
+    let push = lib.setting(crate::push::PUSH)?.as_deref() != Some("0");
+    let mirror = lib.setting(crate::push::MIRROR)?.as_deref() == Some("1");
+    drop(lib);
+    Ok(push && mirror && crate::pull::enabled(&app))
+}
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {

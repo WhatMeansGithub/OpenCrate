@@ -2666,7 +2666,7 @@ dependencies = [
 
 [[package]]
 name = "krate"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "krate-core",
  "krate-remote",
@@ -2694,7 +2694,7 @@ dependencies = [
 
 [[package]]
 name = "krate-core"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "baken-core",
  "baken-export",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "krate-remote"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "bytes",
  "http-body-util",

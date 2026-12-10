@@ -343,7 +343,7 @@ export const beforeText = (c: FieldChange) =>
 
 export type FileBackupMode = "tags" | "full";
 
-export type Theme = "dark" | "light" | "gray" | "contrast" | "winamp";
+export type Theme = "system" | "dark" | "light" | "gray" | "contrast" | "winamp";
 
 export type EngineProfileStyle = "own" | "engine";
 
@@ -495,6 +495,14 @@ export interface StaleChange {
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");
+
+/** First start on a fresh install: offer the setup dialog (never on existing installs). */
+export const setupNeeded = () => invoke<boolean>("setup_needed");
+/** Setup was finished or skipped: don't offer it again. */
+export const setupFinish = () => invoke<void>("setup_finish");
+
+/** Passing on, taking back and mirroring deletions are all on (Settings → Sync → Keep everything in step). */
+export const librariesInStep = () => invoke<boolean>("libraries_in_step");
 
 export const setSettings = (settings: Settings) => invoke<void>("set_settings", { settings });
 

@@ -125,3 +125,38 @@ pub(crate) fn tag_backups_root(app: &AppHandle) -> CmdResult<PathBuf> {
 
 /// How many backups to keep per library; older ones are pruned after writes.
 pub(crate) const BACKUPS_TO_KEEP: usize = 20;
+
+/// The library's tracks with each file once. A library can list the same file
+/// more than once (different entries, a re-import); the scans work on files,
+/// and the lists on screen are keyed by path, so a repeat would break them.
+pub(crate) fn one_per_file<'a>(
+    tracks: impl IntoIterator<Item = &'a krate_core::model::Track>,
+) -> Vec<&'a krate_core::model::Track> {
+    let mut seen = std::collections::HashSet::new();
+    tracks
+        .into_iter()
+        .filter(|t| seen.insert(krate_core::library::tags::path_key(&t.location)))
+        .collect()
+}
+
+#[cfg(test)]
+mod one_per_file_tests {
+    use super::one_per_file;
+    use krate_core::model::Track;
+
+    fn track(location: &str) -> Track {
+        Track {
+            location: location.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_file_listed_twice_comes_out_once() {
+        let tracks = [track("/m/A.aiff"), track("/m/b.aiff"), track("/m/A.aiff")];
+        let out = one_per_file(tracks.iter());
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].location, "/m/A.aiff");
+        assert_eq!(out[1].location, "/m/b.aiff");
+    }
+}

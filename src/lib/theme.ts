@@ -4,9 +4,20 @@
 import type { Theme } from "$lib/api";
 
 const KEY = "krate-theme";
+const dark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+/** The chosen theme; "system" follows the device (re-applied when it changes). */
+let chosen: Theme = "dark";
+dark?.addEventListener("change", () => chosen === "system" && show(chosen));
+
+/** Sets the page's theme; "system" becomes dark or light by the device. The
+ * page itself only ever has a real theme (themes.css, waveform colours). */
+function show(theme: Theme) {
+  chosen = theme;
+  document.documentElement.dataset.theme = theme === "system" ? (dark?.matches === false ? "light" : "dark") : theme;
+}
 
 export function applyTheme(theme: Theme) {
-  document.documentElement.dataset.theme = theme;
+  show(theme);
   try {
     localStorage.setItem(KEY, theme);
   } catch {
@@ -18,7 +29,7 @@ export function applyTheme(theme: Theme) {
 export function applyCachedTheme() {
   try {
     const t = localStorage.getItem(KEY);
-    if (t) document.documentElement.dataset.theme = t;
+    if (t) show(t as Theme);
   } catch {
     // Ignore; settings will set it shortly.
   }

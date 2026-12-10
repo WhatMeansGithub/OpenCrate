@@ -6,7 +6,7 @@
   import { onDestroy, onMount } from "svelte";
   import { ask, save } from "@tauri-apps/plugin-dialog";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { djApps, getSettings, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
+  import { djApps, getSettings, librariesInStep, setSettings, type Settings, type AppId, type AppInfo, type ChangeSet, type SourceSpec } from "$lib/api";
 import { appliedEntries } from "$lib/api";
 import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply, tidyPending, tidyRekordboxCloudSync, type PendingTrack, type TrackFix } from "$lib/features/tidy/api";
   import LibraryPicker from "$lib/LibraryPicker.svelte";
@@ -26,8 +26,75 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   let { onchanged, onshowbackups }: Props = $props();
 
-  type Tab = "health" | "genres" | "artists" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
+  type Tab = "health" | "values" | "files" | "dups" | "artwork" | "tags" | "moved" | "usb";
   let tab: Tab = $state("health");
+
+  // Everything mirrored: no library to choose, changes go everywhere. Only
+  // when both write targets are on too, so the line shown is never untrue.
+  let inStep = $state(false);
+  function refreshInStep() {
+    librariesInStep().then((v) => (inStep = v)).catch(() => (inStep = false));
+  }
+  /** Which tag field the Genres & artists part cleans up. */
+  let valueField: "genre" | "artist" = $state("genre");
+
+  // Four top-level groups keep the tab row short; each group's parts are
+  // switched with a second `.subnav` beside it. Everything below is keyed on
+  // the part (`tab`), as before.
+  const GROUPS: { id: string; label: string; tabs: [Tab, string, string][] }[] = [
+    {
+      id: "text",
+      label: "Tags",
+      tabs: [
+        ["health", "Smart fixes", "Casing, promo text, broken characters"],
+        ["values", "Genres & artists", "Rename, merge or remove"],
+        ["tags", "Find tags online", "Fill in missing tags"],
+      ],
+    },
+    {
+      id: "files",
+      label: "Files",
+      tabs: [
+        ["files", "Health", "Missing, broken or fake lossless files"],
+        ["dups", "Duplicates", "The same file more than once"],
+        ["moved", "Moved files", "Find songs that moved"],
+        ["artwork", "Artwork", "Find covers, shrink big ones"],
+      ],
+    },
+    { id: "usb", label: "USB stick", tabs: [["usb", "Check USB stick", "Problems players trip over"]] },
+  ];
+  function go(t: Tab) {
+    tab = t;
+  }
+
+  // The tools list's width: drag its right edge (remembered on this computer).
+  const WIDTH_KEY = "krate-tidy-tools-width";
+  const clampWidth = (w: number) => Math.round(Math.min(360, Math.max(140, w)));
+  let toolsWidth = $state(240);
+  try {
+    const saved = Number(localStorage.getItem(WIDTH_KEY));
+    if (saved) toolsWidth = clampWidth(saved);
+  } catch {
+    // Storage unavailable: the default width is used.
+  }
+  function resize(e: PointerEvent) {
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const start = toolsWidth;
+    const move = (m: PointerEvent) => (toolsWidth = clampWidth(start + m.clientX - startX));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      try {
+        localStorage.setItem(WIDTH_KEY, String(toolsWidth));
+      } catch {
+        // Not remembered; fine.
+      }
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  }
   let apps: AppInfo[] = $state([]);
   let app: AppId | null = $state(null);
   let path: string | null = $state(null);
@@ -37,6 +104,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   let settings = $state<Settings | null>(null);
   const writeRekordbox = $derived(settings?.write_rekordbox_db ?? true);
   const writeEngine = $derived(settings?.write_engine_db ?? true);
+  const simple = $derived(inStep && writeRekordbox && writeEngine);
   async function setTarget(key: "write_rekordbox_db" | "write_engine_db", on: boolean) {
     if (!settings) return;
     settings = { ...settings, [key]: on };
@@ -46,6 +114,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     getSettings()
       .then((s) => (settings = s))
       .catch(() => {});
+    refreshInStep();
     window.addEventListener("focus", onFocus);
     apps = await djApps();
     app = (apps.find((a) => usable(a) === null && a.detected) ?? apps.find((a) => usable(a) === null))?.id ?? null;
@@ -82,7 +151,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     }
   }
   /** OpenCrate's own library is the one being worked on. */
-  const own = $derived((tab as Tab) !== "usb" && artLib === "own");
+  const own = $derived((tab as Tab) !== "usb" && (artLib === "own" || simple));
 
   /** The chosen DJ app library (null = none chosen yet). */
   const dbSource: SourceSpec | null = $derived(
@@ -125,6 +194,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   // Rekordbox may have reloaded tags meanwhile: re-check on return.
   function onFocus() {
     loadPending();
+    refreshInStep();
   }
   onDestroy(() => window.removeEventListener("focus", onFocus));
 
@@ -240,20 +310,26 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   const failed = $derived(failedOf(result));
 </script>
 
+<div class="tidy" style:grid-template-columns="{toolsWidth}px minmax(0, 1fr)">
+<nav class="tools" aria-label="Tidy tools">
+  {#each GROUPS as g (g.id)}
+    <h3>{g.label}</h3>
+    {#each g.tabs as [id, label, hint] (id)}
+      <button class:on={tab === id} onclick={() => go(id)} aria-current={tab === id ? "page" : undefined}>
+        <span class="tname">{label}</span>
+        <span class="thint">{hint}</span>
+      </button>
+    {/each}
+  {/each}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="grip" title="Drag to change the width; double-click for the default" onpointerdown={resize} ondblclick={() => {
+    toolsWidth = 240;
+    try { localStorage.removeItem(WIDTH_KEY); } catch { /* fine */ }
+  }}></div>
+</nav>
 <div class="cleanup">
   <header>
-    <nav class="subnav">
-      <button class:on={tab === "health"} onclick={() => (tab = "health")}>Smart fixes</button>
-      <button class:on={tab === "genres"} onclick={() => (tab = "genres")}>Genres</button>
-      <button class:on={tab === "artists"} onclick={() => (tab = "artists")}>Artists</button>
-      <button class:on={tab === "files"} onclick={() => (tab = "files")}>Health</button>
-      <button class:on={tab === "dups"} onclick={() => (tab = "dups")}>Duplicate files</button>
-      <button class:on={tab === "artwork"} onclick={() => (tab = "artwork")}>Artwork</button>
-      <button class:on={tab === "tags"} onclick={() => (tab = "tags")}>Tag lookup</button>
-      <button class:on={tab === "moved"} onclick={() => (tab = "moved")}>Moved files</button>
-      <button class:on={tab === "usb"} onclick={() => (tab = "usb")}>USB stick</button>
-    </nav>
-    {#if tab !== "usb" && tab !== "moved" && tab !== "dups"}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && !simple}
       <div class="artlib">
         <span class="muted">Library:</span>
         <select
@@ -267,7 +343,18 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
       </div>
     {/if}
     <div class="picker" class:hidden={tab === "usb" || tab === "moved" || tab === "dups" || own}><LibraryPicker label="Library" {apps} unavailable={usable} bind:app bind:path /></div>
-    {#if tab === "dups" && settings}
+    {#if simple && tab !== "usb" && tab !== "moved"}
+      <p class="muted everywhere" title="Everything is kept in step (Settings → Sync → Keep everything in step), so there is no library to choose. Every change is backed up first; Rekordbox and Engine DJ must be closed.">
+        {#if tab === "artwork"}
+          Changes go to your audio files, OpenCrate and Engine DJ (everything is kept in step); in Rekordbox use Reload Tag.
+        {:else if tab === "dups"}
+          Changes go everywhere: OpenCrate, Rekordbox and Engine DJ (everything is kept in step).
+        {:else}
+          Changes go everywhere: your audio files, OpenCrate, Rekordbox and Engine DJ (everything is kept in step).
+        {/if}
+      </p>
+    {/if}
+    {#if tab === "dups" && settings && !simple}
       <div class="targets">
         <span class="muted" title="Removing duplicates always changes OpenCrate's library, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">OpenCrate library</span>
@@ -279,7 +366,7 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         </label>
       </div>
     {/if}
-    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings && !simple}
       <div class="targets">
         <span class="muted" title="The library only decides which tracks are checked. Changes always go into the audio files, plus the libraries ticked here.">Changes go to:</span>
         <span class="always">Audio files</span>
@@ -294,12 +381,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
           <input type="checkbox" checked={writeEngine} onchange={(e) => setTarget("write_engine_db", e.currentTarget.checked)} /> Engine DJ
         </label>
       </div>
-      {#if cloudSync}
-        <p class="cloud">
-          This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
-          time Rekordbox syncs.
-        </p>
-      {/if}
+    {/if}
+    {#if tab !== "usb" && tab !== "moved" && tab !== "dups" && settings && cloudSync}
+      <p class="cloud">
+        This Rekordbox library uses Cloud Library Sync: changes OpenCrate writes into it go to your other computers the next
+        time Rekordbox syncs.
+      </p>
     {/if}
   </header>
 
@@ -415,16 +502,20 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
         <strong>This library is on an external drive.</strong> USB sticks hold exported copies of your music: fixing them
         directly would make the stick disagree with its own export database, and the next export would overwrite the
         fixes anyway. Tidy the library on this computer, then re-export or sync the stick. To check
-        the stick itself, use <button class="link" onclick={() => (tab = "usb")}>USB stick</button>.
+        the stick itself, use <button class="link" onclick={() => go("usb")}>USB stick</button>.
       </div>
     {:else if !ready}
       <p class="muted">Choose a library above.</p>
     {:else if tab === "health"}
       <HealthFixes {source} onapply={apply} applyLabel="Apply selected" {applyDisabled} />
-    {:else if tab === "genres"}
-      <ValueCleanup {source} field="genre" noun="genre" onapply={apply} applyLabel="Apply" {applyDisabled} />
-    {:else if tab === "artists"}
-      <ValueCleanup {source} field="artist" noun="artist" onapply={apply} applyLabel="Apply" {applyDisabled} />
+    {:else if tab === "values"}
+      <nav class="subnav valuefield">
+        <button class:on={valueField === "genre"} onclick={() => (valueField = "genre")}>Genres</button>
+        <button class:on={valueField === "artist"} onclick={() => (valueField = "artist")}>Artists</button>
+      </nav>
+      {#key valueField}
+        <ValueCleanup {source} field={valueField} noun={valueField} onapply={apply} applyLabel="Apply" {applyDisabled} />
+      {/key}
     {:else if tab === "artwork"}
       <ArtworkView {source} {onchanged} />
     {:else if tab === "tags"}
@@ -436,8 +527,92 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
     {/if}
   </div>
 </div>
+</div>
 
 <style>
+  /* The tools list on the left (like Settings), the chosen tool on the right. */
+  .tidy {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  .tools {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 10px 10px 14px;
+    overflow-y: auto;
+    position: relative;
+  }
+  /* The drag handle on the list's right edge. */
+  .grip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+  }
+  .grip:hover {
+    background: var(--accent-bg);
+  }
+  /* A small pull tab in the middle of the edge shows it can be dragged. */
+  .grip::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    width: 4px;
+    height: 32px;
+    margin-top: -16px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
+    opacity: 0.6;
+  }
+  .grip:hover::after {
+    background: var(--accent);
+    opacity: 1;
+  }
+  .tools h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 14px 10px 6px;
+  }
+  .tools h3:first-child {
+    margin-top: 4px;
+  }
+  .tools button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+  .tools button:hover {
+    background: var(--hover);
+  }
+  .tools button.on {
+    background: var(--accent-bg);
+  }
+  .tname {
+    display: block;
+    font-weight: 600;
+  }
+  .thint {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 1px;
+  }
   .cleanup {
     display: flex;
     flex-direction: column;
@@ -503,6 +678,12 @@ import { cleanupApply, exportPendingPlaylist, pushPendingToRekordbox, stopApply,
   }
   .subnav {
     flex: none;
+  }
+  .everywhere {
+    margin: 0;
+  }
+  .valuefield {
+    margin-bottom: 12px;
   }
   .cloud {
     flex-basis: 100%;

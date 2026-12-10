@@ -13,6 +13,7 @@ use lofty::prelude::*;
 use serde::Serialize;
 
 use crate::audio::artwork::{self, ImageFormat};
+use crate::audio::spectrum::SoundEntry;
 use crate::model::{ParsedLibrary, Track};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -46,6 +47,10 @@ pub enum IssueKind {
     DuplicateEntry,
     DuplicateTrack,
     Unreadable,
+    /// Lossless container, but the sound ends like an MP3's (sound check).
+    FakeLossless,
+    /// The sound ends at 19.5-20.7 kHz: a 320 kbps MP3 or a low-passed master.
+    PossibleFakeLossless,
 }
 
 impl IssueKind {
@@ -55,12 +60,10 @@ impl IssueKind {
             MissingFile | EmptyFile => Severity::Error,
             // Fine on this Mac, but breaks on USB sticks / Linux-based players.
             PathEncoding | SizeChanged | AppleDouble | RiskyCharacters | UnsupportedFormat
-            | OldTagVersion | LargeArtwork | OddArtwork | DuplicateEntry | Unreadable => {
-                Severity::Warning
-            }
-            LongPath | HighResolution | NoArtwork | ProgressiveArtwork | DuplicateTrack => {
-                Severity::Info
-            }
+            | OldTagVersion | LargeArtwork | OddArtwork | DuplicateEntry | Unreadable
+            | FakeLossless => Severity::Warning,
+            LongPath | HighResolution | NoArtwork | ProgressiveArtwork | DuplicateTrack
+            | PossibleFakeLossless => Severity::Info,
         }
     }
 }
@@ -98,7 +101,24 @@ const LARGE_ARTWORK_PIXELS: u32 = 1500;
 const LONG_PATH: usize = 240;
 
 /// Check every track. `progress(done, total)` is called as it goes.
-pub fn check(library: &ParsedLibrary, mut progress: impl FnMut(usize, usize)) -> HealthReport {
+pub fn check(library: &ParsedLibrary, progress: impl FnMut(usize, usize)) -> HealthReport {
+    check_with(library, None, progress).0
+}
+
+/// Results of the sound check kept from earlier runs, by path key.
+pub type SoundCache = HashMap<String, SoundEntry>;
+
+/// Like [`check`]; with `sound` (the cache, possibly empty) the lossless files
+/// (FLAC, WAV, AIFF) are also decoded and their spectrum looked at
+/// (fake-lossless detection). That is much slower than the file checks, so
+/// it's opt-in; a file whose size and modified time match the cache isn't
+/// decoded again. Returns the report and the results worked out this time,
+/// for the caller to keep.
+pub fn check_with(
+    library: &ParsedLibrary,
+    sound: Option<&SoundCache>,
+    mut progress: impl FnMut(usize, usize),
+) -> (HealthReport, Vec<SoundEntry>) {
     let total = library.tracks.len();
     let mut report = HealthReport {
         scanned: total,
@@ -132,12 +152,23 @@ pub fn check(library: &ParsedLibrary, mut progress: impl FnMut(usize, usize)) ->
     // `progress` is an FnMut, so it is called from this thread only.
     let file_issues = crate::parallel::map_parallel_polled(
         &library.tracks,
-        |(_, t)| check_file(t),
+        |(_, t)| {
+            let mut issues = check_file(t);
+            let mut fresh = None;
+            if let Some(cache) = sound {
+                let (more, entry) = sound_issues(t, cache);
+                issues.extend(more);
+                fresh = entry;
+            }
+            (issues, fresh)
+        },
         |done| progress(done, total),
     );
 
     let mut reported_entry = std::collections::HashSet::new();
-    for ((_, t), mut issues) in library.tracks.iter().zip(file_issues) {
+    let mut fresh_sound = Vec::new();
+    for ((_, t), (mut issues, fresh)) in library.tracks.iter().zip(file_issues) {
+        fresh_sound.extend(fresh);
         let key = t.location.to_lowercase();
         if by_location.get(&key).is_some_and(|n| *n > 1) && reported_entry.insert(key) {
             issues.push(issue(
@@ -178,7 +209,7 @@ pub fn check(library: &ParsedLibrary, mut progress: impl FnMut(usize, usize)) ->
             });
         }
     }
-    report
+    (report, fresh_sound)
 }
 
 fn issue(kind: IssueKind, detail: impl Into<String>) -> Issue {
@@ -187,6 +218,65 @@ fn issue(kind: IssueKind, detail: impl Into<String>) -> Issue {
         severity: kind.severity(),
         detail: detail.into(),
     }
+}
+
+/// The sound check for one track: a lossless container whose spectrum ends
+/// like a lossy file's. Files that can't be decoded give nothing (the file
+/// checks already report those). A result kept in `cache` is reused while the
+/// file's size and modified time are the same; otherwise the file is decoded
+/// and the new result returned as the second value.
+pub fn sound_issues(t: &Track, cache: &SoundCache) -> (Vec<Issue>, Option<SoundEntry>) {
+    use crate::audio::{decode, spectrum};
+    let path = Path::new(&t.location);
+    if !spectrum::is_lossless_container(path) {
+        return (Vec::new(), None);
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (Vec::new(), None);
+    };
+    let key = crate::library::tags::path_key(&t.location);
+    let mtime = crate::library::dupfiles::mtime_of(&meta);
+    let kept = cache
+        .get(&key)
+        .filter(|c| c.size == meta.len() && c.mtime == mtime && c.algo == spectrum::ALGORITHM);
+    let (entry, fresh) = match kept {
+        Some(c) => (c.clone(), false),
+        None => {
+            let Ok(audio) = decode::decode(path) else {
+                return (Vec::new(), None);
+            };
+            let r = spectrum::cutoff(&audio.samples, audio.sample_rate);
+            let entry = SoundEntry {
+                path_key: key,
+                size: meta.len(),
+                mtime,
+                algo: spectrum::ALGORITHM,
+                verdict: r.verdict,
+                cutoff_hz: r.cutoff_hz,
+                drop_db: r.drop_db,
+            };
+            (entry, true)
+        }
+    };
+    let issues = match (entry.verdict, entry.cutoff_hz) {
+        (spectrum::Verdict::Likely, Some(hz)) => vec![sound_issue(IssueKind::FakeLossless, hz)],
+        (spectrum::Verdict::Possible, Some(hz)) => {
+            vec![sound_issue(IssueKind::PossibleFakeLossless, hz)]
+        }
+        _ => Vec::new(),
+    };
+    (issues, fresh.then_some(entry))
+}
+
+fn sound_issue(kind: IssueKind, hz: f32) -> Issue {
+    issue(
+        kind,
+        format!(
+            "the sound ends at {:.1} kHz: looks like {}",
+            hz / 1000.0,
+            crate::audio::spectrum::guess_source(hz)
+        ),
+    )
 }
 
 /// All file-level checks for one track.
@@ -383,6 +473,41 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    #[test]
+    fn sound_check_reuses_a_kept_result_while_the_file_is_unchanged() {
+        use crate::audio::spectrum::{ALGORITHM, Verdict};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("song.flac");
+        // Not real audio: decoding it would fail, so a result can only come
+        // from the cache.
+        std::fs::write(&path, b"not really audio").unwrap();
+        let location = path.to_string_lossy().into_owned();
+        let (_, t) = track(&location);
+        let meta = std::fs::metadata(&path).unwrap();
+        let mut entry = SoundEntry {
+            path_key: crate::library::tags::path_key(&location),
+            size: meta.len(),
+            mtime: crate::library::dupfiles::mtime_of(&meta),
+            algo: ALGORITHM,
+            verdict: Verdict::Likely,
+            cutoff_hz: Some(16_000.0),
+            drop_db: 50.0,
+        };
+        let mut cache = SoundCache::new();
+        cache.insert(entry.path_key.clone(), entry.clone());
+
+        let (issues, fresh) = sound_issues(&t, &cache);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, IssueKind::FakeLossless);
+        assert!(fresh.is_none(), "nothing was decoded");
+
+        // A changed file (size differs) is worked out again: here it can't be
+        // decoded, so there is neither an issue nor a new result.
+        entry.size += 1;
+        cache.insert(entry.path_key.clone(), entry);
+        assert_eq!(sound_issues(&t, &cache), (Vec::new(), None));
     }
 
     #[test]

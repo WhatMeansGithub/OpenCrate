@@ -365,7 +365,7 @@ pub fn trash_file(path: &str) -> Result<()> {
         .map_err(|e| Error::Invalid(format!("couldn't move {path} to the Trash: {e}")))
 }
 
-fn mtime_of(meta: &std::fs::Metadata) -> i64 {
+pub(crate) fn mtime_of(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())

@@ -6,6 +6,7 @@ import { addTrackActions } from "$lib/features/library/actions";
 import type { FeatureUI } from "$lib/features/types";
 import { flash, progressOf, setBackgroundActivity } from "$lib/status.svelte";
 import AnalysisSettings from "./AnalysisSettings.svelte";
+import SetupAnalysis from "./SetupAnalysis.svelte";
 import { analysisQueue, analysisStop } from "./api";
 
 interface Progress {
@@ -21,6 +22,7 @@ const stop = () => {
 
 const analysis: FeatureUI = {
   id: "analysis",
+  setupSteps: [{ id: "analysis", title: "Analysis", blurb: "Tempo, beatgrid and key for new songs.", order: 30, component: SetupAnalysis }],
   settingsPages: [{ id: "analysis", name: "Analysis", hint: "Automatic analysis", order: 35, component: AnalysisSettings }],
   init: () => {
     void listen<Progress>("analysis-progress", (e) => {

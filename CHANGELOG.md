@@ -1,11 +1,21 @@
 # What's new in OpenCrate
 
-## 0.1.30
+## 0.1.31
 
 ### New
 - **Import from Traktor:** Other… → **Traktor collection…** reads Traktor's
   `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
   It's a read-only copy, like a Rekordbox XML export.
+
+## 0.1.30
+
+### New
+- **Softer look for controls:** checkboxes, radio buttons and sliders follow the
+  theme's accent colour (with a tick that stays readable on light accents), and
+  the main buttons use a slightly muted version of it instead of the full,
+  bright colour, and all buttons are a little smaller with regular-weight text.
+- **Theme: Match OS theme.** Light or dark as your computer is set, and it
+  changes along with it. It is also a step in the first-start setup.
 - **Deck EQ knobs run low to high:** LOW is now on the left and HI on the right (they were the other way round). What each knob does is unchanged.
 - **More preferences, like Engine DJ's:** Settings → **Analysis** has a BPM
   range, key notation (Sharps, Flats, Open Key or Camelot) and **Find missing
@@ -31,7 +41,7 @@
   playlist, …) matching all or any. The playlist fills itself, always up to
   date, with a live "N songs match" while you edit, suggestions for genre,
   artist, album and label values, and the song count in the sidebar.
-- **Tidy → Duplicate files** finds audio files that are exact copies of each
+- **Tidy → Files → Duplicates** finds audio files that are exact copies of each
   other (like `Song.aiff` and `Song-1.aiff`) across Rekordbox, Engine DJ and
   OpenCrate, shows which copy stays, and removes the extras from OpenCrate's
   library and, following the "Changes go to" switches, Engine DJ's and
@@ -39,6 +49,33 @@
   cues and tags) move to the copy that stays, and files no library lists any
   more go to the Trash. In Rekordbox the extra tracks themselves stay in the
   collection for now. **Undo last removal** restores the libraries.
+- **Fake lossless check** (part of Tidy → Files → Health): finds
+  FLAC, WAV and AIFF files whose sound stops at a sharp cutoff, the sign of an
+  MP3 saved as lossless, and says what it looks like ("about 128 kbps MP3").
+  It only reads files.
+- **Tidy asks less when your libraries are kept in step:** with *Keep
+  everything in step* on (and Rekordbox and Engine DJ both switched on for
+  Tidy's changes), there is no library to choose and no tick boxes: Tidy works
+  on everything and one line says so.
+- **First-start setup:** on a new install, a short pop-up walks through six
+  choices (one library or separate ones, file backups, automatic analysis and
+  key notation, default conversion format, theme, track list size with a
+  preview), each with a
+  recommended pick already selected. Skip it any time; Settings → General →
+  *Run setup again* shows it again. Existing installs don't get it by themselves.
+- **Tidy is easier to find your way around:** instead of ten tabs, its tools
+  are listed on the left in three groups, each with a line saying what it
+  does: Tags (Smart fixes, Genres & artists, Find tags online), Files (Health,
+  Duplicates, Moved files, Artwork) and USB stick. Drag the list's edge to
+  change its width.
+
+### Fixed
+- **Dropdowns open in one place:** every dropdown menu now opens directly below its
+  control, as wide as it, with the current choice ticked (the system's own popup
+  jumped around depending on the choice).
+- **Missing covers and Tag lookup lists:** a song that OpenCrate's library lists
+  more than once no longer breaks the list (it stayed empty and the other parts
+  of the screen stopped responding). Each file is listed once.
 
 ## 0.1.29
 

@@ -50,7 +50,7 @@ import { healthCheck, type HealthReport } from "$lib/features/tidy/api";
     {:else if report}
       <span class="muted">{report.scanned.toLocaleString()} tracks checked · {report.tracks.length.toLocaleString()} with something to report</span>
     {:else}
-      <span class="muted">Reads every audio file (nothing is changed) and reports problems that break tracks on players or USB sticks.</span>
+      <span class="muted">Reads every audio file (nothing is changed) and reports problems that break tracks on players or USB sticks. Also finds MP3s saved as FLAC, WAV or AIFF (fake lossless). The first check listens to every lossless file and takes longer; later ones only listen to new or changed files.</span>
     {/if}
   </div>
   {#if error}<p class="banner error">{error}</p>{/if}
