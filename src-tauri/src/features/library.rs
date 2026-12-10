@@ -320,6 +320,8 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
         let state = app.state::<AppState>();
         let sources = locked(&state)?.sources()?;
         let mut refreshed = Vec::new();
+        // One unreadable library mustn't leave the others' counts out of date.
+        let mut failed = None;
         for source in sources {
             let path = PathBuf::from(&source.path);
             let Some(now) = parsers::fingerprint(source.kind, &path) else {
@@ -329,7 +331,14 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
                 continue;
             }
             // Parse without holding the lock, so browsing stays responsive.
-            let parsed = parsers::parse_source(source.kind, &path)?;
+            let parsed = match parsers::parse_source(source.kind, &path) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    log::warn!("couldn't read {} again: {e}", source.name);
+                    failed.get_or_insert(e);
+                    continue;
+                }
+            };
             let mut lib = locked(&state)?;
             refreshed.push(lib.import(
                 source.kind,
@@ -339,7 +348,11 @@ pub async fn refresh_sources(app: AppHandle) -> CmdResult<Vec<ImportSummary>> {
                 Some(&now),
             )?);
         }
-        Ok(refreshed)
+        match failed {
+            // Report it only if there's nothing new to show instead.
+            Some(e) if refreshed.is_empty() => Err(e.into()),
+            _ => Ok(refreshed),
+        }
     })
     .await
 }

@@ -246,6 +246,11 @@ cargo fmt --all            # Rust formatting
   ones, `src/lib/features/<name>/api.ts` per feature); IPC types mirror Rust
   structs.
 - Large track lists must be virtualised; never load the whole library into the DOM.
+- **Counts are always current** (developer, 2026-12-10): any change to a
+  library (sync, undo, restore, import, convert, tidy, edits, or one made in
+  the DJ app) must update the shown song and playlist counts by itself. After
+  a write, call `ctx.refreshLibraries()`; a new kind of library needs a
+  `parsers::fingerprint` so changed files are read again.
 
 **Design language (developer, 2026-11-19)**: the app must feel uniform.
 - Buttons use only the shared classes in `src/lib/themes.css`: `primary`
