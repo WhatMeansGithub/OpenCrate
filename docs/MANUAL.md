@@ -81,9 +81,9 @@ copy that's still on the disk image.)
   (syncing, Tidy, restoring), it makes a backup and checks that the backup
   is complete. Before it changes an audio file's tags, it backs up that
   file's tags and artwork (or the whole file, see [Settings](#settings)).
-- **Only while the DJ app is closed.** OpenCrate won't change Rekordbox's or
-  Engine DJ's library while that app is open. The
-  [status bar](#the-status-bar) shows when an app is open.
+- **Only while the DJ app is closed.** OpenCrate won't change Rekordbox's,
+  Engine DJ's or Traktor's library while that app is open. The
+  [status bar](#the-status-bar) shows when Rekordbox or Engine DJ is open.
 - **Checked after writing.** After writing to a library, OpenCrate checks the
   database is intact and the values read back correctly. If not, it puts
   the backup back automatically.
@@ -489,7 +489,8 @@ don't need a sync: they're saved into your libraries on their own.
 
 1. **From:** your Rekordbox library (or a Rekordbox XML export), or
    **OpenCrate**'s own library (its songs, playlists, and the cues, loops
-   and grids each song uses). **To:** your Engine DJ library. OpenCrate
+   and grids each song uses). **To:** your Engine DJ library (or
+   [Traktor](#syncing-into-traktor)). OpenCrate
    finds both automatically; use **Change…** to pick another location.
    From OpenCrate you can also choose **Rekordbox** as the target: songs
    Rekordbox doesn't have are added (with their tags and rating, not
@@ -579,6 +580,45 @@ current state is backed up first, so you can go back from Backups.
 file, stored the way Engine DJ stores it, so it shows in Engine DJ and on
 Denon players. Tracks already in Engine DJ without a cover get it with the
 next sync; covers Engine DJ already has stay.
+
+### Syncing into Traktor
+
+> **New and not yet tried in Traktor itself.** OpenCrate checks what it writes
+> by reading it back, but nobody has opened the result in Traktor yet. Try it
+> on a copy of your collection first.
+
+**To:** **Traktor** writes into Traktor's `collection.nml` (found in
+Documents → Native Instruments → Traktor, newest version; **Change…** picks
+another file, for example a copy). **From** can be OpenCrate, Rekordbox, a
+Rekordbox XML export or Engine DJ. **Quit Traktor first:** it saves its
+collection when it closes and would undo the sync, so OpenCrate won't write
+while it's open.
+
+- **What** and **Mode** work as above. **Merge** adds the songs, playlists
+  and folders Traktor lacks. **Rewrite** also removes playlists, folders and
+  playlist entries the source doesn't have (with the full library; with
+  ticked playlists, only those are made to match). Songs are never removed
+  from the collection, and Traktor's smart lists, Preparation and recordings
+  lists stay.
+- **Songs added** to the collection come with their tags, rating, key, cues,
+  loops and beatgrid. Traktor analyses them (waveform) itself. Your audio
+  files aren't touched.
+- **Songs Traktor already has** get only what they lack: empty tags and
+  rating, cues and loops on free pads, and a beatgrid if there's none. Two
+  options replace instead: **Overwrite cues & beatgrids** and **Overwrite
+  track info & ratings** (an empty value never replaces one Traktor has).
+- Traktor's fade-in, fade-out and load markers are never changed, nor the
+  beatgrid of a song locked in Traktor.
+- Traktor has eight pads for cues and loops together. A hot cue whose pad is
+  taken moves to a free one; if none is free it's left out and listed under
+  **Skipped**.
+- Not copied: cue colours, beatgrids whose tempo changes, artwork and
+  OpenCrate's tags.
+- MP3s with a LAME or Lavc header are written 26 ms later, which is where
+  Traktor hears them.
+
+A verified backup of `collection.nml` is made before writing; **Undo this
+sync** and [Backups](#backups-undoing-changes) put it back.
 
 ### Exporting to a USB stick
 

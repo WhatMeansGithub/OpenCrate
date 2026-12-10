@@ -6,6 +6,11 @@
 - **Import from Traktor:** Other… → **Traktor collection…** reads Traktor's
   `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
   It's a read-only copy, like a Rekordbox XML export.
+- **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
+  folders to Traktor's `collection.nml`, and fills in missing track info,
+  ratings, cues, loops and beatgrids (replacing is opt-in). A backup is made
+  first and Traktor must be closed. New: not yet tried in Traktor itself, so
+  try it on a copy of your collection first.
 
 ## 0.1.30
 
