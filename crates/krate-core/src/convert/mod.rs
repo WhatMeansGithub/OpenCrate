@@ -27,6 +27,8 @@ pub mod scan;
 pub mod stick;
 pub mod stick_combine;
 pub mod switch_run;
+mod traktor_doc;
+pub mod traktor_nml;
 
 use serde::{Deserialize, Serialize};
 
