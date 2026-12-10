@@ -53,6 +53,7 @@
     const picked = await open({
       title: `Locate ${info.name} library`,
       directory: info.pick.kind === "folder",
+      defaultPath: info.browse_from ?? undefined,
       filters:
         info.pick.kind === "file" ? [{ name: info.name, extensions: info.pick.extensions }] : undefined,
     });

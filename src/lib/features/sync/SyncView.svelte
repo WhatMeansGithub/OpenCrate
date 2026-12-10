@@ -111,7 +111,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   // Which apps each dropdown can offer, and why not.
   const sameFamily = (a: AppId | null, b: AppId) => a !== null && a.split("_")[0] === b.split("_")[0];
   function fromUnavailable(a: AppInfo): string | null {
-    if (a.id === "traktor_nml") return "import it first, with Other…";
+    if (a.id === "traktor_nml") return "import it first";
     return a.can_read ? null : "not supported yet";
   }
   function toUnavailable(a: AppInfo): string | null {
@@ -217,6 +217,15 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       (scope === "full" || selected.length > 0) &&
       busy === "",
   );
+  /** A preview with something to write is waiting for the user's yes. */
+  const syncReady = $derived.by(() => {
+    if (toOwn) return ownPreview !== null;
+    const p = preview as SyncSummary | null;
+    if (!p) return false;
+    const tw = p.two_way;
+    const changes = [p.tracks_added, p.tracks_updated, p.playlists_created, p.playlists_changed, p.playlists_removed, tw.conflicts, tw.copied_back, tw.playlists_copied_back];
+    return changes.some((c) => c.length > 0) || p.artwork_missing > 0 || p.waveforms_missing > 0;
+  });
   /** The leaf playlists ticked in the picker, as "Folder / Name" paths. */
   function leafPaths(tree: PlaylistOutline[], ticked: string[][]): string[] {
     const out: string[] = [];
@@ -517,8 +526,18 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     {/if}
 
     <div class="actions">
-      <button type="submit" class="primary" disabled={!canPreview}>{busy && !preview ? busy : "Preview changes"}</button>
+      {#if syncReady}
+        <!-- `detail`: the second click of a double-click on Preview must not sync. -->
+        <button type="button" class="primary confirm" onclick={(e) => e.detail < 2 && (toOwn ? runOwnImport() : runSync())} disabled={busy !== ""}>
+          {busy || (toOwn ? "Import into OpenCrate" : "Sync now")}
+        </button>
+      {:else}
+        <button type="submit" class="primary" disabled={!canPreview}>{busy || "Preview changes"}</button>
+      {/if}
     </div>
+    {#if syncReady}
+      <p class="hint"><b>Nothing is written yet.</b> Check the preview, then press the button above to go ahead.</p>
+    {/if}
     {#if toOwn}
       <p class="hint">Only OpenCrate's own library changes; nothing in {fromName} is written.</p>
     {:else}
@@ -566,9 +585,6 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         {/if}
       {/each}
       <p class="hint">Only adds. Nothing is removed from OpenCrate, and the libraries you picked aren't changed.</p>
-      <div class="actions">
-        <button class="primary" onclick={runOwnImport} disabled={busy !== ""}>{busy || "Import into OpenCrate"}</button>
-      </div>
     {:else if result}
       <div class="done">
         <h2>Sync complete</h2>
@@ -588,13 +604,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       {#if running}
         <p class="banner error">Engine DJ is open. Close it before syncing.</p>
       {/if}
-      {#if preview.tracks_added.length + preview.tracks_updated.length + preview.playlists_created.length + preview.playlists_changed.length + preview.playlists_removed.length + preview.two_way.conflicts.length + preview.two_way.copied_back.length + preview.two_way.playlists_copied_back.length + preview.artwork_missing + preview.waveforms_missing === 0}
+      {#if !syncReady}
         <p class="muted">Everything is already in sync. Nothing to do.</p>
       {:else}
         {@render summaryView(preview)}
-        <div class="actions">
-          <button class="primary" onclick={runSync} disabled={busy !== ""}>{busy || "Sync now"}</button>
-        </div>
       {/if}
     {:else}
       <div class="empty">
@@ -846,6 +859,10 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   }
   .actions {
     margin: 18px 0 10px;
+  }
+  /* The same width whatever the button says. */
+  .actions button.primary {
+    min-width: 190px;
   }
   .results {
     padding: 16px 24px;

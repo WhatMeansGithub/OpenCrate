@@ -51,9 +51,38 @@ pub fn is_traktor_running() -> bool {
 /// The collection of the newest Traktor version on this computer
 /// (`Documents/Native Instruments/Traktor x.y.z/collection.nml`).
 pub fn detect() -> Option<PathBuf> {
-    // HOME on macOS, USERPROFILE on Windows.
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    newest_collection(&PathBuf::from(home).join("Documents/Native Instruments"))
+    native_instruments_dirs()
+        .iter()
+        .filter_map(|dir| newest_collection(dir))
+        // Two Documents folders (OneDrive): the one used last.
+        .max_by_key(|nml| nml.metadata().and_then(|m| m.modified()).ok())
+}
+
+/// The folder a file dialog for a Traktor collection should open in: the
+/// newest version's, else wherever Native Instruments would put it.
+pub fn default_folder() -> Option<PathBuf> {
+    if let Some(nml) = detect() {
+        return nml.parent().map(Path::to_path_buf);
+    }
+    let dirs = native_instruments_dirs();
+    let existing = dirs.iter().find(|d| d.is_dir()).cloned();
+    existing.or_else(|| {
+        let documents = dirs.first()?.parent()?;
+        documents.is_dir().then(|| documents.to_path_buf())
+    })
+}
+
+fn native_instruments_dirs() -> Vec<PathBuf> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let Some(home) = std::env::var_os(var).map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let mut dirs = vec![home.join("Documents/Native Instruments")];
+    // Windows often moves Documents into OneDrive.
+    if cfg!(windows) {
+        dirs.push(home.join("OneDrive/Documents/Native Instruments"));
+    }
+    dirs
 }
 
 fn newest_collection(native_instruments: &Path) -> Option<PathBuf> {

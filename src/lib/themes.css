@@ -317,6 +317,16 @@ button.danger:disabled {
   opacity: 0.45;
   cursor: default;
 }
+/* A main action waiting for a yes (Preview became "Sync now"). */
+button.primary.confirm {
+  background: var(--ok);
+  color: var(--bg);
+  border-color: var(--ok);
+}
+button.primary.confirm:hover:not(:disabled) {
+  background: var(--ok);
+  filter: brightness(1.1);
+}
 button.primary.big {
   padding: 10px 20px;
   font-size: 14px;

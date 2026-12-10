@@ -172,6 +172,9 @@ pub fn remove_own_tracks(app: AppHandle, track_ids: Vec<i64>) -> CmdResult<usize
 pub struct DetectedLibraries {
     pub rekordbox_db: Option<String>,
     pub engine_dj: Option<String>,
+    pub traktor_nml: Option<String>,
+    /// Where the file dialog for a Traktor collection opens.
+    pub traktor_folder: Option<String>,
 }
 
 #[tauri::command]
@@ -179,6 +182,8 @@ pub fn detect_libraries() -> DetectedLibraries {
     DetectedLibraries {
         rekordbox_db: rekordbox_db::detect().map(|l| l.db_path.to_string_lossy().into_owned()),
         engine_dj: engine_dj::detect().map(|p| p.to_string_lossy().into_owned()),
+        traktor_nml: traktor_nml::detect().map(|p| p.to_string_lossy().into_owned()),
+        traktor_folder: traktor_nml::default_folder().map(|p| p.to_string_lossy().into_owned()),
     }
 }
 

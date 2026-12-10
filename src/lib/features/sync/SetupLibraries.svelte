@@ -59,5 +59,5 @@
       <span class="desc">Nothing is passed between libraries by itself; you sync by hand (Sync tab) and choose a library when you tidy.</span>
     </span>
   </label>
-  <p class="desc">Importing your libraries comes next: use the buttons on the start screen. OpenCrate only reads them.</p>
+  <p class="desc">Importing your libraries comes next: pick one and press Import on the start screen. OpenCrate only reads them.</p>
 </section>

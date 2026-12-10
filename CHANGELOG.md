@@ -3,14 +3,22 @@
 ## 0.1.31
 
 ### New
-- **Import from Traktor:** Other… → **Traktor collection…** reads Traktor's
+- **Import from Traktor:** the **Import** dropdown → **Traktor collection** reads Traktor's
   `collection.nml`: tracks, ratings, keys, beatgrids, cues, loops and playlists.
   OpenCrate reads it again when it has changed.
+- **Traktor is found by itself**, like Rekordbox and Engine DJ, and file
+  windows for a Traktor collection open in your Traktor folder.
 - **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
   folders to Traktor's `collection.nml`, and fills in missing track info,
   ratings, cues, loops and beatgrids (replacing is opt-in). A backup is made
   first and Traktor must be closed. New: not yet tried in Traktor itself, so
   try it on a copy of your collection first.
+
+### Changed
+- **Importing** is now one dropdown with an **Import** button, in place of the
+  separate buttons.
+- **Sync:** after **Preview changes**, the same button turns into **Sync now**
+  in another colour, so it's clear nothing is written until you press it.
 
 ### Fixed
 - **Cues, loops and beatgrids on MP3s are no longer late in OpenCrate's

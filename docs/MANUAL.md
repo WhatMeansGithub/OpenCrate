@@ -124,14 +124,17 @@ places:
 
 - **Rekordbox** (6 and 7): your Rekordbox library on this computer.
 - **Engine DJ**: the `Engine Library` folder in your Music folder.
+- **Traktor**: the `collection.nml` of your newest Traktor version, in
+  Documents → Native Instruments.
 
-Click **Import Rekordbox library** or **Import Engine DJ library** (later on, these buttons are at the top of the window). Under
-**Other…** you can import a **Rekordbox XML** export, a **Traktor
-collection** or an Engine Library folder somewhere else (for example on a USB
-drive).
+Pick a library in the dropdown and click **Import** (later on, both are at the
+top of the window). The libraries OpenCrate found are listed first. Below them
+you can pick a **Rekordbox XML** export, a **Traktor collection** file or an
+Engine Library folder somewhere else (for example on a USB drive).
 
-**Traktor:** choose Traktor's `collection.nml` (in Documents → Native
-Instruments → Traktor, in the folder of your Traktor version). Quit Traktor
+**Traktor:** pick **Traktor collection**, or **Traktor collection file…** to
+choose a `collection.nml` yourself (the file window opens in your Traktor
+folder). Quit Traktor
 first, or copy the file, so you read a finished one. OpenCrate brings in
 the tracks with their title, artist, album, genre, label, comment, remixer,
 rating, play count, BPM, key, beatgrid, cues, loops and your playlists and
@@ -526,7 +529,8 @@ don't need a sync: they're saved into your libraries on their own.
 5. Click **Preview changes**. OpenCrate lists exactly which tracks and
    playlists will be added, changed or removed. Nothing has been written
    yet.
-6. Click **Sync now** to write it. Engine DJ must be closed.
+6. The same button now says **Sync now**, in another colour: click it to write.
+   Until you do, nothing is changed. Engine DJ must be closed.
 
 Cue points line up exactly between the apps, including the small timing
 difference Rekordbox and Engine DJ have with some MP3 files.
@@ -694,7 +698,7 @@ again and takes a while; to update a few playlists, tick just those.
 **Sync → Libraries**: choose **OpenCrate** under *To*. *From* then lists the
 libraries found on this computer (Rekordbox, Engine DJ); tick one or both. With
 one library you can import the full library or just some playlists; with
-several, the whole of each comes in. **Preview changes**, then **Import into
+several, the whole of each comes in. **Preview changes**, then the same button, now **Import into
 OpenCrate**. This is a one-time import by hand, and it only adds: songs
 OpenCrate doesn't have yet, and playlists (playlists OpenCrate already has get
 only the songs they lack). Nothing in OpenCrate is removed and the other

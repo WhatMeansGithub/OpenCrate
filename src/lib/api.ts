@@ -158,6 +158,9 @@ export const importRekordboxXml = (path: string) =>
 export interface DetectedLibraries {
   rekordbox_db: string | null;
   engine_dj: string | null;
+  traktor_nml: string | null;
+  /** Where the file dialog for a Traktor collection opens. */
+  traktor_folder: string | null;
 }
 
 export const detectLibraries = () => invoke<DetectedLibraries>("detect_libraries");
@@ -314,6 +317,8 @@ export interface AppInfo {
   id: AppId;
   name: string;
   can_read: boolean;
+  /** The folder the file dialog opens in when locating by hand. */
+  browse_from?: string | null;
   can_write: boolean;
   detected: string | null;
   pick: { kind: "file"; extensions: string[] } | { kind: "folder" };
