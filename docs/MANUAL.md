@@ -458,6 +458,23 @@ On a deck:
     default; Settings → Audio → **Limiter**.
   - **Volume fader:** drag it (hold Shift for fine steps), scroll, or use
     the arrow keys.
+- **Crossfader** (two decks): under the decks, **A** on the left and **B** on
+  the right. In the middle both play at full level; moving it to one side
+  fades the other deck out. Drag (hold Shift for fine steps), scroll or use
+  the arrow keys; double-click puts it back in the middle. Settings → Audio →
+  **Crossfader** chooses **Smooth** (default) or **Sharp cut**, for
+  scratching. Switching to one deck puts it back in the middle.
+- **Headphones:** to listen to a deck before the room hears it, choose a
+  second stereo output under Settings → Audio → **Headphones**. Each deck
+  then has a headphone button (next to **CUES**): lit, you hear that deck in
+  the headphones, whatever its volume fader and the crossfader do. Under the
+  decks, **CUE·MIX** blends the headphones between the cued decks (left) and
+  what the room hears (right), and **PHONES** sets their volume. The buttons
+  and knobs are hidden while no headphone output is chosen.
+- **External mixer:** with Settings → Audio → **External mixer**, each deck
+  has its own output into a hardware mixer. The volume faders are greyed out
+  and the crossfader and headphone controls hidden: use your mixer's. Gain
+  and EQ in OpenCrate still work.
 - **EQ:** the bands of the mixer chosen in Settings →
   Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
   for fine steps), or scroll; double-click puts a knob back in the centre.
@@ -1745,12 +1762,20 @@ Settings are grouped in a sidebar:
     60 seconds of track on the deck waveform (the magnifier buttons still
     change one deck).
 - **Audio → Sound format:** **Sample rate** (the device's own, or 44.1, 48,
-  88.2 or 96 kHz), **Buffer size** (the device's own, or 128 to 2048 frames:
-  smaller means less delay but can crackle) and **Output channels** (1/2, 3/4
-  and so on, for an audio interface or DJ controller; the other channels stay
-  silent). Only what your device supports is offered. If it can't do a choice
-  OpenCrate plays with the device's own setting and says so. Changing one
-  reloads the decks: tracks pause and stay where they were.
+  88.2 or 96 kHz) and **Buffer size** (the device's own, or 128 to 2048
+  frames: smaller means less delay but can crackle). Only what your device
+  supports is offered. If it can't do a choice OpenCrate plays with the
+  device's own setting and says so. Changing one reloads the decks: tracks
+  pause and stay where they were.
+- **Audio → Mixing:** **Mix in OpenCrate** (default): **Main output** (1/2,
+  3/4 and so on, for an audio interface or DJ controller), **Headphones**
+  (**Off**, or another pair) and the **Crossfader** curve. **External mixer:**
+  the outputs of **Deck A** and **Deck B**, which must differ; the limiter
+  isn't used. Headphones and an external mixer need a device with at least
+  two stereo outputs. If the chosen ones aren't available, OpenCrate plays
+  the mix and says so. Changing outputs reloads the decks; choosing another
+  output device sets them back to the first pairs, with headphones off. Any
+  channels not chosen stay silent.
 - **Library → Cues:** **Hot and memory cues** (default), **Hot cues only** or
   **Memory cues only**: which cues the deck cue list shows and Sync to Engine
   DJ copies (Engine DJ has no memory cues, so they go into free hot cue
@@ -1876,9 +1901,8 @@ Hover over a badge for details.
 
 Planned, but not available in this version:
 
-- More mixing tools: crossfader, beat jump
-- Filter and effects; keyboard shortcuts; DJ controller support; a
-  headphone (cue) output
+- More mixing tools: beat jump
+- Filter and effects; keyboard shortcuts; DJ controller support
 - Exporting to a USB stick from Engine DJ's library or an XML export
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own

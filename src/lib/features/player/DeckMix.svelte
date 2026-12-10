@@ -1,7 +1,7 @@
 <script lang="ts">
   // A deck's beatmatching tools: sync / master, a phase meter against the
   // master, nudge (hold), the tempo fader, keylock and key shift / key sync.
-  import { decks, nudge, syncButton, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, soundingKey, view } from "./playback.svelte";
+  import { decks, nudge, syncButton, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, setTempoRange, soundingKey, view } from "./playback.svelte";
   import { formatKey } from "./keys";
   import { displayKey } from "$lib/keyNotation";
   import { ui } from "$lib/ui.svelte";
@@ -38,7 +38,7 @@
 
   const ranges = [8, 16, 50];
   function nextRange() {
-    d.tempoRange = ranges[(ranges.indexOf(d.tempoRange) + 1) % ranges.length];
+    void setTempoRange(deck, ranges[(ranges.indexOf(d.tempoRange) + 1) % ranges.length]);
   }
   const signed = (n: number, digits = 2) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(digits)}`;
 

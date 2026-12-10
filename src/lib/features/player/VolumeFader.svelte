@@ -6,13 +6,16 @@
     value: number;
     /** Half the strip's height, in the middle of it. */
     short?: boolean;
+    /** A hardware mixer sets the volume. */
+    disabled?: boolean;
     onchange: (value: number) => void;
   }
-  let { value, short = false, onchange }: Props = $props();
+  let { value, short = false, disabled = false, onchange }: Props = $props();
 
   let slot: HTMLDivElement | undefined = $state();
 
   function set(v: number) {
+    if (disabled) return;
     const next = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
     if (next !== value) onchange(next);
   }
@@ -54,18 +57,19 @@
   }
 </script>
 
-<div class="column" class:short>
+<div class="column" class:short class:disabled>
 <div
   class="fader"
   role="slider"
-  tabindex="0"
+  tabindex={disabled ? -1 : 0}
+  aria-disabled={disabled}
   aria-label="Volume"
   aria-orientation="vertical"
   aria-valuemin={0}
   aria-valuemax={100}
   aria-valuenow={Math.round(value * 100)}
   aria-valuetext="{Math.round(value * 100)} %"
-  title="Volume: {Math.round(value * 100)} %"
+  title={disabled ? "External mixer: set the volume on your mixer" : `Volume: ${Math.round(value * 100)} %`}
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
@@ -91,6 +95,12 @@
     align-items: center;
     justify-content: center;
     width: 20px;
+  }
+  .disabled {
+    opacity: 0.4;
+  }
+  .disabled .fader {
+    cursor: default;
   }
   .label {
     font-size: 9px;

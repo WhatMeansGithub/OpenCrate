@@ -2,6 +2,14 @@
 
 ## 0.1.32
 
+### New
+- **Crossfader:** with two decks there's now a crossfader under them, with a
+  smooth or sharp-cut curve. [Audio settings](app:settings/audio)
+- **Headphone cue:** pick a second output for your headphones, then cue
+  either deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)
+- **External mixer:** send each deck to its own outputs and mix on a hardware
+  mixer. [Audio settings](app:settings/audio)
+
 ### Fixed
 - Scratching backwards from the very end of a track no longer stops the sound.
 

@@ -1,0 +1,58 @@
+<script lang="ts">
+  // Under the decks: the crossfader (two decks) and the headphone knobs. A
+  // hardware mixer has its own, and without a headphone output there are no
+  // knobs, so there may be nothing to show.
+  import { setCueMix, setHeadphoneVolume, view } from "./playback.svelte";
+  import Crossfader from "./Crossfader.svelte";
+  import Knob from "./Knob.svelte";
+
+  interface Props {
+    /** Two decks: show the crossfader. */
+    crossfader?: boolean;
+  }
+  let { crossfader = false }: Props = $props();
+  const fader = $derived(crossfader && !view.externalMixer);
+  const percent = (v: number) => `${Math.round(v * 100)} %`;
+</script>
+
+{#if fader || view.headphones}
+  <div class="bar">
+    <div class="side">
+      {#if view.headphones}
+        <!-- The knobs run -1..1; mix and volume 0..1. -->
+        <Knob
+          value={view.cueMix * 2 - 1}
+          label="CUE·MIX"
+          title="Headphones: cued decks (left) to the mix (right). Now {percent(view.cueMix)} mix."
+          onchange={(v) => setCueMix((v + 1) / 2)}
+        />
+        <Knob
+          value={view.headphoneVolume * 2 - 1}
+          label="PHONES"
+          title="Headphone volume: {percent(view.headphoneVolume)}"
+          onchange={(v) => setHeadphoneVolume((v + 1) / 2)}
+        />
+      {/if}
+    </div>
+    {#if fader}<Crossfader />{/if}
+    <div class="side"></div>
+  </div>
+{/if}
+
+<style>
+  /* Equal sides keep the crossfader in the middle. */
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 220px) 1fr;
+    align-items: center;
+    gap: 12px;
+  }
+  .side {
+    display: flex;
+    gap: 10px;
+  }
+  /* The knobs' captions are longer than the EQ's. */
+  .side :global(.knob) {
+    width: 44px;
+  }
+</style>

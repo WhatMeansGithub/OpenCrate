@@ -1,6 +1,6 @@
-// Beatgrid editing. A grid is edited as a list of beats (time + which beat
-// of the bar), then stored compactly again as markers: one per stretch of
-// steady tempo, so a steady grid stays a single marker.
+// A beatgrid as a list of beats (time + which beat of the bar), to show loop
+// lengths and the grid's tempo. The decks' rules and grid editing are in
+// Rust (krate_core::deck::grid, which does the same).
 import type { BeatMarker } from "$lib/features/player/api";
 
 export interface Beat {
@@ -41,33 +41,6 @@ export function expandGrid(grid: BeatMarker[], durationMs: number): Beat[] {
   return beats;
 }
 
-/** Beats back to markers: a new marker wherever the tempo changes. */
-export function toMarkers(beats: Beat[]): BeatMarker[] {
-  const out: BeatMarker[] = [];
-  // The marker being extended: its first beat, step and beats so far.
-  let run: { t: number; step: number; count: number } | null = null;
-  for (let i = 0; i < beats.length; i++) {
-    const b = beats[i];
-    const next = beats[i + 1];
-    const step: number = next ? next.t - b.t : (run?.step ?? 500);
-    if (run) {
-      run.count += 1;
-      // Still on the run's tempo: this beat is where the run predicts and
-      // the gap to the next one is the same (within 0.5 ms).
-      if (Math.abs(run.t + run.count * run.step - b.t) < 0.5 && (!next || Math.abs(step - run.step) < 0.5)) continue;
-    }
-    if (step <= 0) continue;
-    run = { t: b.t, step, count: 0 };
-    out.push({
-      position_ms: Math.round(b.t * 1000) / 1000,
-      bpm: Math.round((60000 / step) * 10000) / 10000,
-      beats_per_bar: BEATS_PER_BAR,
-      beat_number: b.n,
-    });
-  }
-  return out;
-}
-
 /** Index of the beat nearest to `ms` (-1 if there are none). */
 export function nearestBeat(beats: Beat[], ms: number): number {
   if (beats.length === 0) return -1;
@@ -90,40 +63,6 @@ export function beatIndexAt(beats: Beat[], ms: number): number | null {
   if (beats[k].t > ms) k -= 1;
   k = Math.max(0, Math.min(beats.length - 2, k));
   return k + (ms - beats[k].t) / (beats[k + 1].t - beats[k].t);
-}
-
-/** The position (ms) of fractional beat number `b` (see `beatIndexAt`). */
-export function msAtBeatIndex(beats: Beat[], b: number): number {
-  const k = Math.max(0, Math.min(beats.length - 2, Math.floor(b)));
-  return beats[k].t + (b - k) * (beats[k + 1].t - beats[k].t);
-}
-
-/** Move the whole grid by `ms`. */
-export function shiftGrid(beats: Beat[], ms: number): Beat[] {
-  return beats.map((b) => ({ t: b.t + ms, n: b.n }));
-}
-
-/** Put a downbeat (beat 1) exactly at `ms`: the nearest beat moves there,
- * the grid moves with it, and bars are counted from it. */
-export function setDownbeat(beats: Beat[], ms: number): Beat[] {
-  const k = nearestBeat(beats, ms);
-  if (k < 0) return beats;
-  const d = ms - beats[k].t;
-  return beats.map((b, i) => ({ t: b.t + d, n: mod(i - k, BEATS_PER_BAR) + 1 }));
-}
-
-/** A steady grid at `bpm`, anchored on the beat nearest `anchorMs` (which
- * keeps its place and bar position), covering the whole track. */
-export function steadyGrid(beats: Beat[], anchorMs: number, bpm: number, durationMs: number): Beat[] {
-  const k = nearestBeat(beats, anchorMs);
-  const anchor = k >= 0 ? beats[k] : { t: anchorMs, n: 1 };
-  const step = 60000 / bpm;
-  const out: Beat[] = [];
-  const first = -Math.floor(anchor.t / step);
-  for (let i = first; anchor.t + i * step < durationMs; i++) {
-    out.push({ t: anchor.t + i * step, n: mod(anchor.n - 1 + i, BEATS_PER_BAR) + 1 });
-  }
-  return out;
 }
 
 /** The grid's tempo around `ms`: from the median of up to 8 beat

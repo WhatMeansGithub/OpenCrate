@@ -17,6 +17,7 @@ pub mod cleanup;
 pub mod cloud;
 pub mod convert;
 pub mod datadir;
+pub mod deck;
 pub mod diff;
 pub mod error;
 pub mod hardware;

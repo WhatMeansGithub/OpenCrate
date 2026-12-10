@@ -5,7 +5,7 @@
 // them when it closes (or when OpenCrate next starts).
 import { savePendingEdits, saveTrackEdits, type EditsSaved } from "$lib/api";
 import { flash } from "$lib/status.svelte";
-import { decks } from "./playback.svelte";
+import { settleEdits } from "./playback.svelte";
 
 const waiting = new Set<number>();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,10 +51,5 @@ function report(saved: EditsSaved) {
 
 /** Decks showing a settled track drop their EDITED tag. */
 function settle(saved: EditsSaved) {
-  for (const d of decks) {
-    const t = d.loaded?.track;
-    if (t && saved.settled.includes(t.location)) {
-      t.edited.cues = t.edited.loops = t.edited.beatgrid = false;
-    }
-  }
+  if (saved.settled.length) void settleEdits(saved.settled);
 }
