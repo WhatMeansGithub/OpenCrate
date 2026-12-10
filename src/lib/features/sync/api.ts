@@ -61,6 +61,24 @@ export const syncRekordboxPreview = (target: string | null, rewrite: boolean) =>
 export const syncRekordboxApply = (target: string | null, rewrite: boolean, expected: SyncSummary) =>
   invoke<SyncResult>("sync_rekordbox_apply", { target, rewrite, expected });
 
+/** Into Traktor's collection.nml. Mirrors `convert::traktor_nml::TraktorOptions`. */
+export interface TraktorOptions {
+  mode: SyncMode;
+  cues: CueSelection;
+  overwrite_performance: boolean;
+  overwrite_info: boolean;
+  playlists: string[][];
+}
+export const syncTraktorPreview = (source: SourceSpec, own: boolean, target: string | null, options: TraktorOptions) =>
+  invoke<SyncSummary>("sync_traktor_preview", { source, own, target, options });
+export const syncTraktorApply = (
+  source: SourceSpec,
+  own: boolean,
+  target: string | null,
+  options: TraktorOptions,
+  expected: SyncSummary,
+) => invoke<SyncResult>("sync_traktor_apply", { source, own, target, options, expected });
+
 /** Also pass deleted playlists and folders on to Rekordbox / Engine DJ (mirror). */
 export const syncMirrorGet = () => invoke<boolean>("sync_mirror_get");
 export const syncMirrorSet = (on: boolean) => invoke<void>("sync_mirror_set", { on });
