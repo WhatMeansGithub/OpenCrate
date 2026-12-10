@@ -155,6 +155,7 @@ pub fn run() {
             }
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());
+            features::player::init(app.handle());
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
             features::remote::start(app.handle().clone());
@@ -395,31 +396,13 @@ pub fn run() {
             features::usb::usb_check,
             features::usb::usb_remove_junk,
             // player
-            features::player::deck_load,
-            features::player::deck_play,
-            features::player::deck_pause,
-            features::player::deck_seek,
-            features::player::deck_set_volume,
-            features::player::deck_set_gain,
-            features::player::deck_set_tempo,
-            features::player::deck_nudge,
-            features::player::deck_set_keylock,
-            features::player::deck_set_key_shift,
-            features::player::deck_set_sync,
-            features::player::deck_set_sync_mode,
-            features::player::deck_set_master,
-            features::player::deck_set_eq,
+            features::player::deck_action,
+            features::player::deck_action_wait,
+            features::player::deck_snapshot,
             features::player::mixer_models,
             features::player::audio_status,
-            features::player::track_edits_save,
-            features::player::deck_set_grid,
             features::player::audio_outputs,
             features::player::audio_output_options,
-            features::player::decks_state,
-            features::player::deck_scratch_start,
-            features::player::deck_scratch_move,
-            features::player::deck_scratch_end,
-            features::player::deck_set_loop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenCrate")

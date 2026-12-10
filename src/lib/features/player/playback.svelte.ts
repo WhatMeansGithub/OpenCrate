@@ -1,19 +1,19 @@
-// Player state shared by the deck panel and the track list. The audio
-// itself plays in the Rust engine; this mirrors each deck's state, polling
-// it while something plays and extrapolating between polls for smooth
-// drawing.
+// Player state shared by the deck panel and the track list. The decks live in
+// Rust (krate_core::deck holds the rules, the audio engine plays): this
+// mirrors them from `deck-changed` events, sends what the user does back as
+// actions, and extrapolates between events for smooth drawing.
+import { listen } from "@tauri-apps/api/event";
 import { ask } from "$lib/dialog.svelte";
 import { getSettings, setSettings, type EqControls, type PlayerLayout, type Settings, type WaveformStyle } from "$lib/api";
 import { markPlayed } from "$lib/ui.svelte";
-import { saveToLibrarySoon } from "./libraryEdits";
-import { deckLoad, deckPause, deckPlay, deckScratchEnd, deckScratchMove, deckScratchStart, deckSeek, deckSetVolume, deckSetGain, deckSetTempo, deckNudge, deckSetKeylock, deckSetKeyShift, deckSetSync, deckSetSyncMode, deckSetMaster, deckSetEq, decksState, mixerModels, type BeatMarker, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, audioStatus, trackEditsSave, deckSetGrid, deckSetLoop } from "$lib/features/player/api";
+import { deckAction, deckActionWait, deckSnapshot, mixerModels, type MixerModel, type PlaybackTrack, type Cue, type Loop, type Rgb, type EditPart, type DeckSnapshot, type DeckStatus, audioStatus } from "$lib/features/player/api";
 import { onBattery } from "$lib/power.svelte";
 
 import { DETAIL_PER_SECOND, type WaveData } from "./render";
 import { saveSettings } from "$lib/settings";
 import { loadThumb } from "$lib/artwork.svelte";
-import { beatIndexAt, bpmAt, expandGrid, msAtBeatIndex, nearestBeat, setDownbeat, shiftGrid, steadyGrid, toMarkers, type Beat } from "./grid";
-import { keySyncShift, parseKey, shiftKey, speedSemitones, type Key } from "./keys";
+import { beatIndexAt, bpmAt, expandGrid, type Beat } from "./grid";
+import { parseKey, shiftKey, speedSemitones, type Key } from "./keys";
 
 export { DETAIL_PER_SECOND };
 
@@ -43,11 +43,9 @@ export interface DeckView {
   /** Seconds visible on each side of the playhead. */
   zoom: number;
   playing: boolean;
-  /** Last position reported by the engine, and when (performance.now()). */
+  /** Last position reported by Rust, and when (performance.now()). */
   positionMs: number;
   polledAt: number;
-  /** When the last load finished: engine state asked for before is stale. */
-  settledAt: number;
   /** Where Cue returns to (CDJ-style). */
   cueMs: number;
   volume: number;
@@ -55,8 +53,6 @@ export interface DeckView {
   gain: number;
   /** CUE held at the cue point: playing until released. */
   previewing: boolean;
-  /** Play was pressed while previewing: keep playing after release. */
-  keepPlaying: boolean;
   /** Hand on the waveform ("record"). */
   scratching: boolean;
   /** Tempo fader: 1 = 0 %, 1.05 = +5 %. Follows the master while synced. */
@@ -104,12 +100,10 @@ function emptyDeck(): DeckView {
     playing: false,
     positionMs: 0,
     polledAt: 0,
-    settledAt: 0,
     cueMs: 0,
     volume: 1,
     gain: 0,
     previewing: false,
-    keepPlaying: false,
     scratching: false,
     tempo: 1,
     tempoRange: 8,
@@ -156,26 +150,15 @@ export const view = $state({
   audioProblem: "",
   /** Quantize: new cues snap to the beat; hot cue jumps keep the beat. */
   quantize: readQuantize(),
-  /** Settings → Player & mixer (Playback): see settings.rs `CHOICES`. */
-  trackStart: "cue",
-  syncMode: "beat",
+  /** Settings → Player & mixer: how the SYNC button works. */
   syncButton: "toggle",
-  /** Quantize grid in beats (0 = off). */
-  quantizeStep: 1,
   timeFormat: "static",
 });
 
-/** The quantize setting's value as beats (0 = off). */
-export function quantizeSteps(value: string): number {
-  return value === "off" ? 0 : value === "1/4" ? 0.25 : value === "1/2" ? 0.5 : Number(value) || 1;
-}
-
-/** Take the Playback settings (at start, and when they change). */
+/** Take the Playback settings shown here (at start, and when they change;
+ * Rust takes its own when they're saved). */
 export function applyPlaybackSettings(s: Settings) {
-  view.trackStart = s.track_start;
-  view.syncMode = s.sync_mode;
   view.syncButton = s.sync_button;
-  view.quantizeStep = quantizeSteps(s.quantize);
   view.timeFormat = s.time_format;
   for (const d of decks) d.zoom = s.waveform_zoom / 2;
 }
@@ -193,8 +176,120 @@ export function currentModel(): MixerModel | null {
   return view.models.find((m) => m.id === view.mixerModel) ?? view.models[0] ?? null;
 }
 
+// ---------------------------------------------------------------------------
+// Mirroring the decks
+// ---------------------------------------------------------------------------
+
+/** The newest snapshot taken (events and replies can cross). */
+let lastSeq = 0;
+/** Per deck: which `data_rev` is shown, and the beats of its grid. */
+const dataRev = [0, 0];
+const beatsOf: Beat[][] = [[], []];
+let meterReads = 0;
+
+function adopt(s: DeckSnapshot) {
+  const fresh = s.seq > lastSeq;
+  if (fresh) lastSeq = s.seq;
+  s.decks.forEach((n, i) => {
+    const d = decks[i];
+    if (!d) return;
+    // The track and waveform come only once, so even from a late snapshot.
+    adoptTrack(i, n);
+    if (fresh) adoptState(i, n);
+  });
+  if (!fresh) return;
+  view.master = s.master;
+  if (view.quantize !== s.quantize) rememberQuantize(s.quantize);
+  s.levels?.forEach((l, i) => {
+    if (levels[i]) levels[i] = l;
+  });
+  if (s.levels && ++meterReads % 20 === 0) void checkAudio();
+  if (!decks.some((d) => d.playing || d.scratching)) for (const l of levels) l.rms = l.peak = 0;
+}
+
+function adoptTrack(deck: number, n: DeckStatus) {
+  const d = decks[deck];
+  if (!n.track || n.data_rev <= dataRev[deck]) return;
+  const { track, duration_ms } = n.track;
+  const loaded = n.wave && n.version > d.version ? n.wave : null;
+  const data = loaded
+    ? {
+        durationMs: duration_ms,
+        detail: Uint8Array.from(loaded.detail),
+        bands: [Uint8Array.from(loaded.bands[0]), Uint8Array.from(loaded.bands[1]), Uint8Array.from(loaded.bands[2])] as WaveData["bands"],
+        cues: track.cues,
+        loops: track.loops,
+        beatgrid: track.beatgrid,
+      }
+    : waveData[deck];
+  // An edit before the waveform arrived: the full snapshot brings both.
+  if (!data) return;
+  dataRev[deck] = n.data_rev;
+  data.cues = track.cues;
+  data.loops = track.loops;
+  data.beatgrid = track.beatgrid;
+  waveData[deck] = data;
+  beatsOf[deck] = expandGrid(track.beatgrid, duration_ms);
+  d.loaded = { track, duration_ms };
+  d.editRev = n.edit_rev;
+  if (loaded) {
+    d.version = n.version;
+    d.gridEdit = false;
+    void loadArt(deck, track.id, d.version);
+  }
+}
+
+function adoptState(deck: number, n: DeckStatus) {
+  const d = decks[deck];
+  if (n.playing && !d.playing && d.loaded) {
+    markPlayed(d.loaded.track.location);
+    setTimeout(() => void checkAudio(), 1600);
+  }
+  d.loading = n.loading;
+  d.error = n.error;
+  d.playing = n.playing;
+  // While the hand is on the waveform, it knows best where it is.
+  if (!(d.scratching && n.scratching)) d.positionMs = n.position_ms;
+  d.polledAt = performance.now();
+  d.scratching = n.scratching;
+  d.cueMs = n.cue_ms;
+  d.volume = n.volume;
+  d.gain = n.gain;
+  d.previewing = n.previewing;
+  d.tempo = n.tempo;
+  d.tempoRange = n.tempo_range;
+  d.speed = n.speed;
+  d.nudging = n.nudging;
+  d.keylock = n.keylock;
+  d.keyShift = n.key_shift;
+  d.keySync = n.key_sync;
+  d.sync = n.sync;
+  d.beat = n.beat;
+  // Element by element, and the loop only when it moved: a new array or
+  // object would redraw everything showing it, 20 times a second.
+  n.eq.forEach((knob, band) => (d.eq[band] = knob));
+  if (d.loop?.start !== n.loop?.start || d.loop?.end !== n.loop?.end) d.loop = n.loop;
+  d.looping = n.looping;
+  d.loopInMs = n.loop_in_ms;
+  d.loopBeats = n.loop_beats;
+}
+
+let connected: Promise<void> | null = null;
+
+/** Listen for changes and take the decks as they are (once). */
+function connectDecks() {
+  connected ??= (async () => {
+    await listen<DeckSnapshot>("deck-changed", (e) => adopt(e.payload));
+    // Quantize is remembered here, in the window.
+    await deckAction({ type: "set_quantize", on: view.quantize });
+    adopt(await deckSnapshot());
+  })().catch((e) => console.warn("decks:", e));
+  return connected;
+}
+
 /** Load the mixer settings and models (once, when the player appears). */
 export async function initMixer() {
+  void connectDecks();
   try {
     const [s, models] = await Promise.all([getSettings(), mixerModels()]);
     view.models = models;
@@ -325,9 +420,6 @@ export function livePosition(d: DeckView, now = performance.now()): number {
   return Math.min(p, d.loaded.duration_ms);
 }
 
-let polling: ReturnType<typeof setInterval> | undefined;
-let polls = 0;
-
 /** While something plays, check the audio output really runs; explain if
  * it doesn't (instead of a silent, frozen player). */
 export async function checkAudio() {
@@ -347,134 +439,6 @@ export async function checkAudio() {
   }
 }
 
-async function poll() {
-  try {
-    const asked = performance.now();
-    const states = await decksState();
-    const now = performance.now();
-    states.forEach((s, i) => {
-      const d = decks[i];
-      // Before the checks below: a scratched deck is audible too.
-      if (levels[i]) levels[i] = { rms: s.rms, peak: s.peak };
-      // A reply to a question asked before the deck finished loading still
-      // has the old position (the jump to the cue hadn't reached the audio
-      // thread): it would put the playhead back at 0.
-      if (!d || d.scratching || d.loading || d.settledAt > asked) return;
-      d.playing = s.playing;
-      d.positionMs = s.position_ms;
-      d.polledAt = now;
-      // Never 0: that would stop the waveform and BPM display dead.
-      d.tempo = s.tempo > 0 ? s.tempo : 1;
-      d.speed = s.speed > 0 ? s.speed : d.tempo;
-      d.beat = s.beat;
-    });
-    decks.forEach((d, i) => d.keySync && applyKeySync(i));
-    if (++polls % 20 === 0) void checkAudio();
-    if (!decks.some((d) => d.playing || d.scratching)) stopPolling();
-  } catch {
-    stopPolling();
-  }
-}
-function startPolling() {
-  if (!polling) polling = setInterval(poll, 50);
-}
-function stopPolling() {
-  clearInterval(polling);
-  polling = undefined;
-  for (const l of levels) l.rms = l.peak = 0;
-}
-
-/** Where the sound starts (CDJ/Rekordbox "auto cue"): the first moment the
- * level rises above roughly -36 dB of the track's peak. */
-export function autoCueMs(detail: ArrayLike<number>): number {
-  const threshold = 4; // of 255
-  let i = 0;
-  while (i < detail.length && detail[i] < threshold) i++;
-  if (i === detail.length) i = 0;
-  return i <= 0 ? 0 : ((i - 1) / DETAIL_PER_SECOND) * 1000;
-}
-
-/** The beat nearest to `ms` if one is within `maxMs`, else `ms`. */
-export function snapToBeat(grid: BeatMarker[], ms: number, maxMs = 120): number {
-  let best = ms;
-  let bestDist = maxMs;
-  grid.forEach((m, k) => {
-    const step = 60000 / m.bpm;
-    const end = k + 1 < grid.length ? grid[k + 1].position_ms : Infinity;
-    const n = Math.round((ms - m.position_ms) / step);
-    const t = m.position_ms + n * step;
-    if (t >= m.position_ms && t < end && Math.abs(t - ms) <= bestDist) {
-      best = t;
-      bestDist = Math.abs(t - ms);
-    }
-  });
-  return best;
-}
-
-/** Load a track into a deck, cued at its first memory cue, or where the
- * sound starts (snapped to a nearby beat) if it has none. */
-export async function load(deck: number, trackId: number) {
-  const d = decks[deck];
-  d.loading = true;
-  d.error = "";
-  try {
-    // Loading into the master deck: like a CDJ, the master role first
-    // passes to the other deck if it's synced or playing, so that deck
-    // keeps its tempo instead of following the new track.
-    if (view.master === deck) {
-      const other = decks.findIndex((o, i) => i !== deck && o.loaded && (o.sync || o.playing));
-      if (other >= 0) await setMaster(other);
-    }
-    const loaded = await deckLoad(deck, trackId);
-    const firstMemory = loaded.track.cues.find((c) => c.slot === null);
-    waveData[deck] = {
-      durationMs: loaded.duration_ms,
-      detail: Uint8Array.from(loaded.detail),
-      bands: [Uint8Array.from(loaded.bands[0]), Uint8Array.from(loaded.bands[1]), Uint8Array.from(loaded.bands[2])],
-      cues: loaded.track.cues,
-      loops: loaded.track.loops,
-      beatgrid: loaded.track.beatgrid,
-    };
-    beatsOf[deck] = expandGrid(loaded.track.beatgrid, loaded.duration_ms);
-    if (loaded.track.edited.beatgrid) loaded.track.bpm = gridBpm(deck, 0) ?? loaded.track.bpm;
-    d.loaded = { track: loaded.track, duration_ms: loaded.duration_ms };
-    // Repair edits saved with stacked duplicate memory cues (older OpenCrate).
-    if (loaded.track.edited.cues && uniqueCues(loaded.track.cues).length < loaded.track.cues.length) {
-      commit(deck, { cues: loaded.track.cues });
-    }
-    d.version += 1;
-    d.gridEdit = false;
-    // The engine forgets the loop with the old track.
-    d.loop = null;
-    d.looping = false;
-    d.loopInMs = null;
-    void loadArt(deck, trackId, d.version);
-    d.playing = false;
-    // (Never before the audio starts: a stored position can sit just ahead of it.)
-    d.cueMs = Math.max(0, firstMemory?.position_ms ?? snapToBeat(loaded.track.beatgrid, autoCueMs(loaded.detail)));
-    // "Track start" setting: park at 0:00 instead (CUE still returns there).
-    if (view.trackStart === "start") d.cueMs = 0;
-    if (d.keyShift !== 0 && !d.keySync) await setKeyShift(deck, 0);
-    // The first loaded deck leads until the user picks another master.
-    if (view.master === null) await setMaster(deck);
-    d.positionMs = d.cueMs;
-    d.polledAt = performance.now();
-    await deckSeek(deck, d.cueMs);
-    await deckSetVolume(deck, d.volume);
-    await deckSetGain(deck, d.gain * GAIN_RANGE_DB);
-    // Let the audio thread take the jump, then ask where it really is.
-    await new Promise((r) => setTimeout(r, 80));
-    d.loading = false;
-    d.settledAt = performance.now();
-    refresh();
-  } catch (e) {
-    d.error = String(e);
-  } finally {
-    d.loading = false;
-    d.settledAt = performance.now();
-  }
-}
-
 /** Read the deck's album art after loading (doesn't hold up playback). */
 async function loadArt(deck: number, trackId: number, version: number) {
   const d = decks[deck];
@@ -489,94 +453,39 @@ async function loadArt(deck: number, trackId: number, version: number) {
   }
 }
 
-export async function play(deck: number) {
+/** Load a track into a deck, cued at its first memory cue, or where the
+ * sound starts (snapped to a nearby beat) if it has none. */
+export async function load(deck: number, trackId: number) {
   const d = decks[deck];
-  if (!d.loaded) return;
-  await deckPlay(deck);
-  d.playing = true;
-  markPlayed(d.loaded.track.location);
-  d.polledAt = performance.now();
-  startPolling();
-  setTimeout(() => void checkAudio(), 1600);
-}
-
-export async function pause(deck: number) {
-  const d = decks[deck];
-  d.positionMs = livePosition(d);
-  d.playing = false;
-  await deckPause(deck);
-  await poll();
-}
-
-export async function togglePlay(deck: number) {
-  const d = decks[deck];
-  if (d.previewing) {
-    // Play while holding CUE: carry on playing after CUE is released.
-    d.keepPlaying = true;
-    return;
+  d.loading = true;
+  d.error = "";
+  try {
+    await deckActionWait({ type: "load", deck, track_id: trackId });
+  } catch (e) {
+    d.error = String(e);
+    d.loading = false;
   }
-  return d.playing ? pause(deck) : play(deck);
 }
+
+export const play = (deck: number) => deckAction({ type: "play", deck });
+export const pause = (deck: number) => deckAction({ type: "pause", deck });
+export const togglePlay = (deck: number) => deckAction({ type: "toggle_play", deck });
 
 export async function seek(deck: number, ms: number) {
   const d = decks[deck];
   if (!d.loaded) return;
-  const clamped = Math.max(0, Math.min(ms, d.loaded.duration_ms));
-  // Jumping out of a playing loop leaves it (RELOOP brings it back).
-  if (d.looping && d.loop && (clamped < d.loop.start - 1 || clamped >= d.loop.end)) {
-    d.looping = false;
-    await deckSetLoop(deck, null);
-  }
-  d.positionMs = clamped;
+  // Shown at once; Rust confirms.
+  d.positionMs = Math.max(0, Math.min(ms, d.loaded.duration_ms));
   d.polledAt = performance.now();
-  await deckSeek(deck, clamped);
+  await deckAction({ type: "seek", deck, position_ms: d.positionMs });
 }
 
-/** CUE pressed (CDJ-style): while playing, back to the cue point and
- * stop; stopped at the cue point, play for as long as CUE is held; stopped
- * elsewhere, make this the new cue point. */
-export async function cueDown(deck: number) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  if (d.playing) {
-    await pause(deck);
-    await seek(deck, d.cueMs);
-    return;
-  }
-  const here = livePosition(d);
-  if (Math.abs(here - d.cueMs) > 5) {
-    d.cueMs = here;
-    return;
-  }
-  d.previewing = true;
-  d.keepPlaying = false;
-  await play(deck);
-}
+/** CUE pressed / released (CDJ-style, see krate_core::deck). */
+export const cueDown = (deck: number) => deckAction({ type: "cue_down", deck });
+export const cueUp = (deck: number) => deckAction({ type: "cue_up", deck });
 
-/** CUE released: end a cue preview (unless Play was pressed meanwhile). */
-export async function cueUp(deck: number) {
-  const d = decks[deck];
-  if (!d.previewing) return;
-  d.previewing = false;
-  if (d.keepPlaying) return;
-  await pause(deck);
-  await seek(deck, d.cueMs);
-}
-
-/** Hot cue: jump there and play (as on a CDJ). With quantize on and the
- * deck playing, the jump keeps the beat: it lands as far past the cue as
- * the deck was past its last beat. */
-export async function hotCue(deck: number, ms: number) {
-  const d = decks[deck];
-  const beats = beatsOf[deck];
-  if (view.quantize && view.quantizeStep > 0 && d.playing && beats.length > 1) {
-    const pos = livePosition(d);
-    const k = nearestBeat(beats, pos);
-    ms += pos - beats[k].t;
-  }
-  await seek(deck, ms);
-  if (!decks[deck].playing) await play(deck);
-}
+/** Hot cue: jump there and play (as on a CDJ). */
+export const hotCue = (deck: number, ms: number) => deckAction({ type: "hot_cue", deck, position_ms: ms });
 
 /** Hand on the waveform: the track follows the hand (scratching). */
 export async function scratchStart(deck: number) {
@@ -584,8 +493,7 @@ export async function scratchStart(deck: number) {
   if (!d.loaded) return;
   d.positionMs = livePosition(d);
   d.scratching = true;
-  await deckScratchStart(deck);
-  startPolling();
+  await deckAction({ type: "scratch_start", deck });
 }
 
 export async function scratchMove(deck: number, ms: number) {
@@ -593,65 +501,41 @@ export async function scratchMove(deck: number, ms: number) {
   if (!d.loaded || !d.scratching) return;
   d.positionMs = Math.max(0, Math.min(ms, d.loaded.duration_ms));
   d.polledAt = performance.now();
-  await deckScratchMove(deck, d.positionMs);
+  await deckAction({ type: "scratch_move", deck, position_ms: d.positionMs });
 }
 
 /** Let go: playback carries on from here if the deck was playing. */
-export async function scratchEnd(deck: number) {
-  const d = decks[deck];
-  if (!d.scratching) return;
-  d.scratching = false;
-  await deckScratchEnd(deck);
-  await poll();
-}
+export const scratchEnd = (deck: number) => deckAction({ type: "scratch_end", deck });
+
+// Knobs and faders show their new value at once, so dragging stays smooth.
 
 export async function setVolume(deck: number, volume: number) {
   decks[deck].volume = volume;
-  await deckSetVolume(deck, volume);
+  await deckAction({ type: "set_volume", deck, volume });
 }
 
 export async function setGain(deck: number, knob: number) {
   decks[deck].gain = knob;
-  await deckSetGain(deck, knob * GAIN_RANGE_DB);
+  await deckAction({ type: "set_gain", deck, knob });
 }
 
 // ---------------------------------------------------------------------------
 // Mixing: tempo, nudge, keylock, key sync, beat sync, master, EQ
 // ---------------------------------------------------------------------------
 
-/** Ask the engine for fresh state (e.g. a synced deck's new tempo). */
-function refresh() {
-  void poll();
-}
-
 export async function setTempo(deck: number, tempo: number) {
   const d = decks[deck];
   if (d.sync && view.master !== deck) return; // follows the master
   d.tempo = tempo;
   if (!d.playing) d.speed = tempo;
-  await deckSetTempo(deck, tempo);
-  refresh();
+  await deckAction({ type: "set_tempo", deck, tempo });
 }
 
-export async function nudge(deck: number, direction: number) {
-  const d = decks[deck];
-  if (!d.loaded || d.nudging === direction) return;
-  d.nudging = direction;
-  await deckNudge(deck, direction);
-  refresh();
-}
-
-export async function setKeylock(deck: number, on: boolean) {
-  const d = decks[deck];
-  d.keylock = on;
-  if (!on && d.keySync) await setKeySync(deck, false);
-  await deckSetKeylock(deck, on);
-}
-
-export async function setKeyShift(deck: number, semitones: number) {
-  decks[deck].keyShift = semitones;
-  await deckSetKeyShift(deck, semitones);
-}
+export const setTempoRange = (deck: number, range: number) => deckAction({ type: "set_tempo_range", deck, range });
+export const nudge = (deck: number, direction: number) => deckAction({ type: "nudge", deck, direction });
+export const setKeylock = (deck: number, on: boolean) => deckAction({ type: "set_keylock", deck, on });
+export const setKeyShift = (deck: number, semitones: number) => deckAction({ type: "set_key_shift", deck, semitones });
+export const setKeySync = (deck: number, on: boolean) => deckAction({ type: "set_key_sync", deck, on });
 
 /** The key a deck sounds in now (with key shift, and the tempo's pitch
  * change if keylock is off). */
@@ -663,119 +547,34 @@ export function soundingKey(deck: number): Key | null {
   return shiftKey(key, d.keyShift + tempoShift);
 }
 
-/** Key sync: shift this deck's key to fit the master's (keylock on). */
-function applyKeySync(deck: number) {
-  const d = decks[deck];
-  const m = view.master;
-  const key = parseKey(d.loaded?.track.musical_key);
-  if (m === null || m === deck || !key) return;
-  const target = soundingKey(m);
-  if (!target) return;
-  const shift = keySyncShift(key, target);
-  if (shift !== d.keyShift) void setKeyShift(deck, shift);
-}
-
-export async function setKeySync(deck: number, on: boolean) {
-  const d = decks[deck];
-  d.keySync = on;
-  if (on) {
-    if (!d.keylock) {
-      d.keylock = true;
-      await deckSetKeylock(deck, true);
-    }
-    applyKeySync(deck);
-  } else {
-    await setKeyShift(deck, 0);
-  }
-}
-
 /** The SYNC button: with "Shift disables sync" (Settings), Shift+click
  * switches sync off and a plain click only switches it on. */
-export async function syncButton(deck: number, shift: boolean) {
-  const d = decks[deck];
-  if (view.syncButton === "shift") return setSync(deck, shift ? false : true);
-  return setSync(deck, !d.sync);
-}
-
-/** The sync mode setting changed: tell the engine (if it runs). */
-export async function applySyncMode(mode: string) {
-  view.syncMode = mode;
-  if (decks.some((d) => d.loaded)) await deckSetSyncMode(mode).catch(() => {});
-}
-
-export async function setSync(deck: number, on: boolean) {
-  const d = decks[deck];
-  d.sync = on;
-  // Syncing with no master: the other loaded deck leads.
-  if (on && (view.master === null || view.master === deck)) {
-    const other = decks.findIndex((o, i) => i !== deck && o.loaded);
-    if (other >= 0) await setMaster(other);
-  }
-  await deckSetSync(deck, on, view.syncMode);
-  refresh();
-}
-
-export async function setMaster(deck: number | null) {
-  view.master = deck;
-  await deckSetMaster(deck);
-  decks.forEach((d, i) => d.keySync && applyKeySync(i));
-  refresh();
-}
+export const syncButton = (deck: number, shift: boolean) => deckAction({ type: "sync_button", deck, shift });
+export const setSync = (deck: number, on: boolean) => deckAction({ type: "set_sync", deck, on });
+export const setMaster = (deck: number | null) => deckAction({ type: "set_master", deck });
 
 export async function setEq(deck: number, band: number, knob: number) {
   decks[deck].eq[band] = knob;
-  await deckSetEq(deck, band, knob);
+  await deckAction({ type: "set_eq", deck, band, knob });
 }
 
 /** After switching the audio output (Settings), the engine restarts: load
  * every deck's track again where it was (paused) with its tempo, keylock,
  * key, sync, EQ and volume. */
-export async function reconnectAudio() {
-  const master = view.master;
-  for (let i = 0; i < decks.length; i++) {
-    const d = decks[i];
-    if (!d.loaded) continue;
-    const id = d.loaded.track.id;
-    const keep = { pos: livePosition(d), cue: d.cueMs, tempo: d.tempo, keylock: d.keylock, keyShift: d.keyShift, sync: d.sync, eq: [...d.eq], loop: d.loop, looping: d.looping };
-    d.playing = false;
-    await load(i, id);
-    d.cueMs = keep.cue;
-    await seek(i, keep.pos);
-    await deckSetVolume(i, d.volume);
-    d.tempo = keep.tempo;
-    await deckSetTempo(i, keep.tempo);
-    if (keep.keylock) await setKeylock(i, true);
-    if (keep.keyShift) await setKeyShift(i, keep.keyShift);
-    for (let b = 0; b < keep.eq.length; b++) if (keep.eq[b] !== 0) await setEq(i, b, keep.eq[b]);
-    if (keep.sync) await deckSetSync(i, true, view.syncMode);
-    d.loop = keep.loop;
-    d.looping = keep.looping;
-    await applyLoop(i);
-  }
-  if (master !== null) await setMaster(master);
-  refresh();
-}
+export const reconnectAudio = () => deckActionWait({ type: "reconnect" });
 
 /** Switch the EQ model (Settings); knobs go back to the centre. */
 export async function setMixerModel(id: string) {
   view.mixerModel = id;
-  for (let i = 0; i < decks.length; i++) {
-    for (let b = 0; b < 4; b++) {
-      if (decks[i].eq[b] !== 0) await setEq(i, b, 0);
-    }
-  }
+  await deckAction({ type: "reset_eq" });
 }
 
 // ---------------------------------------------------------------------------
 // Editing cues and beatgrids (saved in OpenCrate only)
 // ---------------------------------------------------------------------------
 
-/** Every beat of each deck's grid (kept out of reactive state). */
-const beatsOf: Beat[][] = [[], []];
-
-/** Hot cue colours, A-H: each exactly one of Rekordbox's cue colours, so
- * they're saved to Rekordbox unchanged (see `PLAYER_CUE_COLORS` in the
- * Rekordbox reader). */
+/** Hot cue colours, A-H, for the menus: each exactly one of Rekordbox's cue
+ * colours (the same list as in krate_core::deck, which names the pads). */
 export const CUE_COLORS: { name: string; color: Rgb }[] = [
   { name: "Green", color: { r: 40, g: 226, b: 20 } },
   { name: "Red", color: { r: 255, g: 0, b: 0 } },
@@ -788,6 +587,11 @@ export const CUE_COLORS: { name: string; color: Rgb }[] = [
 ];
 
 export function setQuantize(on: boolean) {
+  rememberQuantize(on);
+  void deckAction({ type: "set_quantize", on });
+}
+
+function rememberQuantize(on: boolean) {
   view.quantize = on;
   try {
     localStorage.setItem("krate-quantize", on ? "1" : "0");
@@ -796,104 +600,12 @@ export function setQuantize(on: boolean) {
   }
 }
 
-/** `ms` snapped to the nearest beat when quantize is on. */
-function snap(deck: number, ms: number): number {
-  const beats = beatsOf[deck];
-  const step = view.quantizeStep;
-  if (!view.quantize || step === 0 || beats.length === 0) return ms;
-  const k = nearestBeat(beats, ms);
-  if (step === 1) return beats[k].t;
-  if (step < 1) {
-    // Fractions of a beat: between the beats of the grid.
-    const b = beatIndexAt(beats, ms);
-    return b === null ? beats[k].t : msAtBeatIndex(beats, Math.round(b / step) * step);
-  }
-  // Whole bars (4 beats): the nearest downbeat.
-  const back = beats[k].n - 1;
-  const lo = Math.max(0, k - back);
-  const hi = Math.min(beats.length - 1, k - back + step);
-  return Math.abs(beats[lo].t - ms) <= Math.abs(beats[hi].t - ms) ? beats[lo].t : beats[hi].t;
-}
-
-const saveTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined];
-
-/** Apply edited cues, loops and/or grid to a deck, redraw, and save them
- * to OpenCrate's database shortly after. */
-function commit(deck: number, change: { cues?: Cue[]; loops?: Loop[]; beats?: Beat[] }) {
-  const d = decks[deck];
-  const data = waveData[deck];
-  if (!d.loaded || !data) return;
-  const track = d.loaded.track;
-  if (change.cues) {
-    track.cues = uniqueCues([...change.cues].sort((a, b) => a.position_ms - b.position_ms));
-    track.edited.cues = true;
-    data.cues = track.cues;
-  }
-  if (change.loops) {
-    track.loops = [...change.loops].sort((a, b) => a.start_ms - b.start_ms);
-    track.edited.loops = true;
-    data.loops = track.loops;
-  }
-  if (change.beats) {
-    beatsOf[deck] = change.beats;
-    track.beatgrid = toMarkers(change.beats);
-    track.edited.beatgrid = true;
-    data.beatgrid = track.beatgrid;
-    track.bpm = gridBpm(deck, livePosition(d)) ?? track.bpm;
-    void deckSetGrid(deck, track.beatgrid, d.loaded.duration_ms);
-  }
-  d.editRev += 1;
-  clearTimeout(saveTimers[deck]);
-  const trackId = track.id;
-  pendingSave[deck] = async () => {
-    await trackEditsSave(trackId, {
-      cues: track.edited.cues ? track.cues : null,
-      loops: track.edited.loops ? track.loops : null,
-      beatgrid: track.edited.beatgrid ? track.beatgrid : null,
-    });
-    saveToLibrarySoon(trackId);
-  };
-  saveTimers[deck] = setTimeout(() => void flushEdits(deck), 300);
-}
-
-/** Cues and loops of a song were changed elsewhere (a player on the network):
- * a deck with the song loaded shows them, and drops its own unsaved edit. */
-export function setCuesFromOutside(trackId: number, cues: Cue[], loops: Loop[], beatgrid: BeatMarker[]) {
-  decks.forEach((d, deck) => {
-    const data = waveData[deck];
-    if (!d.loaded || !data || d.loaded.track.id !== trackId) return;
-    clearTimeout(saveTimers[deck]);
-    pendingSave[deck] = null;
-    const track = d.loaded.track;
-    track.cues = uniqueCues([...cues].sort((a, b) => a.position_ms - b.position_ms));
-    track.loops = [...loops].sort((a, b) => a.start_ms - b.start_ms);
-    track.edited.cues = true;
-    track.edited.loops = true;
-    data.cues = track.cues;
-    data.loops = track.loops;
-    // A grid edited on the player.
-    if (JSON.stringify(beatgrid) !== JSON.stringify(track.beatgrid)) {
-      track.beatgrid = beatgrid;
-      track.edited.beatgrid = true;
-      data.beatgrid = beatgrid;
-      beatsOf[deck] = expandGrid(beatgrid, d.loaded.duration_ms);
-      track.bpm = gridBpm(deck, livePosition(d)) ?? track.bpm;
-      void deckSetGrid(deck, beatgrid, d.loaded.duration_ms);
-    }
-    d.editRev += 1;
-  });
-}
-
-const pendingSave: ((() => Promise<void>) | null)[] = [null, null];
-
 /** Save a deck's edits now if a save is still waiting (e.g. before
  * writing them to a DJ app). */
-export async function flushEdits(deck: number) {
-  clearTimeout(saveTimers[deck]);
-  const save = pendingSave[deck];
-  pendingSave[deck] = null;
-  if (save) await save();
-}
+export const flushEdits = (deck: number) => deckActionWait({ type: "flush_edits", deck });
+
+/** These files' edits are in their DJ libraries now. */
+export const settleEdits = (locations: string[]) => deckAction({ type: "edits_settled", locations });
 
 /** The grid's tempo near `ms`, rounded to 0.01 BPM. */
 function gridBpm(deck: number, ms: number): number | null {
@@ -902,32 +614,10 @@ function gridBpm(deck: number, ms: number): number | null {
 }
 
 /** Set hot cue `slot` (0-7) where the deck is now. */
-export function setHotCue(deck: number, slot: number) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  const cues = d.loaded.track.cues.filter((c) => c.slot !== slot);
-  // Named like a player names them ("Cue 1" on pad 1).
-  cues.push({ slot, position_ms: snap(deck, livePosition(d)), name: `Cue ${slot + 1}`, color: CUE_COLORS[slot % 8].color });
-  commit(deck, { cues });
-}
-
-export function deleteCue(deck: number, cue: Cue) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  commit(deck, { cues: d.loaded.track.cues.filter((c) => c !== cue) });
-}
-
-export function setCueColor(deck: number, cue: Cue, color: Rgb) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  commit(deck, { cues: d.loaded.track.cues.map((c) => (c === cue ? { ...c, color } : c)) });
-}
-
-export function renameCue(deck: number, cue: Cue, name: string) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  commit(deck, { cues: d.loaded.track.cues.map((c) => (c === cue ? { ...c, name } : c)) });
-}
+export const setHotCue = (deck: number, slot: number) => deckAction({ type: "set_hot_cue", deck, slot });
+export const deleteCue = (deck: number, cue: Cue) => deckAction({ type: "delete_cue", deck, cue });
+export const setCueColor = (deck: number, cue: Cue, color: Rgb) => deckAction({ type: "set_cue_color", deck, cue, color });
+export const renameCue = (deck: number, cue: Cue, name: string) => deckAction({ type: "rename_cue", deck, cue, name });
 
 const memories = (d: DeckView) => (d.loaded?.track.cues ?? []).filter((c) => c.slot === null);
 
@@ -938,77 +628,20 @@ export function memoryHere(deck: number): Cue | null {
   return memories(d).find((c) => Math.abs(Math.max(0, c.position_ms) - pos) < 30) ?? null;
 }
 
-/** MEMORY: store a memory cue where the playhead is (snapped with
- * quantize), or delete the one the deck is parked on. Paused, the new cue
- * also becomes the cue point. Never stores a second cue on the same spot. */
-export async function toggleMemoryCue(deck: number) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  const here = memoryHere(deck);
-  if (here) return deleteCue(deck, here);
-  const pos = snap(deck, livePosition(d));
-  const existing = memories(d).find((c) => Math.abs(Math.max(0, c.position_ms) - pos) < 30);
-  if (!existing) {
-    commit(deck, { cues: [...d.loaded.track.cues, { slot: null, position_ms: pos, name: "", color: null }] });
-  }
-  if (!d.playing) {
-    d.cueMs = Math.max(0, existing?.position_ms ?? pos);
-    await seek(deck, d.cueMs);
-  }
-}
-
-/** Memory cues on the same spot (within 1 ms) only once; hot cues as they are. */
-function uniqueCues(cues: Cue[]): Cue[] {
-  const seen: number[] = [];
-  return cues.filter((c) => {
-    if (c.slot !== null) return true;
-    if (seen.some((p) => Math.abs(p - c.position_ms) < 1)) return false;
-    seen.push(c.position_ms);
-    return true;
-  });
-}
+/** MEMORY: store a memory cue here, or delete the one the deck is parked on. */
+export const toggleMemoryCue = (deck: number) => deckAction({ type: "toggle_memory_cue", deck });
 
 /** CALL: jump to the previous / next memory cue and make it the cue point. */
-export async function callMemory(deck: number, direction: -1 | 1) {
-  const d = decks[deck];
-  const pos = livePosition(d);
-  const list = memories(d).map((c) => Math.max(0, c.position_ms));
-  const target = direction > 0 ? list.find((t) => t > pos + 30) : list.reverse().find((t) => t < pos - 30);
-  if (target === undefined) return;
-  d.cueMs = target;
-  if (d.playing) await pause(deck);
-  await seek(deck, target);
-}
+export const callMemory = (deck: number, direction: -1 | 1) => deckAction({ type: "call_memory", deck, direction });
 
 // Beatgrid tools
 
-function beatsForEdit(deck: number): Beat[] | null {
-  const d = decks[deck];
-  if (!d.loaded) return null;
-  if (beatsOf[deck].length > 1) return beatsOf[deck];
-  // No grid yet: start one from the track's BPM, or 120.
-  return steadyGrid([], livePosition(d), d.loaded.track.bpm || 120, d.loaded.duration_ms);
-}
-
 /** Move the grid earlier (negative) or later by `ms`. */
-export function gridShift(deck: number, ms: number) {
-  const beats = beatsForEdit(deck);
-  if (beats) commit(deck, { beats: shiftGrid(beats, ms) });
-}
-
+export const gridShift = (deck: number, ms: number) => deckAction({ type: "grid_shift", deck, ms });
 /** Make the playhead a downbeat (beat 1 of a bar). */
-export function gridDownbeatHere(deck: number) {
-  const beats = beatsForEdit(deck);
-  if (beats) commit(deck, { beats: setDownbeat(beats, livePosition(decks[deck])) });
-}
-
+export const gridDownbeatHere = (deck: number) => deckAction({ type: "grid_downbeat_here", deck });
 /** Set a steady tempo, keeping the beat nearest the playhead in place. */
-export function gridSetBpm(deck: number, bpm: number) {
-  const d = decks[deck];
-  const beats = beatsForEdit(deck);
-  if (!beats || !d.loaded || !(bpm >= 40 && bpm <= 300)) return;
-  commit(deck, { beats: steadyGrid(beats, livePosition(d), bpm, d.loaded.duration_ms) });
-}
+export const gridSetBpm = (deck: number, bpm: number) => deckAction({ type: "grid_set_bpm", deck, bpm });
 
 /** The tempo the grid has at the playhead. */
 export function gridBpmHere(deck: number): number | null {
@@ -1017,25 +650,7 @@ export function gridBpmHere(deck: number): number | null {
 
 /** Go back to the DJ library's own cues, loops or grid (forgets OpenCrate's
  * edits of that part). */
-export async function revertEdits(deck: number, part: "cues" | "loops" | "beatgrid") {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  const track = d.loaded.track;
-  clearTimeout(saveTimers[deck]);
-  pendingSave[deck] = null;
-  await trackEditsSave(track.id, {
-    cues: part === "cues" || !track.edited.cues ? null : track.cues,
-    loops: part === "loops" || !track.edited.loops ? null : track.loops,
-    beatgrid: part === "beatgrid" || !track.edited.beatgrid ? null : track.beatgrid,
-  });
-  // Reload with the library's data, where the deck was.
-  const pos = livePosition(d);
-  const cue = d.cueMs;
-  if (d.playing) await pause(deck);
-  await load(deck, track.id);
-  d.cueMs = cue;
-  await seek(deck, pos);
-}
+export const revertEdits = (deck: number, part: EditPart) => deckActionWait({ type: "revert_edits", deck, part });
 
 // ---------------------------------------------------------------------------
 // Loops: LOOP IN / OUT, RELOOP / EXIT, auto beat loops, halve / double, and
@@ -1050,21 +665,6 @@ export function beatsLabel(beats: number): string {
   return beats < 1 ? `1/${Math.round(1 / beats)}` : String(beats);
 }
 
-/** Tell the engine about the deck's loop. */
-async function applyLoop(deck: number) {
-  const d = decks[deck];
-  await deckSetLoop(deck, d.looping && d.loop ? [d.loop.start, d.loop.end] : null);
-}
-
-/** The position `beats` beats after `startMs` (on the grid; without one,
- * at the track's tempo or 120 BPM). */
-function beatsAfter(deck: number, startMs: number, beats: number): number {
-  const b = beatIndexAt(beatsOf[deck], startMs);
-  if (b !== null) return msAtBeatIndex(beatsOf[deck], b + beats);
-  const bpm = decks[deck].loaded?.track.bpm || 120;
-  return startMs + (beats * 60000) / bpm;
-}
-
 /** The loop's length in beats (to the nearest 1/32), if there's a grid. */
 export function loopBeatsOf(deck: number, loop: { start: number; end: number }): number | null {
   const a = beatIndexAt(beatsOf[deck], loop.start);
@@ -1073,122 +673,20 @@ export function loopBeatsOf(deck: number, loop: { start: number; end: number }):
   return Math.round((b - a) * 32) / 32;
 }
 
-async function startLoop(deck: number, start: number, end: number) {
-  const d = decks[deck];
-  if (!d.loaded || end - start < 5) return;
-  d.loop = { start, end: Math.min(end, d.loaded.duration_ms) };
-  d.looping = true;
-  d.loopInMs = null;
-  await applyLoop(deck);
-}
-
-/** LOOP IN: the loop will start here (snapped with quantize). */
-export async function loopIn(deck: number) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  if (d.looping) {
-    d.looping = false;
-    await applyLoop(deck);
-  }
-  d.loopInMs = snap(deck, livePosition(d));
-}
-
-/** LOOP OUT: loop from LOOP IN to here. While looping (no new IN), moves
- * the loop's end here. */
-export async function loopOut(deck: number) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  const start = d.loopInMs ?? (d.looping ? d.loop?.start : undefined);
-  if (start === undefined) return;
-  const end = snap(deck, livePosition(d));
-  if (end > start + 5) await startLoop(deck, start, end);
-}
-
-/** RELOOP / EXIT: leave the loop, or go back to its start and loop again. */
-export async function reloopExit(deck: number) {
-  const d = decks[deck];
-  if (!d.loaded || !d.loop) return;
-  if (d.looping) {
-    d.looping = false;
-    await applyLoop(deck);
-    return;
-  }
-  const { start, end } = d.loop;
-  await seek(deck, start);
-  await startLoop(deck, start, end);
-}
-
-/** Auto loop of `beats` beats from here (from the nearest beat with
- * quantize). Pressed again with the same size, leaves the loop. */
-export async function autoLoop(deck: number, beats: number) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  d.loopBeats = beats;
-  if (d.looping && d.loop && loopBeatsOf(deck, d.loop) === beats) {
-    d.looping = false;
-    await applyLoop(deck);
-    return;
-  }
-  const pos = livePosition(d);
-  let start = snap(deck, pos);
-  // Never start ahead of the playhead (it would play into the loop late).
-  if (start > pos + 1 && view.quantize && view.quantizeStep > 0) {
-    const b = beatIndexAt(beatsOf[deck], pos);
-    if (b !== null) start = msAtBeatIndex(beatsOf[deck], Math.floor(b));
-  }
-  await startLoop(deck, start, beatsAfter(deck, start, beats));
-}
-
-/** Halve (0.5) or double (2) the loop, keeping its start; without a loop,
- * changes the auto loop size. */
-export async function resizeLoop(deck: number, factor: 0.5 | 2) {
-  const d = decks[deck];
-  const i = LOOP_SIZES.indexOf(d.loopBeats);
-  d.loopBeats = LOOP_SIZES[Math.max(0, Math.min(LOOP_SIZES.length - 1, (i < 0 ? 4 : i) + (factor > 1 ? 1 : -1)))];
-  if (!d.loaded || !d.loop) return;
-  const { start, end } = d.loop;
-  const beats = loopBeatsOf(deck, d.loop);
-  const newEnd = beats !== null ? beatsAfter(deck, start, beats * factor) : start + (end - start) * factor;
-  if (newEnd - start < 5) return;
-  d.loop = { start, end: Math.min(newEnd, d.loaded.duration_ms) };
-  if (d.looping) await applyLoop(deck);
-}
+export const loopIn = (deck: number) => deckAction({ type: "loop_in", deck });
+export const loopOut = (deck: number) => deckAction({ type: "loop_out", deck });
+export const reloopExit = (deck: number) => deckAction({ type: "reloop_exit", deck });
+export const autoLoop = (deck: number, beats: number) => deckAction({ type: "auto_loop", deck, beats });
+export const resizeLoop = (deck: number, factor: 0.5 | 2) => deckAction({ type: "resize_loop", deck, factor });
 
 /** Call a saved loop: jump to its start and loop it. */
-export async function callLoop(deck: number, l: Loop) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  if (!d.playing) d.cueMs = Math.max(0, l.start_ms);
-  await seek(deck, l.start_ms);
-  await startLoop(deck, l.start_ms, l.end_ms);
-}
+export const callLoop = (deck: number, l: Loop) => deckAction({ type: "call_loop", deck, start_ms: l.start_ms, end_ms: l.end_ms });
 
 /** Jump to a cue from the cue list: stopped, it becomes the cue point. */
-export async function callCue(deck: number, c: Cue) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  if (!d.playing) d.cueMs = Math.max(0, c.position_ms);
-  await seek(deck, c.position_ms);
-}
+export const callCue = (deck: number, c: Cue) => deckAction({ type: "call_cue", deck, position_ms: c.position_ms });
 
 /** Save the deck's loop with the track (once per spot). */
-export function saveLoop(deck: number) {
-  const d = decks[deck];
-  if (!d.loaded || !d.loop) return;
-  const { start, end } = d.loop;
-  const loops = d.loaded.track.loops;
-  if (loops.some((l) => Math.abs(l.start_ms - start) < 1 && Math.abs(l.end_ms - end) < 1)) return;
-  // Like a player: a loop on a pad, named "Loop 3" for pad 3... Players only
-  // get loops on a pad. Rekordbox shares its 8 pads between hot cues and hot
-  // loops, so the pad is one no hot cue uses. With none free it stays a
-  // memory loop.
-  const cues = d.loaded.track.cues;
-  const free = [0, 1, 2, 3, 4, 5, 6, 7].find((n) => !loops.some((l) => l.slot === n) && !cues.some((c) => c.slot === n));
-  const pad = free ?? null;
-  commit(deck, {
-    loops: [...loops, { slot: pad, start_ms: start, end_ms: end, name: pad === null ? "" : `Loop ${pad + 1}`, color: pad === null ? null : CUE_COLORS[pad % 8].color }],
-  });
-}
+export const saveLoop = (deck: number) => deckAction({ type: "save_loop", deck });
 
 /** Is the deck's loop saved with the track already? */
 export function loopSaved(deck: number): boolean {
@@ -1197,20 +695,6 @@ export function loopSaved(deck: number): boolean {
   return !!lp && (d.loaded?.track.loops ?? []).some((l) => Math.abs(l.start_ms - lp.start) < 1 && Math.abs(l.end_ms - lp.end) < 1);
 }
 
-export function deleteLoop(deck: number, loop: Loop) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  commit(deck, { loops: d.loaded.track.loops.filter((l) => l !== loop) });
-}
-
-export function renameLoop(deck: number, loop: Loop, name: string) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  commit(deck, { loops: d.loaded.track.loops.map((l) => (l === loop ? { ...l, name } : l)) });
-}
-
-export function setLoopColor(deck: number, loop: Loop, color: Rgb) {
-  const d = decks[deck];
-  if (!d.loaded) return;
-  commit(deck, { loops: d.loaded.track.loops.map((l) => (l === loop ? { ...l, color } : l)) });
-}
+export const deleteLoop = (deck: number, loop: Loop) => deckAction({ type: "delete_loop", deck, saved: loop });
+export const renameLoop = (deck: number, loop: Loop, name: string) => deckAction({ type: "rename_loop", deck, saved: loop, name });
+export const setLoopColor = (deck: number, loop: Loop, color: Rgb) => deckAction({ type: "set_loop_color", deck, saved: loop, color });

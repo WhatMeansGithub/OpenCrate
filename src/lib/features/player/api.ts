@@ -45,63 +45,118 @@ export interface PlaybackTrack {
   edited: { cues: boolean; loops: boolean; beatgrid: boolean };
 }
 
-export interface DeckLoaded {
+/** A deck's loaded track and its data (positions on the decoded audio). */
+export interface TrackData {
   track: PlaybackTrack;
   duration_ms: number;
+}
+
+/** A loaded track's waveform. */
+export interface Wave {
   /** Peak level per 1/150 s (0-255). */
   detail: number[];
   /** The same for bass, mids and highs, each scaled to its own peak. */
   bands: [number[], number[], number[]];
 }
 
-export interface DeckState {
-  loaded: boolean;
+/** One deck as Rust has it (`krate_core::deck::DeckStatus`). */
+export interface DeckStatus {
+  loading: boolean;
+  error: string;
+  /** Bumped on every load. */
+  version: number;
+  /** Bumped when `track` changed. */
+  data_rev: number;
+  /** Bumped when cues or the grid were edited. */
+  edit_rev: number;
+  /** Only when it changed (or in a full snapshot). */
+  track: TrackData | null;
+  /** Only after a load (or in a full snapshot). */
+  wave: Wave | null;
   playing: boolean;
   position_ms: number;
-  duration_ms: number;
   /** Tempo fader (1 = 0 %); follows the master while synced. */
   tempo: number;
   /** Actual playback speed (tempo, nudge, sync corrections). */
   speed: number;
+  tempo_range: number;
   /** Fractional beat number at the position, if the track has a grid. */
   beat: number | null;
-  /** Channel meter since the last poll (1 = full scale), after gain and EQ,
-   * before the volume fader. */
-  rms: number;
-  peak: number;
+  cue_ms: number;
+  volume: number;
+  gain: number;
+  previewing: boolean;
+  keep_playing: boolean;
+  scratching: boolean;
+  nudging: number;
+  keylock: boolean;
+  key_shift: number;
+  key_sync: boolean;
+  sync: boolean;
+  eq: number[];
+  loop: { start: number; end: number } | null;
+  looping: boolean;
+  loop_in_ms: number | null;
+  loop_beats: number;
 }
 
-export const deckLoad = (deck: number, trackId: number) => invoke<DeckLoaded>("deck_load", { deck, trackId });
+/** All decks at one moment: the `deck-changed` event. */
+export interface DeckSnapshot {
+  /** Rises with every snapshot, so a late one can be told apart. */
+  seq: number;
+  master: number | null;
+  quantize: boolean;
+  /** Channel meters (1 = full scale), only in snapshots that read them. */
+  levels: { rms: number; peak: number }[] | null;
+  decks: DeckStatus[];
+}
 
-export const deckPlay = (deck: number) => invoke<void>("deck_play", { deck });
+export type EditPart = "cues" | "loops" | "beatgrid";
 
-export const deckPause = (deck: number) => invoke<void>("deck_pause", { deck });
+/** Everything that can be asked of the decks (`krate_core::deck::DeckAction`).
+ * Held buttons have a press and a release: cue_down / cue_up, and nudge with
+ * a direction / with 0. */
+export type DeckAction =
+  | { type: "load"; deck: number; track_id: number }
+  | { type: "play" | "pause" | "toggle_play" | "cue_down" | "cue_up"; deck: number }
+  | { type: "seek" | "hot_cue" | "call_cue" | "scratch_move"; deck: number; position_ms: number }
+  | { type: "hot_cue_pad" | "set_hot_cue"; deck: number; slot: number }
+  | { type: "delete_cue"; deck: number; cue: Cue }
+  | { type: "set_cue_color"; deck: number; cue: Cue; color: Rgb }
+  | { type: "rename_cue"; deck: number; cue: Cue; name: string }
+  | { type: "toggle_memory_cue" | "scratch_start" | "scratch_end"; deck: number }
+  | { type: "call_memory"; deck: number; direction: -1 | 1 }
+  | { type: "set_volume"; deck: number; volume: number }
+  | { type: "set_gain"; deck: number; knob: number }
+  | { type: "set_eq"; deck: number; band: number; knob: number }
+  | { type: "reset_eq" | "reconnect" }
+  | { type: "set_tempo"; deck: number; tempo: number }
+  | { type: "set_tempo_range"; deck: number; range: number }
+  | { type: "nudge"; deck: number; direction: number }
+  | { type: "set_keylock" | "set_key_sync" | "set_sync"; deck: number; on: boolean }
+  | { type: "set_key_shift"; deck: number; semitones: number }
+  | { type: "sync_button"; deck: number; shift: boolean }
+  | { type: "set_master"; deck: number | null }
+  | { type: "loop_in" | "loop_out" | "reloop_exit" | "save_loop" | "grid_downbeat_here" | "flush_edits"; deck: number }
+  | { type: "auto_loop"; deck: number; beats: number }
+  | { type: "resize_loop"; deck: number; factor: number }
+  | { type: "call_loop"; deck: number; start_ms: number; end_ms: number }
+  | { type: "delete_loop"; deck: number; saved: Loop }
+  | { type: "rename_loop"; deck: number; saved: Loop; name: string }
+  | { type: "set_loop_color"; deck: number; saved: Loop; color: Rgb }
+  | { type: "grid_shift"; deck: number; ms: number }
+  | { type: "grid_set_bpm"; deck: number; bpm: number }
+  | { type: "revert_edits"; deck: number; part: EditPart }
+  | { type: "edits_settled"; locations: string[] }
+  | { type: "set_quantize"; on: boolean };
 
-export const deckSeek = (deck: number, positionMs: number) => invoke<void>("deck_seek", { deck, positionMs });
+export const deckAction = (action: DeckAction) => invoke<void>("deck_action", { action });
 
-export const deckSetVolume = (deck: number, volume: number) => invoke<void>("deck_set_volume", { deck, volume });
+/** Like `deckAction`, answering only when a slow one (load, reconnect,
+ * revert) is done. */
+export const deckActionWait = (action: DeckAction) => invoke<void>("deck_action_wait", { action });
 
-export const deckSetTempo = (deck: number, tempo: number) => invoke<void>("deck_set_tempo", { deck, tempo });
-
-/** Hold a nudge: -1 slower, 1 faster, 0 let go. */
-export const deckNudge = (deck: number, direction: number) => invoke<void>("deck_nudge", { deck, direction });
-
-export const deckSetKeylock = (deck: number, on: boolean) => invoke<void>("deck_set_keylock", { deck, on });
-
-export const deckSetKeyShift = (deck: number, semitones: number) =>
-  invoke<void>("deck_set_key_shift", { deck, semitones });
-
-export const deckSetSync = (deck: number, on: boolean, mode: string) => invoke<void>("deck_set_sync", { deck, on, mode });
-
-export const deckSetSyncMode = (mode: string) => invoke<void>("deck_set_sync_mode", { mode });
-
-export const deckSetMaster = (deck: number | null) => invoke<void>("deck_set_master", { deck });
-
-/** Gain (trim) in dB. */
-export const deckSetGain = (deck: number, db: number) => invoke<void>("deck_set_gain", { deck, db });
-
-export const deckSetEq = (deck: number, band: number, knob: number) =>
-  invoke<void>("deck_set_eq", { deck, band, knob });
+export const deckSnapshot = () => invoke<DeckSnapshot>("deck_snapshot");
 
 /** One EQ band of a mixer model, top (highs) first. */
 export interface MixerBand {
@@ -137,20 +192,6 @@ export interface OutputOptions {
 }
 export const audioOutputOptions = (device: string) => invoke<OutputOptions>("audio_output_options", { device });
 
-/** Cues / beatgrid edited in OpenCrate for a track's file (null = the DJ
- * library's own). */
-export interface TrackEdits {
-  cues: Cue[] | null;
-  loops: Loop[] | null;
-  beatgrid: BeatMarker[] | null;
-}
-
-export const trackEditsSave = (trackId: number, edits: TrackEdits) =>
-  invoke<void>("track_edits_save", { trackId, edits });
-
-export const deckSetGrid = (deck: number, grid: BeatMarker[], durationMs: number) =>
-  invoke<void>("deck_set_grid", { deck, grid, durationMs });
-
 export interface AudioStatus {
   running: boolean;
   never_ran: boolean;
@@ -164,16 +205,3 @@ export interface AudioStatus {
 export const audioStatus = () => invoke<AudioStatus | null>("audio_status");
 
 export const mixerModels = () => invoke<MixerModel[]>("mixer_models");
-
-export const decksState = () => invoke<DeckState[]>("decks_state");
-
-export const deckScratchStart = (deck: number) => invoke<void>("deck_scratch_start", { deck });
-
-export const deckScratchMove = (deck: number, positionMs: number) =>
-  invoke<void>("deck_scratch_move", { deck, positionMs });
-
-export const deckScratchEnd = (deck: number) => invoke<void>("deck_scratch_end", { deck });
-
-/** Loop between two positions (ms), or leave the loop (null). */
-export const deckSetLoop = (deck: number, range: [number, number] | null) =>
-  invoke<void>("deck_set_loop", { deck, range });
