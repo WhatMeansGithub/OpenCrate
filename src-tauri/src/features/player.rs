@@ -32,13 +32,14 @@ pub(crate) fn with_engine<T>(
         .lock()
         .map_err(|_| CommandError("audio engine unavailable".into()))?;
     if guard.is_none() {
-        let (model, limiter, output, wanted) = {
+        let (model, limiter, output, wanted, curve) = {
             let lib = locked(state)?;
             (
                 saved_mixer_model(&lib)?,
                 lib.setting(LIMITER)?.as_deref() != Some("0"),
                 lib.setting(AUDIO_OUTPUT)?,
                 saved_output_settings(&lib)?,
+                saved_crossfader_curve(&lib)?,
             )
         };
         let engine = krate_core::audio::engine::Engine::start(
@@ -47,6 +48,7 @@ pub(crate) fn with_engine<T>(
         )?;
         engine.set_mixer_model(model)?;
         engine.set_limiter(limiter)?;
+        engine.set_crossfader_curve(curve)?;
         *guard = Some(engine);
     }
     Ok(f(guard.as_ref().expect("just started"))?)
@@ -283,8 +285,11 @@ pub struct MixerModelInfo {
     pub bands: Vec<MixerBand>,
 }
 
-/// Sample rate, buffer and channel pair saved in Settings (0 = the device's own).
-fn saved_output_settings(lib: &Library) -> CmdResult<krate_core::audio::engine::OutputSettings> {
+/// Sample rate, buffer, channel pairs and output mode saved in Settings
+/// (0 = the device's own).
+pub(crate) fn saved_output_settings(
+    lib: &Library,
+) -> CmdResult<krate_core::audio::engine::OutputSettings> {
     let number = |key: &str| -> CmdResult<u32> {
         Ok(lib.setting(key)?.and_then(|v| v.parse().ok()).unwrap_or(0))
     };
@@ -292,7 +297,27 @@ fn saved_output_settings(lib: &Library) -> CmdResult<krate_core::audio::engine::
         sample_rate: number("sample_rate")?,
         buffer_size: number("buffer_size")?,
         pair: number("output_channels")?,
+        mode: krate_core::audio::engine::OutputMode::from_setting(
+            &lib.setting(OUTPUT_MODE)?.unwrap_or_default(),
+        ),
+        cue_pair: lib.setting(CUE_CHANNELS)?.and_then(|v| v.parse().ok()),
+        deck_pairs: [
+            lib.setting(DECK_A_CHANNELS)?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+            lib.setting(DECK_B_CHANNELS)?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1),
+        ],
     })
+}
+
+pub(crate) fn saved_crossfader_curve(
+    lib: &Library,
+) -> CmdResult<krate_core::audio::engine::CrossfaderCurve> {
+    Ok(krate_core::audio::engine::CrossfaderCurve::from_setting(
+        &lib.setting(CROSSFADER_CURVE)?.unwrap_or_default(),
+    ))
 }
 
 /// What the chosen output device supports (rates, buffer range, channels).
@@ -422,6 +447,7 @@ pub(crate) fn settings_saved(
     state: &AppState,
     mixer_model: &str,
     limiter: bool,
+    curve: &str,
     output_changed: bool,
 ) -> CmdResult<()> {
     if let Ok(mut guard) = state.engine.lock() {
@@ -429,10 +455,54 @@ pub(crate) fn settings_saved(
             *guard = None;
         } else if let Some(engine) = guard.as_ref() {
             engine.set_limiter(limiter)?;
+            engine.set_crossfader_curve(
+                krate_core::audio::engine::CrossfaderCurve::from_setting(curve),
+            )?;
             if let Some(model) = krate_core::audio::eq::model(mixer_model) {
                 engine.set_mixer_model(model)?;
             }
         }
     }
     Ok(())
+}
+
+/// Crossfader position: -1 (deck A) .. 1 (deck B).
+#[tauri::command]
+pub fn deck_set_crossfader(state: State<'_, AppState>, position: f32) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_crossfader(position))
+}
+
+/// Cue a deck in the headphones.
+#[tauri::command]
+pub fn deck_set_pfl(state: State<'_, AppState>, deck: usize, on: bool) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_pfl(deck, on))
+}
+
+/// Headphone balance: 0 = cued decks .. 1 = the mix.
+#[tauri::command]
+pub fn deck_set_cue_mix(state: State<'_, AppState>, mix: f32) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_cue_mix(mix))
+}
+
+#[tauri::command]
+pub fn deck_set_headphone_volume(state: State<'_, AppState>, volume: f32) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_headphone_volume(volume))
+}
+
+/// Drive a deck from outside (DVS), or give it back.
+#[tauri::command]
+pub fn deck_set_external(state: State<'_, AppState>, deck: usize, on: bool) -> CmdResult<()> {
+    with_engine(&state, |e| e.set_external(deck, on))
+}
+
+/// The outside source's speed (negative = backwards) and, if known, the
+/// position on the deck's audio.
+#[tauri::command]
+pub fn deck_external_move(
+    state: State<'_, AppState>,
+    deck: usize,
+    speed: f64,
+    position_ms: Option<f64>,
+) -> CmdResult<()> {
+    with_engine(&state, |e| e.external_move(deck, speed, position_ms))
 }
