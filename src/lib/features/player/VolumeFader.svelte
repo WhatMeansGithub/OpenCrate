@@ -84,6 +84,11 @@
     display: flex;
     flex-direction: column;
     width: 20px;
+    /* Half the strip's meter, at the bottom of it (but still usable on a
+       low deck). */
+    align-self: flex-end;
+    height: 50%;
+    min-height: 48px;
     /* Room for half a cap above and below the travel. */
     padding: 6px 0;
     box-sizing: border-box;
