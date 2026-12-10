@@ -18,7 +18,11 @@ export function refreshStatus(ms = 500) {
   clearTimeout(timer);
   timer = setTimeout(() => {
     cloudStatus()
-      .then((s) => (cloud.status = s))
-      .catch(() => (cloud.status = null));
+      .then((s) => {
+        cloud.status = s;
+      })
+      .catch(() => {
+        cloud.status = null;
+      });
   }, ms);
 }
