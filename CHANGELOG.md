@@ -1,5 +1,10 @@
 # What's new in OpenCrate
 
+## 0.1.32
+
+### Fixed
+- Scratching backwards from the very end of a track no longer stops the sound.
+
 ## 0.1.31
 
 ### New

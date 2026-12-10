@@ -420,6 +420,12 @@ pub fn run() {
             features::player::deck_scratch_move,
             features::player::deck_scratch_end,
             features::player::deck_set_loop,
+            features::player::deck_set_crossfader,
+            features::player::deck_set_pfl,
+            features::player::deck_set_cue_mix,
+            features::player::deck_set_headphone_volume,
+            features::player::deck_set_external,
+            features::player::deck_external_move,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenCrate")
