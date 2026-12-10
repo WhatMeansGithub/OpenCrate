@@ -11,12 +11,31 @@
 //! - anything else (no header frame, `Lavf`, `Lame`, ...): - 229 samples
 //!
 //! WAV/AIFF/FLAC need no correction. Only the start of the file is read.
+//!
+//! OpenCrate's own decoder differs from Rekordbox too. Cues, loops and grids
+//! are stored on Rekordbox's timeline, but the decoder cuts the encoder delay
+//! off an MP3 whose header frame says how long it is, so the audio OpenCrate
+//! plays and draws starts earlier. [`Timeline`] moves positions between the
+//! two, at the playback / display boundary only. Measured against the
+//! waveforms Rekordbox itself drew for 141 MP3s (to within 11 samples):
+//!
+//! - header encoder `LAME`: Rekordbox is later by the cut delay **plus one
+//!   MP3 frame** (it plays the header frame as audio): 2257 samples
+//! - any other header frame (`Lavc`, `Lavf`): later by the cut delay (1105)
+//! - nothing cut (no header frame, `Lame`): the same
 
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use crate::Result;
+use symphonia::core::codecs::audio::well_known::CODEC_ID_MP3;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
+
+use crate::model::{BeatMarker, Cue, Loop};
+use crate::{Error, Result};
 
 /// How an MP3 file starts, as far as timing offsets are concerned.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -33,6 +52,104 @@ pub fn rekordbox_to_engine_offset_samples(start: &Mp3Start) -> f64 {
         2292.0
     } else {
         229.0
+    }
+}
+
+/// Where Rekordbox's timeline (the one OpenCrate stores cues, loops and
+/// grids on) sits against one file's audio as OpenCrate decodes it:
+/// stored position = decoded position + `ahead_ms`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Timeline {
+    pub ahead_ms: f64,
+}
+
+impl Timeline {
+    /// The timeline of the audio file at `path`. Only its start is read.
+    /// Anything that isn't an MP3 needs no correction.
+    pub fn of(path: &Path) -> Result<Timeline> {
+        let file = File::open(path).map_err(|_| Error::NotFound(path.to_path_buf()))?;
+        let source = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+        let format = symphonia::default::get_probe()
+            .probe(
+                &hint,
+                source,
+                FormatOptions::default(),
+                MetadataOptions::default(),
+            )
+            .map_err(|e| Error::Unsupported(format!("couldn't read this file: {e}")))?;
+        // `delay` is what the decoder cuts from the start.
+        let Some((track, params)) = format.default_track(TrackType::Audio).and_then(|t| {
+            let params = t.codec_params.as_ref()?.audio()?;
+            Some((t, params))
+        }) else {
+            return Ok(Timeline::default());
+        };
+        let rate = match params.sample_rate {
+            Some(rate) if params.codec == CODEC_ID_MP3 && rate > 0 => rate,
+            _ => return Ok(Timeline::default()),
+        };
+        let Some(start) = inspect(path)? else {
+            return Ok(Timeline::default());
+        };
+        let samples = ahead_samples(&start, track.delay.unwrap_or(0), rate);
+        Ok(Timeline {
+            ahead_ms: f64::from(samples) / f64::from(rate) * 1000.0,
+        })
+    }
+
+    /// A stored position as a position in the decoded audio.
+    pub fn decoded(self, stored_ms: f64) -> f64 {
+        tidy(stored_ms - self.ahead_ms)
+    }
+
+    /// A position in the decoded audio as a stored position.
+    pub fn stored(self, decoded_ms: f64) -> f64 {
+        tidy(decoded_ms + self.ahead_ms)
+    }
+
+    /// Move stored cues, loops and grid onto the decoded audio.
+    pub fn to_decoded(self, cues: &mut [Cue], loops: &mut [Loop], grid: &mut [BeatMarker]) {
+        shift(cues, loops, grid, |ms| self.decoded(ms));
+    }
+
+    /// The reverse of [`Timeline::to_decoded`], before anything is saved.
+    pub fn to_stored(self, cues: &mut [Cue], loops: &mut [Loop], grid: &mut [BeatMarker]) {
+        shift(cues, loops, grid, |ms| self.stored(ms));
+    }
+}
+
+/// Samples Rekordbox's timeline is ahead of the decoded audio, for an MP3
+/// whose decoder cuts `trimmed` samples from the start.
+fn ahead_samples(start: &Mp3Start, trimmed: u32, sample_rate: u32) -> u32 {
+    // MPEG-1 (32 kHz and up) has 1152 samples a frame, MPEG-2 half that.
+    let frame = if sample_rate >= 32_000 { 1152 } else { 576 };
+    if start.has_header_frame && start.encoder == "LAME" {
+        trimmed + frame
+    } else {
+        trimmed
+    }
+}
+
+/// Round to a millionth of a millisecond, so adding and then taking away the
+/// same offset gives back exactly the number that was there.
+fn tidy(ms: f64) -> f64 {
+    (ms * 1e6).round() / 1e6
+}
+
+fn shift(cues: &mut [Cue], loops: &mut [Loop], grid: &mut [BeatMarker], by: impl Fn(f64) -> f64) {
+    for c in cues {
+        c.position_ms = by(c.position_ms);
+    }
+    for l in loops {
+        l.start_ms = by(l.start_ms);
+        l.end_ms = by(l.end_ms);
+    }
+    for b in grid {
+        b.position_ms = by(b.position_ms);
     }
 }
 
@@ -188,6 +305,89 @@ mod tests {
         let bare = inspect_bytes(&fake_mp3(None)).unwrap();
         assert!(!bare.has_header_frame);
         assert_eq!(rekordbox_to_engine_offset_samples(&bare), 229.0);
+    }
+
+    #[test]
+    fn rekordbox_is_ahead_by_what_the_decoder_cuts() {
+        let start = |encoder: &str| Mp3Start {
+            has_header_frame: !encoder.is_empty(),
+            encoder: encoder.into(),
+        };
+        assert_eq!(ahead_samples(&start("Lavc"), 1105, 44_100), 1105);
+        assert_eq!(ahead_samples(&start("Lavf"), 1105, 48_000), 1105);
+        assert_eq!(ahead_samples(&start("LAME"), 1105, 44_100), 2257);
+        assert_eq!(ahead_samples(&start("LAME"), 1105, 22_050), 1681);
+        assert_eq!(ahead_samples(&start("Lame"), 0, 44_100), 0);
+        assert_eq!(ahead_samples(&start(""), 0, 44_100), 0);
+    }
+
+    /// A fake MP3 with a LAME extension giving the delay (576, so 1105 is
+    /// cut), as `encoder` writes it.
+    fn mp3_with_delay(encoder: &[u8; 4]) -> Vec<u8> {
+        let mut out = fake_mp3(Some((b"Info", encoder)));
+        // Delay and padding: three bytes, 21 bytes into the extension (the
+        // header frame starts after the 15-byte ID3 tag).
+        let at = 15 + 44 + 21;
+        out[at..at + 3].copy_from_slice(&[0x24, 0x00, 0x00]);
+        // The rest of the frame is zero, so the tag's CRC reads as "unset".
+        out
+    }
+
+    #[test]
+    fn timeline_of_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |name: &str, data: Vec<u8>| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, data).unwrap();
+            Timeline::of(&path).unwrap().ahead_ms
+        };
+        let ms = |samples: f64| samples / 44_100.0 * 1000.0;
+        assert_eq!(write("lavc.mp3", mp3_with_delay(b"Lavc")), ms(1105.0));
+        assert_eq!(write("lame.mp3", mp3_with_delay(b"LAME")), ms(2257.0));
+        assert_eq!(write("bare.mp3", fake_mp3(None)), 0.0);
+        assert!(matches!(
+            Timeline::of(&tmp.path().join("gone.mp3")),
+            Err(Error::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn positions_come_back_unchanged() {
+        let timeline = Timeline {
+            ahead_ms: 2257.0 / 44_100.0 * 1000.0,
+        };
+        let cues = vec![Cue {
+            slot: Some(0),
+            position_ms: 28.0,
+            name: "Drop".into(),
+            color: None,
+        }];
+        let loops = vec![Loop {
+            slot: None,
+            start_ms: 0.0,
+            end_ms: 61_234.567,
+            name: String::new(),
+            color: None,
+        }];
+        let grid = vec![BeatMarker {
+            position_ms: 3.0,
+            bpm: 128.0,
+            beats_per_bar: 4,
+            beat_number: 1,
+        }];
+        let (mut c, mut l, mut g) = (cues.clone(), loops.clone(), grid.clone());
+        timeline.to_decoded(&mut c, &mut l, &mut g);
+        // Earlier in the decoded audio, even before its start.
+        assert!((c[0].position_ms - (28.0 - 51.179_138)).abs() < 1e-5);
+        assert!(g[0].position_ms < 0.0);
+        timeline.to_stored(&mut c, &mut l, &mut g);
+        assert_eq!((c, l, g), (cues, loops, grid));
+        // Whole and fractional milliseconds over a long track.
+        for i in 0..200_000 {
+            let stored = f64::from(i) * 3.0 + f64::from(i % 1000) / 1000.0;
+            let stored = tidy(stored);
+            assert_eq!(timeline.stored(timeline.decoded(stored)), stored);
+        }
     }
 
     #[test]

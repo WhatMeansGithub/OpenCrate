@@ -4,9 +4,10 @@
 //! sample rate (about 10 MB per minute), so cue jumps, loops and seeking
 //! are instant. The mixer resamples on the fly.
 //!
-//! MP3 timing: decoded without gapless trimming, which matches Rekordbox's
-//! timeline (Rekordbox counts the encoder delay; Engine DJ doesn't - see
-//! `audio::mp3`). Engine DJ tracks need the offset applied by the caller.
+//! MP3 timing: symphonia cuts the encoder delay off MP3s whose header frame
+//! says how long it is. Rekordbox doesn't, so stored cue and grid positions
+//! (on Rekordbox's timeline) must go through `audio::mp3::Timeline` before
+//! they're used with this audio, and back through it before they're saved.
 
 use std::fs::File;
 use std::path::Path;
