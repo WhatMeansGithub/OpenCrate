@@ -1,6 +1,7 @@
 // The changelog (CHANGELOG.md, bundled into the app) and a tiny renderer for
 // it. The renderer only understands what the changelog uses - headings,
-// bullet lists, **bold**, `code` and links - and escapes everything else,
+// bullet lists, **bold**, `code`, links and links into the app
+// (`[Open Sync](app:sync)`, see go.ts; the release script strips those) - and escapes everything else,
 // so text from the update server can't inject markup.
 import changelog from "../../../CHANGELOG.md?raw";
 
@@ -23,6 +24,7 @@ function inline(text: string): string {
   return escape(text)
     .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\(app:([a-z][a-z/_-]*)\)/g, '<a href="#" data-app="$2">$1 →</a>')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
     .replace(/(^|\s)(https:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noreferrer">$2</a>');
 }

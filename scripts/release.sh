@@ -51,7 +51,9 @@ if [ "$DRY" = 0 ]; then
         die "$REPO already has a release $tag"
     fi
 fi
-changes=$(awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md)
+# Links into the app (`app:…`) only work in the app's own notes.
+changes=$(awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md \
+    | sed -E 's/ *\[[^]]*\]\(app:[^)]*\)//g')
 [ -n "$changes" ] || die "CHANGELOG.md has no section for $version"
 
 # 2. Build, signed for the updater (the key goes in through the

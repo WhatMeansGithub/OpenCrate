@@ -138,6 +138,12 @@
       // Ignore.
     }
   }
+  // A link elsewhere asks for a page while Settings is already open.
+  onMount(() => {
+    const goToPage = (e: Event) => open((e as CustomEvent<string>).detail);
+    window.addEventListener("krate:settings-page", goToPage);
+    return () => window.removeEventListener("krate:settings-page", goToPage);
+  });
   let error = $state("");
   let saved = $state(false);
 
