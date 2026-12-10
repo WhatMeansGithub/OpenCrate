@@ -253,7 +253,10 @@ Own mappings are JSON files; Mixxx files are never modified.
 Bundled: DN-HS5500, DN-SC2000, MC3000, MC4000, MC6000MK2, MC7000, Prime 4,
 Prime GO, SC Live 4 (and Numark Mixstream Pro).
 
-**None for the DN-X1700 mixer or the SC6000 player** (`match_mapping` returns
-nothing for either name), and no HID mapping for them. Plan on MIDI learn or
-own mapping files. Which ports and messages these two actually expose over USB
-has not been checked on hardware; do that first.
+None bundled for the DN-X1700 mixer or the SC6000 player, and no HID mapping
+for them. OpenCrate's own DN-X1700 mapping is in `controllers/` at the
+repository root (not yet tried on the mixer). It and any other file there must
+be shipped **in the same folder** as `res/controllers`: its script is loaded
+after Mixxx's `common-controller-scripts.js` from the mapping's own folder.
+The SC6000 still needs MIDI learn or an own mapping. Which messages these two
+send over USB has not been checked on hardware.

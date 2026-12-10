@@ -55,6 +55,9 @@ Workspace:
   `tests/hid.rs` (15), `tests/view.rs` (7), `tests/lift.rs` (1),
   `tests/lite.rs` (9, openDJ's Mac App Store build). Examples
   `lift_all.rs` and `docs_controls.rs` removed.
+- `tests/krate_dn_x1700.rs` (new, OpenCrate's own, GPL-3.0): checks
+  OpenCrate's Denon DN-X1700 mapping in `controllers/` at the repository
+  root. Keep it when updating.
 - `tests/load_all.rs` (new): the four tests from `mappings.rs` and `hid.rs`
   that work without the engine, including "every bundled MIDI and HID mapping
   loads and takes its messages". It uses an empty control registry.
