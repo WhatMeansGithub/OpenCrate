@@ -1,8 +1,10 @@
 //! Syncing a library into Traktor's `collection.nml`.
 //!
 //! - **Songs** the collection lacks are added (not analysed: no `AUDIO_ID`,
-//!   Traktor analyses them when it wants to). Songs are never removed and
-//!   audio files are never touched.
+//!   Traktor analyses them when it wants to). Audio files are never touched.
+//!   Songs leave the collection only on request (`remove_songs`, Rewrite of
+//!   the whole library), and never those in `_LOOPS`, `_RECORDINGS` or
+//!   "Preparation".
 //! - **Playlists and folders**: Merge adds what's missing; Rewrite also
 //!   removes playlists, folders and entries the source doesn't have (smart
 //!   lists, `_LOOPS`, `_RECORDINGS` and "Preparation" always stay).
@@ -71,6 +73,9 @@ pub struct TraktorOptions {
     pub overwrite_info: bool,
     /// Playlist paths (folders then name); empty = the whole library.
     pub playlists: Vec<Vec<String>>,
+    /// Take songs the source doesn't have out of the collection. Only with
+    /// Rewrite of the whole library; ignored otherwise.
+    pub remove_songs: bool,
 }
 
 /// What syncing `source` into the collection would change. Read-only.
@@ -171,9 +176,10 @@ fn apply_unless(
         return Err(e);
     }
     log::info!(
-        "Traktor: {} song(s) added, {} updated, {} playlist(s) created, {} changed, {} removed in {}",
+        "Traktor: {} song(s) added, {} updated, {} removed, {} playlist(s) created, {} changed, {} removed in {}",
         summary.tracks_added.len(),
         summary.tracks_updated.len(),
+        summary.tracks_removed.len(),
         summary.playlists_created.len(),
         summary.playlists_changed.len(),
         summary.playlists_removed.len(),
@@ -213,7 +219,9 @@ fn verify(
     };
     let old = parse_str(before)?;
     let new = parse_str(after)?;
-    if new.tracks.len() != old.tracks.len() + summary.tracks_added.len() {
+    if new.tracks.len() + summary.tracks_removed.len()
+        != old.tracks.len() + summary.tracks_added.len()
+    {
         return Err(failed("track count"));
     }
     let root = traktor_doc::parse(after)?;
@@ -261,6 +269,8 @@ struct Existing<'d> {
 #[derive(Default)]
 struct Collection<'d> {
     by_path: HashMap<String, Existing<'d>>,
+    /// Every song with its path, in file order (`by_path` keeps one each).
+    all: Vec<(String, Existing<'d>)>,
     /// Each volume's `VOLUMEID`.
     volume_ids: HashMap<String, String>,
     /// The startup disk's name on macOS, if an entry or the system says.
@@ -290,10 +300,16 @@ fn read_collection<'d>(src: &str, collection: &'d Element) -> Collection<'d> {
         if root == "/" && !volume.is_empty() && out.startup_volume.is_none() {
             out.startup_volume = Some(volume.clone());
         }
-        out.by_path.entry(path_key(&path)).or_insert(Existing {
-            el,
-            key: format!("{volume}{dir}{file}"),
-        });
+        let key = format!("{volume}{dir}{file}");
+        let path = path_key(&path);
+        out.all.push((
+            path.clone(),
+            Existing {
+                el,
+                key: key.clone(),
+            },
+        ));
+        out.by_path.entry(path).or_insert(Existing { el, key });
     }
     if out.startup_volume.is_none() {
         out.startup_volume = startup_volume_of_this_mac();
@@ -1046,6 +1062,75 @@ fn same_grid(src: &str, entry: &Element, old: &OldMark, start: f64, bpm: f64) ->
     (old_bpm - bpm).abs() < 0.001 && (bars - bars.round()).abs() * bar < EXACT_MS
 }
 
+/// The songs (by `PRIMARYKEY`, compared as paths) held by Traktor's own
+/// lists, which stay: loops, recordings and the preparation list.
+fn keys_in_own_lists(src: &str, node: &Element, out: &mut HashSet<String>) {
+    let own = node.attr(src, "TYPE").as_deref() == Some("PLAYLIST")
+        && node
+            .attr(src, "NAME")
+            .is_some_and(|n| OWN_LISTS.contains(&n.as_str()));
+    if own && let Some(list) = node.child(src, "PLAYLIST") {
+        out.extend(
+            list.children_named(src, "ENTRY")
+                .filter_map(|e| e.child(src, "PRIMARYKEY")?.attr(src, "KEY"))
+                .map(|key| path_key(&key)),
+        );
+    }
+    if let Some(subnodes) = node.child(src, "SUBNODES") {
+        for child in subnodes.children_named(src, "NODE") {
+            keys_in_own_lists(src, child, out);
+        }
+    }
+}
+
+/// Take out the songs `source` doesn't have, whether or not it could write
+/// each of them (a file it can't find is still its song).
+fn remove_songs(
+    src: &str,
+    collection_el: &Element,
+    top: &Element,
+    source: &ParsedLibrary,
+    edits: &mut Edits,
+    summary: &mut SyncSummary,
+) -> Result<()> {
+    if source.tracks.is_empty() {
+        return Err(Error::Unsupported(
+            "the source has no songs, so none are removed from Traktor".into(),
+        ));
+    }
+    let wanted: HashSet<String> = source
+        .tracks
+        .iter()
+        .map(|(_, t)| path_key(&t.location))
+        .collect();
+    let mut held = HashSet::new();
+    keys_in_own_lists(src, top, &mut held);
+    // The same paths `read_collection` matches songs by.
+    for (path, entry) in read_collection(src, collection_el)
+        .all
+        .into_iter()
+        .filter(|(path, _)| !wanted.contains(path))
+    {
+        if held.contains(&path_key(&entry.key)) {
+            continue;
+        }
+        edits.replace(
+            entry.el.tag.start..with_newline(src, entry.el.end),
+            String::new(),
+        );
+        let title = entry.el.attr(src, "TITLE").unwrap_or_default();
+        let artist = entry.el.attr(src, "ARTIST").unwrap_or_default();
+        summary
+            .tracks_removed
+            .push(match (artist.as_str(), title.as_str()) {
+                ("", "") => path,
+                ("", _) => title,
+                _ => format!("{artist} - {title}"),
+            });
+    }
+    Ok(())
+}
+
 /// A playlist tree of the source, with Traktor's keys for the songs.
 #[derive(Debug)]
 enum Wanted {
@@ -1485,25 +1570,30 @@ fn work(
         keys.insert(i, format!("{}{}{}", location.0, location.1, location.2));
         summary.tracks_added.push(track.location.clone());
     }
+    let top = root
+        .child(src, "PLAYLISTS")
+        .and_then(|p| p.child(src, "NODE"))
+        .ok_or_else(|| missing("playlist tree"))?;
+    let whole_rewrite = options.mode == SyncMode::Rewrite && options.playlists.is_empty();
+    if options.remove_songs && whole_rewrite {
+        remove_songs(src, collection_el, top, source, &mut edits, &mut summary)?;
+    }
     let mut playlists = Playlists {
         src,
         edits: &mut edits,
         summary: &mut summary,
         mode: options.mode,
-        prune: options.mode == SyncMode::Rewrite && options.playlists.is_empty(),
+        prune: whole_rewrite,
     };
-    if !new_entries.is_empty() {
+    if !new_entries.is_empty() || !playlists.summary.tracks_removed.is_empty() {
         let count = collection_el.children_named(src, "ENTRY").count()
-            + playlists.summary.tracks_added.len();
+            + playlists.summary.tracks_added.len()
+            - playlists.summary.tracks_removed.len();
         playlists.fill(collection_el, "ENTRIES", count, new_entries, None);
     }
 
     // 2. Playlists.
     let wanted = wanted_tree(&source.playlists, &options.playlists, &[], &keys);
-    let top = root
-        .child(src, "PLAYLISTS")
-        .and_then(|p| p.child(src, "NODE"))
-        .ok_or_else(|| missing("playlist tree"))?;
     playlists.folder(top, &wanted, "")?;
     Ok((edits, summary))
 }

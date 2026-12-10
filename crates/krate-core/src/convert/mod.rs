@@ -183,6 +183,9 @@ pub fn split_path(path: &str) -> (&str, &str) {
 pub struct SyncSummary {
     pub tracks_added: Vec<String>,
     pub tracks_updated: Vec<TrackChange>,
+    /// Songs taken out of the target's collection (their files stay).
+    #[serde(default)]
+    pub tracks_removed: Vec<String>,
     pub playlists_created: Vec<String>,
     pub playlists_changed: Vec<PlaylistChange>,
     pub playlists_removed: Vec<String>,
@@ -207,6 +210,7 @@ impl SyncSummary {
     pub fn is_empty(&self) -> bool {
         self.tracks_added.is_empty()
             && self.tracks_updated.is_empty()
+            && self.tracks_removed.is_empty()
             && self.playlists_created.is_empty()
             && self.playlists_changed.is_empty()
             && self.playlists_removed.is_empty()

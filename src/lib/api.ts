@@ -298,6 +298,8 @@ export interface SyncSummary {
   playlists_created: string[];
   playlists_changed: { path: string; added: number; removed: number }[];
   playlists_removed: string[];
+  /** Songs taken out of the target's collection (Traktor, on request). */
+  tracks_removed: string[];
   skipped: { title: string; reason: string }[];
   mp3_offsets_estimated: number;
   two_way: TwoWayReport;

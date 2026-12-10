@@ -26,13 +26,15 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   let toPath: string | null = $state(null);
   let scope: "full" | "playlists" = $state("full");
   let selected: string[][] = $state([]);
-  let mode: SyncMode = $state("merge");
+  let mode = $state<SyncMode>("merge");
   let cues: CueSelection = $state("hot_only");
   let keepDuplicates = $state(false);
   let overwrite = $state(false);
   let lockGrids = $state(true);
   // Traktor only: replace the track info it already has.
   let overwriteInfo = $state(false);
+  /** Traktor, Rewrite: take other songs out of the collection. */
+  let removeSongs = $state(false);
   // Copy changes made in Engine back into Rekordbox (Rekordbox's own
   // library only, not an XML export).
   let twoWay = $state(true);
@@ -156,6 +158,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     overwrite_performance: overwrite,
     overwrite_info: overwriteInfo,
     playlists: baseOptions.playlists,
+    remove_songs: removeSongs && mode === "rewrite" && scope === "full",
   });
   const fromName = $derived(apps.find((a) => a.id === fromApp)?.name ?? "the source");
   const toName = $derived(apps.find((a) => a.id === toApp)?.name ?? "the target");
@@ -178,6 +181,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       ? [
           s.tracks_added.length && `${count(s.tracks_added.length, "track")} added`,
           s.tracks_updated.length && `${s.tracks_updated.length} updated`,
+          s.tracks_removed?.length && `${s.tracks_removed.length} removed`,
           s.two_way?.copied_back.length && `${s.two_way.copied_back.length} copied back`,
           s.playlists_created.length && `${count(s.playlists_created.length, "playlist")} created`,
         ]
@@ -223,7 +227,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
     const p = preview as SyncSummary | null;
     if (!p) return false;
     const tw = p.two_way;
-    const changes = [p.tracks_added, p.tracks_updated, p.playlists_created, p.playlists_changed, p.playlists_removed, tw.conflicts, tw.copied_back, tw.playlists_copied_back];
+    const changes = [p.tracks_added, p.tracks_updated, p.tracks_removed, p.playlists_created, p.playlists_changed, p.playlists_removed, tw.conflicts, tw.copied_back, tw.playlists_copied_back];
     return changes.some((c) => c.length > 0) || p.artwork_missing > 0 || p.waveforms_missing > 0;
   });
   /** The leaf playlists ticked in the picker, as "Folder / Name" paths. */
@@ -253,7 +257,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
 
   // Any change to the choices invalidates the preview.
   $effect(() => {
-    void [source, toPath, toApp, baseOptions, overwriteInfo, ownPicked, ownChoose, ownReplace, ownInfo, ownSampler];
+    void [source, toPath, toApp, baseOptions, overwriteInfo, removeSongs, ownPicked, ownChoose, ownReplace, ownInfo, ownSampler];
     preview = null;
     ownPreview = null;
     ownResult = null;
@@ -351,6 +355,13 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
       const ok = await ask(
          `Rewrite will remove playlists and playlist entries from ${toName} that aren't in the source. A backup is taken first and can be restored.`,
         { title: `Remove items from ${toName}?`, kind: "warning", okLabel: "Sync and remove" },
+      );
+      if (!ok) return;
+    }
+    if (preview.tracks_removed.length > 0) {
+      const ok = await ask(
+        `${count(preview.tracks_removed.length, "song")} will be removed from Traktor's collection, with their cues and grids there. Your music files stay. A backup is taken first and can be restored.`,
+        { title: "Remove songs from Traktor?", kind: "warning", okLabel: "Sync and remove" },
       );
       if (!ok) return;
     }
@@ -473,9 +484,23 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         Adds what's missing. Never removes anything from {toName}.
       {:else}
         <strong class="warn">Makes {toName}'s playlists match the source:</strong> playlists and entries not in the
-        source are removed.{#if toTraktor}{" "}Songs stay in the collection, and Traktor's smart lists and its own lists stay.{/if}
+        source are removed.{#if toTraktor}{" "}Songs stay in the collection unless you tick the box below. Traktor's smart lists and its own lists stay.{/if}
       {/if}
     </p>
+    {#if toTraktor && mode === "rewrite"}
+      <label class="check">
+        <input type="checkbox" bind:checked={removeSongs} disabled={scope !== "full"} />
+        Also remove songs the source doesn't have
+      </label>
+      <p class="hint">
+        {#if scope === "full"}
+          They leave Traktor's collection, with their cues and grids there. Music files are never deleted. Songs in Traktor's
+          loops, recordings and Preparation lists stay.
+        {:else}
+          Only when syncing the full library.
+        {/if}
+      </p>
+    {/if}
     {#if fromApp === "rekordbox_db" && !toTraktor}
       <label class="check">
         <input type="checkbox" bind:checked={twoWay} />
@@ -633,6 +658,7 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
   <ul class="stats">
     <li><b>{s.tracks_added.length}</b> tracks added</li>
     <li><b>{s.tracks_updated.length}</b> tracks updated</li>
+    {#if s.tracks_removed?.length}<li class="warn"><b>{s.tracks_removed.length}</b> songs removed</li>{/if}
     {#if s.artwork_missing}<li><b>{s.artwork_missing}</b> tracks get their album art (they had none in Engine DJ)</li>{/if}
     {#if s.waveforms_missing}<li><b>{s.waveforms_missing}</b> tracks get their waveform (so Engine DJ doesn't analyse them again)</li>{/if}
     <li><b>{s.playlists_created.length}</b> playlists created</li>
@@ -703,6 +729,12 @@ import { engineRunning, ownImportApply, ownImportPreview, syncApply, syncPreview
         ? " for Traktor."
         : " (matches Engine for ~98% of files)."}
     </p>
+  {/if}
+  {#if s.tracks_removed?.length}
+    <details open>
+      <summary class="warn">Songs removed from the collection ({s.tracks_removed.length})</summary>
+      <ul>{#each s.tracks_removed as t}<li>{t}</li>{/each}</ul>
+    </details>
   {/if}
   {#if s.playlists_removed.length}
     <details open>

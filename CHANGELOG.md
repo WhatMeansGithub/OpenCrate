@@ -10,7 +10,9 @@
   windows for a Traktor collection open in your Traktor folder.
 - **Sync into Traktor:** **Sync** → To: **Traktor** adds songs, playlists and
   folders to Traktor's `collection.nml`, and fills in missing track info,
-  ratings, cues, loops and beatgrids (replacing is opt-in). A backup is made
+  ratings, cues, loops and beatgrids (replacing is opt-in). **Rewrite** can also
+  remove songs your source doesn't have from Traktor's collection (off unless
+  you tick it). A backup is made
   first and Traktor must be closed. New: not yet tried in Traktor itself, so
   try it on a copy of your collection first.
 

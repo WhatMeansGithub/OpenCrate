@@ -341,6 +341,67 @@ fn rewrite_matches_the_source_but_keeps_traktors_own_lists() {
 }
 
 #[test]
+fn rewrite_removes_other_songs_only_when_asked_and_only_for_the_whole_library() {
+    let f = Fixture::new();
+    let source = library(
+        vec![Track {
+            location: f.path("a.wav"),
+            ..Default::default()
+        }],
+        vec![playlist("Mine", &[0])],
+    );
+    let mut options = TraktorOptions {
+        mode: SyncMode::Rewrite,
+        ..Default::default()
+    };
+    let plan_of = |o: &TraktorOptions| plan(&f.nml, &source, Timeline::Rekordbox, o).unwrap();
+    assert!(plan_of(&options).tracks_removed.is_empty());
+    options.remove_songs = true;
+    let merge = TraktorOptions {
+        mode: SyncMode::Merge,
+        ..options.clone()
+    };
+    assert!(plan_of(&merge).tracks_removed.is_empty());
+    let selected = TraktorOptions {
+        playlists: vec![vec!["Mine".into()]],
+        ..options.clone()
+    };
+    assert!(plan_of(&selected).tracks_removed.is_empty());
+    // A source with nothing in it removes nothing.
+    let empty = library(Vec::new(), Vec::new());
+    assert!(plan(&f.nml, &empty, Timeline::Rekordbox, &options).is_err());
+
+    // Everything the fixture's own lists hold stays.
+    let mut held = HashSet::new();
+    let text = fs::read_to_string(&f.nml).unwrap();
+    let root = traktor_doc::parse(&text).unwrap();
+    let top = root
+        .child(&text, "PLAYLISTS")
+        .and_then(|p| p.child(&text, "NODE"))
+        .unwrap();
+    keys_in_own_lists(&text, top, &mut held);
+    let b_held = held.contains(&path_key(&format!(
+        "{}{}{}",
+        f.location("b & c's.wav").0,
+        f.location("b & c's.wav").1,
+        f.location("b & c's.wav").2
+    )));
+
+    let done = f.sync(&source, &options);
+    let after = parse_file(&f.nml).unwrap();
+    let has_b = after
+        .tracks
+        .iter()
+        .any(|(_, t)| t.location.ends_with("b & c's.wav"));
+    assert_eq!(done.tracks_removed.len(), usize::from(!b_held));
+    assert_eq!(has_b, b_held);
+    assert_eq!(after.tracks.len(), 1 + usize::from(b_held));
+    // The files themselves are never touched.
+    assert!(std::path::Path::new(&f.path("b & c's.wav")).is_file());
+    assert!(plan_of(&options).is_empty());
+}
+
+#[test]
 fn info_fills_gaps_and_overwrites_only_when_asked() {
     let f = Fixture::new();
     let mut a = f.track("a.wav", "Other title");

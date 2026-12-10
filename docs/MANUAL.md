@@ -602,9 +602,14 @@ while it's open.
 - **What** and **Mode** work as above. **Merge** adds the songs, playlists
   and folders Traktor lacks. **Rewrite** also removes playlists, folders and
   playlist entries the source doesn't have (with the full library; with
-  ticked playlists, only those are made to match). Songs are never removed
-  from the collection, and Traktor's smart lists, Preparation and recordings
-  lists stay.
+  ticked playlists, only those are made to match). Traktor's smart lists,
+  loops, recordings and Preparation lists stay.
+- Songs stay in the collection unless you tick **Also remove songs the source
+  doesn't have** (Rewrite of the full library only). Those songs leave
+  Traktor's collection, with their cues and grids there; your music files are
+  never deleted, and songs in the loops, recordings and Preparation lists
+  stay. The preview lists them and OpenCrate asks once more before removing
+  them. This includes songs only Traktor had, such as its demo tracks.
 - **Songs added** to the collection come with their tags, rating, key, cues,
   loops and beatgrid. Traktor analyses them (waveform) itself. Your audio
   files aren't touched.
