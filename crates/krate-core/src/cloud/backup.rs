@@ -540,6 +540,15 @@ pub fn create(store: &dyn Store, sources: &Sources, device: &Device, run: &Run) 
     let work = tempfile::tempdir_in(run.work_dir)?;
     let mut up = Uploader::new(store, device.id, run.cancel)?;
     let mut parts = Vec::new();
+    // Which parts were asked for, so a missing one can be explained later.
+    log::info!(
+        "cloud backup started: OpenCrate {}, Rekordbox {}, analysis files {}, Engine DJ {}, Traktor {}",
+        sources.opencrate.is_some(),
+        sources.rekordbox_db.is_some(),
+        sources.analysis.is_some(),
+        sources.engine.is_some(),
+        sources.traktor.is_some(),
+    );
     if let Some(db) = &sources.opencrate {
         (run.progress)("Backing up OpenCrate's library");
         parts.push(opencrate_part(&mut up, db, work.path())?);
