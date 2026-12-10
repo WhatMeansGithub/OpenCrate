@@ -521,9 +521,9 @@ fn an_unlocked_grid_is_replaced_only_when_overwriting() {
 }
 
 #[test]
-fn a_lame_mp3_is_written_a_frame_later() {
+fn a_lavc_mp3_is_written_a_frame_later() {
     let f = Fixture::new();
-    // Frames as in `audio::mp3`'s tests: a LAME header frame, then audio.
+    // Frames as in `audio::mp3`'s tests: a Lavc header frame, then audio.
     let frame = |fill: u8| {
         let mut data = vec![fill; 417];
         data[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
@@ -532,7 +532,7 @@ fn a_lame_mp3_is_written_a_frame_later() {
     let mut header = frame(0);
     header[36..40].copy_from_slice(b"Info");
     header[40..44].copy_from_slice(&0u32.to_be_bytes());
-    header[44..48].copy_from_slice(b"LAME");
+    header[44..48].copy_from_slice(b"Lavc");
     let mut data = header;
     for _ in 0..4 {
         data.extend(frame(0x55));

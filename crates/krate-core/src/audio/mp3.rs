@@ -37,13 +37,14 @@ pub fn rekordbox_to_engine_offset_samples(start: &Mp3Start) -> f64 {
 }
 
 /// Samples to *subtract* from a Traktor position to get Rekordbox's (add
-/// them going the other way). Traktor plays the header frame as audio,
-/// which Rekordbox skips: one MPEG-1 frame of 1152 samples. Measured
-/// 2026-12-10 on one song at 44.1 kHz as AIFF, headerless MP3 (no
-/// difference) and `Lavc` MP3 (1152), against Traktor Pro 4.4.1 and
-/// Rekordbox. A `Lavf`-style header is not measured and left alone.
+/// them going the other way): one MPEG-1 frame of 1152 samples on MP3s
+/// with a `Lavc` or `Lavf` header, nothing otherwise. Traktor plays every
+/// frame including the header one; Rekordbox skips it for these but not
+/// for `LAME`. Measured 2026-12-10 against Traktor Pro 4.4.1 and
+/// Rekordbox's grids: headerless and `Lavc` on one song (also as AIFF),
+/// `Lavf` and `LAME` on one other song each. All 44.1 kHz.
 pub fn rekordbox_to_traktor_offset_samples(start: &Mp3Start) -> f64 {
-    if start.has_header_frame && (start.encoder == "LAME" || start.encoder == "Lavc") {
+    if start.has_header_frame && (start.encoder == "Lavc" || start.encoder == "Lavf") {
         1152.0
     } else {
         0.0
@@ -179,15 +180,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_lame_or_lavc_header_moves_traktor_positions() {
+    fn only_a_lavc_or_lavf_header_moves_traktor_positions() {
         let start = |has_header_frame, encoder: &str| Mp3Start {
             has_header_frame,
             encoder: encoder.into(),
         };
         let offset = rekordbox_to_traktor_offset_samples;
-        assert_eq!(offset(&start(true, "LAME")), 1152.0);
         assert_eq!(offset(&start(true, "Lavc")), 1152.0);
-        assert_eq!(offset(&start(true, "Lavf")), 0.0);
+        assert_eq!(offset(&start(true, "Lavf")), 1152.0);
+        assert_eq!(offset(&start(true, "LAME")), 0.0);
         assert_eq!(offset(&start(false, "")), 0.0);
     }
 
