@@ -410,8 +410,11 @@ impl Engine {
     /// back to the start, seamlessly), or leave the loop with None.
     pub fn set_loop(&self, deck: usize, range_ms: Option<(f64, f64)>) -> Result<()> {
         Self::check(deck)?;
+        // A stored loop on the very start of an MP3 can begin just before the
+        // decoded audio does (`mp3::Timeline`): it loops from the start.
+        let range_ms = range_ms.map(|(start, end)| (start.max(0.0), end));
         if let Some((start, end)) = range_ms
-            && !(start >= 0.0 && end > start)
+            && (end.is_nan() || end <= start)
         {
             return Err(Error::Unsupported("a loop must end after it starts".into()));
         }

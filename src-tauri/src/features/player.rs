@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use krate_core::audio::mp3::Timeline;
 use krate_core::library::Library;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -58,16 +59,19 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
         let path = PathBuf::from(&track.location);
         let audio = krate_core::audio::decode::decode(&path)?;
         // Engine DJ and Traktor count MP3 positions differently from
-        // Rekordbox's timeline, which OpenCrate keeps: shift onto it.
+        // Rekordbox, whose timeline OpenCrate stores positions on: shift
+        // onto it.
+        use krate_core::audio::mp3;
+        use krate_core::model::SourceKind;
         let shift_samples = match track.source_kind {
-            krate_core::model::SourceKind::EngineDj => krate_core::audio::mp3::inspect(&path)
+            SourceKind::EngineDj | SourceKind::EngineUsb => mp3::inspect(&path)
                 .ok()
                 .flatten()
-                .map(|s| krate_core::audio::mp3::rekordbox_to_engine_offset_samples(&s)),
-            krate_core::model::SourceKind::TraktorNml => krate_core::audio::mp3::inspect(&path)
+                .map(|s| mp3::rekordbox_to_engine_offset_samples(&s)),
+            SourceKind::TraktorNml => mp3::inspect(&path)
                 .ok()
                 .flatten()
-                .map(|s| -krate_core::audio::mp3::rekordbox_to_traktor_offset_samples(&s)),
+                .map(|s| -mp3::rekordbox_to_traktor_offset_samples(&s)),
             _ => None,
         };
         if let Some(samples) = shift_samples {
@@ -83,7 +87,7 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
                 b.position_ms += shift;
             }
         }
-        // Cues and grids edited in OpenCrate (already on this timeline) win.
+        // Cues and grids edited in OpenCrate (already on that timeline) win.
         let edits = locked(&state)?.track_edits(&track.location)?;
         if let Some(cues) = edits.cues {
             track.cues = cues;
@@ -97,6 +101,15 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
             track.beatgrid = grid;
             track.edited.beatgrid = true;
         }
+        // Everything above is on the stored (Rekordbox) timeline; the deck
+        // plays and draws OpenCrate's decoded audio, which can start earlier.
+        let timeline = Timeline::of(&path)?;
+        timeline.to_decoded(&mut track.cues, &mut track.loops, &mut track.beatgrid);
+        state
+            .deck_timelines
+            .lock()
+            .map_err(|_| CommandError("deck timelines unavailable".into()))?
+            .insert(track.location.clone(), timeline);
         let duration_ms = audio.duration_ms();
         let detail = audio.detail.clone();
         let bands = audio.bands.clone();
@@ -118,15 +131,28 @@ pub async fn deck_load(app: AppHandle, deck: usize, track_id: i64) -> CmdResult<
 
 /// Save the cues and beatgrid edited in OpenCrate for a track's audio file
 /// (None = use the DJ library's own again). Only OpenCrate's database changes.
+/// The positions come in on the deck's decoded audio and are stored on
+/// Rekordbox's timeline.
 #[tauri::command]
 pub fn track_edits_save(
     app: AppHandle,
     state: State<'_, AppState>,
     track_id: i64,
-    edits: krate_core::library::TrackEdits,
+    mut edits: krate_core::library::TrackEdits,
 ) -> CmdResult<()> {
+    let location = locked(&state)?.playback_track(track_id)?.location;
+    // The one the positions were shown with, even if the file has gone since.
+    let loaded = state.deck_timeline(&location);
+    let timeline = match loaded {
+        Some(t) => t,
+        None => Timeline::of(std::path::Path::new(&location))?,
+    };
+    timeline.to_stored(
+        edits.cues.as_deref_mut().unwrap_or_default(),
+        edits.loops.as_deref_mut().unwrap_or_default(),
+        edits.beatgrid.as_deref_mut().unwrap_or_default(),
+    );
     let mut lib = locked(&state)?;
-    let location = lib.playback_track(track_id)?.location;
     lib.save_track_edits(&location, &edits)?;
     drop(lib);
     // Other features (the remote library) pass the change on.

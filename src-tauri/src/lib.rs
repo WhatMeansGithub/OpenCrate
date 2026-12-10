@@ -98,6 +98,7 @@ pub fn run() {
                 parsed: Mutex::new(None),
                 apply_stop: Default::default(),
                 engine: Mutex::new(None),
+                deck_timelines: Default::default(),
             });
             if let Some(window) = app.get_webview_window("main") {
                 display_rate::unlock(&window);
