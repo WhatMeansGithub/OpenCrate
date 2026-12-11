@@ -340,27 +340,28 @@ cargo fmt --all            # Rust formatting
   for the after-update notice and Settings → About.
 
 **Releases**
-- Installers must stay under 50 MB (raised from 25 MB on 2026-11-19 so FFmpeg
-  can be bundled, developer; from 15 MB on 2026-10-25 so the
-  beat analysis module could be bundled (developer 2026-10-25: it stays
-  bundled; the modular system is for bigger, optional parts);
-  the release script and workflow refuse
-  a bigger one); big parts become downloadable modules.
-- **Releases are built locally for now** (GitHub Actions minutes ran out,
-  developer 2026-10-21): `scripts/release.sh` on the developer's Apple
-  Silicon Mac builds, signs, size-checks and publishes to the public
-  `WhatMeansGithub/OpenCrate-releases` repo (draft → upload → public, then
-  `latest.json` and the README from `docs/MANUAL.md`). **Apple Silicon
-  only**: Intel Macs and Windows are skipped until Actions are back.
-  `--dry-run` builds and prepares without uploading.
+- Installers must stay under 120 MB (raised from 50 MB on 2026-12-11 so
+  everything is bundled, developer; earlier limits 25 MB, 15 MB). The
+  release script and workflow refuse a bigger one; big parts can still
+  become downloadable modules.
+- **Releases are built by GitHub Actions** (developer 2026-12-11; both repos
+  are public now, so minutes are free): Actions → Release → Run workflow on
+  the tag builds Apple Silicon, Intel Mac, Windows and (test only) Linux
+  with beat analysis, FFmpeg and Google sign-in, publishes each platform
+  to the public `WhatMeansGithub/OpenCrate-releases` repo (kept as the
+  releases home: installed apps read `latest.json` there), updates
+  `latest.json`, README and the website. Secrets: `RELEASES_TOKEN`,
+  `TAURI_SIGNING_PRIVATE_KEY`, `OPENCRATE_GOOGLE_CLIENT_ID/SECRET`.
+  `scripts/release.sh` (Apple Silicon only, on the developer's Mac) stays as
+  the offline fallback; `--dry-run` builds and prepares without uploading.
 - To release: bump the version in `src-tauri/tauri.conf.json`, `Cargo.toml`
   (workspace) and `package.json` (numeric, e.g. `0.2.0`), make sure
   `CHANGELOG.md` has a `## 0.2.0` section, merge to `main`, push, tag
   `v0.2.0-alpha` (alpha stage: always `-alpha`) and push the tag, then run
-  `scripts/release.sh`. It refuses a tag that doesn't match the version.
-- `.github/workflows/release.yml` (all three platforms, per-platform
-  publishing during alpha) now only runs by hand (Actions → Release → Run
-  workflow); tags no longer start it. At beta, releases go back to
+  the workflow on that tag (or `scripts/release.sh`). Both refuse a tag
+  that doesn't match the version.
+- The workflow only runs by hand; tags don't start it. During alpha each
+  platform publishes as soon as it is built; at beta, releases go back to
   all-at-once (ROADMAP "Release stages").
 - Self-updates: `tauri-plugin-updater` reads `latest.json` from the
   downloads repo's `main` branch (written by the workflow's publish job,

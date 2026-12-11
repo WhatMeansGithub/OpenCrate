@@ -21,6 +21,11 @@ case "$target" in
     x86_64-pc-windows-msvc)
         asset="ffmpeg-windows-amd64.exe"; ext=".exe"
         sha="796043682e256ca0eba14de46120483b5710e87346371a8ad20db37b4b4e0060" ;;
+    x86_64-unknown-linux-gnu)
+        # Not in our mirror yet: straight from the upstream build.
+        BASE="https://github.com/gunnaringe/ffmpeg-lgpl/releases/download/9.0.2-3"
+        asset="ffmpeg-linux-amd64"; ext=""
+        sha="144d85a8b2a816419a4c679ad1d4d16d5e0878d4ee37545dd2fcc1991c3883d6" ;;
     *) echo "fetch-ffmpeg: no pinned FFmpeg for $target" >&2; exit 1 ;;
 esac
 
