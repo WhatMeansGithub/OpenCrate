@@ -13,9 +13,12 @@
 //! control (`docs/design/dvs.md`). Nothing here allocates once built, so
 //! both halves can run in the audio callback.
 
+use std::io::Write;
 use std::sync::Arc;
 
-use opendj_timecode::{Decoder, RecordSpeed, Settings};
+use opendj_timecode::{Decoder, Generator, RecordSpeed, Settings};
+
+use crate::{Error, Result};
 
 /// The timecode formats, and the table of positions one needs. Building a
 /// table (`Lookup::build`) takes up to about a second and some MB: do it
@@ -58,6 +61,8 @@ pub struct SignalSettings {
     pub phono: bool,
     /// Boost for quiet inputs (1.0 = none).
     pub gain: f32,
+    /// Left and right are wired the wrong way round.
+    pub swap: bool,
 }
 
 impl Default for SignalSettings {
@@ -66,6 +71,7 @@ impl Default for SignalSettings {
             rpm45: false,
             phono: false,
             gain: 1.0,
+            swap: false,
         }
     }
 }
@@ -92,6 +98,7 @@ pub struct Reading {
 pub struct Timecode {
     decoder: Decoder,
     gain: f32,
+    swap: bool,
 }
 
 impl Timecode {
@@ -107,6 +114,7 @@ impl Timecode {
         Timecode {
             decoder: Decoder::new(lookup, settings),
             gain: signal.gain,
+            swap: signal.swap,
         }
     }
 
@@ -114,9 +122,18 @@ impl Timecode {
         self.gain = gain;
     }
 
+    pub fn set_swap(&mut self, swap: bool) {
+        self.swap = swap;
+    }
+
     /// Feed every input frame, left and right, in order (none skipped).
     pub fn submit(&mut self, frames: &[[f32; 2]]) {
         for [left, right] in frames {
+            let (left, right) = if self.swap {
+                (right, left)
+            } else {
+                (left, right)
+            };
             self.decoder
                 .submit_frame(left * self.gain, right * self.gain);
         }
@@ -426,11 +443,65 @@ impl DvsDeck {
     }
 }
 
+/// Write a timecode signal as a WAV file (44.1 kHz, 16-bit stereo, 0 %
+/// pitch), to play from a media player in place of a control record. It is
+/// written next to `path` first, so a failure leaves no half file there.
+pub fn write_timecode_wav(path: &std::path::Path, format: Format, seconds: u32) -> Result<()> {
+    const RATE: u32 = 44_100;
+    const HEADER: u32 = 44;
+    if format.is_traktor_mk2() {
+        return Err(Error::Invalid(
+            "Traktor Scratch MK2 timecode can't be generated".into(),
+        ));
+    }
+    let longest = format.length() / format.resolution();
+    if !(1..=longest).contains(&seconds) {
+        return Err(Error::Invalid(format!(
+            "{} holds at most {:.1} minutes",
+            format.name(),
+            f64::from(longest) / 60.0
+        )));
+    }
+    let data = seconds * RATE * 4;
+    let folder = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let file = tempfile::NamedTempFile::new_in(folder)?;
+    let mut out = std::io::BufWriter::new(file);
+    out.write_all(b"RIFF")?;
+    out.write_all(&(HEADER - 8 + data).to_le_bytes())?;
+    out.write_all(b"WAVEfmt ")?;
+    out.write_all(&16u32.to_le_bytes())?;
+    out.write_all(&1u16.to_le_bytes())?; // PCM
+    out.write_all(&2u16.to_le_bytes())?; // channels
+    out.write_all(&RATE.to_le_bytes())?;
+    out.write_all(&(RATE * 4).to_le_bytes())?; // bytes per second
+    out.write_all(&4u16.to_le_bytes())?; // bytes per frame
+    out.write_all(&16u16.to_le_bytes())?; // bits
+    out.write_all(b"data")?;
+    out.write_all(&data.to_le_bytes())?;
+
+    let mut tone = Generator::new(Arc::new(Lookup::build(format)), RATE);
+    let mut second = vec![0i16; 2 * RATE as usize];
+    let mut bytes = vec![0u8; second.len() * 2];
+    for _ in 0..seconds {
+        tone.render_i16(1.0, &mut second);
+        for (b, s) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(&second) {
+            *b = s.to_le_bytes();
+        }
+        out.write_all(&bytes)?;
+    }
+    let file = out.into_inner().map_err(std::io::Error::from)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(std::io::Error::from)?;
+    log::info!("wrote {} timecode to {}", format.name(), path.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::OnceLock;
-
-    use opendj_timecode::Generator;
 
     use super::*;
 

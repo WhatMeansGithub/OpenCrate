@@ -9,6 +9,12 @@
   either deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)
 - **External mixer:** send each deck to its own outputs and mix on a hardware
   mixer. [Audio settings](app:settings/audio)
+- **Timecode control (DVS):** play the decks with timecode vinyl or CDs on a
+  turntable or media player, in absolute, relative or internal mode, with a
+  signal scope to set it up. Off until you switch it on. New and not yet
+  tried on much hardware. [DVS settings](app:settings/dvs)
+- **Save a timecode WAV** to try DVS from a USB stick on a media player,
+  without a control record. [DVS settings](app:settings/dvs)
 
 ### Fixed
 - Scratching backwards from the very end of a track no longer stops the sound.

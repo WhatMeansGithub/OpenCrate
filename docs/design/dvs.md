@@ -1,8 +1,13 @@
 # Design: DVS (timecode control of the decks)
 
-Status: **proposal**. Done: the decoder (`vendor/opendj-timecode`), the
-deck logic (`krate_core::audio::dvs`) and a test-signal writer
-(`examples/timecode_wav.rs`). Not done: input capture, engine wiring, UI.
+Status: **built, not yet tried on hardware.** Decoder
+(`vendor/opendj-timecode`), deck logic (`audio::dvs`), capture
+(`audio::dvs_input`), driving the decks (`deck::dvs`), the thread and
+settings (`src-tauri/src/features/dvs.rs`) and UI (`src/lib/features/dvs/`).
+
+One difference from the proposal below: the decoder runs on its own thread
+(woken by every input buffer), not in the output callback, and reaches the
+engine as commands. Passthrough is not built.
 
 A turntable or CD player plays a timecode signal instead of music; OpenCrate
 reads it on an audio input and plays the loaded track at that speed,
@@ -224,7 +229,6 @@ built in. Credit it where the app lists third-party licences.
 
 ## Work left
 
-1. Engine: input rings, `Timecode` + `DvsDeck` per deck, passthrough.
-2. Input capture and device settings; macOS permission.
-3. UI: settings page, scope, deck badges; manual and changelog.
-4. Test on the real chain, then tune the pull, smoothing and buffers.
+1. Test on the real chain, then tune the pull, smoothing and buffers; add
+   speed x latency to the absolute position if needed.
+2. Passthrough (a normal record on a deck's input).

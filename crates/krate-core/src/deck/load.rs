@@ -208,7 +208,7 @@ impl DeckController {
     ) -> Result<()> {
         self.now = now;
         self.decks[reload.deck].cue_ms = reload.cue_ms;
-        self.seek(e, reload.deck, reload.position_ms)
+        self.seek_quietly(e, reload.deck, reload.position_ms)
     }
 
     /// After switching the audio output the engine starts afresh: remember
@@ -252,7 +252,7 @@ impl DeckController {
         self.now = now;
         let deck = keep.deck;
         self.decks[deck].cue_ms = keep.cue_ms;
-        self.seek(e, deck, keep.position_ms)?;
+        self.seek_quietly(e, deck, keep.position_ms)?;
         e.set_volume(deck, self.decks[deck].volume)?;
         self.decks[deck].tempo = keep.tempo;
         e.set_tempo(deck, keep.tempo)?;

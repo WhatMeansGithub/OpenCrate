@@ -18,6 +18,7 @@
 //! `DeckEngine`" - the real one, or a fake in tests.
 
 mod action;
+pub mod dvs;
 mod edit;
 mod engine;
 pub mod grid;
@@ -144,6 +145,10 @@ struct Deck {
     pfl: bool,
     /// Driven from outside (DVS).
     external: bool,
+    /// Such a deck's own play button, for when the record isn't followed.
+    external_play: bool,
+    /// Counts the DJ's own jumps (seek, cues), which DVS has to know about.
+    moves: u64,
 }
 
 impl Deck {
@@ -184,6 +189,8 @@ impl Deck {
             beats: Vec::new(),
             pfl: false,
             external: false,
+            external_play: false,
+            moves: 0,
         }
     }
 }
@@ -401,7 +408,14 @@ impl DeckController {
         self.now = now;
         e.set_external(deck, on)?;
         // The engine has checked that the deck exists.
-        self.decks[deck].external = on;
+        let d = &mut self.decks[deck];
+        if on && !d.external {
+            d.external_play = d.playing;
+        } else if !on && d.external {
+            // Carry on at the speed the record last had (`poll` kept it).
+            e.set_tempo(deck, d.tempo)?;
+        }
+        d.external = on;
         self.refresh();
         Ok(())
     }
@@ -465,6 +479,11 @@ impl DeckController {
             d.polled_at = now;
             // Never 0: that would stop the waveform and BPM display dead.
             d.tempo = if s.tempo > 0.0 { s.tempo } else { 1.0 };
+            // A record playing forwards is the deck's tempo, for the BPM
+            // display and for carrying on once DVS lets go.
+            if d.external && s.speed > 0.5 {
+                d.tempo = s.speed;
+            }
             // An outside source's record can stand still or run backwards.
             d.speed = if d.external || s.speed > 0.0 {
                 s.speed
@@ -628,6 +647,7 @@ impl DeckController {
         }
         e.play(deck)?;
         let d = &mut self.decks[deck];
+        d.external_play = true;
         d.playing = true;
         d.polled_at = self.now;
         self.hold(deck);
@@ -639,6 +659,7 @@ impl DeckController {
         let d = &mut self.decks[deck];
         d.position_ms = position;
         d.playing = false;
+        d.external_play = false;
         e.pause(deck)?;
         self.hold(deck);
         Ok(())
@@ -651,14 +672,27 @@ impl DeckController {
             d.keep_playing = true;
             return Ok(());
         }
-        if d.playing {
+        let playing = if d.external {
+            d.external_play
+        } else {
+            d.playing
+        };
+        if playing {
             self.pause(e, deck)
         } else {
             self.play(e, deck)
         }
     }
 
+    /// A jump the DJ asked for.
     fn seek(&mut self, e: &dyn DeckEngine, deck: usize, ms: f64) -> Result<()> {
+        self.decks[deck].moves += 1;
+        self.seek_quietly(e, deck, ms)
+    }
+
+    /// A jump that isn't the DJ's doing: the needle, or putting a reloaded
+    /// deck back where it was.
+    fn seek_quietly(&mut self, e: &dyn DeckEngine, deck: usize, ms: f64) -> Result<()> {
         let d = &mut self.decks[deck];
         let Some(loaded) = &d.loaded else {
             return Ok(());
@@ -747,7 +781,8 @@ impl DeckController {
 
     /// Hand on the waveform: the track follows the hand (scratching).
     fn scratch_start(&mut self, e: &dyn DeckEngine, deck: usize) -> Result<()> {
-        if self.decks[deck].loaded.is_none() {
+        // A record drives the deck: the hand on the waveform can't.
+        if self.decks[deck].loaded.is_none() || self.decks[deck].external {
             return Ok(());
         }
         let position = self.position(deck);

@@ -31,6 +31,7 @@
     waveData,
   } from "./playback.svelte";
   import { ui } from "$lib/ui.svelte";
+  import { deckWidgets } from "$lib/deckWidgets";
   import type { Cue } from "$lib/features/player/api";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import DeckGrid from "./DeckGrid.svelte";
@@ -213,6 +214,9 @@
           </button>
         {/if}
       </div>
+
+      <!-- Controls other features put on a deck (e.g. DVS). -->
+      {#each deckWidgets as Widget, i (i)}<Widget {deck} />{/each}
 
       <div class="overview-box">
         <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>

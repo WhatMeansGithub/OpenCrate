@@ -12,13 +12,13 @@
 
 use std::error::Error;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, Read};
 use std::sync::Arc;
 
-use krate_core::audio::dvs::{Format, Lookup, SignalSettings, Timecode};
-use opendj_timecode::Generator;
+use krate_core::audio::dvs::{Format, Lookup, SignalSettings, Timecode, write_timecode_wav};
 
 const RATE: u32 = 44_100;
+/// The WAV header `write_timecode_wav` writes.
 const HEADER: u32 = 44;
 
 fn usage() -> Box<dyn Error> {
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let lookup = Arc::new(Lookup::build(format));
-    write_wav(path, lookup.clone(), seconds as u32)?;
+    write_timecode_wav(std::path::Path::new(path), format, seconds as u32)?;
     verify(path, lookup, seconds as u32)?;
 
     let safe_s = f64::from(format.safe()) / f64::from(format.resolution());
@@ -67,32 +67,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         safe_s / 60.0
     );
     Ok(())
-}
-
-fn write_wav(path: &str, lookup: Arc<Lookup>, seconds: u32) -> std::io::Result<()> {
-    let data = seconds * RATE * 4;
-    let mut out = BufWriter::new(File::create(path)?);
-    out.write_all(b"RIFF")?;
-    out.write_all(&(HEADER - 8 + data).to_le_bytes())?;
-    out.write_all(b"WAVEfmt ")?;
-    out.write_all(&16u32.to_le_bytes())?;
-    out.write_all(&1u16.to_le_bytes())?; // PCM
-    out.write_all(&2u16.to_le_bytes())?; // channels
-    out.write_all(&RATE.to_le_bytes())?;
-    out.write_all(&(RATE * 4).to_le_bytes())?; // bytes per second
-    out.write_all(&4u16.to_le_bytes())?; // bytes per frame
-    out.write_all(&16u16.to_le_bytes())?; // bits
-    out.write_all(b"data")?;
-    out.write_all(&data.to_le_bytes())?;
-
-    let mut tone = Generator::new(lookup, RATE);
-    let mut second = vec![0i16; 2 * RATE as usize];
-    for _ in 0..seconds {
-        tone.render_i16(1.0, &mut second);
-        let bytes: Vec<u8> = second.iter().flat_map(|s| s.to_le_bytes()).collect();
-        out.write_all(&bytes)?;
-    }
-    out.flush()
 }
 
 /// Decodes the file as a deck would, checking speed and position all along.

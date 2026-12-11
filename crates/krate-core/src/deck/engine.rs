@@ -40,6 +40,15 @@ pub trait DeckEngine {
     fn scratch_start(&self, deck: usize) -> Result<()>;
     fn scratch_move(&self, deck: usize, position_ms: f64) -> Result<()>;
     fn scratch_end(&self, deck: usize) -> Result<()>;
+    /// Where the deck is right now (ms), or None while no engine is running.
+    /// For DVS; never starts an engine, and leaves the meters alone.
+    fn position_now(&self, _deck: usize) -> Result<Option<f64>> {
+        Ok(None)
+    }
+    /// Whether the audio thread has the deck driven from outside.
+    fn is_external(&self, _deck: usize) -> Result<bool> {
+        Ok(false)
+    }
     /// A snapshot of the deck (reading it resets the meters), or None while
     /// no engine is running. Never starts one.
     fn state(&self, deck: usize) -> Result<Option<DeckState>>;
@@ -125,6 +134,12 @@ impl DeckEngine for Engine {
     }
     fn scratch_end(&self, deck: usize) -> Result<()> {
         Engine::scratch_end(self, deck)
+    }
+    fn position_now(&self, deck: usize) -> Result<Option<f64>> {
+        Engine::position_now(self, deck).map(Some)
+    }
+    fn is_external(&self, deck: usize) -> Result<bool> {
+        Engine::is_external(self, deck)
     }
     fn state(&self, deck: usize) -> Result<Option<DeckState>> {
         Engine::state(self, deck).map(Some)
