@@ -44,7 +44,7 @@
 {/snippet}
 
 {#if mixing}
-  <div class="channel" class:mirrored use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
+  <div class="channel" class:mirrored data-deck={deck} use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
     <div class="head">
       <span class="letter">{letter(deck)}</span>
       {#if view.headphones}
@@ -140,8 +140,8 @@
     height: 18px;
   }
   .letter {
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--deck);
+    color: var(--deck-text);
     border-radius: 4px;
     padding: 0 3px;
     font-weight: 700;
@@ -221,5 +221,11 @@
     background: var(--accent-solid);
     border-color: var(--accent-solid-border);
     color: var(--accent-text);
+  }
+  /* The deck's colour down its channel; drawn inside, so nothing moves. */
+  .channel {
+    padding-top: 4px;
+    background: color-mix(in srgb, var(--deck) 11%, transparent);
+    box-shadow: inset 0 3px 0 var(--deck);
   }
 </style>

@@ -295,16 +295,6 @@
   .decks.four {
     grid-template-columns: repeat(2, minmax(0, 1fr)) auto repeat(2, minmax(0, 1fr));
   }
-  .decks.four > :global(.panel + .panel) {
-    border-left: 1px solid var(--border);
-    padding-left: 8px;
-  }
-  /* The panel after the mixer needs no second line beside the mixer's. */
-  .decks.four > :global(.mixer + .panel) {
-    border-left: none;
-    padding-left: 0;
-  }
-
   /* Four decks in a small window: every pixel counts. */
   @media (max-width: 1100px) {
     .decks.four {
@@ -313,9 +303,6 @@
     .decks,
     .decks.four {
       gap: 5px;
-    }
-    .decks.four > :global(.panel + .panel) {
-      padding-left: 4px;
     }
   }
 

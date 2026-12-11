@@ -229,7 +229,7 @@
   </button>
 {/snippet}
 
-<div class="panel" class:mixing class:full={mixing && full} class:narrow={mixing && !full} class:tiny={mixing && tiny} class:slim={mixing && slim} class:mirrored use:deckDrop={deck}>
+<div class="panel" class:mixing class:full={mixing && full} class:narrow={mixing && !full} class:tiny={mixing && tiny} class:slim={mixing && slim} class:mirrored data-deck={deck} use:deckDrop={deck}>
   <div class="body">
     <div class="main" bind:clientWidth={width}>
       <div class="hotcues" role="group" aria-label="Hot cues">
@@ -274,7 +274,7 @@
             </span>
             {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{displayKey(formatKey(key), ui.keyNotation)}</span>{/if}
             {#if edited}
-              <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo." aria-label="Edited">{mixing && slim ? "✎" : "EDITED"}</button>
+              <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo." aria-label="Edited">{mixing && width < 290 ? "✎" : "EDITED"}</button>
             {/if}
           {/if}
           <span class="time" title={view.timeFormat === "dynamic" ? "Elapsed / remaining at the current tempo" : "Elapsed / remaining (track time)"}>
@@ -494,8 +494,8 @@
   }
   .letter {
     flex: none;
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--deck);
+    color: var(--deck-text);
     border-radius: 4px;
     padding: 0 6px;
     font-weight: 700;
@@ -909,5 +909,13 @@
   }
   .mirrored .page.tools {
     flex-wrap: wrap;
+  }
+  /* Between two or four decks: each in a box of its own colour. */
+  .panel.mixing {
+    padding: 2px 3px 3px;
+    border: 1px solid color-mix(in srgb, var(--deck) 55%, transparent);
+    border-top: 3px solid var(--deck);
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--deck) 9%, var(--panel));
   }
 </style>

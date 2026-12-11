@@ -91,7 +91,7 @@
   </svg>
 {/snippet}
 
-<div class="wave" use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
+<div class="wave" data-deck={deck} use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
   <span class="letter">{String.fromCharCode(65 + deck)}</span>
   <canvas
     bind:this={canvas}
@@ -120,6 +120,17 @@
     min-height: 0;
     border-radius: 3px;
   }
+  /* The deck's colour around its waveform, over the canvas. */
+  .wave::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid color-mix(in srgb, var(--deck) 65%, transparent);
+    border-left-width: 4px;
+    border-left-color: var(--deck);
+    border-radius: 3px;
+    pointer-events: none;
+  }
   .wave:global(.drop-hover) {
     outline: 2px dashed var(--accent);
     outline-offset: 1px;
@@ -142,14 +153,14 @@
   }
   .letter {
     position: absolute;
-    left: 6px;
+    left: 9px;
     top: 5px;
     z-index: 1;
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--deck);
+    color: var(--deck-text);
     border-radius: 4px;
-    padding: 0 5px;
-    font-size: 11px;
+    padding: 0 7px;
+    font-size: 12px;
     font-weight: 700;
     pointer-events: none;
   }
