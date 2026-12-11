@@ -378,23 +378,26 @@ Choose the player at the top right of the player area:
 - **2 decks:** both decks' waveforms stacked on top of each other (A above
   B, like Rekordbox). Below them, deck A, the mixer and deck B side by side.
   **Load selected** loads the track selected in the list into that deck.
-- **4 decks:** the waveforms two by two, each half as wide (A top left, B
-  top right, C bottom left, D bottom right). Below them, from left to right:
-  deck C, deck A, a four-channel mixer (C, A, B, D), deck B and deck D.
+- **4 decks:** two by two, **A** top left, **B** top right, **C** bottom
+  left, **D** bottom right, with the mixer between them (channels A and B
+  beside the top decks, C and D beside the bottom ones) and the crossfader
+  and headphone knobs underneath. Each deck is complete in one block: its
+  title, time and key, the whole-track overview, the scrolling waveform, one
+  row of controls, and its sync and tempo column on the outer edge (see
+  [Four decks](#four-decks)).
 
 Switching to fewer decks while one that would be hidden is playing asks
 first, then stops it.
 
 Each deck has its own colour: **A** blue, **B** orange, **C** green and **D**
-purple. Its waveform, controls, mixer channel and end of the crossfader all
-carry it.
+purple. Its letter, its waveform (the frame with 2 decks, the playhead with
+4), its mixer channel and its end of the crossfader all carry it.
 
-The decks left of the mixer (A, and C) are mirrored: their buttons run from
-right to left, so **CUE** and **▶** are next to the mixer on both sides. When
-the decks are narrow (four decks, or a small window), a deck shows its tools
-a page at a time: **Tempo** (pitch bend, tempo, Master Tempo, key) or
-**Loops** (memory cues, loops, quantize, beatgrid, cue list). The switch
-between the two is at the outer edge of the deck.
+With 2 decks, deck A is mirrored: its buttons run from right to left, so
+**CUE** and **▶** are next to the mixer on both sides. In a small window each
+deck shows its tools a page at a time: **Tempo** (pitch bend, tempo, Master
+Tempo, key) or **Loops** (memory cues, loops, quantize, beatgrid, cue list).
+The switch between the two is at the outer edge of the deck.
 
 **Performance** (next to the layout buttons) is performance mode: the player
 moves to the top of the window with the library below it, the tab bar is
@@ -405,7 +408,50 @@ the tab bar is hidden; **Library** brings you back to performance mode.
 It works with 1, 2 or 4 decks and is remembered. In a small window the
 player scrolls rather than squeeze the library away.
 
-On a deck:
+### Four decks
+
+Each deck's row of controls has **▶** and **CUE** next to the mixer, and
+between them and the switch at the outer side, the **pads**. The switch picks
+what the pads do (in a small window it's one button with a menu):
+
+- **Cues** (the usual choice): hot cues A–H. A set one has its colour along
+  the bottom.
+- **Loop:** IN, OUT, RELOOP, ½, the auto loop, ×2 and **Q**.
+- **Mem:** ◁ **MEMORY** ▷, the **CUES** list and **Q**.
+- **Key:** pitch bend, **MT** (Master Tempo), key − / + and **KEY SYNC**.
+- **Grid:** the beatgrid tools. Pick another to leave them.
+
+When the tools don't fit beside ▶ and CUE, they get a row of their own in
+place of the overview; ▶ and CUE don't move.
+
+The column on the deck's outer edge has **SYNC**, the phase meter, the BPM,
+the tempo change with the fader's range (click it for ±8, ±16 or ±50 %), an
+upright **tempo fader** (down is faster, as on a deck; drag, scroll or use the
+arrow keys, double-click for 0 %) and **MASTER**. **Load** next to the title
+loads the track selected in the list. The waveform's zoom buttons appear when
+the pointer is over it.
+
+### Phrase tracker
+
+With 2 or 4 decks, a strip above the decks shows each deck's beats on one
+time line, in real time: the line in the middle is now, so what's to its
+right is coming. Two decks that are beatmatched have ticks that line up.
+Beats are faint, bar lines stronger, a tall mark in the deck's colour starts
+a **phrase**, and every other phrase is lightly shaded.
+
+Right of each lane is where the deck is in its phrase (**bar 5/16**) and, for
+the decks that aren't the tempo master, how its phrase sits against the
+master's: **✓** when the phrases start together, else for example **2 bars
+early** or **3 beats late**. Use it to start a track on the master's phrase,
+or to see that you're off. Phrases are counted from the beatgrid's first
+downbeat (move it with **Beat 1 here** in the grid tools if they start in the
+wrong place); a track without a beatgrid has an empty lane. Settings → Player
+& mixer → **Phrase length** sets 4, 8, 16 (default) or 32 bars.
+
+### On a deck
+
+The descriptions below are of the controls with 1 or 2 decks; four decks have
+the same ones in the places described above.
 
 - **Waveform:** scrolls past the white playhead in the middle. Bar lines
   are bright, beats are short ticks. Hot cues show as coloured flags with
@@ -424,7 +470,8 @@ On a deck:
   first memory cue; if it has none, where the sound starts (snapped to the
   nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
-- **Hot cues A–H:** the thin bars at the top of each deck's controls. A
+- **Hot cues A–H:** the thin bars at the top of each deck's controls (with
+  4 decks, the pads). A
   bar lights in the cue's colour (with its name, if it has one and the deck
   is wide enough) when the track has that hot cue; click it to jump there and play. Click an empty
   bar to set that hot cue where the deck is. Right-click a hot cue to delete
@@ -466,7 +513,7 @@ On a deck:
 - **EDITED:** appears while a track's changed cues, loops or grid aren't
   in your DJ library yet (they're saved into it on their own; see
   [Saving cue and grid edits](#saving-cue-and-grid-edits)). Click it to go
-  back to the library's own cues, loops or grid. On very narrow
+  back to the library's own cues, loops or grid. On narrow
   decks it shows as **✎**.
 - **Mixer channel:** with 1 deck a strip beside the deck. With 2 or 4 decks
   the mixer sits between the decks, with a channel for each: gain, EQ, the

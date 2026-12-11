@@ -4,7 +4,7 @@
   // the fader. In the mixer between two or four decks the channel also has
   // the EQ and the headphone cue button: knobs in one column, peak, meter and
   // fader beside them.
-  import { GAIN_RANGE_DB, decks, letter, setGain, setPfl, setVolume, view } from "./playback.svelte";
+  import { GAIN_RANGE_DB, currentModel, decks, letter, setGain, setPfl, setVolume, view } from "./playback.svelte";
   import PeakReadout from "./PeakReadout.svelte";
   import Knob from "./Knob.svelte";
   import VolumeFader from "./VolumeFader.svelte";
@@ -18,8 +18,11 @@
     mixing?: boolean;
     /** The right-hand channel of two: everything the other way round. */
     mirrored?: boolean;
+    /** One of four decks: no taller than the deck beside it, knobs in one
+     * column and everything else beside them. */
+    compact?: boolean;
   }
-  let { deck, mixing = false, mirrored = false }: Props = $props();
+  let { deck, mixing = false, mirrored = false, compact = false }: Props = $props();
   const d = $derived(decks[deck]);
   const db = $derived(d.gain * GAIN_RANGE_DB);
   // Left of the middle: the meter goes towards the middle.
@@ -43,12 +46,10 @@
   </div>
 {/snippet}
 
-{#if mixing}
-  <div class="channel" class:mirrored data-deck={deck} use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
-    <div class="head">
-      <span class="letter">{letter(deck)}</span>
-      {#if view.headphones}
-        <button
+{#snippet head()}
+  <span class="letter">{letter(deck)}</span>
+  {#if view.headphones}
+    <button
           class="pfl"
           class:on={d.pfl}
           onclick={() => setPfl(deck, !d.pfl)}
@@ -61,8 +62,26 @@
             <rect x="1.5" y="8" width="3" height="4.5" rx="1" fill="currentColor" />
             <rect x="9.5" y="8" width="3" height="4.5" rx="1" fill="currentColor" />
           </svg>
-        </button>
-      {/if}
+    </button>
+  {/if}
+{/snippet}
+
+{#if mixing && compact}
+  <div class="compact" class:mirrored class:many={(currentModel()?.bands.length ?? 0) > 3} data-deck={deck} use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
+    <div class="knobs">
+      {@render gain()}
+      <DeckEq {deck} vertical />
+    </div>
+    <div class="fader">
+      {@render head()}
+      {#if view.meterDb}<PeakReadout {deck} />{/if}
+      {@render levelsAndFader()}
+    </div>
+  </div>
+{:else if mixing}
+  <div class="channel" class:mirrored data-deck={deck} use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
+    <div class="head">
+      {@render head()}
     </div>
     <div class="knobs">
       {@render gain()}
@@ -222,10 +241,50 @@
     border-color: var(--accent-solid-border);
     color: var(--accent-text);
   }
-  /* The deck's colour down its channel; drawn inside, so nothing moves. */
-  .channel {
-    padding-top: 4px;
-    background: color-mix(in srgb, var(--deck) 11%, transparent);
-    box-shadow: inset 0 3px 0 var(--deck);
+  /* Four decks: knobs | letter, headphone cue, peak, meter and fader. Both
+     columns fit the height of the deck beside it. */
+  .compact {
+    display: flex;
+    gap: 3px;
+    height: var(--block-h);
+    min-height: 0;
+  }
+  .compact.mirrored {
+    flex-direction: row-reverse;
+  }
+  .compact .knobs {
+    justify-content: space-between;
+    width: 30px;
+    min-height: 0;
+  }
+  .compact .fader {
+    width: 26px;
+    gap: 3px;
+  }
+  .compact .fader .levels {
+    min-height: 0;
+    gap: 3px;
+  }
+  .compact .letter {
+    min-width: 18px;
+    text-align: center;
+    line-height: 16px;
+  }
+  .compact .fader :global(.column),
+  .compact .fader :global(.column .fader) {
+    width: 13px;
+  }
+  .compact .fader :global(.peak) {
+    width: 26px;
+  }
+  .compact .knobs :global(.eq .kill) {
+    height: 21px;
+  }
+  /* Four bands in a small window: the knobs' captions give way (each knob
+     still says what it is on hover). */
+  @media (max-height: 760px) {
+    .compact.many .knobs :global(.knob .label) {
+      display: none;
+    }
   }
 </style>

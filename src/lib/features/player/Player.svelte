@@ -2,9 +2,10 @@
   // The player area at the bottom of the window (performance mode: at the
   // top, over the library). 1 deck: waveform + controls. 2 decks: both
   // waveforms stacked full-width (like Rekordbox), below them the decks on
-  // either side of the mixer. 4 decks: the waveforms two by two, and C A
-  // mixer B D. Minimized: one line per loaded deck with play/pause, title,
-  // time and overview.
+  // either side of the mixer. 4 decks: two by two (A over C, B over D) with
+  // the mixer between, each deck complete with its waveform. With two or
+  // four, the phrase tracker sits on top. Minimized: one line per loaded
+  // deck with play/pause, title, time and overview.
   import { onMount, setContext, untrack } from "svelte";
   import type { AppContext } from "$lib/features/types";
   import { getSettings, type PlayerLayout } from "$lib/api";
@@ -13,6 +14,9 @@
   import MiniDeck from "./MiniDeck.svelte";
   import MixerBar from "./MixerBar.svelte";
   import Mixer from "./Mixer.svelte";
+  import ChannelStrip from "./ChannelStrip.svelte";
+  import DeckBlock from "./DeckBlock.svelte";
+  import PhraseTracker from "./PhraseTracker.svelte";
   import { ui } from "$lib/ui.svelte";
   import { changeLayout, deckCount, decks, fps, initMixer, saveSettings, setLayout, view } from "./playback.svelte";
 
@@ -35,6 +39,7 @@
         // The old "Simple" player is now the minimized one.
         const simple = s.player_layout === "simple";
         view.layout = simple ? "single" : s.player_layout;
+        view.phraseBars = Number(s.phrase_bars) || 16;
         view.minimizeElsewhere = s.player_minimize_elsewhere;
         view.minimized =
           s.player_start === "minimized" || (s.player_start === "remember" && (s.player_minimized || simple));
@@ -89,9 +94,6 @@
     void saveSettings({ player_performance: ui.performance });
   }
 
-  // Left to right: the mixer sits in the middle.
-  const left = $derived(view.layout === "quad" ? [2, 0] : [0]);
-  const right = $derived(view.layout === "quad" ? [1, 3] : [1]);
   // Minimized: every loaded deck (deck B may still play in 1-deck mode).
   const loaded = $derived(decks.map((d, i) => (d.loaded ? i : -1)).filter((i) => i >= 0));
 </script>
@@ -151,25 +153,33 @@
     <p class="audio-problem" role="alert">{view.audioProblem}</p>
   {/if}
   {#if !minimized}
-    {#if view.layout !== "double" && view.layout !== "quad"}
+    {#if view.layout === "quad"}
+      <PhraseTracker count={4} />
+      <!-- Two rows: A | channels A B | B, then C | channels C D | D. -->
+      <div class="quad">
+        <DeckBlock deck={0} left />
+        <div class="channels"><ChannelStrip deck={0} mixing compact /><ChannelStrip deck={1} mixing compact mirrored /></div>
+        <DeckBlock deck={1} />
+        <DeckBlock deck={2} left />
+        <div class="channels"><ChannelStrip deck={2} mixing compact /><ChannelStrip deck={3} mixing compact mirrored /></div>
+        <DeckBlock deck={3} />
+        <div class="bottom"><div><MixerBar crossfader stacked /></div></div>
+      </div>
+    {:else if view.layout === "double"}
+      <PhraseTracker count={2} />
+      <div class="waves two">
+        <DeckWave deck={0} />
+        <DeckWave deck={1} />
+      </div>
+      <div class="decks">
+        <DeckPanel deck={0} loadButton mixing mirrored />
+        <Mixer />
+        <DeckPanel deck={1} loadButton mixing />
+      </div>
+    {:else}
       <div class="waves one"><DeckWave deck={0} /></div>
       <DeckPanel deck={0} />
       <MixerBar />
-    {:else}
-      <div class="waves" class:two={view.layout === "double"} class:four={view.layout === "quad"}>
-        {#each { length: deckCount() } as _, i (i)}
-          <DeckWave deck={i} />
-        {/each}
-      </div>
-      <div class="decks" class:four={view.layout === "quad"}>
-        {#each left as i (i)}
-          <DeckPanel deck={i} loadButton mixing mirrored />
-        {/each}
-        <Mixer channels={[...left, ...right]} />
-        {#each right as i (i)}
-          <DeckPanel deck={i} loadButton mixing />
-        {/each}
-      </div>
     {/if}
   {/if}
 </section>
@@ -281,10 +291,29 @@
   .waves.two {
     grid-template-rows: 72px 72px;
   }
-  /* Four: A and B over C and D, each half as wide (and a little lower). */
-  .waves.four {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 60px 60px;
+  /* Four decks: each block has a fixed height (--block-h), the mixer's two
+     rows line up with them, the crossfader runs underneath. */
+  .quad {
+    --block-h: 138px;
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .channels {
+    display: flex;
+    gap: 8px;
+    padding: 0 8px;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+  .bottom {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+  }
+  .bottom > div {
+    width: min(420px, 100%);
   }
   .decks {
     display: grid;
@@ -292,17 +321,16 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 8px;
   }
-  .decks.four {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) auto repeat(2, minmax(0, 1fr));
-  }
-  /* Four decks in a small window: every pixel counts. */
   @media (max-width: 1100px) {
-    .decks.four {
-      gap: 6px;
-    }
-    .decks,
-    .decks.four {
+    .decks {
       gap: 5px;
+    }
+    .quad {
+      column-gap: 6px;
+    }
+    .channels {
+      gap: 4px;
+      padding: 0 4px;
     }
   }
 
@@ -318,8 +346,9 @@
   .performing .waves.two {
     grid-template-rows: repeat(2, clamp(72px, 11vh, 116px));
   }
-  .performing .waves.four {
-    grid-template-rows: repeat(2, clamp(60px, 8vh, 96px));
+  /* Taller blocks: all of it goes to the waveforms. */
+  .performing .quad {
+    --block-h: clamp(138px, 20vh, 220px);
   }
   .collapse:disabled {
     cursor: default;
@@ -330,7 +359,8 @@
      the library off the screen. */
   @media (max-height: 760px) {
     .player {
-      flex: 0 1 auto;
+      /* The library gives way first, down to its minimum. */
+      flex: 0 0.001 auto;
       min-height: 0;
       overflow-y: auto;
     }
@@ -339,11 +369,11 @@
     }
     .waves.two,
     .performing .waves.two {
-      grid-template-rows: 52px 52px;
+      grid-template-rows: 48px 48px;
     }
-    .waves.four,
-    .performing .waves.four {
-      grid-template-rows: 56px 56px;
+    .quad,
+    .performing .quad {
+      --block-h: 126px;
     }
     .performing .waves.one {
       height: 80px;

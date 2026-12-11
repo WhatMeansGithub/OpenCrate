@@ -167,6 +167,8 @@ export const view = $state({
   /** Settings → Player & mixer: how the SYNC button works. */
   syncButton: "toggle",
   timeFormat: "static",
+  /** Bars in a phrase (the phrase tracker). */
+  phraseBars: 16,
 });
 
 /** Take the Playback settings shown here (at start, and when they change;
@@ -174,6 +176,7 @@ export const view = $state({
 export function applyPlaybackSettings(s: Settings) {
   view.syncButton = s.sync_button;
   view.timeFormat = s.time_format;
+  view.phraseBars = Number(s.phrase_bars) || 16;
   for (const d of decks) d.zoom = s.waveform_zoom / 2;
 }
 
@@ -193,6 +196,25 @@ export function currentModel(): MixerModel | null {
 // ---------------------------------------------------------------------------
 // Mirroring the decks
 // ---------------------------------------------------------------------------
+
+/** The beats of a deck's grid (empty without one). Not reactive. */
+export const gridOf = (deck: number) => beatsOf[deck];
+
+/** Phase against the tempo master: where this deck's beat falls within the
+ * master's (-0.5..0.5); null without a master or grids. */
+export function phaseOf(deck: number): number | null {
+  const m = view.master;
+  if (m === null || m === deck) return null;
+  const d = decks[deck];
+  const o = decks[m];
+  const mine = d.loaded?.track.bpm;
+  const theirs = o.loaded?.track.bpm;
+  if (d.beat === null || o.beat === null || !mine || !theirs) return null;
+  const ratio = (mine * d.tempo) / (theirs * o.tempo);
+  const k = [0.5, 1, 2].reduce((a, b) => (Math.abs(Math.log(b / ratio)) < Math.abs(Math.log(a / ratio)) ? b : a));
+  const x = d.beat - o.beat * k;
+  return x - Math.round(x);
+}
 
 /** The newest snapshot taken (events and replies can cross). */
 let lastSeq = 0;

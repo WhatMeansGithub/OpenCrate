@@ -8,8 +8,10 @@
 
   interface Props {
     deck: number;
+    /** Inside one of four decks: no letter or frame, zoom on hover. */
+    plain?: boolean;
   }
-  let { deck }: Props = $props();
+  let { deck, plain = false }: Props = $props();
   const d = $derived(decks[deck]);
 
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -91,8 +93,8 @@
   </svg>
 {/snippet}
 
-<div class="wave" data-deck={deck} use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
-  <span class="letter">{String.fromCharCode(65 + deck)}</span>
+<div class="wave" class:plain data-deck={deck} use:deckDrop={deck} title="Drop a track here to load it into deck {String.fromCharCode(65 + deck)}">
+  {#if !plain}<span class="letter">{String.fromCharCode(65 + deck)}</span>{/if}
   <canvas
     bind:this={canvas}
     class:grabbing={d.scratching}
@@ -120,16 +122,31 @@
     min-height: 0;
     border-radius: 3px;
   }
-  /* The deck's colour around its waveform, over the canvas. */
+  /* The deck's colour on its waveform's left edge, over the canvas. */
   .wave::after {
     content: "";
     position: absolute;
     inset: 0;
-    border: 1px solid color-mix(in srgb, var(--deck) 65%, transparent);
-    border-left-width: 4px;
-    border-left-color: var(--deck);
+    border-left: 3px solid var(--deck);
     border-radius: 3px;
     pointer-events: none;
+  }
+  /* In a block: only the playhead takes the deck's colour. */
+  .wave.plain::after {
+    inset: 0 auto 0 calc(50% - 1px);
+    width: 2px;
+    border: none;
+    border-radius: 0;
+    background: var(--deck);
+  }
+  .plain .zoom {
+    opacity: 0;
+    top: 2px;
+    right: 2px;
+  }
+  .plain:hover .zoom,
+  .plain .zoom:focus-within {
+    opacity: 1;
   }
   .wave:global(.drop-hover) {
     outline: 2px dashed var(--accent);

@@ -145,6 +145,8 @@ pub struct Settings {
     pub crossfader_curve: String,
     /// The channel volume faders: "linear", "gradual" or "fast".
     pub fader_curve: String,
+    /// Bars in a phrase, for the decks' phrase tracker: "4", "8", "16", "32".
+    pub phrase_bars: String,
 }
 
 /// Choice settings added in M3c: (key, allowed values, default). The first
@@ -173,6 +175,7 @@ pub(crate) const CHOICES: &[(&str, &[&str], &str)] = &[
         "smooth",
     ),
     (FADER_CURVE, &["linear", "gradual", "fast"], "linear"),
+    ("phrase_bars", &["4", "8", "16", "32"], "16"),
 ];
 pub(crate) const OUTPUT_MODE: &str = "output_mode";
 pub(crate) const CROSSFADER_CURVE: &str = "crossfader_curve";
@@ -538,6 +541,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         deck_d_channels: number(&lib, DECK_D_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 3)?,
         crossfader_curve: choice(&lib, CROSSFADER_CURVE)?,
         fader_curve: choice(&lib, FADER_CURVE)?,
+        phrase_bars: choice(&lib, "phrase_bars")?,
     })
 }
 
@@ -629,6 +633,7 @@ pub fn set_settings(
         (OUTPUT_MODE, &settings.output_mode),
         (CROSSFADER_CURVE, &settings.crossfader_curve),
         (FADER_CURVE, &settings.fader_curve),
+        ("phrase_bars", &settings.phrase_bars),
     ];
     for (key, value) in chosen {
         let allowed = CHOICES
@@ -740,6 +745,7 @@ pub fn set_settings(
         (OUTPUT_MODE, &settings.output_mode),
         (CROSSFADER_CURVE, &settings.crossfader_curve),
         (FADER_CURVE, &settings.fader_curve),
+        ("phrase_bars", &settings.phrase_bars),
     ] {
         lib.set_setting(key, value)?;
     }

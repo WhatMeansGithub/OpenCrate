@@ -10,8 +10,10 @@
     disabled?: boolean;
     title?: string;
     onchange: (percent: number) => void;
+    /** Upright, faster towards the bottom as on a deck. */
+    vertical?: boolean;
   }
-  let { value, range, disabled = false, title = "", onchange }: Props = $props();
+  let { value, range, disabled = false, title = "", onchange, vertical = false }: Props = $props();
 
   // Where the cap sits, 0..1 (clamped: sync can push past the range).
   const pos = $derived(Math.max(0, Math.min(1, (value + range) / (2 * range))));
@@ -28,7 +30,9 @@
     if (v !== value) onchange(v);
   }
 
-  let drag: { x: number; start: number; width: number } | null = null;
+  // Position along the fader: down or to the right.
+  const along = (e: PointerEvent) => (vertical ? e.clientY : e.clientX);
+  let drag: { at: number; start: number; length: number } | null = null;
   function down(e: PointerEvent) {
     if (disabled || !slot) return;
     e.preventDefault();
@@ -37,15 +41,19 @@
     el.setPointerCapture(e.pointerId);
     const rect = slot.getBoundingClientRect();
     // Grabbing the slot away from the cap jumps the cap there first.
-    const capX = rect.left + pos * rect.width;
-    const start = Math.abs(e.clientX - capX) > 10 ? ((e.clientX - rect.left) / rect.width) * 2 * range - range : value;
+    const from = vertical ? rect.top : rect.left;
+    const length = vertical ? rect.height : rect.width;
+    const capAt = from + pos * length;
+    // Upright faders are short: no jump, and a drag works like a knob's
+    // (160 px for the whole range), so it stays exact.
+    const start = !vertical && Math.abs(along(e) - capAt) > 10 ? ((along(e) - from) / length) * 2 * range - range : value;
     if (start !== value) set(start);
-    drag = { x: e.clientX, start, width: rect.width };
+    drag = { at: along(e), start, length: vertical ? 160 : length };
   }
   function move(e: PointerEvent) {
     if (!drag) return;
     const fine = e.shiftKey ? 0.2 : 1;
-    set(drag.start + ((e.clientX - drag.x) / drag.width) * 2 * range * fine);
+    set(drag.start + ((along(e) - drag.at) / drag.length) * 2 * range * fine);
   }
   function up() {
     drag = null;
@@ -67,6 +75,7 @@
 
 <div
   class="fader"
+  class:vertical
   class:disabled
   role="slider"
   tabindex={disabled ? -1 : 0}
@@ -86,12 +95,14 @@
 >
   <span class="end">−</span>
   <div class="slot" bind:this={slot}>
-    {#each ticks as t (t)}
-      <span class="tick" class:major={t === 0 || Math.abs(t) === 1} class:half={Math.abs(t) === 0.5} style:left="{(t + 1) * 50}%"></span>
-    {/each}
+    {#if !vertical}
+      {#each ticks as t (t)}
+        <span class="tick" class:major={t === 0 || Math.abs(t) === 1} class:half={Math.abs(t) === 0.5} style:left="{(t + 1) * 50}%"></span>
+      {/each}
+    {/if}
     <span class="zero" class:lit={atZero} title="0 %"></span>
     <div class="groove"></div>
-    <div class="cap" style:left="{pos * 100}%">
+    <div class="cap" style:left={vertical ? undefined : `${pos * 100}%`} style:top={vertical ? `${pos * 100}%` : undefined}>
       <span class="ridge"></span><span class="line"></span><span class="ridge"></span>
     </div>
   </div>
@@ -115,6 +126,54 @@
   .fader:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  /* Upright: no end marks or scale, just the slot, the cap and the 0 light. */
+  .fader.vertical {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 28px;
+    width: 100%;
+    height: auto;
+    justify-content: center;
+    cursor: ns-resize;
+  }
+  .vertical .end {
+    display: none;
+  }
+  .vertical .slot {
+    flex: none;
+    width: 26px;
+    height: calc(100% - 12px);
+  }
+  .vertical .zero {
+    left: 0;
+    top: 50%;
+    margin: -2.5px 0 0;
+  }
+  .vertical .groove {
+    left: 50%;
+    right: auto;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    height: auto;
+    margin: 0 0 0 -2px;
+  }
+  .vertical .cap {
+    left: 50%;
+    width: 22px;
+    height: 12px;
+    margin: -6px 0 0 -11px;
+    flex-direction: column;
+    background: linear-gradient(#4a4c52, #8a8d94 45%, #6a6d74 55%, #3e4045);
+  }
+  .vertical .ridge {
+    width: 12px;
+    height: 1px;
+  }
+  .vertical .line {
+    width: 18px;
+    height: 2px;
   }
   .fader.disabled {
     opacity: 0.45;
