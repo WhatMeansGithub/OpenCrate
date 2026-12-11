@@ -41,6 +41,8 @@ Download the file for your computer from the
 | Mac with Apple Silicon (M1 or newer) | `OpenCrate_…_aarch64.dmg` |
 | Mac with an Intel processor | `OpenCrate_…_x64.dmg` |
 | Windows | `OpenCrate_…_x64-setup.exe` |
+| Linux, Ubuntu or Debian (experimental) | `OpenCrate_…_amd64.deb` |
+| Linux, Fedora (experimental) | `OpenCrate-….x86_64.rpm` |
 
 Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple
 M…" means Apple Silicon, "Processor: Intel" means Intel.
