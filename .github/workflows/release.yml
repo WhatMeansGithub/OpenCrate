@@ -1,9 +1,10 @@
-# Builds OpenCrate for macOS (Apple Silicon + Intel .dmg), Windows (.exe
-# installer) and, experimentally, Linux (.deb and .rpm, test builds only).
+# Builds the complete OpenCrate (beat analysis, FFmpeg, Google Drive sign-in)
+# for macOS (Apple Silicon + Intel .dmg), Windows (.exe installer) and,
+# experimentally, Linux (.deb and .rpm, test builds only).
 #
-# - Pushing a tag like `v0.2.0-alpha` creates a hidden draft release in the
-#   PUBLIC downloads repo (no source code there) and builds all three
-#   installers into it. Each build publishes its platform as soon as it
+# - "Run workflow" with a tag like `v0.2.0-alpha` selected creates a hidden
+#   draft release in the PUBLIC downloads repo (no source code there) and
+#   builds all installers into it. Each build publishes its platform as soon as it
 #   succeeds (alpha only - see ROADMAP "Release stages": from beta on,
 #   publish once all builds are in): it makes the release public, copies
 #   docs/MANUAL.md to that repo's README and adds its platform to
@@ -12,10 +13,17 @@
 #   attached to the run as artifacts, nothing is published.
 #
 # Setup (once): the public repo below must exist with at least one commit,
-# and this repo needs two secrets: RELEASES_TOKEN (fine-grained token with
-# "Contents: read and write" on that repo) and TAURI_SIGNING_PRIVATE_KEY
-# (the updater signing key, ~/.tauri/krate-updater.key; its public half is
-# in tauri.conf.json). Every build signs its update package with it.
+# and this repo needs these secrets (Settings → Secrets and variables →
+# Actions): RELEASES_TOKEN (fine-grained token with "Contents: read and
+# write" on that repo only), TAURI_SIGNING_PRIVATE_KEY (the updater signing
+# key, ~/.tauri/krate-updater.key; its public half is in tauri.conf.json;
+# every build signs its update package with it) and, for Google Drive
+# sign-in, OPENCRATE_GOOGLE_CLIENT_ID and OPENCRATE_GOOGLE_CLIENT_SECRET
+# (from ~/.tauri/google-client.json; without them Drive isn't set up in the
+# build). Secrets never reach pull requests from forks, this workflow only
+# starts by hand, and nothing prints them. The Google pair is compiled into
+# the app, so it is never truly secret. The beat model is public (pinned
+# SHA-256 in scripts/fetch-beat-model.sh), not a secret.
 #
 # OpenCrate's updater reads latest.json from the downloads repo's main branch.
 # It holds one version for all platforms; while a platform's build is still
@@ -23,9 +31,10 @@
 
 name: Release
 
-# Releases are built locally for now (scripts/release.sh; GitHub Actions
-# minutes ran out), so tags don't start this any more. It still runs by
-# hand: Actions → Release → Run workflow (test builds, all platforms).
+# Starts by hand only: Actions → Release → Run workflow. Pick a branch for a
+# test build (installers attached to the run) or a tag for a real release.
+# (scripts/release.sh builds Apple Silicon on the developer's Mac and
+# remains the offline fallback.)
 on:
   workflow_dispatch:
 
@@ -60,13 +69,15 @@ jobs:
         run: |
           # This version's section of CHANGELOG.md, then the download help.
           version=$(jq -r .version src-tauri/tauri.conf.json)
-          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
+          # Links into the app (`app:…`) only work in the app's own notes.
+          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md \
+            | sed -E 's/ *\[[^]]*\]\(app:[^)]*\)//g' > changes.md
           if [ ! -s changes.md ]; then
             echo "::warning::CHANGELOG.md has no section for $version"
           fi
           { cat changes.md; echo; echo '---'; echo; } > notes.md
           cat >> notes.md <<'NOTES'
-          **Download:** `OpenCrate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer), `OpenCrate_…_x64.dmg` for Intel Macs, `OpenCrate_…_x64-setup.exe` for Windows.
+          **Download:** `OpenCrate_…_aarch64.dmg` for Apple Silicon Macs (M1 and newer), `OpenCrate_…_x64.dmg` for Intel Macs, `OpenCrate_…_x64-setup.exe` for Windows. Linux `.deb` / `.rpm` files are experimental test builds.
 
           These builds aren't signed yet, so the first launch needs one extra step:
           - **macOS:** open the .dmg and drag OpenCrate to Applications. If macOS says it can't be opened, go to System Settings → Privacy & Security and click **Open Anyway** (or right-click OpenCrate → Open).
@@ -125,7 +136,7 @@ jobs:
             platform: windows-x86_64
             update: -setup.exe
           # Experimental, test builds only (never published). No AppImage:
-          # carrying WebKit it would break the 50 MB budget.
+          # carrying WebKit it would be very large.
           - name: Linux
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -172,17 +183,14 @@ jobs:
         shell: bash
 
       # The beat analysis module goes inside the app (as in release.sh): the
-      # program built here and the pinned model. The model isn't hosted
-      # anywhere yet, so without it the build goes on, without analysis.
+      # program built here and the pinned, hash-checked public model. If the
+      # download fails the build stops: a release must be complete.
       - name: Beat analysis module
         id: beats
         shell: bash
         run: |
           set -euo pipefail
-          if ! scripts/fetch-beat-model.sh; then
-            echo "::warning::No beat model: this build has no beat analysis"
-            exit 0
-          fi
+          scripts/fetch-beat-model.sh
           cargo build --release --locked -p krate-beats --target ${{ matrix.target }}
           exe=krate-beats
           [ "$RUNNER_OS" = Windows ] && exe=krate-beats.exe
@@ -196,6 +204,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          OPENCRATE_GOOGLE_CLIENT_ID: ${{ secrets.OPENCRATE_GOOGLE_CLIENT_ID }}
+          OPENCRATE_GOOGLE_CLIENT_SECRET: ${{ secrets.OPENCRATE_GOOGLE_CLIENT_SECRET }}
         with:
           # latest.json is written below, one platform at a time.
           includeUpdaterJson: false
@@ -205,14 +215,13 @@ jobs:
           owner: WhatMeansGithub
           repo: OpenCrate-releases
 
-      # Size budget: the installer must stay under 50 MB, so bloat can't
-      # slip in unnoticed (big parts belong in downloadable modules). A
-      # failing platform isn't published.
+      # Size budget (raised to 120 MB so everything can be bundled): bloat
+      # can't slip in unnoticed. A failing platform isn't published.
       - name: Check installer size
         shell: bash
         run: |
           set -euo pipefail
-          limit=$((50 * 1024 * 1024))
+          limit=$((120 * 1024 * 1024))
           found=0
           for f in target/*/release/bundle/dmg/*.dmg target/release/bundle/dmg/*.dmg \
                    target/*/release/bundle/nsis/*-setup.exe target/release/bundle/nsis/*-setup.exe \
@@ -223,7 +232,7 @@ jobs:
             size=$(wc -c < "$f" | tr -d ' ')
             echo "$f: $((size / 1024)) KB (limit $((limit / 1024)) KB)"
             if [ "$size" -gt "$limit" ]; then
-              echo "::error::$(basename "$f") is $((size / 1024 / 1024)) MB, over the 50 MB budget"
+              echo "::error::$(basename "$f") is $((size / 1024 / 1024)) MB, over the 120 MB budget"
               exit 1
             fi
           done
@@ -265,7 +274,8 @@ jobs:
           url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$name"
           version=$(jq -r .version src-tauri/tauri.conf.json)
           # The banner's "What's new": this version's CHANGELOG.md section.
-          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
+          awk -v v="## $version" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md \
+            | sed -E 's/ *\[[^]]*\]\(app:[^)]*\)//g' > changes.md
           [ -s changes.md ] || echo "See the release notes." > changes.md
 
           # Public before latest.json points at its downloads.
@@ -298,3 +308,18 @@ jobs:
             sleep $((attempt * 5))
           done
           echo "::error::Couldn't update latest.json for $PLATFORM"; exit 1
+
+  # After the builds (tag runs): refresh the website (opencrate.app) from the
+  # releases repo's README and CHANGELOG.md, as release.sh does.
+  site:
+    needs: [create-release, build]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.build.result != 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish the website
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          gh auth setup-git
+          scripts/publish-site.sh

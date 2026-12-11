@@ -2,7 +2,7 @@
 # Download the pinned beat model (Beat This! small0 as ONNX, MIT) to
 # test-libraries/bench/, where release.sh and development builds look for it.
 # Verifies the SHA-256; skips if already there and matching. The download
-# fails until the model is added to the releases repo; export it yourself
+# fails if the release is missing; export it yourself
 # with scripts/analysis/export_beat_this_onnx.py instead.
 #
 # Usage: scripts/fetch-beat-model.sh
