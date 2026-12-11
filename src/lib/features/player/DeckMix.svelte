@@ -1,7 +1,7 @@
 <script lang="ts">
   // A deck's beatmatching tools: sync / master, a phase meter against the
   // master, nudge (hold), the tempo fader, keylock and key shift / key sync.
-  import { decks, nudge, syncButton, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, setTempoRange, soundingKey, view } from "./playback.svelte";
+  import { decks, nudge, phaseOf, syncButton, setKeyShift, setKeySync, setKeylock, setMaster, setSync, setTempo, setTempoRange, soundingKey, view } from "./playback.svelte";
   import { formatKey } from "./keys";
   import { displayKey } from "$lib/keyNotation";
   import { ui } from "$lib/ui.svelte";
@@ -14,32 +14,18 @@
     /** Placed inside the deck's main control row (one-deck layout). */
     inline?: boolean;
     /** Narrow decks split the row: "sync" is sync, master and the phase
-     * meter; "tempo" everything else. */
-    part?: "all" | "sync" | "tempo";
-    /** With "tempo": three short rows instead of two. */
-    tiny?: boolean;
+     * meter; "tempo" everything else. "pads": what the Key mode of one of
+     * four decks shows (the fader stands beside it). */
+    part?: "all" | "sync" | "tempo" | "pads";
   }
-  let { deck, mixing = false, inline = false, part = "all", tiny = false }: Props = $props();
+  let { deck, mixing = false, inline = false, part = "all" }: Props = $props();
   const d = $derived(decks[deck]);
   const isMaster = $derived(view.master === deck);
   const following = $derived(d.sync && !isMaster);
   const pct = $derived((d.tempo - 1) * 100);
   const key = $derived(soundingKey(deck));
 
-  // Phase against the master: where this deck's beat falls within the
-  // master's beat (-0.5..0.5), from the last poll.
-  const phase = $derived.by(() => {
-    const m = view.master;
-    if (m === null || m === deck) return null;
-    const o = decks[m];
-    const mine = d.loaded?.track.bpm;
-    const theirs = o.loaded?.track.bpm;
-    if (d.beat === null || o.beat === null || !mine || !theirs) return null;
-    const ratio = (mine * d.tempo) / (theirs * o.tempo);
-    const k = [0.5, 1, 2].reduce((a, b) => (Math.abs(Math.log(b / ratio)) < Math.abs(Math.log(a / ratio)) ? b : a));
-    const x = d.beat - o.beat * k;
-    return x - Math.round(x);
-  });
+  const phase = $derived(phaseOf(deck));
 
   const ranges = [8, 16, 50];
   function nextRange() {
@@ -59,8 +45,8 @@
   }
 </script>
 
-<div class="mix" class:inline class:split={part === "sync"} class:rows={part === "tempo"} class:tiny>
-  {#if mixing && part !== "tempo"}
+<div class="mix" class:inline class:split={part === "sync"} class:rows={part === "tempo"} class:pads={part === "pads"}>
+  {#if mixing && (part === "all" || part === "sync")}
     <button
       class="tog sync"
       class:on={d.sync}
@@ -103,6 +89,7 @@
     <span class="caption bend"><span>SLOW</span><span>FAST</span></span>
   </div>
 
+  {#if part !== "pads"}
   <div class="captioned tempo">
     <PitchFader
       value={pct}
@@ -114,6 +101,7 @@
     <span class="caption"><span>TEMPO</span><span class="pct" class:zero={Math.abs(pct) < 0.005}>{signed(pct)}%</span></span>
   </div>
   <button class="range" onclick={nextRange} title="Tempo fader range: ±8, ±16 or ±50 %">±{d.tempoRange}%</button>
+  {/if}
 
   <button
     class="tog"
@@ -146,7 +134,6 @@
   {/if}
   {#if part === "tempo"}
     <span class="break"></span>
-    {#if tiny}<span class="break second"></span>{/if}
   {/if}
   {/if}
 </div>
@@ -375,19 +362,6 @@
   .rows .tempo :global(.ridge) {
     height: 11px;
   }
-  .rows.tiny .tempo :global(.tick) {
-    box-shadow: 0 10px 0 var(--muted);
-  }
-  .rows.tiny .tempo :global(.cap) {
-    height: 16px;
-    margin-top: -8px;
-  }
-  .rows.tiny .tempo :global(.line) {
-    height: 12px;
-  }
-  .rows.tiny .tempo :global(.ridge) {
-    height: 8px;
-  }
   .rows .tempo .caption {
     justify-content: center;
     margin-top: 0;
@@ -444,67 +418,77 @@
   .rows .keyname {
     min-width: 28px;
   }
-  /* Small window: the fader and bend; Master Tempo and key; key sync and range. */
-  .rows.tiny .nudge button {
-    width: 20px;
-    height: 22px;
+  /* One of four decks, Key mode: one row in the pad area. */
+  .mix.pads {
+    flex-wrap: nowrap;
+    gap: 3px;
+    justify-content: center;
   }
-  .rows.tiny .tempo :global(.fader) {
-    height: 18px;
-  }
-  .rows.tiny .range,
-  .rows.tiny > .tog,
-  .rows.tiny .step {
-    height: 22px;
-  }
-  .rows.tiny .tempo :global(.end) {
+  .pads .captioned .caption {
     display: none;
   }
-  .rows.tiny .range {
-    order: 7;
+  .pads .nudge button {
+    width: 24px;
+    height: 26px;
   }
-  .rows.tiny .break:not(.second) {
-    order: 3;
+  .pads > .tog {
+    height: 26px;
+    padding: 0 5px;
+    white-space: nowrap;
   }
-  .rows.tiny .break.second {
-    order: 6;
+  .pads .step {
+    height: 26px;
   }
-  .rows.tiny > .tog.keysync {
-    order: 7;
-  }
-  .rows.tiny .step {
-    width: 16px;
-  }
-  .rows.tiny .keyname {
-    min-width: 24px;
+  .pads .keyname {
+    min-width: 30px;
   }
   /* Narrow decks (the container is DeckPanel's .main): tighten the row so it
      stays on one line. */
   @container (width < 600px) {
-    .mix:not(.inline) {
+    .mix:not(.inline, .pads) {
       column-gap: 4px;
     }
     .phase {
       width: 40px;
     }
     /* Two decks beside the mixer: all the tools on one row, KEY SYNC too. */
-    .mix:not(.inline, .split, .rows) {
+    .mix:not(.inline, .split, .rows, .pads) {
       flex-wrap: nowrap;
     }
-    .mix:not(.inline, .split, .rows) .tempo .caption {
+    /* Not flexed in its column, or the height wouldn't hold. */
+    .mix:not(.inline, .split, .rows, .pads) .tempo :global(.fader) {
+      flex: none;
+      min-width: 0;
+      max-width: none;
+      height: 22px;
+    }
+    .mix:not(.inline, .split, .rows, .pads) .tempo :global(.tick) {
+      box-shadow: 0 14px 0 var(--muted);
+    }
+    .mix:not(.inline, .split, .rows, .pads) .tempo :global(.cap) {
+      height: 20px;
+      margin-top: -10px;
+    }
+    .mix:not(.inline, .split, .rows, .pads) .tempo :global(.line) {
+      height: 16px;
+    }
+    .mix:not(.inline, .split, .rows, .pads) .tempo :global(.ridge) {
+      height: 11px;
+    }
+    .mix:not(.inline, .split, .rows, .pads) .tempo .caption {
       justify-content: center;
       padding: 0;
     }
-    .mix:not(.inline, .split, .rows) .tempo .caption > span:first-child {
+    .mix:not(.inline, .split, .rows, .pads) .tempo .caption > span:first-child {
       display: none;
     }
-    .mix:not(.inline, .split, .rows) .tog {
+    .mix:not(.inline, .split, .rows, .pads) .tog {
       padding: 0 4px;
     }
-    .mix:not(.inline, .split, .rows) .tempo {
+    .mix:not(.inline, .split, .rows, .pads) .tempo {
       min-width: 56px;
     }
-    .mix:not(.inline, .split, .rows) .phase {
+    .mix:not(.inline, .split, .rows, .pads) .phase {
       width: 32px;
       flex: 0 1 32px;
       min-width: 20px;

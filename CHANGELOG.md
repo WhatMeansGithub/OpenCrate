@@ -3,14 +3,19 @@
 ## 0.1.32
 
 ### New
-- **Four decks:** choose **4 decks** in the player: decks C and A, a
-  four-channel mixer, then decks B and D, with the waveforms two by two. Each
-  deck has its own colour. Sync,
-  external mixer outputs, controllers and timecode work with all four.
+- **Four decks:** choose **4 decks** in the player: A and C on the left, B and
+  D on the right, each deck complete with its own waveform, with a
+  four-channel mixer between them. The pads of each deck switch between hot
+  cues, loops, memory cues, key and beatgrid. Each deck has its own colour.
+  Sync, external mixer outputs, controllers and timecode work with all four.
   [Player settings](app:settings/player)
 - **A mixer between the decks:** with two or four decks, gain, EQ, headphone
-  button, meter and volume fader sit together in the middle, and the left-hand
-  decks are mirrored so CUE and play are next to it.
+  button, meter and volume fader sit together in the middle, with CUE and play
+  next to it.
+- **Phrase tracker:** above two or four decks, see every deck's beats and
+  phrases on one time line, and how many bars or beats each deck is early or
+  late against the master. Phrases of 4, 8, 16 or 32 bars.
+  [Player settings](app:settings/player)
 - **Performance mode:** the **Performance** button puts the player at the top
   of the window with your library below and hides the tabs, with a
   **Settings** button next to it.

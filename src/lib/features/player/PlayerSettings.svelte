@@ -25,7 +25,7 @@
   const layouts: [PlayerLayout, string, string][] = [
     ["single", "1 deck", "One deck with the full waveform, hot cues and scratching."],
     ["double", "2 decks", "Two decks either side of a mixer, their waveforms stacked."],
-    ["quad", "4 decks", "Decks C A and B D around a four-channel mixer, the waveforms two by two."],
+    ["quad", "4 decks", "Two by two around the mixer: A and C on the left, B and D on the right."],
   ];
   // Bumped when a choice is turned down, so the radios show the old one again.
   let refused = $state(0);
@@ -72,6 +72,7 @@
     ["cue", "Its cue point (first memory cue, or where the sound starts)"],
     ["start", "The start of the track (0:00)"],
   ];
+  const phraseLengths: Choice = ["4", "8", "16", "32"].map((n) => [n, `${n} bars`]);
   const syncModes: Choice = [
     ["bar", "Bar: tempo, and the downbeats line up"],
     ["beat", "Beat: tempo, and the beats line up"],
@@ -169,6 +170,12 @@
       <span>Quantize new cues and loops to</span>
       <select value={settings.quantize} onchange={(e) => setPlayback({ quantize: e.currentTarget.value })}>
         {#each quantizes as [v, name] (v)}<option value={v}>{name}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span title="Used by the phrase tracker above two or four decks">Phrase length</span>
+      <select value={settings.phrase_bars} onchange={(e) => setPlayback({ phrase_bars: e.currentTarget.value })}>
+        {#each phraseLengths as [v, name] (v)}<option value={v}>{name}</option>{/each}
       </select>
     </label>
     <label>

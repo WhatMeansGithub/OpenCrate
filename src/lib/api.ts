@@ -445,6 +445,8 @@ export interface Settings {
   crossfader_curve: string;
   /** Channel volume faders: "linear", "gradual" or "fast". */
   fader_curve: string;
+  /** Bars in a phrase, for the phrase tracker: "4", "8", "16" or "32". */
+  phrase_bars: string;
   /** A loaded track starts at its "cue" or its "start". */
   track_start: string;
   /** Deck sync: "bar" | "beat" | "tempo". */
