@@ -3,21 +3,324 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenCrate</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem; }
-  h1 { font-size: 1.6rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
-  nav a { margin-right: 1rem; }
-</style>
+<title>OpenCrate – one library for every DJ app</title>
+<meta name="description" content="OpenCrate is a free DJ library manager for Mac and Windows. Browse, clean up and sync your Rekordbox, Engine DJ and Traktor libraries, with a backup before every change.">
+<meta name="theme-color" content="#07090a">
+<meta property="og:title" content="OpenCrate – one library for every DJ app">
+<meta property="og:description" content="Free DJ library manager: sync playlists, cues and beatgrids between Rekordbox, Engine DJ and Traktor, clean up tags, play with waveforms, back up everything.">
+<meta property="og:image" content="assets/icon.png">
+<link rel="icon" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
 </head>
 <body>
-<nav><a href="index.html">OpenCrate</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
-<h1>OpenCrate</h1>
-<p>OpenCrate is a free desktop app for DJs. It manages music libraries from Rekordbox, Engine DJ and Traktor on your own
-computer: browsing, playlists, cues and beatgrids, syncing between apps, and backups.</p>
-<p>Backups can go to a folder, to your own server, or to a cloud storage account you connect, such as Google Drive,
-Dropbox or OneDrive.</p>
-<p><a href="https://github.com/WhatMeansGithub/OpenCrate-releases/releases">Download OpenCrate</a></p>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="32" height="32">OpenCrate <span class="tag">ALPHA</span></a>
+    <nav class="nav" id="nav">
+      <a href="index.html#features">Features</a>
+      <a href="download.html">Download</a>
+      <a href="faq.html">FAQ</a>
+      <a href="manual.html">Manual</a>
+      <a href="whats-new.html">What's new</a>
+      <a class="gh" href="https://github.com/WhatMeansGithub/OpenCrate" title="Source code on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .2a8 8 0 0 0-2.5 15.6c.4.1.55-.17.55-.38v-1.4c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.83-2.15-.09-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.74.54 1.49v2.21c0 .21.15.46.55.38A8 8 0 0 0 8 .2z"/></svg><span>GitHub</span></a>
+      <a class="btn btn-primary btn-sm" href="download.html" data-download><span data-label>Download</span></a>
+    </nav>
+    <a class="btn btn-sm btn-donate" href="https://ko-fi.com/whatmeansgithub" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.2C1.1 8.4 3.2 5 6.6 5c2 0 3.7 1.1 5.4 3 1.7-1.9 3.4-3 5.4-3 3.4 0 5.5 3.4 4.1 6.8C19.5 16.4 12 21 12 21z"/></svg>Donate</a>
+    <button class="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <span class="pill"><b>FREE</b> Open source · no account · no tracking</span>
+        <h1>One library.<br><span class="grad-text">Every DJ app.</span></h1>
+        <p class="lede">OpenCrate brings your Rekordbox, Engine DJ and Traktor libraries together on your computer. Browse,
+          tidy and sync playlists, cues and beatgrids, with a verified backup before every change.</p>
+        <div class="ctas">
+          <a class="btn btn-primary" href="download.html" data-download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            <span data-label>Download free</span>
+          </a>
+          <a class="btn btn-ghost" href="#features">See what it does</a>
+        </div>
+        <p class="fine" data-dl-hint>For Mac and Windows · Alpha version</p>
+      </div>
+
+      <div class="window"><a href="assets/screens/hero.webp" title="Open full size"><img class="shot" src="assets/screens/hero.webp" alt="OpenCrate with its library, colour waveforms behind each title, and two decks loaded" width="1600" height="1004"></a></div>
+    </div>
+
+    <div class="wrap works-with">
+      <span>Works with</span>
+      <strong>Rekordbox 6 &amp; 7</strong><strong>Engine DJ</strong><strong>Traktor</strong><strong>USB sticks</strong><strong>Pioneer &amp; Denon players</strong>
+    </div>
+  </section>
+
+  <!-- Main features: one switchable showcase instead of a long scroll -->
+  <section id="features">
+    <div class="wrap" data-switcher>
+      <div class="switcher">
+        <div class="switch-copy">
+          <div class="switch-head">
+            <span class="eyebrow">What it does</span>
+            <div class="section-head" style="margin:12px 0 26px"><h2>Your whole library, finally in one place</h2></div>
+          </div>
+          <div class="switch-tabs" role="tablist" aria-label="Features">
+            <button role="tab" id="t-library" aria-controls="f-library" aria-selected="true">Library</button>
+            <button role="tab" id="t-sync" aria-controls="f-sync" aria-selected="false" tabindex="-1">Sync</button>
+            <button role="tab" id="t-tidy" aria-controls="f-tidy" aria-selected="false" tabindex="-1">Tidy</button>
+            <button role="tab" id="t-play" aria-controls="f-play" aria-selected="false" tabindex="-1">Play</button>
+            <button role="tab" id="t-cloud" aria-controls="f-cloud" aria-selected="false" tabindex="-1">Cloud</button>
+            <button role="tab" id="t-backup" aria-controls="f-backup" aria-selected="false" tabindex="-1">Backups</button>
+          </div>
+
+          <div role="tabpanel" id="f-library" aria-labelledby="t-library">
+            <h3>Every library, one fast list</h3>
+            <p>Import Rekordbox, Engine DJ and Traktor side by side and browse them all in one place, even libraries with tens of thousands of songs.</p>
+            <ul class="checks">
+              <li>Search, sort and edit track info, ratings and comments</li>
+              <li>Your own tags and smart playlists that fill themselves</li>
+              <li>Libraries re-read by themselves whenever they change</li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="f-sync" aria-labelledby="t-sync" hidden>
+            <h3>Move playlists, cues and grids between apps</h3>
+            <p>Sync from Rekordbox to Engine DJ or Traktor, or keep them all in step. Preview exactly what will change before anything is written.</p>
+            <ul class="checks">
+              <li><strong>Merge</strong> adds what's missing and never deletes</li>
+              <li>Hot cues, memory cues, loops and beatgrids, with MP3 timing corrected</li>
+              <li>Export straight to Engine DJ and Rekordbox USB sticks</li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="f-tidy" aria-labelledby="t-tidy" hidden>
+            <h3>Clean tags. Files that work on every player.</h3>
+            <p>Find the tracks that make a USB import die halfway through and fix messy titles, artists and genres in one pass.</p>
+            <ul class="checks">
+              <li>Smart fixes: promo text, casing, mojibake, remixers, number prefixes</li>
+              <li>Find missing covers and tags online, and shrink oversized artwork</li>
+              <li>Health checks: missing files, duplicates, moved files, fake lossless</li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="f-play" aria-labelledby="t-play" hidden>
+            <h3>Listen, set cues, check the grid</h3>
+            <p>Two decks with colour waveforms, hot cues and loops, so you can prepare a set without opening another app.</p>
+            <ul class="checks">
+              <li>Edit cues, loops and beatgrids, and save them back to your DJ apps</li>
+              <li>3-band EQ, gain, level meters and a limiter</li>
+              <li>Built-in analysis for BPM, beatgrid and key</li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="f-cloud" aria-labelledby="t-cloud" hidden>
+            <h3>Your libraries, safe in your own cloud</h3>
+            <p>Send copies of your libraries and music to a cloud service or your own server, so a lost or broken computer doesn't take them with it.</p>
+            <ul class="checks">
+              <li>Dropbox, Google Drive, OneDrive, iCloud Drive, pCloud or Box</li>
+              <li>Your own NAS or WebDAV, SFTP and S3 server</li>
+              <li>Automatic, and only new and changed files are sent</li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="f-backup" aria-labelledby="t-backup" hidden>
+            <h3>Every change can be undone</h3>
+            <p>OpenCrate copies and checks your DJ library before it writes a single byte, and keeps each file's old tags and artwork.</p>
+            <ul class="checks">
+              <li>Restore a whole library or undo one tag change</li>
+              <li>See what restoring would undo before you do it</li>
+              <li>Keeps the newest backups and cleans up old ones</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="switch-stage">
+          <div class="window on" data-shot="f-library"><a href="assets/screens/library.webp" title="Open full size"><img class="shot" src="assets/screens/library.webp" alt="The library, with playlists in the sidebar and a waveform behind every title" width="1600" height="1004"></a></div>
+          <div class="window" data-shot="f-sync"><a href="assets/screens/sync.webp" title="Open full size"><img class="shot" src="assets/screens/sync.webp" alt="Sync from OpenCrate to Engine DJ, previewing the tracks and playlists to be added" width="1600" height="1004"></a></div>
+          <div class="window" data-shot="f-tidy"><a href="assets/screens/tidy.webp" title="Open full size"><img class="shot" src="assets/screens/tidy.webp" alt="Tidy smart fixes showing each change before and after" width="1600" height="1004"></a></div>
+          <div class="window" data-shot="f-play"><a href="assets/screens/player.webp" title="Open full size"><img class="shot" src="assets/screens/player.webp" alt="Two decks with RGB waveforms, hot cues and the mixer" width="1600" height="462"></a></div>
+          <div class="window" data-shot="f-cloud"><a href="assets/screens/cloud.webp" title="Open full size"><img class="shot" src="assets/screens/cloud.webp" alt="Cloud backup settings: where to back up to and what to include" width="1600" height="1004"></a></div>
+          <div class="window" data-shot="f-backup"><a href="assets/screens/backups.webp" title="Open full size"><img class="shot" src="assets/screens/backups.webp" alt="The backups screen, with what restoring would undo" width="1600" height="1004"></a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mix and match, and analysis -->
+  <section class="duo" id="analysis">
+    <div class="wrap duo-grid">
+      <div class="duo-card">
+        <span class="eyebrow">Mix and match</span>
+        <h2>The best grid and the best cues, on one song</h2>
+        <p>Keep your cues from Rekordbox but use OpenCrate's beatgrid, or the other way round. OpenCrate holds every version it
+          has met, from Rekordbox, Engine DJ, your USB sticks and its own analysis, and you pick per song or for a whole playlist.</p>
+        <a class="popup" href="assets/screens/versions.webp" title="Open full size"><img src="assets/screens/versions.webp" width="1204" height="1152" loading="lazy" alt="The Cues &amp; grid versions window: cues and loops from Rekordbox, beatgrid from OpenCrate, with Engine DJ also listed"></a>
+      </div>
+      <div class="duo-card">
+        <span class="eyebrow">File &amp; key analysis</span>
+        <h2>BPM, key and beatgrid, worked out for you</h2>
+        <p>Add music and OpenCrate analyses it in the background, on your own computer. No other DJ app needed.</p>
+        <ul class="checks">
+          <li>Tempo, beatgrid, musical key and RGB waveform for every track</li>
+          <li>Keys shown as Camelot, Open Key, sharps or flats</li>
+          <li>Find missing keys across your library in one go</li>
+          <li>File checks for broken, missing and fake lossless audio</li>
+        </ul>
+        <p class="fine">Analysis is an estimate: check the grid and key before a gig.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cloud -->
+  <section class="cloud" id="cloud">
+    <div class="wrap">
+      <div class="section-head center">
+        <span class="eyebrow">Cloud backup</span>
+        <h2>Your cloud, or your own server</h2>
+        <p>OpenCrate has no cloud of its own and charges nothing. Your libraries and music go straight from your computer
+          to storage you already have.</p>
+      </div>
+      <div class="cloud-grid">
+        <div class="cloud-card">
+          <h3>Cloud services</h3>
+          <p>Sign in from OpenCrate, or point it at a folder that the service's own app keeps in step.</p>
+          <div class="chips"><span>Dropbox</span><span>Google Drive</span><span>OneDrive</span><span>iCloud Drive</span><span>pCloud</span><span>Box</span></div>
+        </div>
+        <div class="cloud-card">
+          <h3>Home servers</h3>
+          <p>Keep everything under your own roof, on a NAS or any server you run.</p>
+          <div class="chips"><span>NAS folder</span><span>Nextcloud</span><span>WebDAV</span><span>SFTP</span><span>S3 / MinIO</span></div>
+        </div>
+        <div class="cloud-card">
+          <h3>Backs up by itself</h3>
+          <p>Runs when OpenCrate starts and after changes. Interrupted uploads carry on, and restoring never replaces your music files.</p>
+          <div class="chips"><span>Rekordbox</span><span>Engine DJ</span><span>Traktor</span><span>Music</span></div>
+        </div>
+      </div>
+      <p class="cloud-note">Signing in directly needs a free add-on that OpenCrate downloads for you (Apple Silicon Macs for now).
+        A synced folder or NAS works without it. This is backup: keeping one library in step between two computers isn't supported yet.</p>
+    </div>
+  </section>
+
+  <!-- Everything else, at a glance -->
+  <section style="padding-top:24px">
+    <div class="wrap">
+      <div class="section-head center">
+        <span class="eyebrow">And much more</span>
+        <h2>Built for the boring parts of DJing</h2>
+        <p>The library work that takes hours, done in minutes, and done safely.</p>
+      </div>
+      <div class="bento">
+        <div class="tile wide glow">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 14h6M12 11l3 3-3 3"/></svg></div>
+          <h3>Convert audio files</h3>
+          <p>Change formats with the built-in converter, then point your libraries at the new file. Nothing to install, and originals are only removed when you say so.</p>
+          <div class="formats"><span>AIFF</span><span>FLAC</span><span>WAV</span><span>ALAC</span><span>AAC</span><span>MP3</span></div>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="9" rx="1"/><path d="M5 11h14v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M10 6h.01M14 6h.01"/></svg></div>
+          <h3>USB sticks</h3>
+          <p>Export playlists with cues and grids for Pioneer (old and new) and Denon players, or import a stick's playlists.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg></div>
+          <h3>Remote library</h3>
+          <p>Denon players on your network browse and play OpenCrate's library, no stick needed.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <h3>Artwork &amp; tag lookup</h3>
+          <p>Find missing covers and track info from MusicBrainz, Discogs, iTunes and more.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></div>
+          <h3>Duplicates &amp; moved files</h3>
+          <p>Find exact copies and songs whose file moved, and fix every playlist that uses them.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="16" r="3"/></svg></div>
+          <h3>Smart playlists &amp; tags</h3>
+          <p>Your own tags on any song, and playlists that fill themselves by BPM, key, genre or tag.</p>
+        </div>
+        <div class="tile">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/></svg></div>
+          <h3>Player settings on a stick</h3>
+          <p>Set quantize, auto cue, jog mode and more for Pioneer and Denon players, carried on your stick.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Safety -->
+  <section class="safety">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Safe by design</span>
+        <h2>Keeps your library safe</h2>
+        <p>Your library is years of work. OpenCrate treats it that way.</p>
+      </div>
+      <div class="safety-grid">
+        <div><h3>Looking changes nothing</h3><p>Libraries are read from a copy. Importing and browsing never write to your DJ apps.</p></div>
+        <div><h3>Backup before every write</h3><p>A complete, checked copy is made first. If anything looks off afterwards, it's put back automatically.</p></div>
+        <div><h3>Preview first</h3><p>Syncs and fixes show you exactly what will change. Nothing is written until you confirm.</p></div>
+        <div><h3>Your music is untouched</h3><p>Audio is never re-encoded or deleted. Only tags change, and their old values are kept.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing CTA -->
+  <section>
+    <div class="wrap">
+      <div class="cta-band">
+        <img src="assets/icon.png" alt="" width="72" height="72">
+        <h2>Free. No account. No tracking.</h2>
+        <p>OpenCrate is open-source software made by a DJ, for DJs. Try it on your library today.</p>
+        <div class="ctas">
+          <a class="btn btn-primary" href="download.html" data-download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            <span data-label>Download free</span>
+          </a>
+          <a class="btn btn-ghost" href="faq.html">Read the FAQ</a>
+          <a class="btn btn-donate" href="https://ko-fi.com/whatmeansgithub" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.2C1.1 8.4 3.2 5 6.6 5c2 0 3.7 1.1 5.4 3 1.7-1.9 3.4-3 5.4-3 3.4 0 5.5 3.4 4.1 6.8C19.5 16.4 12 21 12 21z"/></svg>Support OpenCrate</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="32" height="32">OpenCrate</a>
+        <p>A free DJ library manager for Mac and Windows. Rekordbox, Engine DJ and Traktor in one place.</p>
+      </div>
+      <div><h4>Product</h4><ul>
+        <li><a href="index.html#features">Features</a></li>
+        <li><a href="download.html">Download</a></li>
+        <li><a href="whats-new.html">What's new</a></li>
+        <li><a href="https://ko-fi.com/whatmeansgithub" target="_blank" rel="noopener">Donate on Ko-fi</a></li>
+      </ul></div>
+      <div><h4>Help</h4><ul>
+        <li><a href="faq.html">FAQ</a></li>
+        <li><a href="manual.html">User manual</a></li>
+        <li><a href="https://github.com/WhatMeansGithub/OpenCrate-releases/issues">Report a problem</a></li>
+        <li><a href="https://github.com/WhatMeansGithub/OpenCrate">Source code on GitHub</a></li>
+      </ul></div>
+      <div><h4>Legal</h4><ul>
+        <li><a href="privacy.html">Privacy policy</a></li>
+        <li><a href="terms.html">Terms of service</a></li>
+        <li><a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0 licence</a></li>
+      </ul></div>
+    </div>
+    <div class="foot-legal">
+      <span>© <span data-year>2026</span> OpenCrate. Free software under the GPL-3.0.</span>
+      <span>Not affiliated with AlphaTheta (Rekordbox), inMusic (Engine DJ) or Native Instruments (Traktor).</span>
+    </div>
+  </div>
+</footer>
 </body>
 </html>

@@ -29,8 +29,15 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::state::{self, Found, Mark};
 use super::*;
 
-/// Setting: "0" turns automatic backups off (on by default).
-const AUTO_KEY: &str = "cloud_auto";
+/// Setting: "0" turns automatic backups off (on by default). Development
+/// builds have their own, off unless it is "1": their database starts as a
+/// copy of the installed app's, destination included, and they must not
+/// upload to or prune the user's real backups on their own.
+const AUTO_KEY: &str = if cfg!(debug_assertions) {
+    "cloud_auto_dev"
+} else {
+    "cloud_auto"
+};
 /// Settings that don't count as a change to OpenCrate's library.
 const NOT_CHANGES: &[&str] = &["cloud\\_%", crate::window_state::KEY];
 
@@ -89,7 +96,11 @@ pub fn changed(app: &AppHandle) {
 }
 
 pub fn auto_on(lib: &Library) -> bool {
-    lib.setting(AUTO_KEY).ok().flatten().as_deref() != Some("0")
+    let set = lib.setting(AUTO_KEY).ok().flatten();
+    match set.as_deref() {
+        Some(value) => value != "0",
+        None => !cfg!(debug_assertions),
+    }
 }
 
 #[tauri::command]
