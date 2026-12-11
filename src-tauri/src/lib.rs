@@ -158,6 +158,8 @@ pub fn run() {
             features::player::init(app.handle());
             // Only opens MIDI if switched on, and after the first screen.
             features::controllers::init(app.handle());
+            // Opens an audio input only if DVS was left on.
+            features::dvs::init(app.handle());
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
             features::remote::start(app.handle().clone());
@@ -417,6 +419,14 @@ pub fn run() {
             features::controllers::controllers_learn_poll,
             features::controllers::controllers_learn_stop,
             features::controllers::controller_load,
+            // dvs
+            features::dvs::dvs_config,
+            features::dvs::dvs_set_config,
+            features::dvs::dvs_devices,
+            features::dvs::dvs_formats,
+            features::dvs::dvs_status,
+            features::dvs::dvs_set_mode,
+            features::dvs::dvs_save_timecode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenCrate")

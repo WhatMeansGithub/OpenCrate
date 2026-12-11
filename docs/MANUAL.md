@@ -528,6 +528,72 @@ the same distance apart, so you can see whether they line up.
 Cue points and beatgrids come from the library the track belongs to, and
 line up with the audio for both Rekordbox and Engine DJ libraries.
 
+### Timecode vinyl and CDs (DVS)
+
+A turntable or media player plays a **timecode** signal (a control record, a
+control CD or a file) into an audio input of your computer, and an OpenCrate
+deck follows it: its speed, direction and position. This is new and hasn't
+been tried on much hardware yet.
+
+You need an audio interface or a mixer with a built-in one that can send the
+player's signal to the computer. On a mixer, switch that channel's input to
+the player, and set what the mixer sends to the computer to that channel's
+line (or phono) input; many mixers call this **DVS** or **timecode**.
+
+**Setting it up** (Settings → **DVS**):
+
+1. Tick **Use timecode vinyl or CDs**. It is off to start with, and OpenCrate
+   opens no audio input until you do. macOS asks whether OpenCrate may use the
+   microphone: say yes (that is what macOS calls every audio input; nothing
+   is recorded).
+2. Choose the **Device** under Input. The **Buffer** sets the delay: smaller
+   responds faster but can drop out on a busy computer.
+3. For each deck choose its **Input channels** (deck A on 1 / 2 and deck B on
+   3 / 4 to start with), the **Timecode** on your record or file, 33⅓ or 45
+   rpm, **Line** or **Phono**, and the **Mode**.
+4. Play the timecode and look at the deck's **signal scope** and readings. A
+   good signal draws a round ring, the level is well above the mark on the
+   meter, **Speed** follows the pitch fader and **Position** counts up. A flat
+   line means one channel is missing; if it plays backwards while the player
+   goes forwards, tick **Swap left and right**. Quiet signal: raise **Gain**.
+
+With a hardware mixer, also set Settings → Audio → **External mixer**, so
+each deck goes back to its own mixer channel.
+
+**On the deck** a line shows what OpenCrate reads, and three modes:
+
+- **Abs** (absolute): the deck plays where the needle is. Dropping the needle
+  or seeking on the player jumps the deck there.
+- **Rel** (relative): the deck follows speed and direction only, from where
+  it is. A loop, or a hot cue or seek on the deck while the record turns,
+  switches Abs to Rel; loading a track switches back. Settings → DVS →
+  **Needle drop** can make a drop in this mode go to the cue point or the
+  nearest hot cue.
+- **Int** (internal): the record is ignored. The deck keeps its last steady
+  speed and its own ▶ / ❚❚ works. Use it to change records or if the signal
+  gives trouble.
+
+Lifting the needle, or pausing the player, stops the deck. While DVS drives a
+deck, its tempo fader, sync, pitch bend, Master Tempo, key shift and
+scratching on the waveform have no effect. Near the end of a record the deck
+goes internal and keeps playing (**Record end**); put the needle back near the
+start to carry on. **Lead-in** is how much record comes before the track
+starts: 0 for CDs and files, up to about 10 seconds can be handy on vinyl.
+Switching DVS off leaves a playing deck playing.
+
+**Testing with a media player, no control record needed:**
+
+1. Settings → DVS → **Timecode WAV**: choose the timecode (for example Serato
+   side A), then **Save timecode WAV…**.
+2. Copy the file to a USB stick and load it on the player. Turn **off key
+   lock (master tempo), sync and quantize**, and set the pitch to 0 %.
+3. In OpenCrate choose the same timecode for the deck, **Lead-in** 0, load a
+   track and press play on the player. The pitch fader changes the deck's
+   speed, seeking on the player moves it, and pause stops it.
+
+The file plays for as long as you saved it; the track follows it from its
+start, so a 10-minute file covers a 10-minute track.
+
 ---
 
 ## Controllers: playing from DJ hardware

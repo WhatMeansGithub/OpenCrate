@@ -1,0 +1,10 @@
+[package]
+name = "opendj-timecode"
+description = "Timecode vinyl and CD decoder for DVS: a Rust port of xwax's timecoder as used by Mixxx"
+# openDJ inherits these from its workspace; written out here.
+version = "0.9.8-dev"
+edition = "2021"
+# Ported from xwax (Mark Hills), which is GPL-3.0-only; see src/lib.rs.
+license = "GPL-3.0-only"
+
+[dependencies]

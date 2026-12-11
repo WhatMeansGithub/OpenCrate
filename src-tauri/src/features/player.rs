@@ -91,6 +91,19 @@ impl LazyEngine<'_> {
     fn run<T>(&self, f: impl FnOnce(&Engine) -> krate_core::Result<T>) -> krate_core::Result<T> {
         with_engine(self.0, f).map_err(|e| krate_core::Error::Invalid(e.0))
     }
+
+    /// `f` on the engine if one is running, else None.
+    fn running<T>(
+        &self,
+        f: impl FnOnce(&Engine) -> krate_core::Result<T>,
+    ) -> krate_core::Result<Option<T>> {
+        let guard = self
+            .0
+            .engine
+            .lock()
+            .map_err(|_| krate_core::Error::Invalid("audio engine unavailable".into()))?;
+        guard.as_ref().map(f).transpose()
+    }
 }
 
 impl DeckEngine for LazyEngine<'_> {
@@ -177,14 +190,16 @@ impl DeckEngine for LazyEngine<'_> {
     fn scratch_end(&self, deck: usize) -> krate_core::Result<()> {
         self.run(|e| e.scratch_end(deck))
     }
+    /// These two never start the engine either.
+    fn position_now(&self, deck: usize) -> krate_core::Result<Option<f64>> {
+        self.running(|e| e.position_now(deck))
+    }
+    fn is_external(&self, deck: usize) -> krate_core::Result<bool> {
+        Ok(self.running(|e| e.is_external(deck))?.unwrap_or(false))
+    }
     /// Reading never starts the engine.
     fn state(&self, deck: usize) -> krate_core::Result<Option<DeckState>> {
-        let guard = self
-            .0
-            .engine
-            .lock()
-            .map_err(|_| krate_core::Error::Invalid("audio engine unavailable".into()))?;
-        guard.as_ref().map(|e| e.state(deck)).transpose()
+        self.running(|e| e.state(deck))
     }
 }
 
@@ -262,6 +277,18 @@ fn start_ticking(app: &AppHandle) -> CmdResult<()> {
         })
         .map_err(|e| CommandError(format!("couldn't start the deck thread: {e}")))?;
     Ok(())
+}
+
+/// For input that drives the decks all the time (DVS): `f` gets the
+/// controller and engine. The window isn't told on every call; the thread
+/// that reads the engine does that.
+pub(crate) fn drive<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&mut DeckController, &dyn DeckEngine) -> T,
+) -> CmdResult<T> {
+    let result = with_decks(app, |c, e| f(c, e))?;
+    start_ticking(app)?;
+    Ok(result)
 }
 
 /// Loading, reverting and reconnecting decode audio: seconds, not for the

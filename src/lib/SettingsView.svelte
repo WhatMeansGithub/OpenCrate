@@ -530,6 +530,7 @@
           DJ controller support is from openDJ (GPL-2.0-or-later). The controller mappings are from the Mixxx project
           (GPL-2.0-or-later) and its authors; they include lodash (MIT).
         </p>
+        <p class="desc">Timecode decoding: xwax, by Mark Hills and the Mixxx team, as ported in openDJ (GPL-3.0).</p>
         <button class="reset" onclick={() => (showChanges = true)}>What's new in this version</button>
       </section>
       <h3>Reporting a problem</h3>

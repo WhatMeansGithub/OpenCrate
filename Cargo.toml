@@ -14,6 +14,8 @@ members = [
     "vendor/opendj/crates/mapping",
     "vendor/opendj/crates/script",
 ]
+# Vendored third-party code: built as a dependency, not linted as our own.
+exclude = ["vendor/opendj-timecode"]
 
 [workspace.package]
 edition = "2024"

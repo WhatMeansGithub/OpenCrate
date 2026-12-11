@@ -11,6 +11,7 @@ pub mod backups;
 pub mod cloud;
 pub mod controllers;
 pub mod convert;
+pub mod dvs;
 pub mod edit;
 pub mod library;
 pub mod modules;

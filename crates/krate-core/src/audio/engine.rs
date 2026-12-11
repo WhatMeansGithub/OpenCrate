@@ -326,7 +326,26 @@ struct Shared {
     /// stored as f32 bits.
     rms: AtomicU32,
     peak: AtomicU32,
+    /// Driven from outside (DVS).
+    external: AtomicBool,
+    /// Position and when it was taken, packed into one number so both are
+    /// read together: the ms as f32 bits (high half), [`micros`] (low).
+    timed: AtomicU64,
 }
+
+/// A microsecond clock that wraps every 71 minutes: only differences between
+/// two nearby readings mean anything (`wrapping_sub` gets them right).
+fn micros() -> u32 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u32
+}
+
+/// The longest a published position is carried forward (an output that
+/// stalls shouldn't run it away).
+const MAX_EXTRAPOLATION_US: u32 = 50_000;
 
 impl Default for Shared {
     /// Normal speed until the audio thread reports (a 0 here would read as
@@ -343,6 +362,8 @@ impl Default for Shared {
             loaded: AtomicBool::new(false),
             rms: AtomicU32::new(0),
             peak: AtomicU32::new(0),
+            external: AtomicBool::new(false),
+            timed: AtomicU64::new(0),
         }
     }
 }
@@ -471,6 +492,7 @@ pub struct Engine {
     decks: Arc<[Shared; DECKS]>,
     health: Arc<Health>,
     routing: Routing,
+    sample_rate: u32,
     /// Dropping this ends the thread that keeps the audio stream alive.
     _stop: Sender<()>,
 }
@@ -483,7 +505,7 @@ impl Engine {
         let (commands, rx) = mpsc::channel::<Command>();
         let decks: Arc<[Shared; DECKS]> = Arc::new(Default::default());
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<Routing>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(Routing, u32)>>();
         let shared = decks.clone();
         let health = Arc::new(Health::default());
         let stream_health = health.clone();
@@ -493,8 +515,8 @@ impl Engine {
             .name("krate-audio".into())
             .spawn(move || {
                 match open_stream(rx, shared, output.as_deref(), wanted, stream_health) {
-                    Ok((stream, routing)) => {
-                        let _ = ready_tx.send(Ok(routing));
+                    Ok((stream, routing, rate)) => {
+                        let _ = ready_tx.send(Ok((routing, rate)));
                         let _ = stop_rx.recv(); // blocks until the Engine is dropped
                         drop(stream);
                     }
@@ -503,7 +525,7 @@ impl Engine {
                     }
                 }
             })?;
-        let routing = ready_rx
+        let (routing, sample_rate) = ready_rx
             .recv()
             .map_err(|_| Error::Unsupported("the audio thread didn't start".into()))??;
         Ok(Engine {
@@ -511,6 +533,7 @@ impl Engine {
             decks,
             health,
             routing,
+            sample_rate,
             _stop: stop_tx,
         })
     }
@@ -698,6 +721,33 @@ impl Engine {
         Self::finite(position_ms.unwrap_or(0.0))?;
         let speed = speed.clamp(-EXTERNAL_MAX_SPEED, EXTERNAL_MAX_SPEED);
         self.send(Command::ExternalMove(deck, speed, position_ms))
+    }
+
+    /// The output's sample rate in Hz.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+    /// Whether the audio thread has the deck driven from outside (a moment
+    /// after `set_external`).
+    pub fn is_external(&self, deck: usize) -> Result<bool> {
+        Self::check(deck)?;
+        Ok(self.decks[deck].external.load(Ordering::Relaxed))
+    }
+    /// Where the deck is right now (ms): the last position the audio thread
+    /// reported, carried forward at the deck's speed. For DVS, which needs it
+    /// more exactly than `state` gives, and without resetting the meters.
+    pub fn position_now(&self, deck: usize) -> Result<f64> {
+        Self::check(deck)?;
+        let d = &self.decks[deck];
+        let timed = d.timed.load(Ordering::Relaxed);
+        let position = f64::from(f32::from_bits((timed >> 32) as u32));
+        if !d.playing.load(Ordering::Relaxed) {
+            return Ok(position);
+        }
+        let age = micros()
+            .wrapping_sub(timed as u32)
+            .min(MAX_EXTRAPOLATION_US);
+        Ok(position + Shared::load(&d.speed) * f64::from(age) / 1000.0)
     }
 
     /// Whether the audio output is running (see `AudioStatus`).
@@ -1697,6 +1747,7 @@ impl Mixer {
                 }
             }
         }
+        let now = micros();
         for (d, s) in self.decks.iter().zip(self.shared.iter()) {
             let ms = d
                 .track
@@ -1708,6 +1759,9 @@ impl Mixer {
             Shared::store(&s.speed, d.speed());
             Shared::store(&s.beat, d.beat().map_or(f64::NAN, |(b, _)| b));
             s.playing.store(d.is_playing(), Ordering::Relaxed);
+            s.external.store(d.external.is_some(), Ordering::Relaxed);
+            let timed = u64::from((ms as f32).to_bits()) << 32 | u64::from(now);
+            s.timed.store(timed, Ordering::Relaxed);
         }
     }
 }
@@ -1868,7 +1922,7 @@ fn open_stream(
     output: Option<&str>,
     wanted: OutputSettings,
     health: Arc<Health>,
-) -> Result<(cpal::Stream, Routing)> {
+) -> Result<(cpal::Stream, Routing, u32)> {
     let device = find_device(output)?;
     let default = device
         .default_output_config()
@@ -1964,7 +2018,7 @@ fn open_stream(
                     *note = format!("{} (using what the device can do)", notes.join(", "));
                     log::warn!("audio output: {note}");
                 }
-                return Ok((stream, routing));
+                return Ok((stream, routing, config.sample_rate()));
             }
             Err(e) => {
                 last_error = e;
@@ -2028,6 +2082,49 @@ fn build<T: SizedSample + FromSample<f32>>(
             None,
         )
         .map_err(|e| Error::Unsupported(format!("audio output: {e}")))
+}
+
+/// An engine without an audio output, for tests: the commands go to a mixer
+/// that renders only when told to.
+#[cfg(test)]
+pub(crate) fn offline(rate: u32) -> (Engine, Offline) {
+    let (commands, rx) = mpsc::channel::<Command>();
+    let decks: Arc<[Shared; DECKS]> = Arc::new(Default::default());
+    let (trash, trash_rx) = mpsc::channel::<Garbage>();
+    let (stop, _) = mpsc::channel::<()>();
+    let engine = Engine {
+        commands,
+        decks: decks.clone(),
+        health: Arc::new(Health::default()),
+        routing: Routing::default(),
+        sample_rate: rate,
+        _stop: stop,
+    };
+    let mixer = Mixer::new(f64::from(rate), rx, decks, trash);
+    (
+        engine,
+        Offline {
+            mixer,
+            _trash: trash_rx,
+        },
+    )
+}
+
+/// The audio thread's half of [`offline`].
+#[cfg(test)]
+pub(crate) struct Offline {
+    mixer: Mixer,
+    _trash: Receiver<Garbage>,
+}
+
+#[cfg(test)]
+impl Offline {
+    /// Render `frames` stereo frames.
+    pub(crate) fn render(&mut self, frames: usize) -> Vec<f32> {
+        let mut out = vec![0.0f32; frames * 2];
+        self.mixer.render(&mut out, 2);
+        out
+    }
 }
 
 #[cfg(test)]

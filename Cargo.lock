@@ -2808,6 +2808,7 @@ dependencies = [
  "log",
  "md-5",
  "minisign-verify",
+ "opendj-timecode",
  "percent-encoding",
  "quick-xml 0.42.0",
  "rbox",
@@ -3764,6 +3765,10 @@ version = "0.9.8-dev"
 dependencies = [
  "opendj-control",
 ]
+
+[[package]]
+name = "opendj-timecode"
+version = "0.9.8-dev"
 
 [[package]]
 name = "openssl-probe"

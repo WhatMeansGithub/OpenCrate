@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- macOS asks with this text when DVS opens an audio input. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>OpenCrate listens to your audio input to read timecode from a turntable or CD player (DVS). Nothing is recorded.</string>
+</dict>
+</plist>
