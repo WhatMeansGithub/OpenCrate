@@ -55,10 +55,22 @@
   async function setOutput(id: string) {
     if (id === settings.audio_output) return;
     switching = true;
-    await save({ ...settings, audio_output: id, output_channels: 0 });
+    // Channel choices belong to the device left behind.
+    await save({ ...settings, audio_output: id, output_channels: 0, cue_channels: null, deck_a_channels: 0, deck_b_channels: 1, deck_c_channels: 2, deck_d_channels: 3 });
     await reconnectAudio();
     switching = false;
   }
+  const external = $derived(settings.output_mode === "external");
+  const pairName = (i: number) => `${2 * i + 1} / ${2 * i + 2}`;
+  const deckOutputs = [
+    ["A", "deck_a_channels"],
+    ["B", "deck_b_channels"],
+    ["C", "deck_c_channels"],
+    ["D", "deck_d_channels"],
+  ] as const;
+  /** The pairs to offer, always including the one chosen. */
+  const pairList = (chosen: number) => Array.from({ length: Math.max(pairs, chosen + 1) }, (_, i) => i);
+
   const defaultName = $derived(outputs?.find((o) => o.is_default)?.name);
   const missing = $derived(settings.audio_output && outputs && !outputs.some((o) => o.id === settings.audio_output));
 </script>
@@ -111,25 +123,87 @@
         {#each buffers as b (b)}<option value={b}>{b} frames</option>{/each}
       </select>
     </label>
-    <label>
-      <span>Output channels</span>
-      <select value={settings.output_channels} disabled={switching} onchange={(e) => setMode({ output_channels: +e.currentTarget.value })}>
-        {#each Array.from({ length: Math.max(pairs, settings.output_channels + 1) }, (_, i) => i) as i (i)}
-          <option value={i}>{2 * i + 1} / {2 * i + 2}</option>
-        {/each}
-      </select>
-    </label>
   </div>
+</section>
+
+<h3>Mixing</h3>
+<section>
+  <label class="option">
+    <input type="radio" name="output-mode" checked={!external} disabled={switching} onchange={() => setMode({ output_mode: "internal" })} />
+    <span>
+      <b>Mix in OpenCrate</b>
+      <span class="desc">All decks play through one stereo output, with an optional second one for headphones.</span>
+    </span>
+  </label>
+  <label class="option">
+    <input type="radio" name="output-mode" checked={external} disabled={switching} onchange={() => setMode({ output_mode: "external" })} />
+    <span>
+      <b>External mixer</b>
+      <span class="desc">Each deck has its own stereo output into a hardware mixer. Your mixer does the volume, crossfader and headphones.</span>
+    </span>
+  </label>
+  <div class="caps">
+    {#if external}
+      {#each deckOutputs as [name, key] (key)}
+        <label>
+          <span>Deck {name}</span>
+          <select value={settings[key]} disabled={switching} onchange={(e) => setMode({ [key]: +e.currentTarget.value })}>
+            {#each pairList(settings[key]) as i (i)}<option value={i}>{pairName(i)}</option>{/each}
+          </select>
+        </label>
+      {/each}
+    {:else}
+      <label>
+        <span>Main output</span>
+        <select value={settings.output_channels} disabled={switching} onchange={(e) => setMode({ output_channels: +e.currentTarget.value })}>
+          {#each pairList(settings.output_channels) as i (i)}<option value={i}>{pairName(i)}</option>{/each}
+        </select>
+      </label>
+      <label>
+        <span>Headphones</span>
+        <select
+          value={settings.cue_channels ?? -1}
+          disabled={switching}
+          onchange={(e) => setMode({ cue_channels: +e.currentTarget.value < 0 ? null : +e.currentTarget.value })}
+        >
+          <option value={-1}>Off</option>
+          {#each pairList(settings.cue_channels ?? 0) as i (i)}
+            {#if i !== settings.output_channels || i === settings.cue_channels}<option value={i}>{pairName(i)}</option>{/if}
+          {/each}
+        </select>
+      </label>
+      <label>
+        <span>Crossfader</span>
+        <select value={settings.crossfader_curve} onchange={(e) => save({ ...settings, crossfader_curve: e.currentTarget.value })}>
+          <option value="smooth">Smooth</option>
+          <option value="power">Constant power</option>
+          <option value="linear">Linear</option>
+          <option value="cut">Sharp cut</option>
+        </select>
+      </label>
+      <label>
+        <span>Volume faders</span>
+        <select value={settings.fader_curve} onchange={(e) => save({ ...settings, fader_curve: e.currentTarget.value })}>
+          <option value="linear">Linear</option>
+          <option value="gradual">Gradual</option>
+          <option value="fast">Fast</option>
+        </select>
+      </label>
+    {/if}
+  </div>
+  {#if options && pairs < 2}
+    <p class="desc">This device has one stereo output. Headphones and an external mixer need at least two.</p>
+  {/if}
   {#if notice}<p class="banner error">{notice}</p>{/if}
 </section>
 
 <h3>Limiter</h3>
 <section>
   <label class="option">
-    <input type="checkbox" checked={settings.limiter} onchange={(e) => save({ ...settings, limiter: e.currentTarget.checked })} />
+    <input type="checkbox" checked={settings.limiter} disabled={external} onchange={(e) => save({ ...settings, limiter: e.currentTarget.checked })} />
     <span>
       <b>Limit the output</b>
-      <span class="desc">Turns the sound down for a moment when the decks together would be too loud, instead of letting it distort. Quieter sound isn't changed.</span>
+      <span class="desc">Turns the sound down for a moment when the decks together would be too loud, instead of letting it distort. Quieter sound isn't changed.{external ? " Not used with an external mixer." : ""}</span>
     </span>
   </label>
 </section>

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Denon DN-X1700 mixer: OpenCrate's controller mapping (Mixxx mapping format).
+  Copyright (C) 2026 the OpenCrate authors.
+
+  This program is free software: you can redistribute it and/or modify it
+  under the terms of the GNU General Public License as published by the Free
+  Software Foundation, version 3. It comes with ABSOLUTELY NO WARRANTY; see
+  https://www.gnu.org/licenses/gpl-3.0.html.
+
+  Written from the MIDI tables in the owner's manual (docs/design/dn-x1700.md).
+  Nothing here comes from Denon's Traktor mapping files.
+
+  On the mixer (these are the factory defaults):
+    * Utility > MIDI Setting: MIDI OUTPUT CH 1, MIDI INPUT CH 1 (or OMNI),
+      USB output on. Other channels change the status bytes below.
+    * A channel's EQ, fader and CUE only send while that channel's MIDI
+      layer button is on. The crossfader is not tied to a layer.
+
+  Mixer channels 1 to 4 are decks A to D ([Channel1] to [Channel4]). The
+  numbers below (the LEDs' are in the CHANNELS table of
+  Denon-DN-X1700-scripts.js):
+
+                 CH1    CH2    CH3    CH4
+    EQ HIGH   CC 0x02  0x08   0x0D   0x12
+    EQ MID    CC 0x03  0x09   0x0E   0x13
+    EQ LOW    CC 0x04  0x0A   0x0F   0x14
+    FADER     CC 0x05  0x0B   0x10   0x15
+    CUE     note 0x03  0x07   0x0B   0x0F
+    LAYER     CC 0x46  0x47   0x48   0x49
+
+  The mixer's crossfader assign switches send no MIDI. In OpenCrate A and C
+  are on the crossfader's left side, B and D on its right.
+
+  The script needs Mixxx's common-controller-scripts.js in the same folder as
+  this file: ship both together with vendor/opendj/res/controllers.
+-->
+<MixxxControllerPreset schemaVersion="1">
+  <info>
+    <!-- A port is matched when all its words are in this name. -->
+    <name>Denon DJ DN-X1700</name>
+    <author>OpenCrate</author>
+    <description>Faders, EQ, crossfader and CUE for four decks, with CUE lights and level meters.</description>
+  </info>
+  <controller id="DN-X1700">
+    <scriptfiles>
+      <file filename="Denon-DN-X1700-scripts.js" functionprefix="DNX1700"/>
+    </scriptfiles>
+    <controls>
+      <!-- Mixer channel 1: deck A. parameter3 / 2 / 1 are high / mid / low. -->
+      <control>
+        <group>[EqualizerRack1_[Channel1]_Effect1]</group><key>parameter3</key>
+        <status>0xB0</status><midino>0x02</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel1]_Effect1]</group><key>parameter2</key>
+        <status>0xB0</status><midino>0x03</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel1]_Effect1]</group><key>parameter1</key>
+        <status>0xB0</status><midino>0x04</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel1]</group><key>volume</key>
+        <status>0xB0</status><midino>0x05</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <!-- Press only: pfl is a toggle, so the release is not needed. -->
+        <group>[Channel1]</group><key>pfl</key>
+        <status>0x90</status><midino>0x03</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel1]</group><key>DNX1700.layer</key>
+        <status>0xB0</status><midino>0x46</midino>
+        <options><script-binding/></options>
+      </control>
+
+      <!-- Mixer channel 2: deck B. -->
+      <control>
+        <group>[EqualizerRack1_[Channel2]_Effect1]</group><key>parameter3</key>
+        <status>0xB0</status><midino>0x08</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel2]_Effect1]</group><key>parameter2</key>
+        <status>0xB0</status><midino>0x09</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel2]_Effect1]</group><key>parameter1</key>
+        <status>0xB0</status><midino>0x0A</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel2]</group><key>volume</key>
+        <status>0xB0</status><midino>0x0B</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel2]</group><key>pfl</key>
+        <status>0x90</status><midino>0x07</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel2]</group><key>DNX1700.layer</key>
+        <status>0xB0</status><midino>0x47</midino>
+        <options><script-binding/></options>
+      </control>
+
+      <!-- Mixer channel 3: deck C. -->
+      <control>
+        <group>[EqualizerRack1_[Channel3]_Effect1]</group><key>parameter3</key>
+        <status>0xB0</status><midino>0x0D</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel3]_Effect1]</group><key>parameter2</key>
+        <status>0xB0</status><midino>0x0E</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel3]_Effect1]</group><key>parameter1</key>
+        <status>0xB0</status><midino>0x0F</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel3]</group><key>volume</key>
+        <status>0xB0</status><midino>0x10</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel3]</group><key>pfl</key>
+        <status>0x90</status><midino>0x0B</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel3]</group><key>DNX1700.layer</key>
+        <status>0xB0</status><midino>0x48</midino>
+        <options><script-binding/></options>
+      </control>
+
+      <!-- Mixer channel 4: deck D. -->
+      <control>
+        <group>[EqualizerRack1_[Channel4]_Effect1]</group><key>parameter3</key>
+        <status>0xB0</status><midino>0x12</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel4]_Effect1]</group><key>parameter2</key>
+        <status>0xB0</status><midino>0x13</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[EqualizerRack1_[Channel4]_Effect1]</group><key>parameter1</key>
+        <status>0xB0</status><midino>0x14</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel4]</group><key>volume</key>
+        <status>0xB0</status><midino>0x15</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel4]</group><key>pfl</key>
+        <status>0x90</status><midino>0x0F</midino>
+        <options><normal/></options>
+      </control>
+      <control>
+        <group>[Channel4]</group><key>DNX1700.layer</key>
+        <status>0xB0</status><midino>0x49</midino>
+        <options><script-binding/></options>
+      </control>
+
+      <control>
+        <group>[Master]</group><key>crossfader</key>
+        <status>0xB0</status><midino>0x16</midino>
+        <options><normal/></options>
+      </control>
+    </controls>
+    <!-- The lights are driven by the script: the mixer takes "on" and "off"
+         as two different CC numbers, which XML outputs cannot send. -->
+    <outputs/>
+  </controller>
+</MixxxControllerPreset>

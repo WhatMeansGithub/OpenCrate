@@ -76,8 +76,10 @@ pub struct Settings {
     /// Engine DJ profile editor: "own" (OpenCrate's look) or "engine"
     /// (copies Engine DJ's window).
     pub engine_profile_style: String,
-    /// "simple", "single" or "double".
+    /// "simple", "single", "double" or "quad".
     pub player_layout: String,
+    /// The player's performance view.
+    pub player_performance: bool,
     /// EQ shown as "knobs" or kill "buttons".
     pub eq_controls: String,
     /// Mixer whose EQ the decks model (`audio::eq::MODELS` id).
@@ -129,6 +131,22 @@ pub struct Settings {
     pub limiter: bool,
     /// Show each deck's peak level in dB.
     pub meter_db: bool,
+    /// "internal" (OpenCrate mixes) or "external" (each deck on its own
+    /// outputs, for a hardware mixer).
+    pub output_mode: String,
+    /// Headphone channel pair (0 = 1/2, ...), None = no headphone output.
+    pub cue_channels: Option<u32>,
+    /// Channel pairs of decks A to D with an external mixer.
+    pub deck_a_channels: u32,
+    pub deck_b_channels: u32,
+    pub deck_c_channels: u32,
+    pub deck_d_channels: u32,
+    /// "smooth" (both full in the middle), "power", "linear" or "cut".
+    pub crossfader_curve: String,
+    /// The channel volume faders: "linear", "gradual" or "fast".
+    pub fader_curve: String,
+    /// Bars in a phrase, for the decks' phrase tracker: "4", "8", "16", "32".
+    pub phrase_bars: String,
 }
 
 /// Choice settings added in M3c: (key, allowed values, default). The first
@@ -150,7 +168,23 @@ pub(crate) const CHOICES: &[(&str, &[&str], &str)] = &[
     ("quantize", &["off", "1/4", "1/2", "1", "4"], "1"),
     ("time_format", &["static", "dynamic"], "static"),
     ("cue_types", &["both", "hot", "memory"], "both"),
+    (OUTPUT_MODE, &["internal", "external"], "internal"),
+    (
+        CROSSFADER_CURVE,
+        &["smooth", "power", "linear", "cut"],
+        "smooth",
+    ),
+    (FADER_CURVE, &["linear", "gradual", "fast"], "linear"),
+    ("phrase_bars", &["4", "8", "16", "32"], "16"),
 ];
+pub(crate) const OUTPUT_MODE: &str = "output_mode";
+pub(crate) const CROSSFADER_CURVE: &str = "crossfader_curve";
+pub(crate) const FADER_CURVE: &str = "fader_curve";
+pub(crate) const CUE_CHANNELS: &str = "cue_channels";
+pub(crate) const DECK_A_CHANNELS: &str = "deck_a_channels";
+pub(crate) const DECK_B_CHANNELS: &str = "deck_b_channels";
+pub(crate) const DECK_C_CHANNELS: &str = "deck_c_channels";
+pub(crate) const DECK_D_CHANNELS: &str = "deck_d_channels";
 pub(crate) const SAMPLE_RATES: &[u32] = &[0, 44100, 48000, 88200, 96000];
 pub(crate) const BUFFER_SIZES: &[u32] = &[0, 128, 256, 512, 1024, 2048];
 pub(crate) const OUTPUT_PAIRS: std::ops::RangeInclusive<u32> = 0..=7;
@@ -247,7 +281,9 @@ pub(crate) const ENGINE_PROFILE_STYLES: &[&str] = &["own", "engine"];
 
 pub(crate) const PLAYER_LAYOUT: &str = "player_layout";
 
-pub(crate) const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double"];
+pub(crate) const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double", "quad"];
+
+pub(crate) const PLAYER_PERFORMANCE: &str = "player_performance";
 
 pub(crate) const EQ_CONTROLS: &str = "eq_controls";
 
@@ -398,6 +434,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(PLAYER_LAYOUT)?
         .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
         .unwrap_or_else(|| "single".to_string());
+    // Off unless turned on.
+    let player_performance = lib.setting(PLAYER_PERFORMANCE)?.as_deref() == Some("1");
     let eq_controls = lib
         .setting(EQ_CONTROLS)?
         .filter(|s| EQ_CONTROL_KINDS.contains(&s.as_str()))
@@ -461,6 +499,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         versions_merge: versions.merge.as_str().into(),
         engine_profile_style,
         player_layout,
+        player_performance,
         eq_controls,
         mixer_model,
         player_start,
@@ -491,6 +530,18 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         cue_types: choice(&lib, "cue_types")?,
         limiter: lib.setting(LIMITER)?.as_deref() != Some("0"),
         meter_db: lib.setting(METER_DB)?.as_deref() != Some("0"),
+        output_mode: choice(&lib, OUTPUT_MODE)?,
+        cue_channels: lib
+            .setting(CUE_CHANNELS)?
+            .and_then(|v| v.parse().ok())
+            .filter(|v| OUTPUT_PAIRS.contains(v)),
+        deck_a_channels: number(&lib, DECK_A_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 0)?,
+        deck_b_channels: number(&lib, DECK_B_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 1)?,
+        deck_c_channels: number(&lib, DECK_C_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 2)?,
+        deck_d_channels: number(&lib, DECK_D_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 3)?,
+        crossfader_curve: choice(&lib, CROSSFADER_CURVE)?,
+        fader_curve: choice(&lib, FADER_CURVE)?,
+        phrase_bars: choice(&lib, "phrase_bars")?,
     })
 }
 
@@ -579,6 +630,10 @@ pub fn set_settings(
         ("quantize", &settings.quantize),
         ("time_format", &settings.time_format),
         ("cue_types", &settings.cue_types),
+        (OUTPUT_MODE, &settings.output_mode),
+        (CROSSFADER_CURVE, &settings.crossfader_curve),
+        (FADER_CURVE, &settings.fader_curve),
+        ("phrase_bars", &settings.phrase_bars),
     ];
     for (key, value) in chosen {
         let allowed = CHOICES
@@ -594,6 +649,13 @@ pub fn set_settings(
         || !BUFFER_SIZES.contains(&settings.buffer_size)
         || !OUTPUT_PAIRS.contains(&settings.output_channels)
         || !WAVEFORM_ZOOMS.contains(&settings.waveform_zoom)
+        || settings
+            .cue_channels
+            .is_some_and(|c| !OUTPUT_PAIRS.contains(&c))
+        || !OUTPUT_PAIRS.contains(&settings.deck_a_channels)
+        || !OUTPUT_PAIRS.contains(&settings.deck_b_channels)
+        || !OUTPUT_PAIRS.contains(&settings.deck_c_channels)
+        || !OUTPUT_PAIRS.contains(&settings.deck_d_channels)
     {
         return Err(CommandError(
             "audio or waveform setting out of range".into(),
@@ -637,6 +699,7 @@ pub fn set_settings(
     lib.set_version_defaults(&versions)?;
     lib.set_setting(ENGINE_PROFILE_STYLE, &settings.engine_profile_style)?;
     lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
+    lib.set_setting(PLAYER_PERFORMANCE, flag(settings.player_performance))?;
     lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
     lib.set_setting(MIXER_MODEL, &mixer_model)?;
     lib.set_setting(PLAYER_START, &settings.player_start)?;
@@ -663,13 +726,9 @@ pub fn set_settings(
         != settings.app_icon;
     lib.set_setting(APP_ICON, &settings.app_icon)?;
     let output_changed = lib.setting(AUDIO_OUTPUT)?.unwrap_or_default() != settings.audio_output;
-    let audio_mode = |lib: &krate_core::library::Library| -> Vec<Option<String>> {
-        ["sample_rate", "buffer_size", "output_channels"]
-            .iter()
-            .map(|k| lib.setting(k).ok().flatten())
-            .collect()
-    };
-    let before_mode = audio_mode(&lib);
+    // Compared as read, so a setting saved for the first time with its
+    // default doesn't restart the audio output.
+    let before_mode = crate::features::player::saved_output_settings(&lib)?;
     lib.set_setting(AUDIO_OUTPUT, &settings.audio_output)?;
     lib.set_setting(LIBRARY_LAYOUT, &settings.library_layout)?;
     lib.set_setting(FRAME_CAP, &settings.frame_cap.to_string())?;
@@ -683,6 +742,10 @@ pub fn set_settings(
         ("quantize", &settings.quantize),
         ("time_format", &settings.time_format),
         ("cue_types", &settings.cue_types),
+        (OUTPUT_MODE, &settings.output_mode),
+        (CROSSFADER_CURVE, &settings.crossfader_curve),
+        (FADER_CURVE, &settings.fader_curve),
+        ("phrase_bars", &settings.phrase_bars),
     ] {
         lib.set_setting(key, value)?;
     }
@@ -690,17 +753,32 @@ pub fn set_settings(
     lib.set_setting("buffer_size", &settings.buffer_size.to_string())?;
     lib.set_setting("output_channels", &settings.output_channels.to_string())?;
     lib.set_setting("waveform_zoom", &settings.waveform_zoom.to_string())?;
-    let output_changed = output_changed || audio_mode(&lib) != before_mode;
+    // "" = no headphones.
+    let cue = settings.cue_channels.map(|c| c.to_string());
+    lib.set_setting(CUE_CHANNELS, &cue.unwrap_or_default())?;
+    lib.set_setting(DECK_A_CHANNELS, &settings.deck_a_channels.to_string())?;
+    lib.set_setting(DECK_B_CHANNELS, &settings.deck_b_channels.to_string())?;
+    lib.set_setting(DECK_C_CHANNELS, &settings.deck_c_channels.to_string())?;
+    lib.set_setting(DECK_D_CHANNELS, &settings.deck_d_channels.to_string())?;
+    let output_changed =
+        output_changed || crate::features::player::saved_output_settings(&lib)? != before_mode;
     drop(lib);
     if icon_changed {
         log::info!("app icon: {}", settings.app_icon);
         crate::app_icon::apply(&app, &settings.app_icon);
     }
     crate::features::player::settings_saved(
-        &state,
+        &app,
         &mixer_model,
         settings.limiter,
+        (&settings.crossfader_curve, &settings.fader_curve),
         output_changed,
+        krate_core::deck::DeckSettings::from_values(
+            &settings.track_start,
+            &settings.sync_mode,
+            &settings.sync_button,
+            &settings.quantize,
+        ),
     )?;
     Ok(())
 }

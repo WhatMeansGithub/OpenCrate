@@ -7,15 +7,16 @@ import Player from "./Player.svelte";
 import PlayerSettings from "./PlayerSettings.svelte";
 import SetupPlayer from "./SetupPlayer.svelte";
 import AudioSettings from "./AudioSettings.svelte";
-import { decks, initMixer, loadAuto, loadInto, setCuesFromOutside, view } from "./playback.svelte";
-import type { BeatMarker, Cue, Loop } from "./api";
-import { saveWaiting } from "./libraryEdits";
+import { DECKS, deckCount, decks, initMixer, letter, loadAuto, loadInto, setLayout } from "./playback.svelte";
+import { saveToLibrarySoon, saveWaiting } from "./libraryEdits";
 
 const deckAction = (deck: number) => {
-  const name = String.fromCharCode(65 + deck);
+  const name = letter(deck);
   return {
     label: () => (decks[deck].playing ? `Load to Deck ${name} (playing)` : `Load to Deck ${name}`),
-    hint: () => (deck === 1 && view.layout !== "double" ? "Switches the player to two decks" : undefined),
+    hint: () => (deck === 1 && deckCount() === 1 ? "Switches the player to two decks" : undefined),
+    // C and D are only offered while four decks are shown.
+    shown: () => deck < 2 || deckCount() === 4,
     run: (trackId: number) => void loadInto(deck, trackId),
   };
 };
@@ -29,16 +30,18 @@ const player: FeatureUI = {
     { id: "audio", name: "Audio", hint: "Output device", order: 40, component: AudioSettings },
   ],
   init() {
-    addTrackActions(deckAction(0), deckAction(1));
+    addTrackActions(...Array.from({ length: DECKS }, (_, deck) => deckAction(deck)));
     setPrimaryTrackAction((id) => void loadAuto(id));
     void initMixer();
     // Edits that waited for Rekordbox or Engine DJ to close.
     void saveWaiting();
     window.addEventListener("krate:app-closed", () => void saveWaiting());
-    // A player on the network changed a song's cues: a deck showing it follows.
-    void listen<{ track_id: number; cues: Cue[]; loops: Loop[]; beatgrid: BeatMarker[] }>("track-cues-changed", (e) =>
-      setCuesFromOutside(e.payload.track_id, e.payload.cues, e.payload.loops, e.payload.beatgrid),
-    );
+    // Cues or a grid edited on a deck were saved in OpenCrate.
+    void listen<number>("deck-edits-saved", (e) => saveToLibrarySoon(e.payload));
+    // A DJ controller is loading a deck: show it if it's hidden.
+    void listen<number>("controller-loading", (e) => {
+      if (e.payload >= deckCount()) void setLayout(e.payload > 1 ? "quad" : "double");
+    });
   },
 };
 

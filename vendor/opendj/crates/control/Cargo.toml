@@ -1,0 +1,9 @@
+[package]
+name = "opendj-control"
+description = "Named controls ([Group],key) shared by the engine, UI, skins and controller mappings"
+# OpenCrate: upstream's workspace values, written out.
+version = "0.9.8-dev"
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+[dependencies]

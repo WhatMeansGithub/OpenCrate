@@ -270,7 +270,7 @@ mod tests {
         for f in FILES {
             for s in f.settings {
                 assert!(s.offset < f.body_len, "{} {}", f.name, s.key);
-                assert!(s.choices.len() >= 1, "{} {}", f.name, s.key);
+                assert!(!s.choices.is_empty(), "{} {}", f.name, s.key);
             }
         }
     }
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn a_change_is_one_byte_and_rbox_reads_it_back() {
         let dir = tempfile::tempdir().unwrap();
-        let mut prefs = RekordboxPrefs::defaults().unwrap();
+        let prefs = RekordboxPrefs::defaults().unwrap();
         prefs.write(dir.path()).unwrap();
         let before = std::fs::read(dir.path().join("MYSETTING.DAT")).unwrap();
 

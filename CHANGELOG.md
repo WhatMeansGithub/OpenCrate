@@ -1,5 +1,48 @@
 # What's new in OpenCrate
 
+## 0.1.32
+
+### New
+- **Four decks:** choose **4 decks** in the player: A and C on the left, B and
+  D on the right, each deck complete with its own waveform, with a
+  four-channel mixer between them. The pads of each deck switch between hot
+  cues, loops, memory cues, key and beatgrid. Each deck has its own colour.
+  Sync, external mixer outputs, controllers and timecode work with all four.
+  [Player settings](app:settings/player)
+- **A mixer between the decks:** with two or four decks, gain, EQ, headphone
+  button, meter and volume fader sit together in the middle, with CUE and play
+  next to it.
+- **Phrase tracker:** above two or four decks, see every deck's beats and
+  phrases on one time line, and how many bars or beats each deck is early or
+  late against the master. Phrases of 4, 8, 16 or 32 bars.
+  [Player settings](app:settings/player)
+- **Performance mode:** the **Performance** button puts the player at the top
+  of the window with your library below and hides the tabs, with a
+  **Settings** button next to it.
+- **Crossfader:** with two or four decks there's now a crossfader (A and C on
+  the left, B and D on the right), with four curves: smooth, constant power,
+  linear and sharp cut. [Audio settings](app:settings/audio)
+- **Volume fader curves:** linear, gradual or fast.
+  [Audio settings](app:settings/audio)
+- **Headphone cue:** pick a second output for your headphones, then cue
+  any deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)
+- **DJ controllers:** play the decks from MIDI and some USB HID hardware,
+  using Mixxx's mappings (and one for the Denon DN-X1700), or assign controls
+  yourself by pressing them. Lights and meters follow the decks, and a
+  controller never replaces a playing track. Off until you switch it on. Tried
+  with a Denon DN-X1700 mixer; other devices not yet. [Controller settings](app:settings/controllers)
+- **External mixer:** send each deck to its own outputs and mix on a hardware
+  mixer. [Audio settings](app:settings/audio)
+- **Timecode control (DVS):** play the decks with timecode vinyl or CDs on a
+  turntable or media player, in absolute, relative or internal mode, with a
+  signal scope to set it up. Off until you switch it on. New: tried with a
+  Denon SC6000 playing a timecode file, but not yet with real vinyl. [DVS settings](app:settings/dvs)
+- **Save a timecode WAV** to try DVS from a USB stick on a media player,
+  without a control record. [DVS settings](app:settings/dvs)
+
+### Fixed
+- Scratching backwards from the very end of a track no longer stops the sound.
+
 ## 0.1.31
 
 ### New

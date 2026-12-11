@@ -1,0 +1,466 @@
+{
+  "format": "opendj-mapping",
+  "version": 2,
+  "name": "Allen & Heath Xone:K2 - Mixer",
+  "author": "openDJ",
+  "description": "openDJ's own mapping for one Xone:K2 on the Mixer deck: each column is a Mixer channel, Ch 1 to Ch 4 from left to right, top to bottom as the channel on screen. Set the K2 to its factory settings: Latching Layers off and MIDI channel 15.\n\nTop encoder: TRIM (press: back to 0 dB; its light shows clipping in red). First knob: PAN. The buttons under the knobs: FX (red), S solo (amber), cue in the headphones (green). Fader: the channel's volume. The first row of the matrix is the channel's on/off number button (green while on); the three rows below are its meter (green, green, amber, red on a clip). Bottom encoders: headphones level (left) and headphones cue/main mix (right; press the right one to centre it). The second and third knobs are free for your own rows.",
+  "licence": "GPL-2.0-or-later",
+  "device": "Allen & Heath Xone:K2",
+  "controller": {
+    "category": "assignable",
+    "name": "Allen & Heath Xone:K2",
+    "ports": [
+      "XONE:K2"
+    ],
+    "layout": "xone-k2"
+  },
+  "rows": [
+    {
+      "control": "enc1",
+      "name": "TRIM 1",
+      "script": "adjust '[Auxiliary1],pregain'",
+      "steps": true
+    },
+    {
+      "control": "enc1.press",
+      "name": "TRIM 1 RESET",
+      "script": "set '[Auxiliary1],pregain' 1"
+    },
+    {
+      "control": "knob1_1",
+      "name": "PAN 1",
+      "bind": "[Auxiliary1],pan",
+      "takeover": "pickup"
+    },
+    {
+      "control": "btn1_1",
+      "name": "FX 1",
+      "script": "toggle '[Auxiliary1],fx'"
+    },
+    {
+      "control": "btn2_1",
+      "name": "SOLO 1",
+      "script": "toggle '[Auxiliary1],solo'"
+    },
+    {
+      "control": "btn3_1",
+      "name": "CUE 1",
+      "script": "toggle '[Auxiliary1],pfl'"
+    },
+    {
+      "control": "fader1",
+      "name": "VOLUME 1",
+      "bind": "[Auxiliary1],volume",
+      "takeover": "pickup"
+    },
+    {
+      "control": "pad_a",
+      "name": "ON 1",
+      "script": "toggle '[Auxiliary1],main_mix'"
+    },
+    {
+      "control": "enc2",
+      "name": "TRIM 2",
+      "script": "adjust '[Auxiliary2],pregain'",
+      "steps": true
+    },
+    {
+      "control": "enc2.press",
+      "name": "TRIM 2 RESET",
+      "script": "set '[Auxiliary2],pregain' 1"
+    },
+    {
+      "control": "knob1_2",
+      "name": "PAN 2",
+      "bind": "[Auxiliary2],pan",
+      "takeover": "pickup"
+    },
+    {
+      "control": "btn1_2",
+      "name": "FX 2",
+      "script": "toggle '[Auxiliary2],fx'"
+    },
+    {
+      "control": "btn2_2",
+      "name": "SOLO 2",
+      "script": "toggle '[Auxiliary2],solo'"
+    },
+    {
+      "control": "btn3_2",
+      "name": "CUE 2",
+      "script": "toggle '[Auxiliary2],pfl'"
+    },
+    {
+      "control": "fader2",
+      "name": "VOLUME 2",
+      "bind": "[Auxiliary2],volume",
+      "takeover": "pickup"
+    },
+    {
+      "control": "pad_b",
+      "name": "ON 2",
+      "script": "toggle '[Auxiliary2],main_mix'"
+    },
+    {
+      "control": "enc3",
+      "name": "TRIM 3",
+      "script": "adjust '[Auxiliary3],pregain'",
+      "steps": true
+    },
+    {
+      "control": "enc3.press",
+      "name": "TRIM 3 RESET",
+      "script": "set '[Auxiliary3],pregain' 1"
+    },
+    {
+      "control": "knob1_3",
+      "name": "PAN 3",
+      "bind": "[Auxiliary3],pan",
+      "takeover": "pickup"
+    },
+    {
+      "control": "btn1_3",
+      "name": "FX 3",
+      "script": "toggle '[Auxiliary3],fx'"
+    },
+    {
+      "control": "btn2_3",
+      "name": "SOLO 3",
+      "script": "toggle '[Auxiliary3],solo'"
+    },
+    {
+      "control": "btn3_3",
+      "name": "CUE 3",
+      "script": "toggle '[Auxiliary3],pfl'"
+    },
+    {
+      "control": "fader3",
+      "name": "VOLUME 3",
+      "bind": "[Auxiliary3],volume",
+      "takeover": "pickup"
+    },
+    {
+      "control": "pad_c",
+      "name": "ON 3",
+      "script": "toggle '[Auxiliary3],main_mix'"
+    },
+    {
+      "control": "enc4",
+      "name": "TRIM 4",
+      "script": "adjust '[Auxiliary4],pregain'",
+      "steps": true
+    },
+    {
+      "control": "enc4.press",
+      "name": "TRIM 4 RESET",
+      "script": "set '[Auxiliary4],pregain' 1"
+    },
+    {
+      "control": "knob1_4",
+      "name": "PAN 4",
+      "bind": "[Auxiliary4],pan",
+      "takeover": "pickup"
+    },
+    {
+      "control": "btn1_4",
+      "name": "FX 4",
+      "script": "toggle '[Auxiliary4],fx'"
+    },
+    {
+      "control": "btn2_4",
+      "name": "SOLO 4",
+      "script": "toggle '[Auxiliary4],solo'"
+    },
+    {
+      "control": "btn3_4",
+      "name": "CUE 4",
+      "script": "toggle '[Auxiliary4],pfl'"
+    },
+    {
+      "control": "fader4",
+      "name": "VOLUME 4",
+      "bind": "[Auxiliary4],volume",
+      "takeover": "pickup"
+    },
+    {
+      "control": "pad_d",
+      "name": "ON 4",
+      "script": "toggle '[Auxiliary4],main_mix'"
+    },
+    {
+      "control": "enc_bl",
+      "name": "HEADPHONES LEVEL",
+      "script": "adjust '[Master],headGain'",
+      "steps": true
+    },
+    {
+      "control": "enc_br",
+      "name": "HEADPHONES MIX",
+      "script": "adjust '[Master],headMix'",
+      "steps": true
+    },
+    {
+      "control": "enc_br.press",
+      "name": "HEADPHONES MIX RESET",
+      "script": "set '[Master],headMix' 0"
+    }
+  ],
+  "lights": [
+    {
+      "control": "enc1.press",
+      "name": "TRIM 1 / CLIP",
+      "script": "(get '[Auxiliary1],peak_indicator' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_1",
+      "name": "FX 1",
+      "script": "(get '[Auxiliary1],fx' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_1",
+      "name": "SOLO 1",
+      "script": "(get '[Auxiliary1],solo' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_1",
+      "name": "CUE 1",
+      "script": "(get '[Auxiliary1],pfl' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_a",
+      "name": "ON 1",
+      "script": "(get '[Auxiliary1],main_mix' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_e",
+      "name": "METER 1 TOP",
+      "script": "(get '[Auxiliary1],peak_indicator' ? color 'red' : (get '[Auxiliary1],vu_meter' > 0.8 ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_i",
+      "name": "METER 1 MIDDLE",
+      "script": "(get '[Auxiliary1],vu_meter' > 0.5 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_m",
+      "name": "METER 1 BOTTOM",
+      "script": "(get '[Auxiliary1],vu_meter' > 0.1 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "enc2.press",
+      "name": "TRIM 2 / CLIP",
+      "script": "(get '[Auxiliary2],peak_indicator' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_2",
+      "name": "FX 2",
+      "script": "(get '[Auxiliary2],fx' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_2",
+      "name": "SOLO 2",
+      "script": "(get '[Auxiliary2],solo' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_2",
+      "name": "CUE 2",
+      "script": "(get '[Auxiliary2],pfl' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_b",
+      "name": "ON 2",
+      "script": "(get '[Auxiliary2],main_mix' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_f",
+      "name": "METER 2 TOP",
+      "script": "(get '[Auxiliary2],peak_indicator' ? color 'red' : (get '[Auxiliary2],vu_meter' > 0.8 ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_j",
+      "name": "METER 2 MIDDLE",
+      "script": "(get '[Auxiliary2],vu_meter' > 0.5 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_n",
+      "name": "METER 2 BOTTOM",
+      "script": "(get '[Auxiliary2],vu_meter' > 0.1 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "enc3.press",
+      "name": "TRIM 3 / CLIP",
+      "script": "(get '[Auxiliary3],peak_indicator' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_3",
+      "name": "FX 3",
+      "script": "(get '[Auxiliary3],fx' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_3",
+      "name": "SOLO 3",
+      "script": "(get '[Auxiliary3],solo' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_3",
+      "name": "CUE 3",
+      "script": "(get '[Auxiliary3],pfl' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_c",
+      "name": "ON 3",
+      "script": "(get '[Auxiliary3],main_mix' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_g",
+      "name": "METER 3 TOP",
+      "script": "(get '[Auxiliary3],peak_indicator' ? color 'red' : (get '[Auxiliary3],vu_meter' > 0.8 ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_k",
+      "name": "METER 3 MIDDLE",
+      "script": "(get '[Auxiliary3],vu_meter' > 0.5 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_o",
+      "name": "METER 3 BOTTOM",
+      "script": "(get '[Auxiliary3],vu_meter' > 0.1 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "enc4.press",
+      "name": "TRIM 4 / CLIP",
+      "script": "(get '[Auxiliary4],peak_indicator' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_4",
+      "name": "FX 4",
+      "script": "(get '[Auxiliary4],fx' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_4",
+      "name": "SOLO 4",
+      "script": "(get '[Auxiliary4],solo' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_4",
+      "name": "CUE 4",
+      "script": "(get '[Auxiliary4],pfl' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_d",
+      "name": "ON 4",
+      "script": "(get '[Auxiliary4],main_mix' ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_h",
+      "name": "METER 4 TOP",
+      "script": "(get '[Auxiliary4],peak_indicator' ? color 'red' : (get '[Auxiliary4],vu_meter' > 0.8 ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_l",
+      "name": "METER 4 MIDDLE",
+      "script": "(get '[Auxiliary4],vu_meter' > 0.5 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_p",
+      "name": "METER 4 BOTTOM",
+      "script": "(get '[Auxiliary4],vu_meter' > 0.1 ? color 'green' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    }
+  ]
+}

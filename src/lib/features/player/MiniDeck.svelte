@@ -72,7 +72,7 @@
       onclick={(e) => e.detail === 0 && togglePlay(deck)} aria-label={d.playing ? "Pause" : "Play"} title="Deck {String.fromCharCode(65 + deck)}: play / pause">
       {d.playing ? "❚❚" : "▶"}
     </button>
-    <span class="letter">{String.fromCharCode(65 + deck)}</span>
+    <span class="letter" data-deck={deck}>{String.fromCharCode(65 + deck)}</span>
     {#if ui.showArtwork}<Cover url={d.artUrl} />{/if}
     <span class="title" title="{d.loaded.track.title} – {d.loaded.track.artist}">
       <b>{d.loaded.track.title}</b> <span class="muted">{d.loaded.track.artist}</span>
@@ -121,8 +121,8 @@
   }
   .letter {
     flex: none;
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--deck);
+    color: var(--deck-text);
     border-radius: 4px;
     padding: 0 5px;
     font-size: 10px;

@@ -1,0 +1,431 @@
+{
+ "format": "opendj-device",
+ "version": 2,
+ "name": "Example Controller",
+ "vendor": "Example",
+ "category": "decks",
+ "notes": "A made-up two-deck controller that shows the format. Not real hardware.",
+ "match": {
+  "midi_ports": [
+   "Example Controller"
+  ],
+  "usb": [
+   "0000:0001"
+  ]
+ },
+ "controls": {
+  "deck1.play": {
+   "kind": "button",
+   "label": "PLAY",
+   "midi": "90 0B",
+   "light": {
+    "midi": "90 0B"
+   }
+  },
+  "deck1.cue": {
+   "kind": "button",
+   "label": "CUE",
+   "midi": "90 0C",
+   "light": {
+    "midi": "90 0C"
+   }
+  },
+  "deck1.sync": {
+   "kind": "button",
+   "label": "SYNC",
+   "midi": "90 58",
+   "light": {
+    "midi": "90 58"
+   }
+  },
+  "deck1.padmode": {
+   "kind": "button",
+   "label": "PAD MODE",
+   "midi": "90 1B",
+   "light": {
+    "midi": "90 1B",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.select": {
+   "kind": "button",
+   "label": "DECK 1/3",
+   "midi": "90 72",
+   "light": {
+    "midi": "90 72"
+   }
+  },
+  "deck1.pad1": {
+   "kind": "pad",
+   "midi": "94 00",
+   "light": {
+    "midi": "94 00",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad2": {
+   "kind": "pad",
+   "midi": "94 01",
+   "light": {
+    "midi": "94 01",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad3": {
+   "kind": "pad",
+   "midi": "94 02",
+   "light": {
+    "midi": "94 02",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad4": {
+   "kind": "pad",
+   "midi": "94 03",
+   "light": {
+    "midi": "94 03",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad5": {
+   "kind": "pad",
+   "midi": "94 04",
+   "light": {
+    "midi": "94 04",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad6": {
+   "kind": "pad",
+   "midi": "94 05",
+   "light": {
+    "midi": "94 05",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad7": {
+   "kind": "pad",
+   "midi": "94 06",
+   "light": {
+    "midi": "94 06",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.pad8": {
+   "kind": "pad",
+   "midi": "94 07",
+   "light": {
+    "midi": "94 07",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck1.jog": {
+   "kind": "jog",
+   "midi": "B0 21",
+   "encoding": "rel64"
+  },
+  "deck1.jog.touch": {
+   "kind": "touch",
+   "midi": "90 36"
+  },
+  "deck1.tempo": {
+   "kind": "fader",
+   "midi": "B0 00+B0 20"
+  },
+  "mixer.ch1.volume": {
+   "kind": "fader",
+   "midi": "B0 13"
+  },
+  "mixer.ch1.eq.high": {
+   "kind": "knob",
+   "midi": "B0 07"
+  },
+  "mixer.ch1.eq.mid": {
+   "kind": "knob",
+   "midi": "B0 0B"
+  },
+  "mixer.ch1.eq.low": {
+   "kind": "knob",
+   "midi": "B0 0F"
+  },
+  "mixer.ch1.filter": {
+   "kind": "knob",
+   "midi": "B6 18"
+  },
+  "mixer.ch1.cue": {
+   "kind": "button",
+   "label": "CUE",
+   "midi": "90 54",
+   "light": {
+    "midi": "90 54"
+   }
+  },
+  "deck2.play": {
+   "kind": "button",
+   "label": "PLAY",
+   "midi": "91 0B",
+   "light": {
+    "midi": "91 0B"
+   }
+  },
+  "deck2.cue": {
+   "kind": "button",
+   "label": "CUE",
+   "midi": "91 0C",
+   "light": {
+    "midi": "91 0C"
+   }
+  },
+  "deck2.sync": {
+   "kind": "button",
+   "label": "SYNC",
+   "midi": "91 58",
+   "light": {
+    "midi": "91 58"
+   }
+  },
+  "deck2.padmode": {
+   "kind": "button",
+   "label": "PAD MODE",
+   "midi": "91 1B",
+   "light": {
+    "midi": "91 1B",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.select": {
+   "kind": "button",
+   "label": "DECK 2/4",
+   "midi": "91 72",
+   "light": {
+    "midi": "91 72"
+   }
+  },
+  "deck2.pad1": {
+   "kind": "pad",
+   "midi": "95 00",
+   "light": {
+    "midi": "95 00",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad2": {
+   "kind": "pad",
+   "midi": "95 01",
+   "light": {
+    "midi": "95 01",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad3": {
+   "kind": "pad",
+   "midi": "95 02",
+   "light": {
+    "midi": "95 02",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad4": {
+   "kind": "pad",
+   "midi": "95 03",
+   "light": {
+    "midi": "95 03",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad5": {
+   "kind": "pad",
+   "midi": "95 04",
+   "light": {
+    "midi": "95 04",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad6": {
+   "kind": "pad",
+   "midi": "95 05",
+   "light": {
+    "midi": "95 05",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad7": {
+   "kind": "pad",
+   "midi": "95 06",
+   "light": {
+    "midi": "95 06",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.pad8": {
+   "kind": "pad",
+   "midi": "95 07",
+   "light": {
+    "midi": "95 07",
+    "type": "palette",
+    "palette": "pads"
+   }
+  },
+  "deck2.jog": {
+   "kind": "jog",
+   "midi": "B1 21",
+   "encoding": "rel64"
+  },
+  "deck2.jog.touch": {
+   "kind": "touch",
+   "midi": "91 36"
+  },
+  "deck2.tempo": {
+   "kind": "fader",
+   "midi": "B1 00+B1 20"
+  },
+  "mixer.ch2.volume": {
+   "kind": "fader",
+   "midi": "B1 13"
+  },
+  "mixer.ch2.eq.high": {
+   "kind": "knob",
+   "midi": "B1 07"
+  },
+  "mixer.ch2.eq.mid": {
+   "kind": "knob",
+   "midi": "B1 0B"
+  },
+  "mixer.ch2.eq.low": {
+   "kind": "knob",
+   "midi": "B1 0F"
+  },
+  "mixer.ch2.filter": {
+   "kind": "knob",
+   "midi": "B6 19"
+  },
+  "mixer.ch2.cue": {
+   "kind": "button",
+   "label": "CUE",
+   "midi": "91 54",
+   "light": {
+    "midi": "91 54"
+   }
+  },
+  "shift": {
+   "kind": "button",
+   "label": "SHIFT",
+   "midi": "96 3F",
+   "light": {
+    "midi": "96 3F"
+   }
+  },
+  "mixer.xfader": {
+   "kind": "fader",
+   "midi": "B6 1F"
+  },
+  "browse.knob": {
+   "kind": "encoder",
+   "midi": "B6 40",
+   "encoding": "twos"
+  },
+  "browse.press": {
+   "kind": "button",
+   "midi": "96 41"
+  },
+  "fx.on": {
+   "kind": "button",
+   "label": "FX ON",
+   "midi": "96 47",
+   "light": {
+    "midi": "96 47"
+   }
+  },
+  "fx.unit1": {
+   "kind": "button",
+   "label": "FX 1",
+   "midi": "96 48",
+   "light": {
+    "midi": "96 48"
+   }
+  },
+  "fx.unit2": {
+   "kind": "button",
+   "label": "FX 2",
+   "midi": "96 49",
+   "light": {
+    "midi": "96 49"
+   }
+  },
+  "fx.level": {
+   "kind": "knob",
+   "midi": "B6 4A"
+  }
+ },
+ "palettes": {
+  "pads": {
+   "red": 1,
+   "orange": 9,
+   "yellow": 17,
+   "green": 25,
+   "cyan": 33,
+   "blue": 41,
+   "lilac": 49,
+   "white": 127
+  }
+ },
+ "drawing": {
+  "width": 600,
+  "height": 300,
+  "parts": {
+   "deck1.play": [
+    30,
+    250,
+    40,
+    30
+   ],
+   "deck1.cue": [
+    30,
+    210,
+    40,
+    30
+   ],
+   "deck2.play": [
+    530,
+    250,
+    40,
+    30
+   ],
+   "deck2.cue": [
+    530,
+    210,
+    40,
+    30
+   ],
+   "mixer.xfader": [
+    260,
+    270,
+    80,
+    20
+   ],
+   "shift": [
+    30,
+    170,
+    40,
+    24
+   ]
+  }
+ }
+}

@@ -1,0 +1,486 @@
+{
+ "format": "opendj-mapping",
+ "version": 2,
+ "name": "Example Controller - every feature",
+ "author": "openDJ",
+ "description": "Shows modifiers, layers and conditions on the made-up Example Controller. Only deck 1's left side is written out.",
+ "licence": "CC0-1.0",
+ "device": "Example Controller",
+ "category": "decks",
+ "tested_with": {
+  "app": "openDJ",
+  "app_version": "1.0"
+ },
+ "modifiers": {
+  "shift": {
+   "type": "hold",
+   "control": "shift"
+  },
+  "shift_lock": {
+   "type": "latch",
+   "control": "shift",
+   "label": "Shift lock: double press SHIFT"
+  },
+  "padmode": {
+   "type": "cycle",
+   "states": [
+    "hotcues",
+    "loops",
+    "rolls"
+   ],
+   "next": "deck1.padmode",
+   "default": "hotcues",
+   "saved": true
+  },
+  "deck_left": {
+   "type": "cycle",
+   "states": [
+    1,
+    3
+   ],
+   "next": "deck1.select",
+   "default": 1,
+   "label": "Left side plays deck 1 or 3"
+  },
+  "fx_unit": {
+   "type": "radio",
+   "states": [
+    1,
+    2
+   ],
+   "controls": [
+    "fx.unit1",
+    "fx.unit2"
+   ],
+   "default": 1
+  },
+  "throw": {
+   "type": "timed",
+   "control": "fx.on",
+   "for": "2 bars",
+   "consumes": false
+  },
+  "sync_shift": {
+   "type": "chord",
+   "controls": [
+    "shift",
+    "deck1.sync"
+   ]
+  }
+ },
+ "layers": {
+  "hotcues": "padmode == hotcues",
+  "loops": "padmode == loops",
+  "rolls": "padmode == rolls & deck1.playing"
+ },
+ "rows": [
+  {
+   "control": "deck1.play",
+   "bind": "[Channel1],play",
+   "options": [
+    "button"
+   ]
+  },
+  {
+   "control": "deck1.play",
+   "if": "shift",
+   "script": "deck 1 start"
+  },
+  {
+   "control": "deck1.cue",
+   "bind": "[Channel1],cue_default"
+  },
+  {
+   "control": "deck1.sync",
+   "script": "deck 1 sync"
+  },
+  {
+   "control": "deck1.sync",
+   "when": "long",
+   "script": "deck 1 master_deck"
+  },
+  {
+   "control": "deck1.jog",
+   "js": "Example.jog",
+   "note": "Scratch while the top is touched, bend otherwise."
+  },
+  {
+   "control": "deck1.tempo",
+   "bind": "[Channel1],rate",
+   "takeover": "pickup"
+  },
+  {
+   "control": "mixer.ch1.volume",
+   "bind": "[Channel1],volume",
+   "takeover": "pickup"
+  },
+  {
+   "control": "mixer.ch1.filter",
+   "script": "deck {deck_left} filter",
+   "takeover": "scale"
+  },
+  {
+   "control": "mixer.xfader",
+   "bind": "[Master],crossfader",
+   "range": [
+    0.05,
+    0.95
+   ]
+  },
+  {
+   "control": "browse.knob",
+   "script": "browse move",
+   "steps": true
+  },
+  {
+   "control": "browse.press",
+   "script": "browse load"
+  },
+  {
+   "control": "browse.press",
+   "if": "shift",
+   "script": "browse back"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 1"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 1"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "loops",
+   "script": "deck {deck_left} loop 0.25"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 0.0625"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 2"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 2"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "loops",
+   "script": "deck {deck_left} loop 0.5"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 0.125"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 3"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 3"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "loops",
+   "script": "deck {deck_left} loop 1"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 0.25"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 4"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 4"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "loops",
+   "script": "deck {deck_left} loop 2"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 0.5"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 5"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 5"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "loops",
+   "script": "deck {deck_left} loop 4"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 1"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 6"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 6"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "loops",
+   "script": "deck {deck_left} loop 8"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 2"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 7"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 7"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "loops",
+   "script": "deck {deck_left} loop 16"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 4"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 8"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "hotcues & shift",
+   "script": "deck {deck_left} hotcue_clear 8"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "loops",
+   "script": "deck {deck_left} loop 32"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "rolls",
+   "when": "press",
+   "script": "deck {deck_left} roll 8"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "rolls",
+   "when": "release",
+   "script": "deck {deck_left} roll_off"
+  },
+  {
+   "control": "fx.on",
+   "if": "throw",
+   "script": "fx 1 on"
+  },
+  {
+   "control": "fx.level",
+   "script": "fx {fx_unit} level"
+  },
+  {
+   "control": "deck1.sync",
+   "if": "sync_shift",
+   "script": "deck 1 master_deck"
+  }
+ ],
+ "lights": [
+  {
+   "control": "deck1.play",
+   "bind": "[Channel1],play_indicator"
+  },
+  {
+   "control": "deck1.sync",
+   "script": "deck 1 sync ? on : off"
+  },
+  {
+   "control": "deck1.select",
+   "script": "deck_left == 3 ? on : off"
+  },
+  {
+   "control": "deck1.padmode",
+   "script": "padmode == hotcues ? color 'white' : padmode == loops ? color 'green' : color 'blue'"
+  },
+  {
+   "control": "shift",
+   "if": "shift_lock",
+   "script": "blink 500"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 1 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad1",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 0.25 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 2 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad2",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 0.5 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 3 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad3",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 1 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 4 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad4",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 2 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 5 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad5",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 4 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 6 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad6",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 8 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 7 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad7",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 16 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "hotcues",
+   "script": "deck {deck_left} hotcue 8 ? color cue : off"
+  },
+  {
+   "control": "deck1.pad8",
+   "if": "loops",
+   "script": "deck {deck_left} loop_size == 32 ? color 'green' : color 'green' dim"
+  },
+  {
+   "control": "fx.unit1",
+   "script": "fx_unit == 1 ? on : off"
+  },
+  {
+   "control": "fx.unit2",
+   "script": "fx_unit == 2 ? on : off"
+  }
+ ]
+}

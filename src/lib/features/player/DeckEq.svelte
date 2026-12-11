@@ -6,13 +6,16 @@
 
   interface Props {
     deck: number;
+    /** A mixer channel: stacked, highs on top, smaller. */
+    vertical?: boolean;
   }
-  let { deck }: Props = $props();
+  let { deck, vertical = false }: Props = $props();
   const d = $derived(decks[deck]);
   const model = $derived(currentModel());
-  // Shown low to high (the models list high first); `i` stays the band's own
-  // index, so what the knobs do doesn't change.
-  const shown = $derived(model ? model.bands.map((band, i) => ({ band, i })).reverse() : []);
+  // In a row: low to high; stacked: high on top, as the models list them.
+  // `i` stays the band's own index, so what the knobs do doesn't change.
+  const bands = $derived(model ? model.bands.map((band, i) => ({ band, i })) : []);
+  const shown = $derived(vertical ? bands : [...bands].reverse());
 
   function describe(i: number) {
     const b = model?.bands[i];
@@ -23,10 +26,10 @@
 </script>
 
 {#if model}
-  <div class="eq" role="group" aria-label="EQ ({model.name})" title={model.name}>
+  <div class="eq" class:vertical role="group" aria-label="EQ ({model.name})" title={model.name}>
     {#each shown as { band, i } (band.label)}
       {#if view.eqControls === "knobs"}
-        <Knob value={d.eq[i]} label={band.label} title={describe(i)} onchange={(v) => setEq(deck, i, v)} />
+        <Knob small={vertical} value={d.eq[i]} label={band.label} title={describe(i)} onchange={(v) => setEq(deck, i, v)} />
       {:else}
         <button
           class="kill"
@@ -46,6 +49,10 @@
   .eq {
     display: flex;
     align-items: center;
+    gap: 2px;
+  }
+  .eq.vertical {
+    flex-direction: column;
     gap: 2px;
   }
   .kill {
@@ -71,5 +78,15 @@
     background: var(--accent-solid);
     border-color: var(--accent-solid-border);
     color: var(--accent-text);
+  }
+  /* In the mixer: narrow, two-word labels on two lines. */
+  .vertical .kill {
+    width: 30px;
+    min-width: 0;
+    height: 28px;
+    padding: 0;
+    font-size: 9px;
+    line-height: 9px;
+    white-space: normal;
   }
 </style>

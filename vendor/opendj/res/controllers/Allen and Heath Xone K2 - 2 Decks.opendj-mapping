@@ -1,0 +1,798 @@
+{
+  "format": "opendj-mapping",
+  "version": 2,
+  "name": "Allen & Heath Xone:K2 - 2 Decks",
+  "author": "openDJ",
+  "description": "openDJ's own mapping for one Xone:K2 with two decks. Set the K2 to its factory settings: Latching Layers off and MIDI channel 15. Bottom right is SHIFT.\n\nLeft half is deck 1, right half deck 2, mirrored. Top encoders: filter (outer; Shift: headphones on the left, master on the right; press resets) and gain (inner; turns the loop size while a loop is on; press: 4-beat loop; Shift: move the loop). Outer knobs: the deck's three FX, with ON under each (Shift: next effect). Inner knobs: treble, mid, bass, with kills under them (red); those buttons and the gain encoder's light are the deck's level meter. Faders: pitch (outer), volume (inner). Bottom buttons: hot cues 1-4 (Shift deletes), beat jump back and forward 32 beats (Shift: 16), SYNC (outer; Shift: tempo reset) and PLAY (inner; Shift: back to start). Bottom encoders: browse, press to load the side's deck, hold to open a folder; Shift turns are the deck's jog wheel.",
+  "licence": "GPL-2.0-or-later",
+  "device": "Allen & Heath Xone:K2",
+  "controller": {
+    "category": "assignable",
+    "name": "Allen & Heath Xone:K2",
+    "ports": [
+      "XONE:K2"
+    ],
+    "layout": "xone-k2"
+  },
+  "modifiers": {
+    "shift": {
+      "type": "hold",
+      "control": "shift",
+      "label": "SHIFT"
+    }
+  },
+  "rows": [
+    {
+      "control": "enc1",
+      "name": "FILTER 1",
+      "script": "deck 1 filter",
+      "steps": true
+    },
+    {
+      "control": "enc1",
+      "name": "HEADPHONES LEVEL",
+      "if": "shift",
+      "script": "adjust '[Master],headGain'",
+      "steps": true
+    },
+    {
+      "control": "enc1.press",
+      "name": "FILTER 1 RESET",
+      "script": "deck 1 filter 50%"
+    },
+    {
+      "control": "enc2",
+      "name": "GAIN 1 / LOOP SIZE",
+      "script": "(deck 1 loop ? (value > 0 ? deck 1 loop_double : deck 1 loop_half) : deck 1 gain)",
+      "steps": true
+    },
+    {
+      "control": "enc2",
+      "name": "LOOP 1 MOVE",
+      "if": "shift",
+      "script": "deck 1 loop_move 1",
+      "steps": true
+    },
+    {
+      "control": "enc2.press",
+      "name": "LOOP 1",
+      "script": "(deck 1 loop ? deck 1 loop_exit : deck 1 loop 4)"
+    },
+    {
+      "control": "enc2.press",
+      "name": "RELOOP 1",
+      "if": "shift",
+      "script": "deck 1 reloop"
+    },
+    {
+      "control": "knob1_1",
+      "name": "FX 1 DECK 1",
+      "bind": "[EffectRack1_EffectUnit1_Effect1],meta"
+    },
+    {
+      "control": "btn1_1",
+      "name": "FX 1 ON DECK 1",
+      "script": "toggle '[EffectRack1_EffectUnit1_Effect1],enabled'"
+    },
+    {
+      "control": "btn1_1",
+      "name": "FX 1 NEXT DECK 1",
+      "if": "shift",
+      "script": "press '[EffectRack1_EffectUnit1_Effect1],next_effect'"
+    },
+    {
+      "control": "knob1_2",
+      "name": "TREBLE 1",
+      "bind": "[EqualizerRack1_[Channel1]_Effect1],parameter3"
+    },
+    {
+      "control": "btn1_2",
+      "name": "TREBLE 1 KILL",
+      "script": "toggle '[EqualizerRack1_[Channel1]_Effect1],button_parameter3'"
+    },
+    {
+      "control": "knob2_1",
+      "name": "FX 2 DECK 1",
+      "bind": "[EffectRack1_EffectUnit1_Effect2],meta"
+    },
+    {
+      "control": "btn2_1",
+      "name": "FX 2 ON DECK 1",
+      "script": "toggle '[EffectRack1_EffectUnit1_Effect2],enabled'"
+    },
+    {
+      "control": "btn2_1",
+      "name": "FX 2 NEXT DECK 1",
+      "if": "shift",
+      "script": "press '[EffectRack1_EffectUnit1_Effect2],next_effect'"
+    },
+    {
+      "control": "knob2_2",
+      "name": "MID 1",
+      "bind": "[EqualizerRack1_[Channel1]_Effect1],parameter2"
+    },
+    {
+      "control": "btn2_2",
+      "name": "MID 1 KILL",
+      "script": "toggle '[EqualizerRack1_[Channel1]_Effect1],button_parameter2'"
+    },
+    {
+      "control": "knob3_1",
+      "name": "FX 3 DECK 1",
+      "bind": "[EffectRack1_EffectUnit1_Effect3],meta"
+    },
+    {
+      "control": "btn3_1",
+      "name": "FX 3 ON DECK 1",
+      "script": "toggle '[EffectRack1_EffectUnit1_Effect3],enabled'"
+    },
+    {
+      "control": "btn3_1",
+      "name": "FX 3 NEXT DECK 1",
+      "if": "shift",
+      "script": "press '[EffectRack1_EffectUnit1_Effect3],next_effect'"
+    },
+    {
+      "control": "knob3_2",
+      "name": "BASS 1",
+      "bind": "[EqualizerRack1_[Channel1]_Effect1],parameter1"
+    },
+    {
+      "control": "btn3_2",
+      "name": "BASS 1 KILL",
+      "script": "toggle '[EqualizerRack1_[Channel1]_Effect1],button_parameter1'"
+    },
+    {
+      "control": "fader1",
+      "name": "PITCH 1",
+      "bind": "[Channel1],rate"
+    },
+    {
+      "control": "fader2",
+      "name": "VOLUME 1",
+      "bind": "[Channel1],volume"
+    },
+    {
+      "control": "pad_a",
+      "name": "HOT CUE 1 DECK 1",
+      "script": "deck 1 hot_cue 1"
+    },
+    {
+      "control": "pad_a",
+      "name": "DELETE HOT CUE 1 DECK 1",
+      "if": "shift",
+      "script": "deck 1 press 'hotcue_1_clear'"
+    },
+    {
+      "control": "pad_b",
+      "name": "HOT CUE 2 DECK 1",
+      "script": "deck 1 hot_cue 2"
+    },
+    {
+      "control": "pad_b",
+      "name": "DELETE HOT CUE 2 DECK 1",
+      "if": "shift",
+      "script": "deck 1 press 'hotcue_2_clear'"
+    },
+    {
+      "control": "pad_e",
+      "name": "HOT CUE 3 DECK 1",
+      "script": "deck 1 hot_cue 3"
+    },
+    {
+      "control": "pad_e",
+      "name": "DELETE HOT CUE 3 DECK 1",
+      "if": "shift",
+      "script": "deck 1 press 'hotcue_3_clear'"
+    },
+    {
+      "control": "pad_f",
+      "name": "HOT CUE 4 DECK 1",
+      "script": "deck 1 hot_cue 4"
+    },
+    {
+      "control": "pad_f",
+      "name": "DELETE HOT CUE 4 DECK 1",
+      "if": "shift",
+      "script": "deck 1 press 'hotcue_4_clear'"
+    },
+    {
+      "control": "pad_i",
+      "name": "JUMP BACK DECK 1",
+      "script": "deck 1 jump -32"
+    },
+    {
+      "control": "pad_i",
+      "name": "JUMP BACK 16 DECK 1",
+      "if": "shift",
+      "script": "deck 1 jump -16"
+    },
+    {
+      "control": "pad_j",
+      "name": "JUMP FORWARD DECK 1",
+      "script": "deck 1 jump 32"
+    },
+    {
+      "control": "pad_j",
+      "name": "JUMP FORWARD 16 DECK 1",
+      "if": "shift",
+      "script": "deck 1 jump 16"
+    },
+    {
+      "control": "pad_m",
+      "name": "SYNC 1",
+      "script": "deck 1 sync"
+    },
+    {
+      "control": "pad_m",
+      "name": "TEMPO RESET 1",
+      "if": "shift",
+      "script": "deck 1 pitch_zero"
+    },
+    {
+      "control": "pad_n",
+      "name": "PLAY 1",
+      "script": "deck 1 play_pause"
+    },
+    {
+      "control": "pad_n",
+      "name": "BACK TO START 1",
+      "if": "shift",
+      "script": "deck 1 goto_start"
+    },
+    {
+      "control": "enc_bl",
+      "name": "BROWSE",
+      "bind": "[Library],MoveVertical",
+      "options": [
+        "selectknob"
+      ]
+    },
+    {
+      "control": "enc_bl",
+      "name": "SEEK 1",
+      "if": "shift",
+      "script": "deck 1 song_pos",
+      "steps": true
+    },
+    {
+      "control": "enc_bl.press",
+      "name": "LOAD 1",
+      "if": "shift == 0",
+      "when": "tap",
+      "script": "(get '[Library],focused_widget' < 2.5 ? press '[Library],GoToItem' : deck 1 load)"
+    },
+    {
+      "control": "enc_bl.press",
+      "name": "OPEN FOLDER",
+      "if": "shift == 0",
+      "when": "long",
+      "script": "press '[Playlist],ToggleSelectedSidebarItem'"
+    },
+    {
+      "control": "enc4",
+      "name": "FILTER 2",
+      "script": "deck 2 filter",
+      "steps": true
+    },
+    {
+      "control": "enc4",
+      "name": "MASTER LEVEL",
+      "if": "shift",
+      "script": "adjust '[Master],gain'",
+      "steps": true
+    },
+    {
+      "control": "enc4.press",
+      "name": "FILTER 2 RESET",
+      "script": "deck 2 filter 50%"
+    },
+    {
+      "control": "enc3",
+      "name": "GAIN 2 / LOOP SIZE",
+      "script": "(deck 2 loop ? (value > 0 ? deck 2 loop_double : deck 2 loop_half) : deck 2 gain)",
+      "steps": true
+    },
+    {
+      "control": "enc3",
+      "name": "LOOP 2 MOVE",
+      "if": "shift",
+      "script": "deck 2 loop_move 1",
+      "steps": true
+    },
+    {
+      "control": "enc3.press",
+      "name": "LOOP 2",
+      "script": "(deck 2 loop ? deck 2 loop_exit : deck 2 loop 4)"
+    },
+    {
+      "control": "enc3.press",
+      "name": "RELOOP 2",
+      "if": "shift",
+      "script": "deck 2 reloop"
+    },
+    {
+      "control": "knob1_4",
+      "name": "FX 1 DECK 2",
+      "bind": "[EffectRack1_EffectUnit2_Effect1],meta"
+    },
+    {
+      "control": "btn1_4",
+      "name": "FX 1 ON DECK 2",
+      "script": "toggle '[EffectRack1_EffectUnit2_Effect1],enabled'"
+    },
+    {
+      "control": "btn1_4",
+      "name": "FX 1 NEXT DECK 2",
+      "if": "shift",
+      "script": "press '[EffectRack1_EffectUnit2_Effect1],next_effect'"
+    },
+    {
+      "control": "knob1_3",
+      "name": "TREBLE 2",
+      "bind": "[EqualizerRack1_[Channel2]_Effect1],parameter3"
+    },
+    {
+      "control": "btn1_3",
+      "name": "TREBLE 2 KILL",
+      "script": "toggle '[EqualizerRack1_[Channel2]_Effect1],button_parameter3'"
+    },
+    {
+      "control": "knob2_4",
+      "name": "FX 2 DECK 2",
+      "bind": "[EffectRack1_EffectUnit2_Effect2],meta"
+    },
+    {
+      "control": "btn2_4",
+      "name": "FX 2 ON DECK 2",
+      "script": "toggle '[EffectRack1_EffectUnit2_Effect2],enabled'"
+    },
+    {
+      "control": "btn2_4",
+      "name": "FX 2 NEXT DECK 2",
+      "if": "shift",
+      "script": "press '[EffectRack1_EffectUnit2_Effect2],next_effect'"
+    },
+    {
+      "control": "knob2_3",
+      "name": "MID 2",
+      "bind": "[EqualizerRack1_[Channel2]_Effect1],parameter2"
+    },
+    {
+      "control": "btn2_3",
+      "name": "MID 2 KILL",
+      "script": "toggle '[EqualizerRack1_[Channel2]_Effect1],button_parameter2'"
+    },
+    {
+      "control": "knob3_4",
+      "name": "FX 3 DECK 2",
+      "bind": "[EffectRack1_EffectUnit2_Effect3],meta"
+    },
+    {
+      "control": "btn3_4",
+      "name": "FX 3 ON DECK 2",
+      "script": "toggle '[EffectRack1_EffectUnit2_Effect3],enabled'"
+    },
+    {
+      "control": "btn3_4",
+      "name": "FX 3 NEXT DECK 2",
+      "if": "shift",
+      "script": "press '[EffectRack1_EffectUnit2_Effect3],next_effect'"
+    },
+    {
+      "control": "knob3_3",
+      "name": "BASS 2",
+      "bind": "[EqualizerRack1_[Channel2]_Effect1],parameter1"
+    },
+    {
+      "control": "btn3_3",
+      "name": "BASS 2 KILL",
+      "script": "toggle '[EqualizerRack1_[Channel2]_Effect1],button_parameter1'"
+    },
+    {
+      "control": "fader4",
+      "name": "PITCH 2",
+      "bind": "[Channel2],rate"
+    },
+    {
+      "control": "fader3",
+      "name": "VOLUME 2",
+      "bind": "[Channel2],volume"
+    },
+    {
+      "control": "pad_c",
+      "name": "HOT CUE 1 DECK 2",
+      "script": "deck 2 hot_cue 1"
+    },
+    {
+      "control": "pad_c",
+      "name": "DELETE HOT CUE 1 DECK 2",
+      "if": "shift",
+      "script": "deck 2 press 'hotcue_1_clear'"
+    },
+    {
+      "control": "pad_d",
+      "name": "HOT CUE 2 DECK 2",
+      "script": "deck 2 hot_cue 2"
+    },
+    {
+      "control": "pad_d",
+      "name": "DELETE HOT CUE 2 DECK 2",
+      "if": "shift",
+      "script": "deck 2 press 'hotcue_2_clear'"
+    },
+    {
+      "control": "pad_g",
+      "name": "HOT CUE 3 DECK 2",
+      "script": "deck 2 hot_cue 3"
+    },
+    {
+      "control": "pad_g",
+      "name": "DELETE HOT CUE 3 DECK 2",
+      "if": "shift",
+      "script": "deck 2 press 'hotcue_3_clear'"
+    },
+    {
+      "control": "pad_h",
+      "name": "HOT CUE 4 DECK 2",
+      "script": "deck 2 hot_cue 4"
+    },
+    {
+      "control": "pad_h",
+      "name": "DELETE HOT CUE 4 DECK 2",
+      "if": "shift",
+      "script": "deck 2 press 'hotcue_4_clear'"
+    },
+    {
+      "control": "pad_k",
+      "name": "JUMP BACK DECK 2",
+      "script": "deck 2 jump -32"
+    },
+    {
+      "control": "pad_k",
+      "name": "JUMP BACK 16 DECK 2",
+      "if": "shift",
+      "script": "deck 2 jump -16"
+    },
+    {
+      "control": "pad_l",
+      "name": "JUMP FORWARD DECK 2",
+      "script": "deck 2 jump 32"
+    },
+    {
+      "control": "pad_l",
+      "name": "JUMP FORWARD 16 DECK 2",
+      "if": "shift",
+      "script": "deck 2 jump 16"
+    },
+    {
+      "control": "pad_p",
+      "name": "SYNC 2",
+      "script": "deck 2 sync"
+    },
+    {
+      "control": "pad_p",
+      "name": "TEMPO RESET 2",
+      "if": "shift",
+      "script": "deck 2 pitch_zero"
+    },
+    {
+      "control": "pad_o",
+      "name": "PLAY 2",
+      "script": "deck 2 play_pause"
+    },
+    {
+      "control": "pad_o",
+      "name": "BACK TO START 2",
+      "if": "shift",
+      "script": "deck 2 goto_start"
+    },
+    {
+      "control": "enc_br",
+      "name": "BROWSE",
+      "bind": "[Library],MoveVertical",
+      "options": [
+        "selectknob"
+      ]
+    },
+    {
+      "control": "enc_br",
+      "name": "SEEK 2",
+      "if": "shift",
+      "script": "deck 2 song_pos",
+      "steps": true
+    },
+    {
+      "control": "enc_br.press",
+      "name": "LOAD 2",
+      "if": "shift == 0",
+      "when": "tap",
+      "script": "(get '[Library],focused_widget' < 2.5 ? press '[Library],GoToItem' : deck 2 load)"
+    },
+    {
+      "control": "enc_br.press",
+      "name": "OPEN FOLDER",
+      "if": "shift == 0",
+      "when": "long",
+      "script": "press '[Playlist],ToggleSelectedSidebarItem'"
+    },
+    {
+      "control": "enc_bl.press",
+      "name": "NEXT PANE",
+      "if": "shift",
+      "script": "press '[Library],MoveFocusForward'"
+    },
+    {
+      "control": "enc_br.press",
+      "name": "EXPAND BROWSER",
+      "if": "shift",
+      "script": "expand_browser"
+    }
+  ],
+  "lights": [
+    {
+      "control": "shift",
+      "name": "SHIFT",
+      "script": "(var 'shift' ? color 'red' : off)",
+      "colors": {
+        "yellow": 4
+      }
+    },
+    {
+      "control": "enc1.press",
+      "name": "FILTER 1",
+      "script": "(deck 1 filter > 52% ? color 'amber' : (deck 1 filter < 48% ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "enc2.press",
+      "name": "LOOP 1 / METER",
+      "script": "(deck 1 vu_meter > 95% ? color 'red' : (deck 1 loop ? color 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_1",
+      "name": "FX 1 ON DECK 1",
+      "script": "(get '[EffectRack1_EffectUnit1_Effect1],enabled' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_2",
+      "name": "TREBLE 1 KILL / METER",
+      "script": "(get '[EqualizerRack1_[Channel1]_Effect1],button_parameter3' ? color 'red' : (deck 1 vu_meter > 75% ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_1",
+      "name": "FX 2 ON DECK 1",
+      "script": "(get '[EffectRack1_EffectUnit1_Effect2],enabled' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_2",
+      "name": "MID 1 KILL / METER",
+      "script": "(get '[EqualizerRack1_[Channel1]_Effect1],button_parameter2' ? color 'red' : (deck 1 vu_meter > 50% ? color 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_1",
+      "name": "FX 3 ON DECK 1",
+      "script": "(get '[EffectRack1_EffectUnit1_Effect3],enabled' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_2",
+      "name": "BASS 1 KILL / METER",
+      "script": "(get '[EqualizerRack1_[Channel1]_Effect1],button_parameter1' ? color 'red' : (deck 1 vu_meter > 35% ? color 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_a",
+      "name": "HOT CUE 1 DECK 1",
+      "script": "(deck 1 hot_cue 1 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_b",
+      "name": "HOT CUE 2 DECK 1",
+      "script": "(deck 1 hot_cue 2 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_e",
+      "name": "HOT CUE 3 DECK 1",
+      "script": "(deck 1 hot_cue 3 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_f",
+      "name": "HOT CUE 4 DECK 1",
+      "script": "(deck 1 hot_cue 4 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_i",
+      "name": "JUMP BACK DECK 1",
+      "script": "(deck 1 get 'track_loaded' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_j",
+      "name": "JUMP FORWARD DECK 1",
+      "script": "(deck 1 get 'track_loaded' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_m",
+      "name": "SYNC 1",
+      "script": "(deck 1 sync ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_n",
+      "name": "PLAY 1",
+      "script": "(deck 1 play ? color 'green' : (deck 1 get 'track_loaded' ? blink 500 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "enc4.press",
+      "name": "FILTER 2",
+      "script": "(deck 2 filter > 52% ? color 'amber' : (deck 2 filter < 48% ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "enc3.press",
+      "name": "LOOP 2 / METER",
+      "script": "(deck 2 vu_meter > 95% ? color 'red' : (deck 2 loop ? color 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_4",
+      "name": "FX 1 ON DECK 2",
+      "script": "(get '[EffectRack1_EffectUnit2_Effect1],enabled' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn1_3",
+      "name": "TREBLE 2 KILL / METER",
+      "script": "(get '[EqualizerRack1_[Channel2]_Effect1],button_parameter3' ? color 'red' : (deck 2 vu_meter > 75% ? color 'amber' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_4",
+      "name": "FX 2 ON DECK 2",
+      "script": "(get '[EffectRack1_EffectUnit2_Effect2],enabled' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn2_3",
+      "name": "MID 2 KILL / METER",
+      "script": "(get '[EqualizerRack1_[Channel2]_Effect1],button_parameter2' ? color 'red' : (deck 2 vu_meter > 50% ? color 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_4",
+      "name": "FX 3 ON DECK 2",
+      "script": "(get '[EffectRack1_EffectUnit2_Effect3],enabled' ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "btn3_3",
+      "name": "BASS 2 KILL / METER",
+      "script": "(get '[EqualizerRack1_[Channel2]_Effect1],button_parameter1' ? color 'red' : (deck 2 vu_meter > 35% ? color 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_c",
+      "name": "HOT CUE 1 DECK 2",
+      "script": "(deck 2 hot_cue 1 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_d",
+      "name": "HOT CUE 2 DECK 2",
+      "script": "(deck 2 hot_cue 2 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_g",
+      "name": "HOT CUE 3 DECK 2",
+      "script": "(deck 2 hot_cue 3 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_h",
+      "name": "HOT CUE 4 DECK 2",
+      "script": "(deck 2 hot_cue 4 ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_k",
+      "name": "JUMP BACK DECK 2",
+      "script": "(deck 2 get 'track_loaded' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_l",
+      "name": "JUMP FORWARD DECK 2",
+      "script": "(deck 2 get 'track_loaded' ? color 'amber' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_p",
+      "name": "SYNC 2",
+      "script": "(deck 2 sync ? color 'red' : off)",
+      "colors": {
+        "yellow": 36
+      }
+    },
+    {
+      "control": "pad_o",
+      "name": "PLAY 2",
+      "script": "(deck 2 play ? color 'green' : (deck 2 get 'track_loaded' ? blink 500 'green' : off))",
+      "colors": {
+        "yellow": 36
+      }
+    }
+  ]
+}

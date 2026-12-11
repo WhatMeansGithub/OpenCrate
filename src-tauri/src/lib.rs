@@ -155,6 +155,11 @@ pub fn run() {
             }
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());
+            features::player::init(app.handle());
+            // Only opens MIDI if switched on, and after the first screen.
+            features::controllers::init(app.handle());
+            // Opens an audio input only if DVS was left on.
+            features::dvs::init(app.handle());
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
             features::remote::start(app.handle().clone());
@@ -395,31 +400,33 @@ pub fn run() {
             features::usb::usb_check,
             features::usb::usb_remove_junk,
             // player
-            features::player::deck_load,
-            features::player::deck_play,
-            features::player::deck_pause,
-            features::player::deck_seek,
-            features::player::deck_set_volume,
-            features::player::deck_set_gain,
-            features::player::deck_set_tempo,
-            features::player::deck_nudge,
-            features::player::deck_set_keylock,
-            features::player::deck_set_key_shift,
-            features::player::deck_set_sync,
-            features::player::deck_set_sync_mode,
-            features::player::deck_set_master,
-            features::player::deck_set_eq,
+            features::player::deck_action,
+            features::player::deck_action_wait,
+            features::player::deck_snapshot,
             features::player::mixer_models,
             features::player::audio_status,
-            features::player::track_edits_save,
-            features::player::deck_set_grid,
             features::player::audio_outputs,
             features::player::audio_output_options,
-            features::player::decks_state,
-            features::player::deck_scratch_start,
-            features::player::deck_scratch_move,
-            features::player::deck_scratch_end,
-            features::player::deck_set_loop,
+            // controllers
+            features::controllers::controllers_status,
+            features::controllers::controllers_set_enabled,
+            features::controllers::controllers_rescan,
+            features::controllers::controllers_set_choice,
+            features::controllers::controllers_mappings,
+            features::controllers::controllers_delete_mapping,
+            features::controllers::controllers_functions,
+            features::controllers::controllers_learn_start,
+            features::controllers::controllers_learn_poll,
+            features::controllers::controllers_learn_stop,
+            features::controllers::controller_load,
+            // dvs
+            features::dvs::dvs_config,
+            features::dvs::dvs_set_config,
+            features::dvs::dvs_devices,
+            features::dvs::dvs_formats,
+            features::dvs::dvs_status,
+            features::dvs::dvs_set_mode,
+            features::dvs::dvs_save_timecode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenCrate")
@@ -433,6 +440,7 @@ pub fn run() {
                 window_state::save(&window);
             }
             if matches!(event, tauri::RunEvent::Exit) {
+                features::controllers::shutdown(app);
                 features::library::forget_devices(&app.state::<state::AppState>());
             }
         });

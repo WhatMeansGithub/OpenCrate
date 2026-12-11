@@ -225,9 +225,14 @@ cargo fmt --all            # Rust formatting
   changed to take `Options::stick_ids` (the user's Rekordbox library id
   and the stick's existing track / playlist numbers). Its own tests:
   `cargo test -p baken-export`.
+- `opendj-timecode` (GPL-3.0-only, xwax's timecode decoder, from openDJ) is
+  vendored in `vendor/opendj-timecode` (`KRATE-VENDORED.md`): a path
+  dependency of `krate-core`, sources unchanged, outside the workspace
+  (`cargo test -p opendj-timecode`). DVS: `audio::dvs` (decoder, deck rules),
+  `audio::dvs_input` (capture), `deck::dvs` (driving the decks).
 - Every feature lives in its own folder: `src-tauri/src/features/<name>.rs`
   and `src/lib/features/<name>/`. Today's features (library, player, sync,
-  tidy, USB, backups) are all core: always built in and on (measured: they
+  tidy, USB, backups, DVS) are all core: always built in and on (measured: they
   add ~3 MB uncompressed and do no work until used).
 - Features don't import each other. They depend only on core (`$lib/api`,
   `$lib/ui.svelte`, the library feature) and plug in through hooks:
@@ -292,7 +297,9 @@ cargo fmt --all            # Rust formatting
 **Development data**
 - `npm run tauri dev` (debug builds) keeps OpenCrate's database in the app data
   folder's `dev/` subfolder, first seeded with a copy of the installed
-  app's, so dev migrations never break the installed version. Backups
+  app's, so dev migrations never break the installed version. The copy
+  includes the cloud destination, so automatic cloud backup is off in
+  debug builds unless switched on there (`cloud_auto_dev`). Backups
   (`backups/`, `tag-backups/`) stay shared. An app that finds a newer
   database schema opens an empty in-memory stand-in and shows "Please
   update OpenCrate" instead of crashing (`AppState::newer_library`).

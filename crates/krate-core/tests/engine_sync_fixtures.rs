@@ -875,7 +875,7 @@ fn save_krate_edits_into_engine_copy() {
     let done = writer::apply_edits(
         &lib,
         &edits,
-        &[plain.location.clone()],
+        std::slice::from_ref(&plain.location),
         &plan,
         &proof,
         &backups,
@@ -1750,7 +1750,7 @@ fn syncs_from_the_opencrate_library_into_engine_and_settles() {
     let to = LibraryRef::new("engine_dj", &lib);
     let mut krate = krate_core::library::Library::open_in_memory().unwrap();
     let rules = Rules::default();
-    let mut run = |krate: &mut krate_core::library::Library| {
+    let run = |krate: &mut krate_core::library::Library| {
         let target = engine_dj::parse(&lib).unwrap();
         let mut options = SyncOptions::default();
         options.memory = merge::compare(

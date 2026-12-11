@@ -587,8 +587,15 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
     assert!(writer::apply_cue_edits(&db, &edits, &all, &stale, &proof, &backups).is_err());
 
     // Only A is ticked; B waits.
-    let done = writer::apply_cue_edits(&db, &edits, &[a.location.clone()], &plan, &proof, &backups)
-        .unwrap();
+    let done = writer::apply_cue_edits(
+        &db,
+        &edits,
+        std::slice::from_ref(&a.location),
+        &plan,
+        &proof,
+        &backups,
+    )
+    .unwrap();
     assert_eq!(done.tracks.len(), 1);
     let mid = rekordbox_db::parse(&Location::from_db_path(&db)).unwrap();
     assert_eq!(
@@ -722,7 +729,7 @@ fn saves_krate_cue_edits_into_a_copy_of_master_db() {
     let max_usn: i64 = conn
         .query_row("SELECT MAX(rb_local_usn) FROM djmdCue", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(max_usn <= counter(&db), true);
+    assert!(max_usn <= counter(&db));
     let check: String = conn
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();

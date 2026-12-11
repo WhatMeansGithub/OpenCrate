@@ -175,6 +175,7 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
+    container-type: inline-size;
   }
   .head {
     display: flex;
@@ -284,7 +285,8 @@
   }
   .name {
     flex: 1;
-    min-width: 60px;
+    min-width: 0;
+    width: 0;
     height: 20px;
     padding: 0 6px;
     font: inherit;
@@ -314,5 +316,44 @@
   .del:hover {
     color: var(--danger);
     background: var(--hover);
+  }
+  /* A narrow deck (two or four decks): drop the hint and the loop length. */
+  @container (width < 360px) {
+    .head .muted,
+    .len {
+      display: none;
+    }
+    .head .label {
+      margin-right: auto;
+    }
+    .go {
+      width: auto;
+      gap: 4px;
+    }
+    .tag {
+      min-width: 28px;
+    }
+    .row {
+      gap: 4px;
+      padding: 2px 3px;
+    }
+  }
+  @container (width < 220px) {
+    .head .label {
+      display: none;
+    }
+    .head {
+      justify-content: flex-end;
+      gap: 4px;
+    }
+    .tag {
+      min-width: 22px;
+    }
+    .del {
+      width: 16px;
+    }
+    .go .t {
+      font-size: 11px;
+    }
   }
 </style>

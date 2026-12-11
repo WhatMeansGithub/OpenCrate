@@ -41,10 +41,21 @@
   --before: #ff9b9b;
   --before-line: rgba(255, 155, 155, 0.5);
   --shadow: rgb(0 0 0 / 0.5);
+  /* One colour per deck, and what's written on it. */
+  --deck-a: #4aa3ff;
+  --deck-b: #ff8a3d;
+  --deck-c: #3ecf6e;
+  --deck-d: #c07bff;
+  --deck-text: #08090c;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
+  --deck-a: #1565c8;
+  --deck-b: #b85300;
+  --deck-c: #1c7f3c;
+  --deck-d: #7b2fc4;
+  --deck-text: #ffffff;
   --bg: #f1f1f4;
   --panel: #ffffff;
   --border: #cfcfd8;
@@ -171,6 +182,20 @@
   --accent-bg: color-mix(in srgb, var(--accent) 20%, var(--panel));
 }
 
+/* Anything belonging to one deck (0-3 = A-D) takes its colour from here. */
+[data-deck="0"] {
+  --deck: var(--deck-a);
+}
+[data-deck="1"] {
+  --deck: var(--deck-b);
+}
+[data-deck="2"] {
+  --deck: var(--deck-c);
+}
+[data-deck="3"] {
+  --deck: var(--deck-d);
+}
+
 /* Sub-menus (Sync, Tidy, Backups, the stick's direction): look like the main
    tabs: a quiet segmented control, the chosen option with the faint accent
    highlight. `.big` for a screen's main choice. */
@@ -202,6 +227,12 @@
 .subnav button.on {
   background: var(--accent-bg);
   color: var(--text);
+}
+/* `.small` inside the player (header, narrow decks). */
+.subnav.small button {
+  font-size: 11px;
+  padding: 2px 9px;
+  white-space: nowrap;
 }
 .subnav.big button {
   font-size: 14px;
