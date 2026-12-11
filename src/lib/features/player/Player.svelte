@@ -89,9 +89,6 @@
     void saveSettings({ player_performance: ui.performance });
   }
 
-  // The mixer has room for knobs beside the faders.
-  let width = $state(0);
-  const wideMixer = $derived(view.layout !== "quad" || width >= 1250);
   // Left to right: the mixer sits in the middle.
   const left = $derived(view.layout === "quad" ? [2, 0] : [0]);
   const right = $derived(view.layout === "quad" ? [1, 3] : [1]);
@@ -99,7 +96,7 @@
   const loaded = $derived(decks.map((d, i) => (d.loaded ? i : -1)).filter((i) => i >= 0));
 </script>
 
-<section class="player" class:minimized class:performing bind:clientWidth={width} aria-label="Player">
+<section class="player" class:minimized class:performing aria-label="Player">
   <header>
     <button class="collapse" onclick={toggle} disabled={performing} aria-expanded={!minimized} title={performing ? "Performance mode keeps the player open" : minimized ? "Show the player" : "Minimize the player"}>
       {#if !performing}
@@ -135,6 +132,17 @@
         >
           Performance
         </button>
+        <!-- Performance mode hides the tab bar: the way to Settings. -->
+        {#if performing}
+          <button class="secondary compact settings" onclick={() => ctx.show("settings")} title="Settings" aria-label="Settings">
+            <span class="word">Settings</span>
+            <svg class="gear" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+              <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+              <path d="M8 1v2.4M8 12.6V15M1 8h2.4M12.6 8H15M3.05 3.05l1.7 1.7M11.25 11.25l1.7 1.7M12.95 3.05l-1.7 1.7M4.75 11.25l-1.7 1.7" stroke="currentColor" stroke-width="1.7" />
+            </svg>
+          </button>
+        {/if}
       </div>
     {/if}
   </header>
@@ -157,7 +165,7 @@
         {#each left as i (i)}
           <DeckPanel deck={i} loadButton mixing mirrored />
         {/each}
-        <Mixer channels={[...left, ...right]} wide={wideMixer} />
+        <Mixer channels={[...left, ...right]} />
         {#each right as i (i)}
           <DeckPanel deck={i} loadButton mixing />
         {/each}
@@ -249,6 +257,19 @@
     gap: 8px;
     margin-left: auto;
   }
+  /* The word where there's room, else the gear. */
+  .gear {
+    display: none;
+    vertical-align: -2px;
+  }
+  @media (max-width: 960px) {
+    .word {
+      display: none;
+    }
+    .gear {
+      display: inline;
+    }
+  }
   .waves {
     display: grid;
     flex: none;
@@ -260,10 +281,10 @@
   .waves.two {
     grid-template-rows: 72px 72px;
   }
-  /* Four: A and B over C and D, each half as wide. */
+  /* Four: A and B over C and D, each half as wide (and a little lower). */
   .waves.four {
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: 72px 72px;
+    grid-template-rows: 60px 60px;
   }
   .decks {
     display: grid;
@@ -278,14 +299,23 @@
     border-left: 1px solid var(--border);
     padding-left: 8px;
   }
+  /* The panel after the mixer needs no second line beside the mixer's. */
+  .decks.four > :global(.mixer + .panel) {
+    border-left: none;
+    padding-left: 0;
+  }
 
   /* Four decks in a small window: every pixel counts. */
   @media (max-width: 1100px) {
     .decks.four {
       gap: 6px;
     }
+    .decks,
+    .decks.four {
+      gap: 5px;
+    }
     .decks.four > :global(.panel + .panel) {
-      padding-left: 3px;
+      padding-left: 4px;
     }
   }
 
@@ -298,9 +328,11 @@
   .performing .waves.one {
     height: clamp(96px, 17vh, 170px);
   }
-  .performing .waves.two,
-  .performing .waves.four {
+  .performing .waves.two {
     grid-template-rows: repeat(2, clamp(72px, 11vh, 116px));
+  }
+  .performing .waves.four {
+    grid-template-rows: repeat(2, clamp(60px, 8vh, 96px));
   }
   .collapse:disabled {
     cursor: default;
@@ -319,10 +351,12 @@
       flex: none;
     }
     .waves.two,
-    .waves.four,
-    .performing .waves.two,
-    .performing .waves.four {
+    .performing .waves.two {
       grid-template-rows: 52px 52px;
+    }
+    .waves.four,
+    .performing .waves.four {
+      grid-template-rows: 56px 56px;
     }
     .performing .waves.one {
       height: 80px;

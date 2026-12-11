@@ -60,9 +60,14 @@
     mirrored?: boolean;
   }
   let { deck, loadButton = false, mixing = false, mirrored = false }: Props = $props();
-  // Narrow decks show their tools a page at a time (no extra height).
+  // Between the mixer and the window's edge there are three sizes: "full"
+  // (two decks in a wide window: two rows of tools), narrow (one page of
+  // tools at a time, in two rows) and "tiny" (four decks in a small window).
   let width = $state(0);
-  const paged = $derived(mixing && width > 0 && width < 340);
+  const full = $derived(width >= 505);
+  const tiny = $derived(width > 0 && width < 215);
+  // Too narrow for the whole info line.
+  const slim = $derived(width > 0 && width < 255);
   let page = $state<"tempo" | "cues">("tempo");
   const d = $derived(decks[deck]);
   const track = $derived(d.loaded?.track ?? null);
@@ -224,7 +229,7 @@
   </button>
 {/snippet}
 
-<div class="panel" class:mirrored use:deckDrop={deck}>
+<div class="panel" class:mixing class:full={mixing && full} class:narrow={mixing && !full} class:tiny={mixing && tiny} class:slim={mixing && slim} class:mirrored use:deckDrop={deck}>
   <div class="body">
     <div class="main" bind:clientWidth={width}>
       <div class="hotcues" role="group" aria-label="Hot cues">
@@ -246,8 +251,10 @@
         {/each}
       </div>
       <div class="info">
-        <span class="letter">{letter(deck)}</span>
-        {#if track && ui.showArtwork}<Cover url={d.artUrl} />{/if}
+        <div class="badge" class:art={!!(track && ui.showArtwork && d.artUrl)}>
+          <span class="letter">{letter(deck)}</span>
+          {#if track && ui.showArtwork}<Cover url={d.artUrl} size={mixing && !full ? 32 : 22} />{/if}
+        </div>
         <div class="title">
           {#if d.loading}
             <span class="muted">Loading…</span>
@@ -267,7 +274,7 @@
             </span>
             {#if key}<span class="stat" class:changed={d.keyShift !== 0 || (!d.keylock && d.tempo !== 1)} title="Key (as it sounds now)">{displayKey(formatKey(key), ui.keyNotation)}</span>{/if}
             {#if edited}
-              <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo.">EDITED</button>
+              <button class="tag" onclick={editedMenu} title="Cues, loops or beatgrid edited here and not in your DJ library yet: saved into it automatically (when its app is closed). Click to undo." aria-label="Edited">{mixing && slim ? "✎" : "EDITED"}</button>
             {/if}
           {/if}
           <span class="time" title={view.timeFormat === "dynamic" ? "Elapsed / remaining at the current tempo" : "Elapsed / remaining (track time)"}>
@@ -295,26 +302,10 @@
         <canvas class="overview" bind:this={overview} onclick={clickOverview} aria-label="Track overview: click to jump"></canvas>
       </div>
 
-      {#if paged}
-        <div class="controls">
-          {@render transport()}
-          <DeckMix {deck} {mixing} part="sync" />
-        </div>
-        {#if d.gridEdit}
-          <DeckGrid {deck} />
-        {:else}
-          <DeckPages bind:page />
-          <!-- Both pages in one place, so switching never changes the height. -->
-          <div class="pager">
-            <div class="page" class:off={page !== "tempo"}><DeckMix {deck} {mixing} part="tempo" /></div>
-            <div class="page controls" class:off={page !== "cues"}>{@render cueTools()}</div>
-          </div>
-        {/if}
-      {:else}
+      {#if !mixing}
         <div class="controls">
           {@render transport()}
           {@render cueTools()}
-          {#if !mixing}
             {#if view.headphones}
               <button
                 class="tog"
@@ -331,21 +322,46 @@
                 </svg>
               </button>
             {/if}
-            <!-- One deck: the tempo tools share this row (two decks: own row). -->
-            {#if !d.gridEdit}<DeckMix {deck} inline />{/if}
-            <div class="eqslot"><DeckEq {deck} /></div>
-          {/if}
+          <!-- One deck: the tempo tools share this row. -->
+          {#if !d.gridEdit}<DeckMix {deck} inline />{/if}
+          <div class="eqslot"><DeckEq {deck} /></div>
+        </div>
+        {#if d.gridEdit}<DeckGrid {deck} />{/if}
+      {:else if full}
+        <div class="controls">
+          {@render transport()}
+          {@render cueTools()}
         </div>
         {#if d.gridEdit}
           <DeckGrid {deck} />
-        {:else if mixing}
+        {:else}
           <DeckMix {deck} {mixing} />
+        {/if}
+      {:else}
+        <div class="controls">
+          {@render transport()}
+          <DeckMix {deck} {mixing} part="sync" />
+        </div>
+        {#if d.gridEdit}
+          <DeckGrid {deck} />
+        {:else}
+          <!-- The page switch stands beside what it switches, on the outer
+               side. Both pages sit in one place, so the height never moves. -->
+          <div class="paged">
+            <div class="pager">
+              <div class="page" class:off={page !== "tempo"}><DeckMix {deck} {mixing} part="tempo" {tiny} /></div>
+              <div class="page controls tools" class:off={page !== "cues"}>{@render cueTools()}</div>
+            </div>
+            <DeckPages bind:page {tiny} />
+          </div>
         {/if}
       {/if}
     </div>
     {#if !mixing}<ChannelStrip {deck} />{/if}
   </div>
-  {#if d.cueList && d.loaded}<DeckCues {deck} />{/if}
+  <!-- Between the mixer and the edge the list covers the deck, so the player
+       doesn't grow. -->
+  {#if d.cueList && d.loaded}<div class="cuelist"><DeckCues {deck} /></div>{/if}
   {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />{/if}
 </div>
 
@@ -373,43 +389,6 @@
     gap: 6px;
     min-width: 0;
     container-type: inline-size;
-  }
-  /* Left of the mixer: the rows run right to left, towards it. Text and the
-     order inside a group of buttons stay as they are. */
-  .mirrored .info,
-  .mirrored .stats,
-  .mirrored .controls,
-  .mirrored :global(.mix),
-  .mirrored :global(.grid),
-  .mirrored :global(.dvs) {
-    flex-direction: row-reverse;
-  }
-  .mirrored .title {
-    text-align: right;
-  }
-  .mirrored .time {
-    justify-content: flex-start;
-  }
-  .mirrored .eqslot {
-    margin: 0 auto 0 0;
-  }
-  .stats {
-    display: contents;
-  }
-  .pager {
-    display: grid;
-  }
-  .page {
-    grid-area: 1 / 1;
-    align-self: start;
-    justify-content: center;
-    min-width: 0;
-  }
-  .page :global(.mix) {
-    justify-content: center;
-  }
-  .page.off {
-    visibility: hidden;
   }
   .memory {
     display: flex;
@@ -622,105 +601,313 @@
     padding: 2px 10px;
     background: none;
   }
-  /* Narrow decks (last, so these win over the rules above). */
-  @container (width < 440px) {
-    .info {
-      gap: 7px;
-    }
-    .time {
-      min-width: 0;
-    }
-    .wide {
-      display: none;
-    }
+  .badge,
+  .stats {
+    display: contents;
   }
-  @container (width < 340px) {
-    /* The title gets the first line, the numbers the second. */
-    .info {
-      flex-wrap: wrap;
-      height: auto;
-      row-gap: 2px;
-    }
-    .title {
-      flex-basis: 30px;
-    }
-    .load {
-      order: 1;
-    }
-    .stats {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-basis: 100%;
-      order: 2;
-      height: 18px;
-    }
-    .stats .time {
-      margin-left: auto;
-    }
-    .mirrored .stats .time {
-      margin: 0 auto 0 0;
-    }
-    .hcname {
-      display: none;
-    }
-    .controls {
-      gap: 4px;
-    }
-    .cue,
-    .play {
-      width: 40px;
-    }
-    /* The loop buttons may take two lines. */
-    .controls :global(.loops) {
-      flex-wrap: wrap;
-      flex: 0 1 auto;
-      justify-content: center;
-    }
+
+  /* ---- Beside the mixer (two or four decks): every row full width. */
+  .mixing,
+  .mixing .main,
+  .mixing .body {
+    height: 100%;
   }
-  /* Narrower still: only the time left, then no "BPM". */
-  @container (width < 290px) {
-    .stats {
-      gap: 6px;
-    }
-    .stats .time {
-      min-width: 0;
-    }
-    .elapsed {
-      display: none;
-    }
+  .mixing {
+    position: relative;
   }
-  @container (width < 190px) {
-    /* CUE, play, SYNC and MASTER on one line (the phase meter gives way). */
-    .controls:not(.page) {
-      gap: 2px;
-    }
-    .controls .cue,
-    .controls .play {
-      width: 30px;
-      padding: 0;
-    }
-    .controls :global(.mix.split) {
-      gap: 2px;
-    }
-    .controls :global(.mix.split .tog) {
-      padding: 0 2px;
-    }
-    .controls :global(.mix.split .phase) {
-      display: none;
-    }
-    .info {
-      column-gap: 4px;
-    }
-    .load {
-      padding: 2px 5px;
-    }
-    .unit {
-      display: none;
-    }
-    .stats .stat,
-    .stats .time {
-      font-size: 12px;
-    }
+  .mixing .body {
+    flex: 1;
+    min-height: 0;
+  }
+  .mixing .main {
+    gap: 5px;
+    justify-content: space-between;
+  }
+  .mixing .hc {
+    height: 17px;
+    line-height: 15px;
+  }
+  .mixing .overview-box {
+    flex: 1 0 22px;
+    max-height: 40px;
+  }
+  .mixing .controls {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .mixing .cue,
+  .mixing .play {
+    width: 52px;
+    height: 36px;
+  }
+  .mixing .info {
+    gap: 8px;
+  }
+  .mixing .title b {
+    margin-right: 6px;
+  }
+  .mixing .cuelist {
+    position: absolute;
+    inset: 22px 0 0;
+    overflow-y: auto;
+    background: var(--panel);
+    z-index: 4;
+  }
+  .cuelist {
+    display: contents;
+  }
+  .mixing .cuelist {
+    display: block;
+  }
+
+  /* Two decks, wide: the cue tools share CUE and play's row. */
+  .full .controls {
+    gap: 4px;
+  }
+  .full .controls :global(.loops) {
+    flex: 1;
+  }
+  .full .controls :global(.loops button) {
+    flex: 1 0 auto;
+    min-width: 0;
+    height: 30px;
+    padding: 0 3px;
+  }
+  .full .controls :global(.loops .reloop) {
+    min-width: 46px;
+  }
+  .full .memory button,
+  .full .tog {
+    height: 30px;
+  }
+  .full .controls button {
+    flex-shrink: 0;
+  }
+  .full .cue,
+  .full .play {
+    width: 46px;
+  }
+  .full .memory button,
+  .full .tog {
+    padding: 0 4px;
+  }
+  .full .mem {
+    min-width: 54px;
+  }
+
+  /* Narrow: the title and the numbers on two lines beside the cover. */
+  .narrow .info {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "badge title load"
+      "badge stats stats";
+    column-gap: 6px;
+    row-gap: 1px;
+    height: 34px;
+  }
+  .narrow .badge {
+    grid-area: badge;
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    align-self: stretch;
+  }
+  .narrow .badge .letter {
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+  }
+  /* With a cover, the letter sits in its corner. */
+  .narrow .badge.art {
+    align-items: center;
+  }
+  .narrow .badge.art .letter {
+    position: absolute;
+    left: -2px;
+    top: -2px;
+    z-index: 1;
+    font-size: 9px;
+    padding: 0 3px;
+    pointer-events: none;
+  }
+  .narrow .title {
+    grid-area: title;
+    line-height: 16px;
+  }
+  .narrow .load {
+    grid-area: load;
+    padding: 0 6px;
+    height: 16px;
+    font-size: 10px;
+  }
+  .narrow .wide {
+    display: none;
+  }
+  .narrow .stats {
+    grid-area: stats;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    height: 17px;
+    white-space: nowrap;
+  }
+  .narrow .time {
+    min-width: 0;
+    margin-left: auto;
+    gap: 5px;
+  }
+  .narrow .controls:not(.tools) {
+    gap: 4px;
+  }
+  .narrow .controls .cue,
+  .narrow .controls .play {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 36px;
+  }
+  .narrow .controls :global(.mix.split) {
+    flex: 1.6 1 auto;
+    min-width: 0;
+  }
+  .narrow .controls :global(.mix.split .tog) {
+    flex: 1 1 auto;
+    height: 36px;
+  }
+  .paged {
+    display: flex;
+    gap: 5px;
+    align-items: stretch;
+  }
+  .pager {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .page {
+    grid-area: 1 / 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .page.off {
+    visibility: hidden;
+  }
+  /* Cues & loops: loops on one row, memory cues and toggles on the other. */
+  .narrow .page.tools {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: space-between;
+    gap: 3px;
+  }
+  .narrow .tools :global(.loops) {
+    flex: 1 0 100%;
+    order: -1;
+  }
+  .narrow .tools :global(.loops button) {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 25px;
+    padding: 0;
+  }
+  .narrow .tools :global(.loops .reloop) {
+    flex-grow: 2;
+  }
+  .narrow .tools .memory {
+    flex: 2 1 0;
+  }
+  .narrow .tools .memory button {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 25px;
+    padding: 0 4px;
+  }
+  .narrow .tools .tog {
+    flex: 1 0 auto;
+    height: 25px;
+    padding: 0 5px;
+  }
+  /* Narrow beatgrid tools: two rows, like the pages they replace. */
+  .narrow :global(.grid) {
+    gap: 3px 4px;
+  }
+  .narrow :global(.grid .label),
+  .narrow :global(.grid .muted) {
+    display: none;
+  }
+
+  .narrow .hcname {
+    display: none;
+  }
+  /* Four decks in a small window. */
+  .tiny .hc {
+    padding: 0;
+    text-align: center;
+  }
+  .slim .unit,
+  .slim .elapsed {
+    display: none;
+  }
+  .slim .tag {
+    padding: 0 3px;
+  }
+  .slim .stats {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .tiny .controls:not(.tools) {
+    gap: 2px;
+  }
+  .narrow.tiny .controls .cue,
+  .narrow.tiny .controls .play {
+    min-width: 30px;
+    padding: 0;
+  }
+  .tiny .controls :global(.mix.split) {
+    gap: 2px;
+  }
+  .tiny .controls :global(.mix.split .tog) {
+    padding: 0 1px;
+    letter-spacing: 0;
+    font-size: 9px;
+  }
+  .tiny .controls :global(.mix.split .phase) {
+    display: none;
+  }
+  .tiny .tools :global(.loops) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .tiny .tools .memory {
+    flex: 1 0 100%;
+  }
+
+  /* ---- Left of the mixer: the rows run right to left, towards it. Text and
+     the order inside a group of buttons stay as they are. */
+  .mirrored .stats,
+  .mirrored .controls,
+  .mirrored .paged,
+  .mirrored.full .info,
+  .mirrored :global(.mix),
+  .mirrored :global(.grid),
+  .mirrored :global(.dvs) {
+    flex-direction: row-reverse;
+  }
+  .mirrored.narrow .info {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "load title badge"
+      "stats stats badge";
+  }
+  .mirrored .title {
+    text-align: right;
+  }
+  .mirrored .time {
+    justify-content: flex-start;
+    margin: 0 auto 0 0;
+  }
+  .mirrored .page.tools {
+    flex-wrap: wrap;
   }
 </style>

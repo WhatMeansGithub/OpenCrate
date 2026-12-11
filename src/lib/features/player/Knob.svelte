@@ -101,9 +101,19 @@
   .knob.disabled {
     opacity: 0.4;
   }
+  /* The caption tucks into the gap at the foot of the ring. */
+  .small {
+    gap: 0;
+    width: 30px;
+  }
+  .small svg {
+    display: block;
+  }
   .small .label {
     font-size: 8px;
-    line-height: 9px;
+    line-height: 8px;
+    margin-top: -3px;
+    pointer-events: none;
   }
   svg {
     cursor: ns-resize;

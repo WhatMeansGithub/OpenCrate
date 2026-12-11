@@ -16,8 +16,10 @@
     /** Narrow decks split the row: "sync" is sync, master and the phase
      * meter; "tempo" everything else. */
     part?: "all" | "sync" | "tempo";
+    /** With "tempo": three short rows instead of two. */
+    tiny?: boolean;
   }
-  let { deck, mixing = false, inline = false, part = "all" }: Props = $props();
+  let { deck, mixing = false, inline = false, part = "all", tiny = false }: Props = $props();
   const d = $derived(decks[deck]);
   const isMaster = $derived(view.master === deck);
   const following = $derived(d.sync && !isMaster);
@@ -57,7 +59,7 @@
   }
 </script>
 
-<div class="mix" class:inline class:split={part === "sync"}>
+<div class="mix" class:inline class:split={part === "sync"} class:rows={part === "tempo"} class:tiny>
   {#if mixing && part !== "tempo"}
     <button
       class="tog sync"
@@ -133,7 +135,7 @@
   </div>
   {#if mixing}
     <button
-      class="tog"
+      class="tog keysync"
       class:on={d.keySync}
       disabled={!d.loaded}
       onclick={() => setKeySync(deck, !d.keySync)}
@@ -141,6 +143,10 @@
     >
       KEY SYNC
     </button>
+  {/if}
+  {#if part === "tempo"}
+    <span class="break"></span>
+    {#if tiny}<span class="break second"></span>{/if}
   {/if}
   {/if}
 </div>
@@ -338,6 +344,140 @@
   .muted {
     color: var(--muted);
   }
+  /* A narrow deck's tempo page, full width: pitch bend, fader and range on
+     one row; Master Tempo, key and key sync on the other. */
+  .mix.rows {
+    gap: 3px;
+    column-gap: 4px;
+    align-content: space-between;
+    height: 100%;
+  }
+  /* Only the percentage under the fader, tucked in; no other captions. */
+  .rows .captioned:not(.tempo) .caption,
+  .rows .tempo .caption > span:first-child {
+    display: none;
+  }
+  .rows .captioned {
+    justify-content: center;
+    gap: 0;
+  }
+  /* The fader's scale and cap are drawn for 30px: pull them in. */
+  .rows .tempo :global(.tick) {
+    box-shadow: 0 14px 0 var(--muted);
+  }
+  .rows .tempo :global(.cap) {
+    height: 20px;
+    margin-top: -10px;
+  }
+  .rows .tempo :global(.line) {
+    height: 16px;
+  }
+  .rows .tempo :global(.ridge) {
+    height: 11px;
+  }
+  .rows.tiny .tempo :global(.tick) {
+    box-shadow: 0 10px 0 var(--muted);
+  }
+  .rows.tiny .tempo :global(.cap) {
+    height: 16px;
+    margin-top: -8px;
+  }
+  .rows.tiny .tempo :global(.line) {
+    height: 12px;
+  }
+  .rows.tiny .tempo :global(.ridge) {
+    height: 8px;
+  }
+  .rows .tempo .caption {
+    justify-content: center;
+    margin-top: 0;
+    padding: 0;
+  }
+  .rows .nudge button {
+    width: 28px;
+    height: 25px;
+  }
+  .rows .captioned {
+    order: 1;
+  }
+  .rows .tempo {
+    order: 2;
+    flex: 1 1 60px;
+    min-width: 0;
+    max-width: none;
+  }
+  .rows .tempo :global(.fader) {
+    flex: none;
+    min-width: 0;
+    max-width: none;
+    height: 22px;
+  }
+  .rows .range {
+    order: 3;
+    height: 25px;
+  }
+  .break {
+    flex-basis: 100%;
+    height: 0;
+    order: 4;
+    margin-top: -3px;
+  }
+  .rows > .tog,
+  .rows > .key {
+    order: 5;
+    height: 25px;
+  }
+  .rows .step {
+    height: 25px;
+  }
+  .rows > .tog {
+    flex: 1 0 auto;
+    padding: 0 4px;
+  }
+  .rows > .tog.keysync {
+    flex-grow: 2;
+  }
+  .rows .key {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+  .rows .keyname {
+    min-width: 28px;
+  }
+  /* Small window: the fader and bend; Master Tempo and key; key sync and range. */
+  .rows.tiny .nudge button {
+    width: 20px;
+    height: 22px;
+  }
+  .rows.tiny .tempo :global(.fader) {
+    height: 18px;
+  }
+  .rows.tiny .range,
+  .rows.tiny > .tog,
+  .rows.tiny .step {
+    height: 22px;
+  }
+  .rows.tiny .tempo :global(.end) {
+    display: none;
+  }
+  .rows.tiny .range {
+    order: 7;
+  }
+  .rows.tiny .break:not(.second) {
+    order: 3;
+  }
+  .rows.tiny .break.second {
+    order: 6;
+  }
+  .rows.tiny > .tog.keysync {
+    order: 7;
+  }
+  .rows.tiny .step {
+    width: 16px;
+  }
+  .rows.tiny .keyname {
+    min-width: 24px;
+  }
   /* Narrow decks (the container is DeckPanel's .main): tighten the row so it
      stays on one line. */
   @container (width < 600px) {
@@ -346,6 +486,28 @@
     }
     .phase {
       width: 40px;
+    }
+    /* Two decks beside the mixer: all the tools on one row, KEY SYNC too. */
+    .mix:not(.inline, .split, .rows) {
+      flex-wrap: nowrap;
+    }
+    .mix:not(.inline, .split, .rows) .tempo .caption {
+      justify-content: center;
+      padding: 0;
+    }
+    .mix:not(.inline, .split, .rows) .tempo .caption > span:first-child {
+      display: none;
+    }
+    .mix:not(.inline, .split, .rows) .tog {
+      padding: 0 4px;
+    }
+    .mix:not(.inline, .split, .rows) .tempo {
+      min-width: 56px;
+    }
+    .mix:not(.inline, .split, .rows) .phase {
+      width: 32px;
+      flex: 0 1 32px;
+      min-width: 20px;
     }
   }
 </style>

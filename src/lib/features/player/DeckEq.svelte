@@ -53,7 +53,7 @@
   }
   .eq.vertical {
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
   }
   .kill {
     font: inherit;
@@ -81,12 +81,12 @@
   }
   /* In the mixer: narrow, two-word labels on two lines. */
   .vertical .kill {
-    width: 32px;
+    width: 30px;
     min-width: 0;
-    height: 31px;
+    height: 28px;
     padding: 0;
     font-size: 9px;
-    line-height: 10px;
+    line-height: 9px;
     white-space: normal;
   }
 </style>
