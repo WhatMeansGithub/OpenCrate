@@ -2,8 +2,9 @@
 # for macOS (Apple Silicon + Intel .dmg), Windows (.exe installer) and,
 # experimentally, Linux (.deb and .rpm, test builds only).
 #
-# - "Run workflow" with a tag like `v0.2.0-alpha` selected creates a hidden
-#   draft release in the PUBLIC downloads repo (no source code there) and
+# - "Run workflow" with a tag like `v0.2.0-alpha` selected (or the
+#   `release_tag` input naming it, run from a branch) creates a hidden
+#   draft release (or adds to the release that tag already has) in the PUBLIC downloads repo (no source code there) and
 #   builds all installers into it. Each build publishes its platform as soon as it
 #   succeeds (alpha only - see ROADMAP "Release stages": from beta on,
 #   publish once all builds are in): it makes the release public, copies
@@ -37,13 +38,57 @@ name: Release
 # remains the offline fallback.)
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish to this release (e.g. v0.1.32-alpha), built from the selected branch. Empty: a tag run publishes its own tag, a branch run is a test build."
+        default: ""
+      platforms:
+        description: "Which platforms to build: all, or a comma list of mac-arm, mac-intel, windows, linux"
+        default: "all"
 
 env:
   RELEASES_REPO: WhatMeansGithub/OpenCrate-releases
 
 jobs:
+  # What this run does: the release to publish to (if any) and the platforms.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ] && [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; fi
+          # platform / update: the updater's platform key and the end of
+          # the signed update file's name. Linux is experimental, test
+          # builds only (never in latest.json; no AppImage: with WebKit it
+          # would be very large).
+          cat > all.json <<'JSON'
+          [
+            {"key":"mac-arm","name":"macOS (Apple Silicon)","runner":"macos-latest","target":"aarch64-apple-darwin","args":"--target aarch64-apple-darwin --bundles app,dmg","platform":"darwin-aarch64","update":"aarch64.app.tar.gz"},
+            {"key":"mac-intel","name":"macOS (Intel)","runner":"macos-latest","target":"x86_64-apple-darwin","args":"--target x86_64-apple-darwin --bundles app,dmg","platform":"darwin-x86_64","update":"x64.app.tar.gz"},
+            {"key":"windows","name":"Windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc","args":"--bundles nsis","platform":"windows-x86_64","update":"-setup.exe"},
+            {"key":"linux","name":"Linux","runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","args":"--bundles deb,rpm","platform":"","update":""}
+          ]
+          JSON
+          list=$(echo "${INPUT_PLATFORMS:-all}" | tr -d ' ')
+          matrix=$(jq -c --arg l "$list" '{include: [.[] | . as $p | select($l == "all" or ($l | split(",") | index($p.key)))]}' all.json)
+          [ "$(echo "$matrix" | jq '.include | length')" -gt 0 ] || { echo "::error::No platform matches '$list'"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Release: ${tag:-none (test build)}; platforms: $list"
+
   create-release:
-    if: github.ref_type == 'tag'
+    needs: plan
+    if: needs.plan.outputs.tag != ''
     runs-on: ubuntu-latest
     outputs:
       id: ${{ steps.create.outputs.id }}
@@ -54,7 +99,7 @@ jobs:
       # app version 0.2.0 → tag v0.2.0 or v0.2.0-alpha.
       - name: Check the tag matches the app version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           version=$(jq -r .version src-tauri/tauri.conf.json)
           case "$TAG" in
@@ -65,7 +110,7 @@ jobs:
       - id: create
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           # This version's section of CHANGELOG.md, then the download help.
           version=$(jq -r .version src-tauri/tauri.conf.json)
@@ -98,8 +143,9 @@ jobs:
           fi
           prerelease=false
           case "$TAG" in *-*) prerelease=true ;; esac
-          # Reuse a draft left by an earlier attempt for the same tag.
-          id=$(gh api "repos/$RELEASES_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n1)
+          # Reuse a draft left by an earlier attempt, or the release this
+          # tag already has (adding more platforms to it).
+          id=$(gh api "repos/$RELEASES_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
           if [ -z "$id" ] && ! id=$(gh api "repos/$RELEASES_REPO/releases" -f tag_name="$TAG" -f target_commitish=main \
               -f name="OpenCrate $TAG" -F body=@notes.md -F draft=true -F prerelease=$prerelease --jq .id 2>err.txt); then
             echo "::error::Couldn't create the release in $RELEASES_REPO: $(cat err.txt)"; exit 1
@@ -108,41 +154,12 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: create-release
+    needs: [plan, create-release]
     # Also run when create-release was skipped (manual test builds).
-    if: ${{ !cancelled() && needs.create-release.result != 'failure' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.create-release.result != 'failure' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # platform / update: the updater's platform key and the end of
-          # the signed update file's name.
-          - name: macOS (Apple Silicon)
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin --bundles app,dmg
-            platform: darwin-aarch64
-            update: aarch64.app.tar.gz
-          - name: macOS (Intel)
-            runner: macos-latest
-            target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin --bundles app,dmg
-            platform: darwin-x86_64
-            update: x64.app.tar.gz
-          - name: Windows
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            args: --bundles nsis
-            platform: windows-x86_64
-            update: -setup.exe
-          # Experimental, test builds only (never published). No AppImage:
-          # carrying WebKit it would be very large.
-          - name: Linux
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            args: --bundles deb,rpm
-            platform: ""
-            update: ""
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     steps:
@@ -238,7 +255,7 @@ jobs:
           done
           if [ "$found" != 1 ]; then echo "::error::No installer found to check"; exit 1; fi
 
-      - if: github.ref_type != 'tag'
+      - if: needs.plan.outputs.tag == ''
         uses: actions/upload-artifact@v7
         with:
           name: OpenCrate-${{ matrix.target }}
@@ -256,11 +273,11 @@ jobs:
       # builds finish at different times and may push at once, so the
       # update is retried on top of whatever the others pushed.
       - name: Publish ${{ matrix.name }}
-        if: github.ref_type == 'tag' && matrix.platform != ''
+        if: needs.plan.outputs.tag != '' && matrix.platform != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
           ID: ${{ needs.create-release.outputs.id }}
           PLATFORM: ${{ matrix.platform }}
           SUFFIX: ${{ matrix.update }}
@@ -312,8 +329,8 @@ jobs:
   # After the builds (tag runs): refresh the website (opencrate.app) from the
   # releases repo's README and CHANGELOG.md, as release.sh does.
   site:
-    needs: [create-release, build]
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.build.result != 'failure' }}
+    needs: [plan, create-release, build]
+    if: ${{ !cancelled() && needs.plan.outputs.tag != '' && needs.build.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
