@@ -1,5 +1,5 @@
-# Builds OpenCrate for macOS (Apple Silicon + Intel .dmg) and Windows (.exe
-# installer).
+# Builds OpenCrate for macOS (Apple Silicon + Intel .dmg), Windows (.exe
+# installer) and, experimentally, Linux (.deb and .rpm, test builds only).
 #
 # - Pushing a tag like `v0.2.0-alpha` creates a hidden draft release in the
 #   PUBLIC downloads repo (no source code there) and builds all three
@@ -124,6 +124,14 @@ jobs:
             args: --bundles nsis
             platform: windows-x86_64
             update: -setup.exe
+          # Experimental, test builds only (never published). No AppImage:
+          # carrying WebKit it would break the 50 MB budget.
+          - name: Linux
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: --bundles deb,rpm
+            platform: ""
+            update: ""
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     steps:
@@ -150,11 +158,38 @@ jobs:
           choco install nasm --no-progress -y
           "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
 
+      # Tauri's system libraries, plus ALSA for audio output (cpal).
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libasound2-dev patchelf
+
       - run: npm ci
 
       # Bundled FFmpeg sidecar (pinned URL + SHA-256).
       - run: scripts/fetch-ffmpeg.sh ${{ matrix.target }}
         shell: bash
+
+      # The beat analysis module goes inside the app (as in release.sh): the
+      # program built here and the pinned model. The model isn't hosted
+      # anywhere yet, so without it the build goes on, without analysis.
+      - name: Beat analysis module
+        id: beats
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! scripts/fetch-beat-model.sh; then
+            echo "::warning::No beat model: this build has no beat analysis"
+            exit 0
+          fi
+          cargo build --release --locked -p krate-beats --target ${{ matrix.target }}
+          exe=krate-beats
+          [ "$RUNNER_OS" = Windows ] && exe=krate-beats.exe
+          mkdir -p src-tauri/resources/beat-analysis
+          cp "target/${{ matrix.target }}/release/$exe" src-tauri/resources/beat-analysis/
+          cp test-libraries/bench/beat_this_small0.onnx src-tauri/resources/beat-analysis/beat_this.onnx
+          echo "config=--config src-tauri/tauri.bundle.conf.json" >> "$GITHUB_OUTPUT"
 
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -164,7 +199,7 @@ jobs:
         with:
           # latest.json is written below, one platform at a time.
           includeUpdaterJson: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.beats.outputs.config }}
           # Upload into the draft release (tag runs only); empty = just build.
           releaseId: ${{ needs.create-release.outputs.id }}
           owner: WhatMeansGithub
@@ -180,7 +215,9 @@ jobs:
           limit=$((50 * 1024 * 1024))
           found=0
           for f in target/*/release/bundle/dmg/*.dmg target/release/bundle/dmg/*.dmg \
-                   target/*/release/bundle/nsis/*-setup.exe target/release/bundle/nsis/*-setup.exe; do
+                   target/*/release/bundle/nsis/*-setup.exe target/release/bundle/nsis/*-setup.exe \
+                   target/*/release/bundle/deb/*.deb target/release/bundle/deb/*.deb \
+                   target/*/release/bundle/rpm/*.rpm target/release/bundle/rpm/*.rpm; do
             [ -f "$f" ] || continue
             found=1
             size=$(wc -c < "$f" | tr -d ' ')
@@ -201,6 +238,8 @@ jobs:
             target/**/bundle/nsis/*.exe
             target/**/bundle/macos/*.app.tar.gz*
             target/**/bundle/nsis/*.sig
+            target/**/bundle/deb/*.deb
+            target/**/bundle/rpm/*.rpm
           if-no-files-found: error
 
       # Publish this platform now (tag runs only): make the release public,
@@ -208,7 +247,7 @@ jobs:
       # builds finish at different times and may push at once, so the
       # update is retried on top of whatever the others pushed.
       - name: Publish ${{ matrix.name }}
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && matrix.platform != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
