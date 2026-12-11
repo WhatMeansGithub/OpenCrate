@@ -292,7 +292,9 @@ cargo fmt --all            # Rust formatting
 **Development data**
 - `npm run tauri dev` (debug builds) keeps OpenCrate's database in the app data
   folder's `dev/` subfolder, first seeded with a copy of the installed
-  app's, so dev migrations never break the installed version. Backups
+  app's, so dev migrations never break the installed version. The copy
+  includes the cloud destination, so automatic cloud backup is off in
+  debug builds unless switched on there (`cloud_auto_dev`). Backups
   (`backups/`, `tag-backups/`) stay shared. An app that finds a newer
   database schema opens an empty in-memory stand-in and shows "Please
   update OpenCrate" instead of crashing (`AppState::newer_library`).
