@@ -34,6 +34,12 @@ const controllers: FeatureUI = {
   id: "controllers",
   init() {
     void listen<{ deck: number | null; play: boolean }>("controller-load", (e) => void load(e.payload.deck, e.payload.play));
+    void listen<{ port: string; mapped: boolean }>("controller-connected", ({ payload }) =>
+      flash(
+        payload.mapped ? `${payload.port} connected` : `${payload.port} connected: no mapping yet (Settings → Controllers)`,
+        6000,
+      ),
+    );
     void listen<Browse>("controller-browse", (e) => browse(e.payload));
   },
   settingsPages: [{ id: "controllers", name: "Controllers", hint: "DJ hardware over MIDI and USB", order: 45, component: ControllersSettings }],

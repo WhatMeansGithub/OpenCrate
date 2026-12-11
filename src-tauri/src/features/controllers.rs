@@ -194,6 +194,8 @@ fn stop(app: &AppHandle) -> CmdResult<()> {
 /// Between the controllers and the decks until `stop`.
 fn run(app: &AppHandle, controllers: &Controllers, mut adapter: Adapter, stop: &AtomicBool) {
     let mut connected = Vec::new();
+    // Devices plugged in, with or without a mapping: each is announced once.
+    let mut present: Vec<String> = Vec::new();
     let mut checked: Option<Instant> = None;
     // The last failure, so a broken audio output isn't logged 100 times a second.
     let mut failure = String::new();
@@ -206,6 +208,7 @@ fn run(app: &AppHandle, controllers: &Controllers, mut adapter: Adapter, stop: &
                 Err(e) => log::warn!("controllers: {}", e.0),
             }
             abandon_learning(app);
+            announce(app, controllers, &mut present);
         }
         let devices = controllers.connected();
         if devices != connected {
@@ -230,6 +233,35 @@ fn run(app: &AppHandle, controllers: &Controllers, mut adapter: Adapter, stop: &
             log::warn!("controllers: {}", e.0);
         }
     }
+}
+
+/// Tell the window about devices that weren't there a moment ago.
+fn announce(app: &AppHandle, controllers: &Controllers, present: &mut Vec<String>) {
+    let ports: Vec<_> = controllers
+        .ports()
+        .into_iter()
+        .filter(|p| p.running.is_some() || !is_system_port(&p.name))
+        .collect();
+    for p in ports.iter().filter(|p| !present.contains(&p.name)) {
+        // One with a mapping is only ready once that runs.
+        if p.running.is_none() && controllers.auto_mapping(&p.name).is_some() {
+            continue;
+        }
+        let _ = app.emit(
+            "controller-connected",
+            serde_json::json!({ "port": p.name, "mapped": p.running.is_some() }),
+        );
+    }
+    *present = ports
+        .into_iter()
+        // Still plugged in counts, also while its mapping restarts.
+        .filter(|p| {
+            present.contains(&p.name)
+                || p.running.is_some()
+                || controllers.auto_mapping(&p.name).is_none()
+        })
+        .map(|p| p.name)
+        .collect();
 }
 
 /// What the controllers did, done; then the state back to their lights.
