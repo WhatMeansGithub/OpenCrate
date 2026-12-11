@@ -1,15 +1,15 @@
 // OpenCrate website: menu, feature tabs, year, and the download buttons.
 //
 // Download buttons: the visitor's system is detected (Windows / Apple Silicon
-// Mac / Intel Mac / other), and the newest OpenCrate release on GitHub is
-// asked for its installer files. A system only gets a direct link when the
-// newest release has a file for it; older builds are never offered silently.
+// Mac / Intel Mac / Linux / other), and OpenCrate's releases on GitHub are
+// asked for installer files. Each system gets the newest release that has a
+// file for it; if that isn't the newest version, the page says so.
 // If GitHub can't be reached, buttons fall back to the releases page.
 
 (() => {
   const REPO = "WhatMeansGithub/OpenCrate-releases";
   const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
-  const CACHE_KEY = "oc-release-v1";
+  const CACHE_KEY = "oc-release-v2";
 
   /* ---------- Small page helpers ---------- */
   const menuBtn = document.querySelector(".menu-btn");
@@ -48,6 +48,27 @@
     });
   });
 
+  // Controller list: hide the devices (and brands) that don't match.
+  const filter = document.querySelector("#ctl-filter");
+  if (filter) {
+    const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    filter.addEventListener("input", () => {
+      const words = filter.value.split(/\s+/).map(plain).filter(Boolean);
+      let any = false;
+      document.querySelectorAll(".ctl-brand").forEach((group) => {
+        let shown = false;
+        group.querySelectorAll("li").forEach((li) => {
+          const text = plain(`${group.dataset.brand} ${li.textContent}`);
+          li.hidden = !words.every((w) => text.includes(w));
+          shown ||= !li.hidden;
+        });
+        group.hidden = !shown;
+        any ||= shown;
+      });
+      document.querySelector("#ctl-none").hidden = any;
+    });
+  }
+
   /* ---------- System detection ---------- */
   async function detectSystem() {
     const ua = navigator.userAgent;
@@ -75,7 +96,9 @@
       }
       return { os: "mac", arch: arch || "arm", sure: !!arch };
     }
-    if (/Linux|CrOS/i.test(ua)) return { os: "linux" };
+    if (/Linux/i.test(ua) && !/CrOS|aarch64|armv\d/i.test(`${ua} ${platform}`)) {
+      return { os: "linux", fmt: /Fedora|Red Hat|SUSE/i.test(ua) ? "rpm" : "deb" };
+    }
     return { os: "other" };
   }
 
@@ -84,6 +107,8 @@
     arm: /_aarch64\.dmg$/i,
     intel: /_x64\.dmg$/i,
     windows: /_x64-setup\.exe$|_x64_.*\.msi$/i,
+    deb: /_amd64\.deb$/i,
+    rpm: /\.x86_64\.rpm$/i,
   };
 
   async function latestRelease() {
@@ -97,30 +122,32 @@
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const list = await res.json();
     // App releases are tagged v1.2.3-alpha; add-on modules have other tags.
-    const rel = list.find((r) => !r.draft && /^v\d+\.\d+\.\d+/.test(r.tag_name) && r.assets.some((a) => /\.(dmg|exe|msi)$/i.test(a.name)));
-    if (!rel) throw new Error("no release");
+    const apps = list.filter((r) => !r.draft && /^v\d+\.\d+\.\d+/.test(r.tag_name) && r.assets.some((a) => /\.(dmg|exe|msi|deb|rpm)$/i.test(a.name)));
+    if (!apps.length) throw new Error("no release");
+    const version = (r) => r.tag_name.replace(/^v/, "");
     const files = {};
     for (const [key, re] of Object.entries(PATTERNS)) {
-      const a = rel.assets.find((x) => re.test(x.name));
-      if (a) files[key] = { url: a.browser_download_url, name: a.name, size: a.size };
+      for (const rel of apps) {
+        const a = rel.assets.find((x) => re.test(x.name));
+        if (!a) continue;
+        files[key] = { url: a.browser_download_url, name: a.name, size: a.size, version: version(rel) };
+        break;
+      }
     }
-    const data = {
-      version: rel.tag_name.replace(/^v/, ""),
-      date: rel.published_at,
-      page: rel.html_url,
-      files,
-    };
+    const data = { version: version(apps[0]), date: apps[0].published_at, files };
     try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data })); } catch { /* ignore */ }
     return data;
   }
 
-  const LABEL = { arm: "Mac (Apple Silicon)", intel: "Mac (Intel)", windows: "Windows" };
+  const LABEL = { arm: "Mac (Apple Silicon)", intel: "Mac (Intel)", windows: "Windows", deb: "Linux (.deb)", rpm: "Linux (.rpm)" };
+  const OS_NAME = { mac: "Mac", windows: "Windows", linux: "Linux" };
   const mb = (n) => `${Math.round(n / 1048576)} MB`;
   const fmtDate = (s) => new Date(s).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
   function keyFor(sys) {
     if (sys.os === "windows") return "windows";
     if (sys.os === "mac") return sys.arch;
+    if (sys.os === "linux") return sys.fmt;
     return null;
   }
 
@@ -140,9 +167,9 @@
     // point at the download page / releases page.
     smart.forEach((btn) => {
       const label = btn.querySelector("[data-label]");
-      if (key && label) label.textContent = `Download for ${sys.os === "mac" ? "Mac" : "Windows"}`;
+      if (key && label) label.textContent = `Download for ${OS_NAME[sys.os]}`;
     });
-    cards.forEach((c) => c.classList.toggle("rec", c.dataset.dlCard === key));
+    cards.forEach((c) => c.classList.toggle("rec", c.dataset.dlCard === (sys.os === "linux" ? "linux" : key)));
 
     let rel = null;
     try { rel = await latestRelease(); } catch { /* fall back to links already in the HTML */ }
@@ -154,10 +181,9 @@
       const file = rel && key ? rel.files[key] : null;
       if (file) {
         btn.href = file.url;
-        if (label) label.textContent = `Download for ${sys.os === "mac" ? "Mac" : "Windows"}`;
+        if (label) label.textContent = `Download for ${OS_NAME[sys.os]}`;
       } else if (key && rel) {
-        // Detected system has no build in the newest release.
-        // Detected system has no build in the newest release: the hint below
+        // No release has a build for the detected system: the hint below
         // the button says so; the button goes to the download page.
         btn.href = btn.dataset.fallback || "download.html";
         if (label) label.textContent = "See downloads";
@@ -169,10 +195,10 @@
 
     hints.forEach((el) => {
       const file = rel && key ? rel.files[key] : null;
-      if (sys.os === "mobile") el.textContent = "OpenCrate is a desktop app for Mac and Windows. Open this page on your computer to download it.";
-      else if (sys.os === "linux" || sys.os === "other") el.textContent = "OpenCrate is made for Mac and Windows. There's no Linux version yet.";
+      if (sys.os === "mobile") el.textContent = "OpenCrate is a desktop app for Mac, Windows and Linux. Open this page on your computer to download it.";
+      else if (sys.os === "other") el.textContent = "OpenCrate is made for Mac, Windows and 64-bit Linux.";
       else if (file) {
-        el.innerHTML = `Version ${rel.version} for ${LABEL[key]} · ${mb(file.size)}`;
+        el.innerHTML = `Version ${file.version} for ${LABEL[key]} · ${mb(file.size)}`;
         if (sys.os === "mac") {
           const other = sys.arch === "arm" ? "intel" : "arm";
           const a = document.createElement("a");
@@ -180,28 +206,33 @@
           a.textContent = other === "intel" ? "Intel Mac?" : "Apple Silicon Mac?";
           el.append(" · ", a);
         }
-      } else if (key && rel) el.innerHTML = `There's no ${LABEL[key]} build of version ${rel.version} yet. <a href="download.html">See all downloads</a>`;
+      } else if (key && rel) el.innerHTML = `There's no ${LABEL[key]} build yet. <a href="download.html">See all downloads</a>`;
     });
 
     cards.forEach((card) => {
-      const k = card.dataset.dlCard;
-      const btn = card.querySelector(".btn");
       const fileEl = card.querySelector(".file");
-      const file = rel?.files[k];
-      if (file) {
-        btn.href = file.url;
-        btn.removeAttribute("aria-disabled");
-        btn.querySelector("[data-label]").textContent = `Download ${file.name.endsWith(".exe") ? ".exe" : ".dmg"}`;
-        if (fileEl) fileEl.textContent = `${file.name} · ${mb(file.size)}`;
-      } else if (rel) {
-        btn.href = RELEASES_PAGE;
-        btn.setAttribute("aria-disabled", "true");
-        btn.querySelector("[data-label]").textContent = "Coming soon";
-        if (fileEl) fileEl.textContent = `Not in version ${rel.version} yet`;
-      } else {
-        btn.href = RELEASES_PAGE;
-        if (fileEl) fileEl.textContent = "Pick the file on GitHub";
-      }
+      const shown = [];
+      card.querySelectorAll("[data-file]").forEach((btn) => {
+        const k = btn.dataset.file;
+        const label = btn.querySelector("[data-label]");
+        const file = rel?.files[k];
+        // On Linux, the package for this distribution is the main button.
+        btn.classList.toggle("other", card.dataset.dlCard === "linux" && key !== null && sys.os === "linux" && k !== key);
+        if (file) {
+          btn.href = file.url;
+          btn.removeAttribute("aria-disabled");
+          label.textContent = `Download ${file.name.slice(file.name.lastIndexOf("."))}`;
+          const older = file.version === rel.version ? "" : `Version ${file.version} · `;
+          shown.push(`${older}${file.name} · ${mb(file.size)}`);
+        } else {
+          btn.href = RELEASES_PAGE;
+          if (rel) {
+            btn.setAttribute("aria-disabled", "true");
+            label.textContent = "Coming soon";
+          }
+        }
+      });
+      if (fileEl) fileEl.textContent = shown.join("\n") || (rel ? "Not released yet" : "Pick the file on GitHub");
     });
 
     document.querySelectorAll("[data-release-date]").forEach((el) => { if (rel) el.textContent = fmtDate(rel.date); });
