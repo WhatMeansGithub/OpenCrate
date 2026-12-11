@@ -17,13 +17,13 @@ DNX1700.STATUS = 0xB0;
 DNX1700.LIGHT = 0x50;
 DNX1700.DARK = 0x51;
 
-// Mixer channel 1 shows deck A, channel 2 deck B. `meter` is the -40 segment;
-// the 15 level segments up to +10 follow it, and `peak` is its own light.
-// For mixer channels 3 and 4: cue 0x51 / 0x57, meter 0x21 / 0x31, peak
-// 0x30 / 0x40.
+// Mixer channels 1 to 4 show decks A to D. `meter` is the -40 segment; the 15
+// level segments up to +10 follow it, and `peak` is its own light.
 DNX1700.CHANNELS = [
     {group: "[Channel1]", cue: 0x45, meter: 0x01, peak: 0x10},
     {group: "[Channel2]", cue: 0x4B, meter: 0x11, peak: 0x20},
+    {group: "[Channel3]", cue: 0x51, meter: 0x21, peak: 0x30},
+    {group: "[Channel4]", cue: 0x57, meter: 0x31, peak: 0x40},
 ];
 DNX1700.SEGMENTS = 15;
 

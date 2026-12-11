@@ -96,6 +96,7 @@ pub struct DvsConfig {
     /// Where a needle drop takes a deck in relative mode: "none", "cue" or
     /// "hot".
     pub needle_drop: String,
+    #[serde(deserialize_with = "stored_decks")]
     pub decks: [DvsDeckConfig; DECKS],
 }
 
@@ -106,12 +107,32 @@ impl Default for DvsConfig {
             device: String::new(),
             buffer: 256,
             needle_drop: "none".to_string(),
-            decks: std::array::from_fn(|i| DvsDeckConfig {
-                pair: i as u32,
-                ..Default::default()
-            }),
+            decks: default_decks(),
         }
     }
+}
+
+/// A and B on input pairs 1/2 and 3/4; C and D on the next two, off.
+fn default_decks() -> [DvsDeckConfig; DECKS] {
+    std::array::from_fn(|i| DvsDeckConfig {
+        enabled: i < 2,
+        pair: i as u32,
+        ..Default::default()
+    })
+}
+
+/// Settings saved with fewer decks (two, before) keep those, and get the
+/// defaults for the rest.
+fn stored_decks<'de, D>(from: D) -> std::result::Result<[DvsDeckConfig; DECKS], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let stored = Vec::<DvsDeckConfig>::deserialize(from)?;
+    let mut decks = default_decks();
+    for (deck, stored) in decks.iter_mut().zip(stored) {
+        *deck = stored;
+    }
+    Ok(decks)
 }
 
 impl DvsConfig {

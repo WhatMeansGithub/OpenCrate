@@ -217,7 +217,7 @@ pub struct DeckController {
     master: Option<usize>,
     settings: DeckSettings,
     quantize: bool,
-    /// -1 (deck A) .. 1 (deck B).
+    /// -1 (decks A and C) .. 1 (decks B and D).
     crossfader: f32,
     /// Headphones: 0 = cued decks .. 1 = the mix.
     cue_mix: f32,
@@ -956,9 +956,13 @@ impl DeckController {
 
     fn set_sync(&mut self, e: &dyn DeckEngine, deck: usize, on: bool) -> Result<()> {
         self.decks[deck].sync = on;
-        // Syncing with no master: the other loaded deck leads.
+        // Syncing with no master: another loaded deck leads, a playing one
+        // first.
         if on && (self.master.is_none() || self.master == Some(deck)) {
-            let other = (0..DECKS).find(|&i| i != deck && self.decks[i].loaded.is_some());
+            let loaded = |i: &usize| *i != deck && self.decks[*i].loaded.is_some();
+            let other = (0..DECKS)
+                .find(|i| loaded(i) && self.decks[*i].playing)
+                .or_else(|| (0..DECKS).find(loaded));
             if let Some(other) = other {
                 self.set_master(e, Some(other))?;
             }

@@ -12,7 +12,7 @@ use krate_controllers::{
 };
 use krate_core::Result;
 use krate_core::audio::decode::TrackAudio;
-use krate_core::audio::engine::{DeckState, SyncMode};
+use krate_core::audio::engine::{DECKS, DeckState, SyncMode};
 use krate_core::deck::{DeckAction, DeckController, DeckEngine, Effect, Surface};
 use krate_core::library::{EditedParts, PlaybackTrack};
 use krate_core::model::{BeatMarker, SourceKind};
@@ -20,7 +20,7 @@ use krate_core::model::{BeatMarker, SourceKind};
 #[derive(Default)]
 struct Fake {
     calls: RefCell<Vec<String>>,
-    state: RefCell<[Option<DeckState>; 2]>,
+    state: RefCell<[Option<DeckState>; DECKS]>,
 }
 
 impl Fake {
@@ -302,6 +302,58 @@ fn the_x1700_mixes_the_decks_and_shows_their_state() {
     let lit = mixer.take_output();
     assert!(lit.contains(&vec![0xB0, 0x50, 0x01]), "{lit:?}");
     assert!(lit.contains(&vec![0xB0, 0x50, 0x10]), "{lit:?}");
+}
+
+#[test]
+fn the_x1700s_channels_3_and_4_are_decks_c_and_d() {
+    let dir = bundled();
+    let mut app = App::new();
+    app.load(2);
+    app.load(3);
+    let mut mixer = x1700(&app, dir.path());
+
+    // (deck, EQ high CC, fader CC, CUE note, CUE light, meter, peak)
+    for (deck, high, fader, cue, light, meter, peak) in [
+        (2, 0x0D, 0x10, 0x0B, 0x51, 0x21, 0x30),
+        (3, 0x12, 0x15, 0x0F, 0x57, 0x31, 0x40),
+    ] {
+        app.send(&mut mixer, [0xB0, fader, 0x7F]);
+        app.send(&mut mixer, [0xB0, fader, 0x00]);
+        assert_eq!(app.calls(), [format!("volume {deck} 0.000")]);
+        // High, mid, low: engine bands 0, 1, 2.
+        for band in 0..3 {
+            app.send(&mut mixer, [0xB0, high + band, 0x40]);
+            app.send(&mut mixer, [0xB0, high + band, 0x00]);
+            assert_eq!(app.calls(), [format!("eq {deck} {band} -1.00")]);
+        }
+        mixer.take_output();
+        app.send(&mut mixer, [0x90, cue, 0x40]);
+        app.send(&mut mixer, [0x80, cue, 0x00]);
+        assert_eq!(app.calls(), [format!("pfl {deck} true")]);
+        mixer.poll(app.now);
+        assert!(mixer.take_output().contains(&vec![0xB0, 0x50, light]));
+
+        app.engine.state.borrow_mut()[deck] = Some(DeckState {
+            position_ms: 0.0,
+            duration_ms: 60_000.0,
+            playing: true,
+            loaded: true,
+            tempo: 1.0,
+            speed: 1.0,
+            beat: None,
+            rms: 0.5,
+            peak: 1.0,
+        });
+        app.act(DeckAction::Play { deck });
+        app.now += Duration::from_millis(100);
+        app.decks.poll(&app.engine, app.now).unwrap();
+        app.turn();
+        app.calls();
+        mixer.poll(app.now);
+        let lit = mixer.take_output();
+        assert!(lit.contains(&vec![0xB0, 0x50, meter]), "{lit:?}");
+        assert!(lit.contains(&vec![0xB0, 0x50, peak]), "{lit:?}");
+    }
 }
 
 #[test]

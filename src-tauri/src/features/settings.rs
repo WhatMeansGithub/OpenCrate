@@ -76,8 +76,10 @@ pub struct Settings {
     /// Engine DJ profile editor: "own" (OpenCrate's look) or "engine"
     /// (copies Engine DJ's window).
     pub engine_profile_style: String,
-    /// "simple", "single" or "double".
+    /// "simple", "single", "double" or "quad".
     pub player_layout: String,
+    /// The player's performance view.
+    pub player_performance: bool,
     /// EQ shown as "knobs" or kill "buttons".
     pub eq_controls: String,
     /// Mixer whose EQ the decks model (`audio::eq::MODELS` id).
@@ -134,9 +136,11 @@ pub struct Settings {
     pub output_mode: String,
     /// Headphone channel pair (0 = 1/2, ...), None = no headphone output.
     pub cue_channels: Option<u32>,
-    /// Channel pairs of deck A and B with an external mixer.
+    /// Channel pairs of decks A to D with an external mixer.
     pub deck_a_channels: u32,
     pub deck_b_channels: u32,
+    pub deck_c_channels: u32,
+    pub deck_d_channels: u32,
     /// "smooth" (both full in the middle) or "cut".
     pub crossfader_curve: String,
 }
@@ -168,6 +172,8 @@ pub(crate) const CROSSFADER_CURVE: &str = "crossfader_curve";
 pub(crate) const CUE_CHANNELS: &str = "cue_channels";
 pub(crate) const DECK_A_CHANNELS: &str = "deck_a_channels";
 pub(crate) const DECK_B_CHANNELS: &str = "deck_b_channels";
+pub(crate) const DECK_C_CHANNELS: &str = "deck_c_channels";
+pub(crate) const DECK_D_CHANNELS: &str = "deck_d_channels";
 pub(crate) const SAMPLE_RATES: &[u32] = &[0, 44100, 48000, 88200, 96000];
 pub(crate) const BUFFER_SIZES: &[u32] = &[0, 128, 256, 512, 1024, 2048];
 pub(crate) const OUTPUT_PAIRS: std::ops::RangeInclusive<u32> = 0..=7;
@@ -264,7 +270,9 @@ pub(crate) const ENGINE_PROFILE_STYLES: &[&str] = &["own", "engine"];
 
 pub(crate) const PLAYER_LAYOUT: &str = "player_layout";
 
-pub(crate) const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double"];
+pub(crate) const PLAYER_LAYOUTS: &[&str] = &["simple", "single", "double", "quad"];
+
+pub(crate) const PLAYER_PERFORMANCE: &str = "player_performance";
 
 pub(crate) const EQ_CONTROLS: &str = "eq_controls";
 
@@ -415,6 +423,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         .setting(PLAYER_LAYOUT)?
         .filter(|s| PLAYER_LAYOUTS.contains(&s.as_str()))
         .unwrap_or_else(|| "single".to_string());
+    // Off unless turned on.
+    let player_performance = lib.setting(PLAYER_PERFORMANCE)?.as_deref() == Some("1");
     let eq_controls = lib
         .setting(EQ_CONTROLS)?
         .filter(|s| EQ_CONTROL_KINDS.contains(&s.as_str()))
@@ -478,6 +488,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         versions_merge: versions.merge.as_str().into(),
         engine_profile_style,
         player_layout,
+        player_performance,
         eq_controls,
         mixer_model,
         player_start,
@@ -515,6 +526,8 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
             .filter(|v| OUTPUT_PAIRS.contains(v)),
         deck_a_channels: number(&lib, DECK_A_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 0)?,
         deck_b_channels: number(&lib, DECK_B_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 1)?,
+        deck_c_channels: number(&lib, DECK_C_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 2)?,
+        deck_d_channels: number(&lib, DECK_D_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 3)?,
         crossfader_curve: choice(&lib, CROSSFADER_CURVE)?,
     })
 }
@@ -626,6 +639,8 @@ pub fn set_settings(
             .is_some_and(|c| !OUTPUT_PAIRS.contains(&c))
         || !OUTPUT_PAIRS.contains(&settings.deck_a_channels)
         || !OUTPUT_PAIRS.contains(&settings.deck_b_channels)
+        || !OUTPUT_PAIRS.contains(&settings.deck_c_channels)
+        || !OUTPUT_PAIRS.contains(&settings.deck_d_channels)
     {
         return Err(CommandError(
             "audio or waveform setting out of range".into(),
@@ -669,6 +684,7 @@ pub fn set_settings(
     lib.set_version_defaults(&versions)?;
     lib.set_setting(ENGINE_PROFILE_STYLE, &settings.engine_profile_style)?;
     lib.set_setting(PLAYER_LAYOUT, &settings.player_layout)?;
+    lib.set_setting(PLAYER_PERFORMANCE, flag(settings.player_performance))?;
     lib.set_setting(EQ_CONTROLS, &settings.eq_controls)?;
     lib.set_setting(MIXER_MODEL, &mixer_model)?;
     lib.set_setting(PLAYER_START, &settings.player_start)?;
@@ -725,6 +741,8 @@ pub fn set_settings(
     lib.set_setting(CUE_CHANNELS, &cue.unwrap_or_default())?;
     lib.set_setting(DECK_A_CHANNELS, &settings.deck_a_channels.to_string())?;
     lib.set_setting(DECK_B_CHANNELS, &settings.deck_b_channels.to_string())?;
+    lib.set_setting(DECK_C_CHANNELS, &settings.deck_c_channels.to_string())?;
+    lib.set_setting(DECK_D_CHANNELS, &settings.deck_d_channels.to_string())?;
     let output_changed =
         output_changed || crate::features::player::saved_output_settings(&lib)? != before_mode;
     drop(lib);

@@ -7,13 +7,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use krate_core::audio::engine::DECKS;
 use krate_core::deck::{DeckAction, DeckSurface, HOT_CUES, Surface};
 use opendj_control::{Behavior, ConfigKey, ControlHandle, ControlRegistry};
 
 use crate::command::{Browse, Command};
 use crate::mirror::{Button, Mirror, take_steps};
 
-const DECKS: usize = 2;
 /// Auto loop pads, in beats (`beatloop_N_toggle`).
 pub(crate) const LOOP_PADS: [f64; 8] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
 /// Beat jump pads, in beats (`beatjump_N_forward`).
@@ -775,6 +775,8 @@ fn library_controls(reg: &ControlRegistry) -> Vec<LibraryControl> {
         ("load", I::Load(None)),
         ("load_deck1", I::Load(Some(0))),
         ("load_deck2", I::Load(Some(1))),
+        ("load_deck3", I::Load(Some(2))),
+        ("load_deck4", I::Load(Some(3))),
     ] {
         out.push(LibraryControl {
             handle: reg.free("[BrowseLibrary]", key),
@@ -805,7 +807,7 @@ impl Adapter {
         reg.indicator("[App]", "num_decks", 4.0).set(DECKS as f64);
         reg.indicator("[App]", "num_samplers", 64.0);
         let mut adapter = Adapter {
-            decks: [Deck::new(reg, 0), Deck::new(reg, 1)],
+            decks: std::array::from_fn(|deck| Deck::new(reg, deck)),
             crossfader: master("crossfader", 0.0, -1.0, 1.0),
             cue_mix: master("headMix", -1.0, -1.0, 1.0),
             headphones: master("headGain", 1.0, 0.0, 1.0),
