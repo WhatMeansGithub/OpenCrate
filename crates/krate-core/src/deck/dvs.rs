@@ -363,7 +363,7 @@ impl Trace {
             reading.level_db,
         );
         self.lines += 1;
-        if self.lines % 200 == 0 {
+        if self.lines.is_multiple_of(200) {
             let _ = self.out.flush();
         }
     }
