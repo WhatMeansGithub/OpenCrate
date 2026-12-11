@@ -17,8 +17,10 @@
     mixing?: boolean;
     /** Mixer channels with room: knobs beside the fader, not above it. */
     wide?: boolean;
+    /** The right-hand channel of two: everything the other way round. */
+    mirrored?: boolean;
   }
-  let { deck, mixing = false, wide = false }: Props = $props();
+  let { deck, mixing = false, wide = false, mirrored = false }: Props = $props();
   const d = $derived(decks[deck]);
   const db = $derived(d.gain * GAIN_RANGE_DB);
   // Left of the middle: the meter goes towards the middle.
@@ -43,7 +45,7 @@
 {/snippet}
 
 {#if mixing}
-  <div class="channel" class:wide use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
+  <div class="channel" class:wide class:mirrored use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
     <div class="head">
       <span class="letter">{letter(deck)}</span>
       {#if view.headphones}
@@ -124,6 +126,15 @@
     grid-template-rows: auto 1fr;
     column-gap: 2px;
     width: auto;
+  }
+  .channel.mirrored .head {
+    flex-direction: row-reverse;
+  }
+  .channel.wide.mirrored .knobs {
+    grid-area: 2 / 2;
+  }
+  .channel.wide.mirrored .fader {
+    grid-area: 2 / 1;
   }
   .head {
     grid-column: 1 / -1;

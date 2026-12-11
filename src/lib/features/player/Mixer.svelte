@@ -16,7 +16,8 @@
   <div class="channels" class:wide>
     {#each channels as deck, i (deck)}
       {#if i === channels.length / 2}<span class="divider"></span>{/if}
-      <ChannelStrip {deck} mixing {wide} />
+      <!-- Two channels face each other: faders inside, knobs outside. -->
+      <ChannelStrip {deck} mixing {wide} mirrored={channels.length === 2 && i === 1} />
     {/each}
   </div>
   <MixerBar crossfader stacked />
