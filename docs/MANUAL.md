@@ -539,8 +539,9 @@ This is new and has been tested without hardware: expect rough edges, and
 tell us what your device does.
 
 **Turn it on** under Settings → **Controllers** → **Use DJ controllers**
-(off by default). Connected devices appear in the list, also when you plug
-them in later, with the mapping each one runs. Pick another mapping in the
+(off by default). The status bar says when a device is connected. Connected
+devices appear in the list, also when you plug them in later, with the
+mapping each one runs. Pick another mapping in the
 list beside a device, or **Off**. **Look again** reopens every device.
 
 What a controller can do, depending on its mapping:
