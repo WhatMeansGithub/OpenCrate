@@ -4,7 +4,8 @@
 
 ### New
 - **Four decks:** choose **4 decks** in the player: decks C and A, a
-  four-channel mixer, then decks B and D, with the waveforms two by two. Sync,
+  four-channel mixer, then decks B and D, with the waveforms two by two. Each
+  deck has its own colour. Sync,
   external mixer outputs, controllers and timecode work with all four.
   [Player settings](app:settings/player)
 - **A mixer between the decks:** with two or four decks, gain, EQ, headphone

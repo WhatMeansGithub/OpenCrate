@@ -53,7 +53,7 @@
 </script>
 
 <div class="row">
-  <span class="letter">{four ? "AC" : "A"}</span>
+  <span class="ends"><span class="letter" data-deck="0">A</span>{#if four}<span class="letter" data-deck="2">C</span>{/if}</span>
   <div
     class="fader"
     role="slider"
@@ -79,7 +79,7 @@
       <div class="cap" style:left="{(value + 1) * 50}%"><span class="line"></span></div>
     </div>
   </div>
-  <span class="letter">{four ? "BD" : "B"}</span>
+  <span class="ends"><span class="letter" data-deck="1">B</span>{#if four}<span class="letter" data-deck="3">D</span>{/if}</span>
 </div>
 
 <style>
@@ -92,7 +92,11 @@
   .letter {
     font-size: 10px;
     font-weight: 700;
-    color: var(--muted);
+    color: var(--deck);
+  }
+  .ends {
+    display: flex;
+    gap: 2px;
   }
   .fader {
     flex: 1;

@@ -385,6 +385,10 @@ Choose the player at the top right of the player area:
 Switching to fewer decks while one that would be hidden is playing asks
 first, then stops it.
 
+Each deck has its own colour: **A** blue, **B** orange, **C** green and **D**
+purple. Its waveform, controls, mixer channel and end of the crossfader all
+carry it.
+
 The decks left of the mixer (A, and C) are mirrored: their buttons run from
 right to left, so **CUE** and **▶** are next to the mixer on both sides. When
 the decks are narrow (four decks, or a small window), a deck shows its tools
