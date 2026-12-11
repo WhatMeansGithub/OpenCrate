@@ -29,14 +29,14 @@
 - **DJ controllers:** play the decks from MIDI and some USB HID hardware,
   using Mixxx's mappings (and one for the Denon DN-X1700), or assign controls
   yourself by pressing them. Lights and meters follow the decks, and a
-  controller never replaces a playing track. Off until you switch it on; not
-  yet tried on real hardware. [Controller settings](app:settings/controllers)
+  controller never replaces a playing track. Off until you switch it on. Tried
+  with a Denon DN-X1700 mixer; other devices not yet. [Controller settings](app:settings/controllers)
 - **External mixer:** send each deck to its own outputs and mix on a hardware
   mixer. [Audio settings](app:settings/audio)
 - **Timecode control (DVS):** play the decks with timecode vinyl or CDs on a
   turntable or media player, in absolute, relative or internal mode, with a
-  signal scope to set it up. Off until you switch it on. New and not yet
-  tried on much hardware. [DVS settings](app:settings/dvs)
+  signal scope to set it up. Off until you switch it on. New: tried with a
+  Denon SC6000 playing a timecode file, but not yet with real vinyl. [DVS settings](app:settings/dvs)
 - **Save a timecode WAV** to try DVS from a USB stick on a media player,
   without a control record. [DVS settings](app:settings/dvs)
 

@@ -19,7 +19,7 @@ exclude = ["vendor/opendj-timecode"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.31"
+version = "0.1.32"
 
 # Debug builds: line numbers only for Krate's own code (enough for readable
 # crash reports) and no debug info for libraries. On macOS every rebuild

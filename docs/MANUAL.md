@@ -619,8 +619,9 @@ line up with the audio for both Rekordbox and Engine DJ libraries.
 
 A turntable or media player plays a **timecode** signal (a control record, a
 control CD or a file) into an audio input of your computer, and an OpenCrate
-deck follows it: its speed, direction and position. This is new and hasn't
-been tried on much hardware yet.
+deck follows it: its speed, direction and position. This is new: it has been
+tried with a media player playing a timecode file, but not yet with vinyl or on
+much hardware.
 
 You need an audio interface or a mixer with a built-in one that can send the
 player's signal to the computer. On a mixer, switch that channel's input to
@@ -689,8 +690,8 @@ start, so a 10-minute file covers a 10-minute track.
 OpenCrate can be played from DJ controllers, mixers and players that send
 MIDI, and from some USB HID controllers. It uses the mappings of the
 [Mixxx](https://mixxx.org) project (a few hundred devices) and its own.
-This is new and has been tested without hardware: expect rough edges, and
-tell us what your device does.
+This is new and has been tried on little hardware (a Denon DN-X1700 mixer):
+expect rough edges, and tell us what your device does.
 
 **Turn it on** under Settings → **Controllers** → **Use DJ controllers**
 (off by default). The status bar says when a device is connected. Connected
@@ -725,7 +726,7 @@ Good to know:
 - Filter, effects, samplers, slip, reverse, loop roll and master volume
   don't do anything yet.
 - A mapping for the **Denon DN-X1700** mixer (its four channels are decks A
-  to D) is included; it hasn't been tried on the mixer yet.
+  to D) is included and has been tried on the mixer.
 
 **Assign a control yourself (MIDI learn):** under **Assign a control**,
 choose the device and what the control should do, press **Learn**, then
