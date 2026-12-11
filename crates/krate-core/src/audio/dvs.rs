@@ -36,10 +36,16 @@ const MAX_AGE_S: f64 = 0.25;
 /// A position this far from where the record was heading (or, in absolute
 /// mode, from the deck) means the needle landed somewhere else.
 const JUMP_MS: f64 = 500.0;
-/// A deck that is slightly off the record is pulled onto it over this long...
-const PULL_MS: f64 = 250.0;
+/// In absolute mode a deck this far from the record jumps onto it...
+const SKIP_MS: f64 = 150.0;
+/// ...a deck slightly off it is pulled onto it over this long...
+const PULL_MS: f64 = 500.0;
 /// ...changing its speed by no more than this.
 const MAX_PULL: f64 = 0.1;
+/// The distance to the record is read from two clocks (the input's buffers
+/// and the output's), so each reading is off by a few ms of timing noise.
+/// Only what lasts longer than this moves the deck's speed.
+const PULL_FILTER_S: f64 = 0.15;
 /// Speeds at which the record counts as turning, and as stopped again.
 const MOVING: f64 = 0.05;
 const STOPPED: f64 = 0.02;
@@ -258,6 +264,9 @@ pub struct DvsDeck {
     steady_s: f64,
     /// Internal because the record ran out.
     at_end: bool,
+    /// The deck's distance from the record (ms), with the timing noise
+    /// filtered out; None until there is a reading to start from.
+    pull_error_ms: Option<f64>,
 }
 
 impl DvsDeck {
@@ -275,6 +284,7 @@ impl DvsDeck {
             steady_speed: 0.0,
             steady_s: 0.0,
             at_end: false,
+            pull_error_ms: None,
         }
     }
 
@@ -293,6 +303,7 @@ impl DvsDeck {
         self.mode = mode;
         self.at_end = false;
         self.expected_ms = None;
+        self.pull_error_ms = None;
     }
 
     pub fn set_lead_in_ms(&mut self, lead_in_ms: f64) {
@@ -315,6 +326,9 @@ impl DvsDeck {
             self.mode = Mode::Relative;
         }
         self.record_end(reading);
+        if self.mode != Mode::Absolute {
+            self.pull_error_ms = None;
+        }
         if self.mode == Mode::Internal {
             self.status = if self.at_end {
                 Status::RecordEnd
@@ -329,6 +343,7 @@ impl DvsDeck {
             };
         }
         if reading.lifted {
+            self.pull_error_ms = None;
             return self.lifted(dt_s);
         }
         self.silent_s = 0.0;
@@ -380,12 +395,22 @@ impl DvsDeck {
             return command;
         }
         let error = at - deck.position_ms;
-        if error.abs() > JUMP_MS {
+        if error.abs() > SKIP_MS {
             command.position_ms = Some(at);
+            self.pull_error_ms = None;
         } else if self.moving && !reading.scratching {
+            // Each reading is a few ms off (see PULL_FILTER_S), and a ms
+            // would be a 0.2 % change of speed: pull on the average.
+            let filtered = match self.pull_error_ms {
+                Some(f) => f + (error - f) * (1.0 - (-dt_s / PULL_FILTER_S).exp()),
+                None => error,
+            };
+            self.pull_error_ms = Some(filtered);
+            command.speed += (filtered / PULL_MS).clamp(-MAX_PULL, MAX_PULL);
+        } else {
             // While scratching, the position lags the speed: follow the
             // speed alone and pull back once it settles.
-            command.speed += (error / PULL_MS).clamp(-MAX_PULL, MAX_PULL);
+            self.pull_error_ms = None;
         }
         command
     }
@@ -530,6 +555,9 @@ mod tests {
         targets: Vec<f64>,
         last: DeckCommand,
         jumps: Vec<f64>,
+        /// Timing noise on the deck's reported position (ms, a sawtooth).
+        noise_ms: f64,
+        blocks: usize,
     }
 
     impl Rig {
@@ -551,6 +579,8 @@ mod tests {
                     playing: false,
                 },
                 jumps: Vec::new(),
+                noise_ms: 0.0,
+                blocks: 0,
             }
         }
 
@@ -562,8 +592,10 @@ mod tests {
                 let reading = self.timecode.reading();
                 // The needle is at the end of what was just decoded, and the
                 // pretend deck's position is moved to the same moment.
+                self.blocks += 1;
+                let noise = self.noise_ms * ((self.blocks % 7) as f64 / 3.0 - 1.0);
                 let input = DeckInput {
-                    position_ms: self.position_ms,
+                    position_ms: self.position_ms + noise,
                     duration_ms: self.duration_ms,
                     playing: self.playing,
                     looping: self.looping,
@@ -600,6 +632,41 @@ mod tests {
         rig.play(-1.0, 1.0);
         assert!((rig.last.speed + 1.0).abs() < 0.02, "{}", rig.last.speed);
         assert!(rig.off_by_ms().abs() < 15.0, "{}", rig.off_by_ms());
+    }
+
+    #[test]
+    fn timing_noise_does_not_make_the_speed_wobble() {
+        let mut rig = Rig::new(Mode::Absolute);
+        rig.noise_ms = 3.0;
+        rig.play(1.0, 2.0);
+        // A steady record: the deck's speed stays put to well under 0.1 %.
+        let (mut low, mut high) = (f64::MAX, f64::MIN);
+        for _ in 0..200 {
+            rig.play(1.0, DT);
+            low = low.min(rig.last.speed);
+            high = high.max(rig.last.speed);
+        }
+        assert!(high - low < 0.002, "{low} .. {high}");
+        assert!(rig.off_by_ms().abs() < 10.0, "{}", rig.off_by_ms());
+        assert_eq!(rig.jumps.len(), 1, "{:?}", rig.jumps);
+    }
+
+    #[test]
+    fn a_deck_a_little_off_catches_up_gently() {
+        let mut rig = Rig::new(Mode::Absolute);
+        rig.play(1.0, 1.0);
+        // 100 ms behind: closer than a jump, so it speeds up a little...
+        rig.position_ms -= 100.0;
+        rig.play(1.0, 0.1);
+        assert!(
+            rig.last.speed > 1.0 && rig.last.speed < 1.11,
+            "{}",
+            rig.last.speed
+        );
+        // ...and is back on the record a few seconds later, without a jump.
+        rig.play(1.0, 4.0);
+        assert!(rig.off_by_ms().abs() < 10.0, "{}", rig.off_by_ms());
+        assert_eq!(rig.jumps.len(), 1, "{:?}", rig.jumps);
     }
 
     #[test]

@@ -304,6 +304,69 @@ pub struct DvsChannel {
     scope: [[f32; 2]; SCOPE_POINTS],
     scope_at: usize,
     scope_skip: usize,
+    /// For finding why a deck doesn't follow well; see [`Trace`].
+    trace: Option<Trace>,
+}
+
+/// A log of what the decoder read and what the deck was told, one line per
+/// block, for diagnosing a setup. Only written when the environment variable
+/// `KRATE_DVS_TRACE` names a folder; nothing is recorded otherwise.
+struct Trace {
+    out: std::io::BufWriter<std::fs::File>,
+    started: Option<Instant>,
+    lines: u32,
+}
+
+impl Trace {
+    fn open(deck: usize) -> Option<Trace> {
+        use std::io::Write;
+        let folder = std::env::var_os("KRATE_DVS_TRACE").filter(|f| !f.is_empty())?;
+        let path = std::path::Path::new(&folder).join(format!("dvs-deck-{}.csv", deck + 1));
+        let file = std::fs::File::create(&path).ok()?;
+        let mut out = std::io::BufWriter::new(file);
+        writeln!(
+            out,
+            "seconds,frames,reading_speed,record_ms,deck_ms,error_ms,command_speed,jump,level_db"
+        )
+        .ok()?;
+        log::info!("DVS trace: {}", path.display());
+        Some(Trace {
+            out,
+            started: None,
+            lines: 0,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn line(
+        &mut self,
+        now: Instant,
+        frames: usize,
+        reading: &Reading,
+        deck_ms: f64,
+        command: &crate::audio::dvs::DeckCommand,
+    ) {
+        use std::io::Write;
+        let started = *self.started.get_or_insert(now);
+        let record = reading.position_ms;
+        let _ = writeln!(
+            self.out,
+            "{:.4},{},{:.5},{},{:.3},{},{:.5},{},{:.1}",
+            now.saturating_duration_since(started).as_secs_f64(),
+            frames,
+            reading.speed,
+            record.map_or(String::new(), |r| format!("{r:.3}")),
+            deck_ms,
+            record.map_or(String::new(), |r| format!("{:.3}", r - deck_ms)),
+            command.speed,
+            u8::from(command.position_ms.is_some()),
+            reading.level_db,
+        );
+        self.lines += 1;
+        if self.lines % 200 == 0 {
+            let _ = self.out.flush();
+        }
+    }
 }
 
 impl DvsChannel {
@@ -335,6 +398,7 @@ impl DvsChannel {
             scope: [[0.0; 2]; SCOPE_POINTS],
             scope_at: 0,
             scope_skip: 0,
+            trace: Trace::open(deck),
         }
     }
 
@@ -435,6 +499,9 @@ impl DvsChannel {
             },
             dt,
         );
+        if let Some(trace) = self.trace.as_mut() {
+            trace.line(now, frames.len(), &reading, position, &command);
+        }
         if let Some(to_ms) = command.position_ms {
             controller.needle_jump(e, now, deck, to_ms)?;
             self.jump = Some(Jump {
