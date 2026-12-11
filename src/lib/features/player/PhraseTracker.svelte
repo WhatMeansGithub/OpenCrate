@@ -2,8 +2,9 @@
   // The phrase tracker above two or four decks: one lane per deck on a
   // shared time axis (real seconds, the middle is now), so beatmatched
   // decks' beats line up vertically. Phrase starts are tall marks in the
-  // deck's colour, every other phrase is lightly shaded. Right of each
-  // lane: the bar of the phrase, and how it sits against the tempo master's.
+  // deck's colour, every other phrase is lightly shaded. Left of each lane:
+  // the bar of the phrase; right of it: how it sits against the tempo
+  // master's. Both sides are as wide, so "now" is the player's middle.
   import { onDestroy, onMount } from "svelte";
   import { FrameGate, decks, gridOf, letter, livePosition, view } from "./playback.svelte";
   import { nearestBeat, type Beat } from "./grid";
@@ -129,19 +130,21 @@
 </script>
 
 <div class="tracker" role="group" aria-label="Phrase tracker" style:--lane="{LANE}px" style:--count={count}>
-  <div class="letters">
+  <div class="side">
     {#each { length: count } as _, i (i)}
-      <span data-deck={i}>{letter(i)}</span>
+      <div class="before" data-deck={i} title="Deck {letter(i)}: the bar of its {view.phraseBars}-bar phrase">
+        <span class="bar">{readouts[i].bar}</span>
+        <span class="letter">{letter(i)}</span>
+      </div>
     {/each}
   </div>
   <div class="lanes">
     <canvas bind:this={canvas} aria-label="Beats and phrases of the decks, the middle is now"></canvas>
   </div>
-  <div class="readouts">
+  <div class="side">
     {#each { length: count } as _, i (i)}
-      <div title="Deck {letter(i)}: the bar of its {view.phraseBars}-bar phrase, and how its phrase sits against the tempo master's">
-        <span class="bar">{readouts[i].bar}</span>
-        <span class="offset" class:ok={readouts[i].on}>{readouts[i].offset}</span>
+      <div class="offset" class:ok={readouts[i].on} title="How deck {letter(i)}'s phrase sits against the tempo master's">
+        {readouts[i].offset}
       </div>
     {/each}
   </div>
@@ -150,19 +153,27 @@
 <style>
   .tracker {
     display: grid;
-    grid-template-columns: 12px minmax(0, 1fr) 176px;
+    /* The same width left and right: the middle of the lanes is the player's. */
+    grid-template-columns: 84px minmax(0, 1fr) 84px;
     column-gap: 8px;
     height: calc(var(--lane) * var(--count));
     flex: none;
     font-size: 9px;
     line-height: var(--lane);
   }
-  .letters,
-  .readouts {
+  .side {
     display: grid;
     grid-auto-rows: var(--lane);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  .letters span {
+  .before {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .letter {
+    width: 8px;
     color: var(--deck);
     font-weight: 700;
     text-align: center;
@@ -179,13 +190,6 @@
     display: block;
     width: 100%;
     height: 100%;
-  }
-  .readouts div {
-    display: grid;
-    grid-template-columns: 58px 1fr;
-    gap: 6px;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
   }
   .bar {
     color: var(--muted);
