@@ -441,8 +441,10 @@ export interface Settings {
   deck_b_channels: number;
   deck_c_channels: number;
   deck_d_channels: number;
-  /** "smooth" or "cut". */
+  /** "smooth", "power", "linear" or "cut". */
   crossfader_curve: string;
+  /** Channel volume faders: "linear", "gradual" or "fast". */
+  fader_curve: string;
   /** A loaded track starts at its "cue" or its "start". */
   track_start: string;
   /** Deck sync: "bar" | "beat" | "tempo". */

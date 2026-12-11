@@ -62,6 +62,7 @@
   .bar.stacked {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 2px;
+    min-height: 30px;
   }
   .stacked .side :global(.knob) {
     width: 40px;

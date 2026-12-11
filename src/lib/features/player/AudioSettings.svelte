@@ -176,7 +176,17 @@
         <span>Crossfader</span>
         <select value={settings.crossfader_curve} onchange={(e) => save({ ...settings, crossfader_curve: e.currentTarget.value })}>
           <option value="smooth">Smooth</option>
+          <option value="power">Constant power</option>
+          <option value="linear">Linear</option>
           <option value="cut">Sharp cut</option>
+        </select>
+      </label>
+      <label>
+        <span>Volume faders</span>
+        <select value={settings.fader_curve} onchange={(e) => save({ ...settings, fader_curve: e.currentTarget.value })}>
+          <option value="linear">Linear</option>
+          <option value="gradual">Gradual</option>
+          <option value="fast">Fast</option>
         </select>
       </label>
     {/if}

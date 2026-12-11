@@ -119,4 +119,38 @@
     font-size: 10px;
     padding: 0 3px;
   }
+  /* A narrow deck (the container is DeckPanel's .main): three even rows,
+     move / beat 1 and done / tempo. */
+  @container (width < 340px) {
+    .grid {
+      gap: 3px;
+      min-height: 0;
+    }
+    .label,
+    .small {
+      display: none;
+    }
+    .group {
+      flex: 1 1 100%;
+      min-width: 0;
+      flex-wrap: nowrap;
+    }
+    .group button {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 0;
+    }
+    .group .bpm {
+      flex: 2.4 1 0;
+      width: auto;
+      min-width: 0;
+      padding: 0;
+    }
+    .wide,
+    .done {
+      flex: 1 0 auto;
+      margin-left: 0;
+      padding: 0 4px;
+    }
+  }
 </style>

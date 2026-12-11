@@ -2,7 +2,8 @@
   // A deck's mixer channel: the gain knob, the level meter next to the volume
   // fader, and the peak in dB. With one deck the knob and number sit beside
   // the fader. In the mixer between two or four decks the channel also has
-  // the EQ and the headphone cue button.
+  // the EQ and the headphone cue button: knobs in one column, peak, meter and
+  // fader beside them.
   import { GAIN_RANGE_DB, decks, letter, setGain, setPfl, setVolume, view } from "./playback.svelte";
   import PeakReadout from "./PeakReadout.svelte";
   import Knob from "./Knob.svelte";
@@ -15,12 +16,10 @@
     deck: number;
     /** A channel of the mixer between the decks. */
     mixing?: boolean;
-    /** Mixer channels with room: knobs beside the fader, not above it. */
-    wide?: boolean;
     /** The right-hand channel of two: everything the other way round. */
     mirrored?: boolean;
   }
-  let { deck, mixing = false, wide = false, mirrored = false }: Props = $props();
+  let { deck, mixing = false, mirrored = false }: Props = $props();
   const d = $derived(decks[deck]);
   const db = $derived(d.gain * GAIN_RANGE_DB);
   // Left of the middle: the meter goes towards the middle.
@@ -45,7 +44,7 @@
 {/snippet}
 
 {#if mixing}
-  <div class="channel" class:wide class:mirrored use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
+  <div class="channel" class:mirrored use:deckDrop={deck} role="group" aria-label="Deck {letter(deck)} channel">
     <div class="head">
       <span class="letter">{letter(deck)}</span>
       {#if view.headphones}
@@ -110,30 +109,26 @@
   }
 
   .channel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    width: 36px;
+    display: grid;
+    grid-template-columns: 30px 28px;
+    grid-template-rows: auto 1fr;
+    column-gap: 2px;
+    row-gap: 2px;
     border-radius: 3px;
   }
   .channel:global(.drop-hover) {
     outline: 2px dashed var(--accent);
   }
-  .channel.wide {
-    display: grid;
-    grid-template-columns: 34px 34px;
-    grid-template-rows: auto 1fr;
-    column-gap: 2px;
-    width: auto;
+  .channel.mirrored {
+    grid-template-columns: 28px 30px;
   }
   .channel.mirrored .head {
     flex-direction: row-reverse;
   }
-  .channel.wide.mirrored .knobs {
+  .channel.mirrored .knobs {
     grid-area: 2 / 2;
   }
-  .channel.wide.mirrored .fader {
+  .channel.mirrored .fader {
     grid-area: 2 / 1;
   }
   .head {
@@ -156,7 +151,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
+  }
+  /* The EQ spreads over the height there is, as on a mixer. */
+  .knobs :global(.eq.vertical) {
+    flex: 1;
+    justify-content: space-evenly;
   }
   .fader {
     display: flex;
@@ -164,15 +164,42 @@
     align-items: center;
     gap: 2px;
     align-self: stretch;
+    min-height: 0;
+  }
+  .fader :global(.peak) {
+    width: 28px;
   }
   .fader .levels {
     flex: 1;
     align-self: stretch;
-    min-height: 58px;
+    min-height: 52px;
+    gap: 4px;
   }
-  @media (max-height: 760px) {
+  /* A slimmer fader than beside one deck, without its caption. */
+  .fader :global(.column),
+  .fader :global(.column .fader) {
+    width: 16px;
+  }
+  .fader :global(.column .label) {
+    display: none;
+  }
+  @media (max-width: 1100px) {
+    .channel {
+      grid-template-columns: 28px 22px;
+      column-gap: 1px;
+    }
+    .channel.mirrored {
+      grid-template-columns: 22px 28px;
+    }
+    .fader :global(.peak) {
+      width: 22px;
+    }
     .fader .levels {
-      min-height: 42px;
+      gap: 2px;
+    }
+    .fader :global(.column),
+    .fader :global(.column .fader) {
+      width: 13px;
     }
   }
   /* A player button (see Player). */

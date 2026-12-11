@@ -11,9 +11,12 @@
   button, meter and volume fader sit together in the middle, and the left-hand
   decks are mirrored so CUE and play are next to it.
 - **Performance mode:** the **Performance** button puts the player at the top
-  of the window with your library below and hides the tabs.
-- **Crossfader:** with two or four decks there's now a crossfader, with a
-  smooth or sharp-cut curve (A and C on the left, B and D on the right).
+  of the window with your library below and hides the tabs, with a
+  **Settings** button next to it.
+- **Crossfader:** with two or four decks there's now a crossfader (A and C on
+  the left, B and D on the right), with four curves: smooth, constant power,
+  linear and sharp cut. [Audio settings](app:settings/audio)
+- **Volume fader curves:** linear, gradual or fast.
   [Audio settings](app:settings/audio)
 - **Headphone cue:** pick a second output for your headphones, then cue
   any deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)

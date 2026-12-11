@@ -389,12 +389,15 @@ The decks left of the mixer (A, and C) are mirrored: their buttons run from
 right to left, so **CUE** and **▶** are next to the mixer on both sides. When
 the decks are narrow (four decks, or a small window), a deck shows its tools
 a page at a time: **Tempo** (pitch bend, tempo, Master Tempo, key) or
-**Loops** (memory cues, loops, quantize, beatgrid, cue list).
+**Loops** (memory cues, loops, quantize, beatgrid, cue list). The switch
+between the two is at the outer edge of the deck.
 
 **Performance** (next to the layout buttons) is performance mode: the player
 moves to the top of the window with the library below it, the tab bar is
 hidden (the search box stays) and the player can't be minimized. The
 waveforms get taller where there's room. Press the button again to go back.
+A **Settings** button (a gear in a small window) appears next to it, since
+the tab bar is hidden; **Library** brings you back to performance mode.
 It works with 1, 2 or 4 decks and is remembered. In a small window the
 player scrolls rather than squeeze the library away.
 
@@ -418,8 +421,8 @@ On a deck:
   nearest beat), like Rekordbox's auto cue.
 - **▶ / ❚❚:** play and pause.
 - **Hot cues A–H:** the thin bars at the top of each deck's controls. A
-  bar lights in the cue's colour (with its name, if it has one) when the
-  track has that hot cue; click it to jump there and play. Click an empty
+  bar lights in the cue's colour (with its name, if it has one and the deck
+  is wide enough) when the track has that hot cue; click it to jump there and play. Click an empty
   bar to set that hot cue where the deck is. Right-click a hot cue to delete
   it, move it to where the deck is, change its colour, or name it.
 - **◁ MEMORY ▷:** **MEMORY** stores a memory cue where the deck is (when
@@ -446,7 +449,7 @@ On a deck:
   their length. Click one to go there (stopped, it becomes the cue point; a
   loop starts looping). Type in the name field to name it (Enter saves,
   Esc cancels), click the colour square to change the colour, × deletes
-  it. **Save loop** keeps the deck's current loop with the track. Loops
+  it. With 2 or 4 decks the list opens over the deck. **Save loop** keeps the deck's current loop with the track. Loops
   from Rekordbox show the hot cue pad they sit on (**A ⟳**), Engine's their
   loop pad (**L1**–**L8**). **Done** closes the list.
 - **GRID:** beatgrid tools, shown instead of the mixing tools: **‹ ›** move
@@ -459,7 +462,8 @@ On a deck:
 - **EDITED:** appears while a track's changed cues, loops or grid aren't
   in your DJ library yet (they're saved into it on their own; see
   [Saving cue and grid edits](#saving-cue-and-grid-edits)). Click it to go
-  back to the library's own cues, loops or grid.
+  back to the library's own cues, loops or grid. On very narrow
+  decks it shows as **✎**.
 - **Mixer channel:** with 1 deck a strip beside the deck. With 2 or 4 decks
   the mixer sits between the decks, with a channel for each: gain, EQ, the
   headphone button, level meter and volume fader.
@@ -478,13 +482,23 @@ On a deck:
     the output down for a moment instead of letting it distort. On by
     default; Settings → Audio → **Limiter**.
   - **Volume fader:** drag it (hold Shift for fine steps), scroll, or use
-    the arrow keys.
+    the arrow keys. Settings → Audio → **Volume faders** sets its curve:
+    **Linear** (default), **Gradual** (quiet over most of the travel and
+    rising steeply near the top, for long blends) or **Fast** (loud almost at
+    once, for cutting in).
 - **Crossfader** (2 or 4 decks): under the mixer, deck **A** (and **C**) on
-  the left, **B** (and **D**) on the right. In the middle all play at full
-  level; moving it to one side fades the other side's decks out. Drag (hold Shift for fine steps), scroll or use
-  the arrow keys; double-click puts it back in the middle. Settings → Audio →
-  **Crossfader** chooses **Smooth** (default) or **Sharp cut**, for
-  scratching. Switching to one deck puts it back in the middle.
+  the left, **B** (and **D**) on the right. Moving it to one side fades the
+  other side's decks out. Drag (hold Shift for fine steps), scroll or use the
+  arrow keys; double-click puts it back in the middle. Switching to one deck
+  puts it back in the middle too. Settings → Audio → **Crossfader** sets its
+  curve:
+  - **Smooth** (default): all decks at full level in the middle; the other
+    side fades out gently as you move away.
+  - **Constant power:** both sides a little lower in the middle (3 dB), so a
+    blend of two tracks stays about equally loud all the way across.
+  - **Linear:** an even fade, both sides at half level (6 dB down) in the
+    middle.
+  - **Sharp cut:** full level until right at the end, for scratching.
 - **Headphones:** to listen to a deck before the room hears it, choose a
   second stereo output under Settings → Audio → **Headphones**. Each deck
   then has a headphone button (with 1 deck next to **CUES**, otherwise at the
@@ -1914,7 +1928,8 @@ Settings are grouped in a sidebar:
   pause and stay where they were.
 - **Audio → Mixing:** **Mix in OpenCrate** (default): **Main output** (1/2,
   3/4 and so on, for an audio interface or DJ controller), **Headphones**
-  (**Off**, or another pair) and the **Crossfader** curve. **External mixer:**
+  (**Off**, or another pair) and the **Crossfader** and **Volume faders**
+  curves. **External mixer:**
   the outputs of **Deck A**, **B**, **C** and **D**. Each deck needs outputs
   of its own: a loaded deck whose outputs the device doesn't have, or shares
   with another, stays silent and OpenCrate says which. The limiter isn't
