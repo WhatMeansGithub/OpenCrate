@@ -28,9 +28,11 @@ sync playlists, cues, loops and beatgrids between them.
   which one to use, for example Rekordbox's cues on OpenCrate's grid.
 - **Tidy:** fix messy titles, artists and genres, find missing artwork and
   tags, and check for the files that break imports on players.
-- **Play and prepare:** two decks with colour waveforms, hot cues, loops and
-  beatgrid editing, plus BPM and key analysis (an estimate: check it before a
-  gig).
+- **Play and prepare:** up to four decks with colour waveforms, hot cues,
+  loops, beatgrid editing, a mixer with crossfader and headphone cue, plus BPM
+  and key analysis (an estimate: check it before a gig). DJ controllers (MIDI)
+  and timecode vinyl (DVS) can drive the decks; both are new and tried on very
+  little hardware so far.
 - **USB sticks:** export playlists for Pioneer and Denon players, import from
   sticks, and let Denon players browse your library over the network.
 - **Convert audio** between AIFF, FLAC, WAV, ALAC, AAC and MP3.
@@ -44,8 +46,11 @@ sync playlists, cues, loops and beatgrids between them.
 
 ## Install
 
-New versions are currently built for **Apple Silicon Macs** (M1 or newer).
-Get the latest from the [download page](https://opencrate.app/download.html).
+Get the latest from the [download page](https://opencrate.app/download.html):
+Apple Silicon Macs (M1 or newer), Intel Macs, Windows and 64-bit Linux (`.deb`
+and `.rpm`). The Apple Silicon Mac version is the one in daily use; the other
+downloads are test builds that haven't been tried by hand yet, and they don't
+update themselves.
 
 The app isn't signed by Apple yet. If macOS won't open it, go to **System
 Settings → Privacy & Security** and click **Open Anyway**.
