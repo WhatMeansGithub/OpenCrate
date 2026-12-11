@@ -11,6 +11,7 @@
 #      the .dmg and the signed update, then publishes it
 #   5. writes latest.json (Apple Silicon only, so other platforms see no
 #      update) and copies docs/MANUAL.md to that repo's README
+#   6. updates the website (scripts/publish-site.sh)
 #
 # Usage: scripts/release.sh [--dry-run]
 #   --dry-run  build, check and prepare everything, upload nothing
@@ -150,4 +151,9 @@ if ! git -C "$repo_dir" diff --cached --quiet; then
     git -C "$repo_dir" push --quiet
 fi
 rm -rf "$out"
+
+# 6. The website's manual and "What's new" pages. The release is already
+# public by now, so a failure here only needs this one script run again.
+say "Updating the website"
+scripts/publish-site.sh || echo "warning: the website wasn't updated; run scripts/publish-site.sh"
 say "Published: https://github.com/$REPO/releases/tag/$tag"
