@@ -439,9 +439,9 @@ right is coming. Two decks that are beatmatched have ticks that line up.
 Beats are faint, bar lines stronger, a tall mark in the deck's colour starts
 a **phrase**, and every other phrase is lightly shaded.
 
-Right of each lane is where the deck is in its phrase (**bar 5/16**) and, for
-the decks that aren't the tempo master, how its phrase sits against the
-master's: **✓** when the phrases start together, else for example **2 bars
+Left of each lane is where the deck is in its phrase (**bar 5/16**). Right of
+it, for the decks that aren't the tempo master, is how its phrase sits against
+the master's: **✓** when the phrases start together, else for example **2 bars
 early** or **3 beats late**. Use it to start a track on the master's phrase,
 or to see that you're off. Phrases are counted from the beatgrid's first
 downbeat (move it with **Beat 1 here** in the grid tools if they start in the
