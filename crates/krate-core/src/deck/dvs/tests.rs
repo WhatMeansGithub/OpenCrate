@@ -284,3 +284,29 @@ fn a_changed_format_needs_a_new_channel() {
     next.phono = true;
     assert!(!channel.reconfigure(&next, "cue"));
 }
+
+#[test]
+fn settings_saved_with_two_decks_still_load() {
+    let stored = r#"{"enabled":true,"device":"x","buffer":128,"needle_drop":"cue",
+        "decks":[
+            {"enabled":false,"pair":3,"format":"serato_2a","rpm45":true,"phono":true,
+             "gain":4.0,"swap":true,"mode":"relative","lead_in_s":5.0},
+            {"enabled":true,"pair":0,"mode":"internal"}
+        ]}"#;
+    let config: DvsConfig = serde_json::from_str(stored).unwrap();
+    let [a, b, c, d] = &config.decks;
+    assert!(!a.enabled && a.rpm45 && a.phono && a.swap);
+    assert_eq!((a.pair, a.mode.as_str()), (3, "relative"));
+    assert!(b.enabled);
+    assert_eq!((b.pair, b.mode.as_str()), (0, "internal"));
+    assert_eq!((c.enabled, c.pair), (false, 2));
+    assert_eq!((d.enabled, d.pair), (false, 3));
+    assert_eq!(config.buffer, 128);
+    // No decks at all: the defaults.
+    let config: DvsConfig = serde_json::from_str("{}").unwrap();
+    assert_eq!(config, DvsConfig::default());
+    assert_eq!(
+        config.decks.map(|d| (d.enabled, d.pair)),
+        [(true, 0), (true, 1), (false, 2), (false, 3)]
+    );
+}

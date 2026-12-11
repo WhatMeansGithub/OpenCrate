@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use krate_core::audio::dvs::{Format, Lookup, Mode, write_timecode_wav};
 use krate_core::audio::dvs_input::{self, Capture, InputDevice};
+use krate_core::audio::engine::DECKS;
 use krate_core::deck::dvs::{DvsChannel, DvsConfig, DvsDeckStatus};
 use krate_core::library::Library;
 use serde::Serialize;
@@ -30,7 +31,6 @@ const SILENCE_AFTER: Duration = Duration::from_millis(50);
 /// How often a lost or missing input is tried again.
 const RETRY: Duration = Duration::from_secs(2);
 const STATUS_EVERY: Duration = Duration::from_millis(40);
-const DECKS: usize = 2;
 
 #[derive(Debug, Clone, Default, Serialize)]
 struct DeckStatus {
@@ -159,6 +159,11 @@ struct Input {
     frames: Vec<[f32; 2]>,
 }
 
+/// The input pair of each deck that is switched on.
+fn input_pairs(config: &DvsConfig) -> [Option<u32>; DECKS] {
+    config.decks.each_ref().map(|d| d.enabled.then_some(d.pair))
+}
+
 /// The thread's state.
 struct Session {
     app: AppHandle,
@@ -237,8 +242,9 @@ impl Session {
     fn reconfigure(&mut self, config: DvsConfig) {
         let old = std::mem::replace(&mut self.config, config);
         let new = &self.config;
-        let pairs = |c: &DvsConfig| c.decks.each_ref().map(|d| (d.enabled, d.pair));
-        if (&old.device, old.buffer, pairs(&old)) != (&new.device, new.buffer, pairs(new)) {
+        if (&old.device, old.buffer, input_pairs(&old))
+            != (&new.device, new.buffer, input_pairs(new))
+        {
             // Another input: open it afresh. The decks are let go first, so
             // none stays held if the new one doesn't open.
             self.capture = None;
@@ -312,13 +318,13 @@ impl Session {
             return failed(self, "choose an audio input".into());
         }
         if !self.config.decks.iter().any(|d| d.enabled) {
-            return failed(self, "both decks are switched off".into());
+            return failed(self, "every deck is switched off".into());
         }
         // Not on retries, which would make the page flicker.
         if self.error.is_none() {
             self.report(true);
         }
-        let pairs = self.config.decks.each_ref().map(|d| d.pair);
+        let pairs = input_pairs(&self.config);
         let opened = dvs_input::open(
             &self.config.device,
             &pairs,

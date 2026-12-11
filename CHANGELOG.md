@@ -3,10 +3,20 @@
 ## 0.1.32
 
 ### New
-- **Crossfader:** with two decks there's now a crossfader under them, with a
-  smooth or sharp-cut curve. [Audio settings](app:settings/audio)
+- **Four decks:** choose **4 decks** in the player: decks C and A, a
+  four-channel mixer, then decks B and D, with the waveforms two by two. Sync,
+  external mixer outputs, controllers and timecode work with all four.
+  [Player settings](app:settings/player)
+- **A mixer between the decks:** with two or four decks, gain, EQ, headphone
+  button, meter and volume fader sit together in the middle, and the left-hand
+  decks are mirrored so CUE and play are next to it.
+- **Performance mode:** the **Performance** button puts the player at the top
+  of the window with your library below and hides the tabs.
+- **Crossfader:** with two or four decks there's now a crossfader, with a
+  smooth or sharp-cut curve (A and C on the left, B and D on the right).
+  [Audio settings](app:settings/audio)
 - **Headphone cue:** pick a second output for your headphones, then cue
-  either deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)
+  any deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)
 - **DJ controllers:** play the decks from MIDI and some USB HID hardware,
   using Mixxx's mappings (and one for the Denon DN-X1700), or assign controls
   yourself by pressing them. Lights and meters follow the decks, and a

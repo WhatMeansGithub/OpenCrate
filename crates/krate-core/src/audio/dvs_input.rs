@@ -137,8 +137,8 @@ pub struct Capture {
     pub channels: u32,
     /// Frames per callback, when OpenCrate could fix it.
     pub buffer: Option<u32>,
-    /// One per pair asked for, in order; None when the device doesn't have
-    /// those channels.
+    /// One per entry asked for, in order; None when no pair was asked for, or
+    /// the device doesn't have those channels.
     pub rings: Vec<Option<Arc<FrameRing>>>,
 }
 
@@ -157,7 +157,8 @@ fn input_error(e: impl std::fmt::Display) -> Error {
 }
 
 /// Open the input `device` (an id from [`input_devices`]) and hand out the
-/// channel `pairs` (0 = channels 1/2). `wanted_rate` (0 = the device's own)
+/// channel `pairs` (0 = channels 1/2; None = an unused deck, which costs
+/// nothing). `wanted_rate` (0 = the device's own)
 /// is used when the device can; a `buffer` of 0 leaves the device's own.
 /// `wake` is unparked whenever frames arrive.
 ///
@@ -165,7 +166,7 @@ fn input_error(e: impl std::fmt::Display) -> Error {
 /// microphone is never a timecode input.
 pub fn open(
     device: &str,
-    pairs: &[u32],
+    pairs: &[Option<u32>],
     wanted_rate: u32,
     buffer: u32,
     wake: Thread,
@@ -200,12 +201,15 @@ pub fn open(
     };
     let rings: Vec<Option<Arc<FrameRing>>> = pairs
         .iter()
-        .map(|p| (2 * p + 2 <= u32::from(channels)).then(|| Arc::new(FrameRing::new(RING_FRAMES))))
+        .map(|p| {
+            p.is_some_and(|p| 2 * p + 2 <= u32::from(channels))
+                .then(|| Arc::new(FrameRing::new(RING_FRAMES)))
+        })
         .collect();
     let taps: Vec<(usize, Arc<FrameRing>)> = pairs
         .iter()
         .zip(&rings)
-        .filter_map(|(pair, ring)| Some((2 * *pair as usize, ring.clone()?)))
+        .filter_map(|(pair, ring)| Some((2 * (*pair)? as usize, ring.clone()?)))
         .collect();
     let health = Arc::new(Health::default());
 

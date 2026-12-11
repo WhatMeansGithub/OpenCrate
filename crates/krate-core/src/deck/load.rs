@@ -56,11 +56,15 @@ impl DeckController {
         d.only_if_idle = false;
         d.error.clear();
         // Loading into the master deck: like a CDJ, the master role first
-        // passes to the other deck if it's synced or playing, so that deck
-        // keeps its tempo instead of following the new track.
+        // passes to another deck that's synced or playing (a playing one
+        // first), so that deck keeps its tempo instead of following the new
+        // track.
         if self.master == Some(deck) {
             let follows = |d: &Deck| d.loaded.is_some() && (d.sync || d.playing);
-            let other = (0..DECKS).find(|&i| i != deck && follows(&self.decks[i]));
+            let others = || (0..DECKS).filter(|&i| i != deck && follows(&self.decks[i]));
+            let other = others()
+                .find(|&i| self.decks[i].playing)
+                .or_else(|| others().next());
             if let Some(other) = other
                 && let Err(err) = self.set_master(e, Some(other))
             {

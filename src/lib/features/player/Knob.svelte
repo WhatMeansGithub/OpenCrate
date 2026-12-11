@@ -6,9 +6,11 @@
     label: string;
     title?: string;
     disabled?: boolean;
+    /** A smaller knob (the mixer between the decks). */
+    small?: boolean;
     onchange: (value: number) => void;
   }
-  let { value, label, title = "", disabled = false, onchange }: Props = $props();
+  let { value, label, title = "", disabled = false, small = false, onchange }: Props = $props();
 
   // -135° (fully left) .. 135° (fully right).
   const angle = $derived(value * 135);
@@ -60,11 +62,11 @@
   }
 </script>
 
-<div class="knob" class:disabled {title}>
+<div class="knob" class:disabled class:small {title}>
   <svg
     viewBox="0 0 28 28"
-    width="28"
-    height="28"
+    width={small ? 22 : 28}
+    height={small ? 22 : 28}
     role="slider"
     tabindex={disabled ? -1 : 0}
     aria-label={label}
@@ -98,6 +100,10 @@
   }
   .knob.disabled {
     opacity: 0.4;
+  }
+  .small .label {
+    font-size: 8px;
+    line-height: 9px;
   }
   svg {
     cursor: ns-resize;

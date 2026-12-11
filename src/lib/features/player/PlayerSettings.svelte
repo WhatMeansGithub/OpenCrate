@@ -1,8 +1,9 @@
 <script lang="ts">
   // Settings → Player & mixer.
-  import type { EqControls, PlayerStart, WaveformStyle } from "$lib/api";
+  import type { EqControls, PlayerLayout, PlayerStart, WaveformStyle } from "$lib/api";
+  import { ui } from "$lib/ui.svelte";
   import type { SettingsPageProps } from "$lib/features/types";
-  import { applyPlaybackSettings, decks, fps, setMixerModel, setShowFps, view } from "./playback.svelte";
+  import { applyPlaybackSettings, changeLayout, deckCount, decks, fps, setMixerModel, setShowFps, view } from "./playback.svelte";
 
   let { settings, save }: SettingsPageProps = $props();
 
@@ -21,6 +22,22 @@
     ["buttons", "Kill buttons", "One button per band that cuts it fully (or as far as the mixer's EQ goes)."],
   ];
 
+  const layouts: [PlayerLayout, string, string][] = [
+    ["single", "1 deck", "One deck with the full waveform, hot cues and scratching."],
+    ["double", "2 decks", "Two decks either side of a mixer, their waveforms stacked."],
+    ["quad", "4 decks", "Decks C A and B D around a four-channel mixer, the waveforms two by two."],
+  ];
+  // Bumped when a choice is turned down, so the radios show the old one again.
+  let refused = $state(0);
+  async function setDecks(player_layout: PlayerLayout) {
+    if (!(await changeLayout(player_layout))) return void refused++;
+    ui.deckCount = deckCount();
+    save({ ...settings, player_layout });
+  }
+  function setPerformance(on: boolean) {
+    ui.performance = on;
+    save({ ...settings, player_performance: on });
+  }
   function setMinimizeElsewhere(on: boolean) {
     view.minimizeElsewhere = on;
     save({ ...settings, player_minimize_elsewhere: on });
@@ -91,6 +108,25 @@
     save({ ...settings, mixer_model: id });
   }
 </script>
+
+<h3>Decks</h3>
+<section>
+  {#key refused}
+    {#each layouts as [id, title, desc] (id)}
+      <label class="option">
+        <input type="radio" name="player-decks" checked={deckCount() === deckCount(id)} onchange={() => setDecks(id)} />
+        <span><b>{title}</b><span class="desc">{desc}</span></span>
+      </label>
+    {/each}
+  {/key}
+  <label class="option">
+    <input type="checkbox" checked={ui.performance} onchange={(e) => setPerformance(e.currentTarget.checked)} />
+    <span>
+      <b>Performance mode</b>
+      <span class="desc">In the library, the player sits at the top of the window with the library below it, and the tab bar is hidden. The Performance button in the player switches it off again.</span>
+    </span>
+  </label>
+</section>
 
 <h3>When OpenCrate starts</h3>
 <section>

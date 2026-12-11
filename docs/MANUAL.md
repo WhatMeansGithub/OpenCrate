@@ -117,7 +117,7 @@ setup** closes it at any time:
    differ for the same song.
 4. **Analysis:** whether new songs are analysed by themselves, the BPM range,
    and how keys are shown (sharps, flats, Open Key or Camelot).
-5. **Player:** one or two decks, whether the player is open at the start, and
+5. **Player:** one, two or four decks, whether the player is open at the start, and
    knobs or kill buttons for the EQ.
 6. **Conversion:** the default format for **Convert to …**, and whether new
    songs are converted when they are added (off at first).
@@ -356,8 +356,10 @@ Load a track into a deck at the bottom of the window by:
 - **dragging** it from the track list onto a deck (its waveform or its
   controls),
 - **right-clicking** it and choosing **Load to Deck A** or **Load to
-  Deck B** (Deck B switches the player to two decks), or
-- **double-clicking** it (deck A, or deck B while A is playing).
+  Deck B** (Deck B switches the player to two decks; with four decks also
+  **Load to Deck C** and **D**), or
+- **double-clicking** it (the first deck that isn't playing: A, then B, then
+  C and D when they're shown).
 
 If the deck is playing, OpenCrate asks before replacing its track. Playback
 keeps going while you switch tabs.
@@ -374,10 +376,27 @@ Choose the player at the top right of the player area:
 - **1 deck:** the big waveform with all of the deck's controls in one row
   below (it wraps onto a second row in a narrow window).
 - **2 decks:** both decks' waveforms stacked on top of each other (A above
-  B, like Rekordbox), with the two decks' controls side by side below.
+  B, like Rekordbox). Below them, deck A, the mixer and deck B side by side.
   **Load selected** loads the track selected in the list into that deck.
-  Switching back to 1 deck while deck B plays asks first, then stops
-  deck B.
+- **4 decks:** the waveforms two by two, each half as wide (A top left, B
+  top right, C bottom left, D bottom right). Below them, from left to right:
+  deck C, deck A, a four-channel mixer (C, A, B, D), deck B and deck D.
+
+Switching to fewer decks while one that would be hidden is playing asks
+first, then stops it.
+
+The decks left of the mixer (A, and C) are mirrored: their buttons run from
+right to left, so **CUE** and **▶** are next to the mixer on both sides. When
+the decks are narrow (four decks, or a small window), a deck shows its tools
+a page at a time: **Tempo** (pitch bend, tempo, Master Tempo, key) or
+**Loops** (memory cues, loops, quantize, beatgrid, cue list).
+
+**Performance** (next to the layout buttons) is performance mode: the player
+moves to the top of the window with the library below it, the tab bar is
+hidden (the search box stays) and the player can't be minimized. The
+waveforms get taller where there's room. Press the button again to go back.
+It works with 1, 2 or 4 decks and is remembered. In a small window the
+player scrolls rather than squeeze the library away.
 
 On a deck:
 
@@ -441,8 +460,9 @@ On a deck:
   in your DJ library yet (they're saved into it on their own; see
   [Saving cue and grid edits](#saving-cue-and-grid-edits)). Click it to go
   back to the library's own cues, loops or grid.
-- **Channel strip:** beside each deck, like a mixer's channel. With two
-  decks the strips sit next to each other in the middle.
+- **Mixer channel:** with 1 deck a strip beside the deck. With 2 or 4 decks
+  the mixer sits between the decks, with a channel for each: gain, EQ, the
+  headphone button, level meter and volume fader.
   - **GAIN:** makes the track louder or quieter (up to 12 dB either way)
     before the volume fader, to even out loud and quiet tracks. Drag up or
     down, double-click to reset. It stays put when you load another track.
@@ -459,17 +479,18 @@ On a deck:
     default; Settings → Audio → **Limiter**.
   - **Volume fader:** drag it (hold Shift for fine steps), scroll, or use
     the arrow keys.
-- **Crossfader** (two decks): under the decks, **A** on the left and **B** on
-  the right. In the middle both play at full level; moving it to one side
-  fades the other deck out. Drag (hold Shift for fine steps), scroll or use
+- **Crossfader** (2 or 4 decks): under the mixer, deck **A** (and **C**) on
+  the left, **B** (and **D**) on the right. In the middle all play at full
+  level; moving it to one side fades the other side's decks out. Drag (hold Shift for fine steps), scroll or use
   the arrow keys; double-click puts it back in the middle. Settings → Audio →
   **Crossfader** chooses **Smooth** (default) or **Sharp cut**, for
   scratching. Switching to one deck puts it back in the middle.
 - **Headphones:** to listen to a deck before the room hears it, choose a
   second stereo output under Settings → Audio → **Headphones**. Each deck
-  then has a headphone button (next to **CUES**): lit, you hear that deck in
-  the headphones, whatever its volume fader and the crossfader do. Under the
-  decks, **CUE·MIX** blends the headphones between the cued decks (left) and
+  then has a headphone button (with 1 deck next to **CUES**, otherwise at the
+  top of its mixer channel): lit, you hear that deck in the headphones,
+  whatever its volume fader and the crossfader do. Under the mixer,
+  **CUE·MIX** blends the headphones between the cued decks (left) and
   what the room hears (right), and **PHONES** sets their volume. The buttons
   and knobs are hidden while no headphone output is chosen.
 - **External mixer:** with Settings → Audio → **External mixer**, each deck
@@ -477,7 +498,8 @@ On a deck:
   and the crossfader and headphone controls hidden: use your mixer's. Gain
   and EQ in OpenCrate still work.
 - **EQ:** the bands of the mixer chosen in Settings →
-  Player & mixer, highs on the left. As knobs: drag up or down (hold Shift
+  Player & mixer: with 1 deck in a row, lows on the left; in the mixer
+  stacked, highs at the top. As knobs: drag up or down (hold Shift
   for fine steps), or scroll; double-click puts a knob back in the centre.
   As kill buttons: a lit button cuts its band. Bands that fully kill on the
   real mixer go silent when turned all the way left; the others stop at the
@@ -500,7 +522,7 @@ Below that, the beatmatching tools:
   semitone; click the shifted key to reset it. OpenCrate shows keys the way
   your library writes them (Am, 8A or 1m).
 
-With 2 decks you also get:
+With 2 or 4 decks you also get:
 
 - **SYNC:** match the master deck's tempo and lock onto its beats. The
   deck jumps onto the master's beat when it starts (or when you press SYNC
@@ -509,10 +531,10 @@ With 2 decks you also get:
   offset you chose, useful when a beatgrid is slightly off. Tracks at half
   or double the tempo (70 against 140 BPM) sync too.
 - **MASTER:** the deck that synced decks follow (lit orange). The first
-  deck you load becomes the master; pressing SYNC with no master makes the
-  other deck the master. Loading a new track into the master deck passes
-  the master to the other deck (if it's synced or playing), so that deck
-  keeps its tempo, as on CDJs.
+  deck you load becomes the master; pressing SYNC with no master makes
+  another loaded deck the master (a playing one first). Loading a new track
+  into the master deck passes the master to another deck that's synced or
+  playing (a playing one first), so that deck keeps its tempo, as on CDJs.
 - **Phase meter** (the small bar next to MASTER): where this deck's beat
   falls against the master's. The dot sits in the middle (and turns green)
   when the beats line up; left means behind, right means ahead. It works
@@ -521,8 +543,8 @@ With 2 decks you also get:
   key or its relative major/minor (the same Camelot number), by the
   smallest step. It turns Master Tempo on.
 
-Sync and the phase meter need a beatgrid on both tracks. In 2 decks, the
-waveforms scroll at real time: two decks at the same BPM show their beats
+Sync and the phase meter need a beatgrid on both tracks. With 2 or 4 decks,
+the waveforms scroll at real time: two decks at the same BPM show their beats
 the same distance apart, so you can see whether they line up.
 
 Cue points and beatgrids come from the library the track belongs to, and
@@ -548,8 +570,9 @@ line (or phono) input; many mixers call this **DVS** or **timecode**.
    is recorded).
 2. Choose the **Device** under Input. The **Buffer** sets the delay: smaller
    responds faster but can drop out on a busy computer.
-3. For each deck choose its **Input channels** (deck A on 1 / 2 and deck B on
-   3 / 4 to start with), the **Timecode** on your record or file, 33⅓ or 45
+3. For each deck choose its **Input channels** (deck A on 1 / 2, B on 3 / 4,
+   C on 5 / 6 and D on 7 / 8 to start with; C and D are off until you tick
+   them), the **Timecode** on your record or file, 33⅓ or 45
    rpm, **Line** or **Phono**, and the **Mode**.
 4. Play the timecode and look at the deck's **signal scope** and readings. A
    good signal draws a round ring, the level is well above the mark on the
@@ -632,10 +655,12 @@ Good to know:
   that position, so nothing jumps.
 - With a four-band mixer model chosen, a controller's mid knob moves both
   mid bands.
-- Filter, effects, samplers, slip, reverse, loop roll, master volume and
-  decks C and D don't do anything yet.
-- A mapping for the **Denon DN-X1700** mixer is included; it hasn't been
-  tried on the mixer yet.
+- Decks C and D work too: when a controller loads one of them while fewer
+  decks are shown, the player switches to four decks.
+- Filter, effects, samplers, slip, reverse, loop roll and master volume
+  don't do anything yet.
+- A mapping for the **Denon DN-X1700** mixer (its four channels are decks A
+  to D) is included; it hasn't been tried on the mixer yet.
 
 **Assign a control yourself (MIDI learn):** under **Assign a control**,
 choose the device and what the control should do, press **Learn**, then
@@ -1850,10 +1875,13 @@ Settings are grouped in a sidebar:
     or 60 fps; **On battery** sets a separate cap while unplugged (60 fps
     unless you change it). Lower caps use less power. **Show the frame
     rate** shows the screen's rate and the waveform frames drawn per second
-    (whichever deck is playing) next to the 1 deck / 2 decks buttons.
+    (whichever deck is playing) next to the 1 deck / 2 decks / 4 decks
+    buttons.
   - **Deck waveforms:** **Blue** (one colour), **Tri-band** (bass, mids
     and highs layered in blue, orange and white) or **RGB** (red = bass,
     green = mids, blue = highs).
+  - **Decks:** 1, 2 or 4 decks, and **Performance mode** (the same as the
+    buttons in the player).
   - **When OpenCrate starts:** **Start maximized**, **Start minimized** or
     **Remember the last state** (open or minimized, as you left it). Also
     **Minimize on other screens** (on unless you turn it off): collapses the
@@ -1887,8 +1915,10 @@ Settings are grouped in a sidebar:
 - **Audio → Mixing:** **Mix in OpenCrate** (default): **Main output** (1/2,
   3/4 and so on, for an audio interface or DJ controller), **Headphones**
   (**Off**, or another pair) and the **Crossfader** curve. **External mixer:**
-  the outputs of **Deck A** and **Deck B**, which must differ; the limiter
-  isn't used. Headphones and an external mixer need a device with at least
+  the outputs of **Deck A**, **B**, **C** and **D**. Each deck needs outputs
+  of its own: a loaded deck whose outputs the device doesn't have, or shares
+  with another, stays silent and OpenCrate says which. The limiter isn't
+  used. Headphones and an external mixer need a device with at least
   two stereo outputs. If the chosen ones aren't available, OpenCrate plays
   the mix and says so. Changing outputs reloads the decks; choosing another
   output device sets them back to the first pairs, with headphones off. Any
@@ -2022,7 +2052,7 @@ Planned, but not available in this version:
 
 - More mixing tools: beat jump
 - Filter and effects; keyboard shortcuts
-- Controller effects, samplers, slip, reverse, loop roll and decks C and D
+- Controller effects, samplers, slip, reverse and loop roll
 - Exporting to a USB stick from Engine DJ's library or an XML export
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own

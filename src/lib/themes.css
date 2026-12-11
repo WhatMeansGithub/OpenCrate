@@ -203,6 +203,12 @@
   background: var(--accent-bg);
   color: var(--text);
 }
+/* `.small` inside the player (header, narrow decks). */
+.subnav.small button {
+  font-size: 11px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
 .subnav.big button {
   font-size: 14px;
   padding: 8px 24px;

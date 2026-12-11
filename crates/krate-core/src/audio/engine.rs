@@ -24,8 +24,8 @@ use super::limiter::Limiter;
 use crate::model::BeatMarker;
 use crate::{Error, Result};
 
-/// Number of decks.
-pub const DECKS: usize = 2;
+/// Number of decks (A, B, C, D = 0..3).
+pub const DECKS: usize = 4;
 
 /// The mixer works in blocks of this many output frames (~6 ms), so sync
 /// corrections and EQ changes apply quickly.
@@ -90,14 +90,14 @@ impl SyncMode {
     }
 }
 
-/// How the crossfader fades between deck A (-1) and deck B (+1).
+/// How the crossfader fades between decks A and C (-1) and decks B and D (+1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CrossfaderCurve {
-    /// Both decks at full level in the middle; the far deck fades out
+    /// Both sides at full level in the middle; the far side fades out
     /// smoothly (a cosine) as the fader leaves the middle.
     #[default]
     Smooth,
-    /// Sharp cut, for scratching: both decks at full level except right at
+    /// Sharp cut, for scratching: both sides at full level except right at
     /// the ends.
     Cut,
 }
@@ -111,12 +111,18 @@ impl CrossfaderCurve {
         }
     }
 
-    /// The levels of deck A and B with the fader at `position` (-1..1).
+    /// The level of each deck with the fader at `position` (-1..1). A and C
+    /// are on the left (-1) side, B and D on the right (+1).
     fn gains(self, position: f32) -> [f32; DECKS] {
-        // -position is how far the fader is towards A, +position towards B.
-        [position, -position].map(|away| match self {
-            CrossfaderCurve::Smooth => (away.max(0.0) * std::f32::consts::FRAC_PI_2).cos().max(0.0),
-            CrossfaderCurve::Cut => ((1.0 - away) / CUT_WIDTH).clamp(0.0, 1.0),
+        std::array::from_fn(|deck| {
+            // How far the fader is away from this deck's side.
+            let away = if deck % 2 == 0 { position } else { -position };
+            match self {
+                CrossfaderCurve::Smooth => {
+                    (away.max(0.0) * std::f32::consts::FRAC_PI_2).cos().max(0.0)
+                }
+                CrossfaderCurve::Cut => ((1.0 - away) / CUT_WIDTH).clamp(0.0, 1.0),
+            }
         })
     }
 }
@@ -147,8 +153,9 @@ impl OutputMode {
 enum Routing {
     /// The mix, and optionally the headphones.
     Internal { master: usize, cue: Option<usize> },
-    /// Each deck on its own pair.
-    External { decks: [usize; DECKS] },
+    /// Each deck on its own pair. A and B always have one; C and D are
+    /// None (silent) when the device doesn't have the outputs.
+    External { decks: [Option<usize>; DECKS] },
 }
 
 impl Default for Routing {
@@ -165,7 +172,7 @@ impl Routing {
     fn channels(self) -> u16 {
         let highest = match self {
             Routing::Internal { master, cue } => master.max(cue.unwrap_or(0)),
-            Routing::External { decks } => decks.into_iter().max().unwrap_or(0),
+            Routing::External { decks } => decks.into_iter().flatten().max().unwrap_or(0),
         };
         u16::try_from(2 * highest + 2).unwrap_or(u16::MAX)
     }
@@ -175,9 +182,19 @@ impl Routing {
 /// is always the plain mix on channels 1/2.
 fn routings(wanted: OutputSettings) -> Vec<Routing> {
     let mut list = Vec::new();
-    let [a, b] = wanted.deck_pairs.map(|p| p as usize);
+    let [a, b, c, d] = wanted.deck_pairs.map(|p| p as usize);
     if wanted.mode == OutputMode::External && a != b {
-        list.push(Routing::External { decks: [a, b] });
+        // C and D only on outputs of their own, as many as the device has.
+        let c = (c != a && c != b).then_some(c);
+        let d = (d != a && d != b && Some(d) != c).then_some(d);
+        for (c, d) in [(c, d), (c, None), (None, d), (None, None)] {
+            let routing = Routing::External {
+                decks: [Some(a), Some(b), c, d],
+            };
+            if !list.contains(&routing) {
+                list.push(routing);
+            }
+        }
     }
     let master = wanted.pair as usize;
     // Headphones can't share the mix's outputs.
@@ -214,7 +231,7 @@ fn output_notes(
         return notes;
     };
     if wanted.mode == OutputMode::External {
-        let [a, b] = wanted.deck_pairs;
+        let [a, b, ..] = wanted.deck_pairs;
         notes.push(if a == b {
             "decks A and B are set to the same outputs".to_string()
         } else {
@@ -236,6 +253,32 @@ fn output_notes(
         });
     }
     notes
+}
+
+/// Why loaded decks can't be heard with an external mixer: they have no
+/// outputs of their own. None if every loaded deck has them.
+fn silent_decks(routing: Routing, wanted: [u32; DECKS], loaded: [bool; DECKS]) -> Option<String> {
+    let Routing::External { decks } = routing else {
+        return None;
+    };
+    let problems: Vec<String> = (0..DECKS)
+        .filter(|&i| loaded[i] && decks[i].is_none())
+        .map(|i| {
+            let letter = char::from(b'A' + i as u8);
+            let pair = wanted[i];
+            let used = decks.iter().flatten().any(|p| *p == pair as usize);
+            if used {
+                format!("deck {letter} is silent: it is set to the same outputs as another deck")
+            } else {
+                format!(
+                    "deck {letter} is silent: outputs {}/{} aren't available",
+                    2 * pair + 1,
+                    2 * pair + 2
+                )
+            }
+        })
+        .collect();
+    (!problems.is_empty()).then(|| problems.join(", "))
 }
 
 /// What the UI can ask a deck to do.
@@ -408,6 +451,8 @@ pub struct AudioStatus {
     pub error: Option<String>,
     /// Settings the device couldn't do, so the device's own were used.
     pub notice: Option<String>,
+    /// A loaded deck that can't be heard (external mixer, no outputs for it).
+    pub deck_problem: Option<String>,
     /// Each deck has its own output (volume, crossfader and limiter are
     /// bypassed).
     pub external_mixer: bool,
@@ -492,6 +537,8 @@ pub struct Engine {
     decks: Arc<[Shared; DECKS]>,
     health: Arc<Health>,
     routing: Routing,
+    /// The deck outputs asked for (see `OutputSettings`).
+    deck_pairs: [u32; DECKS],
     sample_rate: u32,
     /// Dropping this ends the thread that keeps the audio stream alive.
     _stop: Sender<()>,
@@ -533,6 +580,7 @@ impl Engine {
             decks,
             health,
             routing,
+            deck_pairs: wanted.deck_pairs,
             sample_rate,
             _stop: stop_tx,
         })
@@ -555,6 +603,11 @@ impl Engine {
     /// Load decoded audio with its beats (ms, see `beats_from_grid`).
     pub fn load(&self, deck: usize, audio: Arc<TrackAudio>, beats_ms: &[f64]) -> Result<()> {
         Self::check(deck)?;
+        let mut loaded = [false; DECKS];
+        loaded[deck] = true;
+        if let Some(problem) = silent_decks(self.routing, self.deck_pairs, loaded) {
+            log::warn!("audio output: {problem}");
+        }
         self.send(Command::Load(deck, Box::new(prepare(audio, beats_ms))))
     }
     pub fn unload(&self, deck: usize) -> Result<()> {
@@ -674,7 +727,8 @@ impl Engine {
         }
     }
 
-    /// Move the crossfader: -1 = deck A only .. 0 = both .. 1 = deck B only.
+    /// Move the crossfader: -1 = decks A and C only .. 0 = all .. 1 = decks
+    /// B and D only.
     /// Without effect with an external mixer.
     pub fn set_crossfader(&self, position: f32) -> Result<()> {
         Self::finite(position.into())?;
@@ -766,8 +820,20 @@ impl Engine {
             .lock()
             .map(|e| e.clone())
             .unwrap_or_default();
+        let deck_problem = silent_decks(
+            self.routing,
+            self.deck_pairs,
+            std::array::from_fn(|i| self.decks[i].loaded.load(Ordering::Relaxed)),
+        );
+        // In the notice too, which Settings → Audio shows.
+        let notice = [Some(notice).filter(|n| !n.is_empty()), deck_problem.clone()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", ");
         AudioStatus {
             notice: (!notice.is_empty()).then_some(notice),
+            deck_problem,
             external_mixer: matches!(self.routing, Routing::External { .. }),
             headphones: matches!(self.routing, Routing::Internal { cue: Some(_), .. }),
             running: last > 0 && now.saturating_sub(last) < 1500,
@@ -1327,8 +1393,6 @@ struct Mixer {
     health: Option<Arc<Health>>,
     /// Which channel pairs of the device get what.
     routing: Routing,
-    /// Deck B's output with an external mixer (deck A's is `mix`).
-    mix_b: Vec<f32>,
     /// The cued decks, then the headphones' sound.
     cue: Vec<f32>,
     /// Delays the cued decks as much as `limiter` delays the mix, so the two
@@ -1363,7 +1427,6 @@ impl Mixer {
             limit: true,
             health: None,
             routing: Routing::default(),
-            mix_b: vec![0.0; CHUNK * 2],
             cue: vec![0.0; CHUNK * 2],
             cue_limiter: Limiter::new(output_rate as f32),
             crossfader: 0.0,
@@ -1689,25 +1752,34 @@ impl Mixer {
             let n = block.len() / channels;
             self.update_sync();
             let mix = &mut self.mix[..n * 2];
-            let mix_b = &mut self.mix_b[..n * 2];
             let cue = &mut self.cue[..n * 2];
             mix.fill(0.0);
-            mix_b.fill(0.0);
             cue.fill(0.0);
+            if external {
+                block.fill(T::from_sample(0.0f32));
+            }
             for (i, (d, shared)) in self.decks.iter_mut().zip(self.shared.iter()).enumerate() {
-                let to = if external && i == 1 {
-                    &mut *mix_b
-                } else {
-                    &mut *mix
-                };
+                // With an external mixer each deck is rendered on its own
+                // and written straight to its pair.
+                if external {
+                    mix.fill(0.0);
+                }
                 let cued = headphones.then_some(&mut *cue);
-                let Some((rms, peak)) = d.add_to(to, cued, self.output_rate, external) else {
+                let Some((rms, peak)) = d.add_to(mix, cued, self.output_rate, external) else {
                     continue;
                 };
                 // For positive floats the bit patterns sort like the numbers,
                 // so an atomic integer maximum keeps the loudest.
                 shared.rms.fetch_max(rms.to_bits(), Ordering::Relaxed);
                 shared.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
+                if let Routing::External { decks } = self.routing
+                    && let Some(pair) = decks[i]
+                {
+                    let frames = block.chunks_mut(channels);
+                    for (frame, lr) in frames.zip(mix.as_chunks::<2>().0) {
+                        put_pair(frame, pair, lr);
+                    }
+                }
             }
             if self.limit && !external {
                 self.limiter.process(mix);
@@ -1727,22 +1799,17 @@ impl Mixer {
                     }
                 }
             }
-            for (k, frame) in block.chunks_mut(channels).enumerate() {
-                frame.fill(T::from_sample(0.0f32));
-                let at = 2 * k..2 * k + 2;
-                match self.routing {
-                    Routing::Internal {
-                        master,
-                        cue: phones,
-                    } => {
-                        put_pair(frame, master, &mix[at.clone()]);
-                        if let Some(pair) = phones {
-                            put_pair(frame, pair, &cue[at]);
-                        }
-                    }
-                    Routing::External { decks: [a, b] } => {
-                        put_pair(frame, a, &mix[at.clone()]);
-                        put_pair(frame, b, &mix_b[at]);
+            if let Routing::Internal {
+                master,
+                cue: phones,
+            } = self.routing
+            {
+                for (k, frame) in block.chunks_mut(channels).enumerate() {
+                    frame.fill(T::from_sample(0.0f32));
+                    let at = 2 * k..2 * k + 2;
+                    put_pair(frame, master, &mix[at.clone()]);
+                    if let Some(pair) = phones {
+                        put_pair(frame, pair, &cue[at]);
                     }
                 }
             }
@@ -1810,7 +1877,7 @@ pub struct OutputSettings {
     /// Channel pair of the headphones (internal mixing), None = no
     /// headphone output.
     pub cue_pair: Option<u32>,
-    /// Channel pairs of deck A and B with an external mixer.
+    /// Channel pairs of decks A to D with an external mixer.
     pub deck_pairs: [u32; DECKS],
 }
 
@@ -1822,7 +1889,7 @@ impl Default for OutputSettings {
             pair: 0,
             mode: OutputMode::Internal,
             cue_pair: None,
-            deck_pairs: [0, 1],
+            deck_pairs: [0, 1, 2, 3],
         }
     }
 }
@@ -2097,6 +2164,7 @@ pub(crate) fn offline(rate: u32) -> (Engine, Offline) {
         decks: decks.clone(),
         health: Arc::new(Health::default()),
         routing: Routing::default(),
+        deck_pairs: OutputSettings::default().deck_pairs,
         sample_rate: rate,
         _stop: stop,
     };
@@ -2586,14 +2654,103 @@ mod mixing_tests {
     #[test]
     fn crossfader_curves() {
         for curve in [CrossfaderCurve::Smooth, CrossfaderCurve::Cut] {
-            assert_eq!(curve.gains(0.0), [1.0, 1.0]);
-            let [a, b] = curve.gains(-1.0);
-            assert!(a == 1.0 && b < 1e-6, "{curve:?} {a} {b}");
-            let [a, b] = curve.gains(1.0);
-            assert!(a < 1e-6 && b == 1.0, "{curve:?} {a} {b}");
+            assert_eq!(curve.gains(0.0), [1.0; DECKS]);
+            // A and C on the left, B and D on the right.
+            let [a, b, c, d] = curve.gains(-1.0);
+            assert!(a == 1.0 && c == 1.0, "{curve:?} {a} {c}");
+            assert!(b < 1e-6 && d < 1e-6, "{curve:?} {b} {d}");
+            let [a, b, c, d] = curve.gains(1.0);
+            assert!(a < 1e-6 && c < 1e-6, "{curve:?} {a} {c}");
+            assert!(b == 1.0 && d == 1.0, "{curve:?} {b} {d}");
         }
         assert!((CrossfaderCurve::Smooth.gains(0.5)[0] - 0.707).abs() < 0.001);
-        assert_eq!(CrossfaderCurve::Cut.gains(0.9), [1.0, 1.0]);
+        assert_eq!(CrossfaderCurve::Cut.gains(0.9), [1.0; DECKS]);
+    }
+
+    /// Load a constant level on all four decks and play them.
+    fn four_decks(levels: [i16; DECKS]) -> (Mixer, Sender<Command>) {
+        let (tx, rx) = mpsc::channel();
+        let (trash, _t) = mpsc::channel();
+        let mut m = Mixer::new(44_100.0, rx, Arc::new(Default::default()), trash);
+        for (i, level) in levels.into_iter().enumerate() {
+            let track = Box::new(prepare(Arc::new(flat(level, 4)), &[]));
+            tx.send(Command::Load(i, track)).unwrap();
+            tx.send(Command::Play(i)).unwrap();
+        }
+        m.apply_commands();
+        (m, tx)
+    }
+
+    #[test]
+    fn four_decks_mix_with_c_left_and_d_right() {
+        // 1/32, 1/16, 1/8 and 1/4 of full scale.
+        let (mut m, tx) = four_decks([1_024, 2_048, 4_096, 8_192]);
+        let level = |m: &mut Mixer| settle(m, 2)[0];
+        assert!((level(&mut m) - 15.0 / 32.0).abs() < 0.005);
+        tx.send(Command::Crossfader(-1.0)).unwrap();
+        assert!((level(&mut m) - 5.0 / 32.0).abs() < 0.005, "A and C");
+        tx.send(Command::Crossfader(1.0)).unwrap();
+        assert!((level(&mut m) - 10.0 / 32.0).abs() < 0.005, "B and D");
+    }
+
+    #[test]
+    fn external_mixer_with_four_decks_and_missing_outputs() {
+        let (mut m, _tx) = four_decks([1_024, 2_048, 4_096, 8_192]);
+        m.routing = Routing::External {
+            decks: [Some(0), Some(1), Some(2), Some(3)],
+        };
+        let near = |got: &[f32], want: &[f32]| {
+            let ok = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.005);
+            assert!(ok && got.len() == want.len(), "{got:?} instead of {want:?}");
+        };
+        let [a, b, c, d] = [1.0 / 32.0, 1.0 / 16.0, 1.0 / 8.0, 1.0 / 4.0];
+        near(&settle(&mut m, 8), &[a, a, b, b, c, c, d, d]);
+        // Four channels: C and D are silent, but keep playing.
+        m.routing = Routing::External {
+            decks: [Some(0), Some(1), None, None],
+        };
+        let before = m.decks[2].position;
+        near(&settle(&mut m, 4), &[a, a, b, b]);
+        assert!(m.decks[2].position > before);
+    }
+
+    #[test]
+    fn external_routings_for_four_decks() {
+        let external = OutputSettings {
+            mode: OutputMode::External,
+            ..Default::default()
+        };
+        let split = |c, d| Routing::External {
+            decks: [Some(0), Some(1), c, d],
+        };
+        let list = routings(external);
+        assert_eq!(
+            list,
+            vec![
+                split(Some(2), Some(3)),
+                split(Some(2), None),
+                split(None, Some(3)),
+                split(None, None),
+                Routing::default(),
+            ]
+        );
+        assert_eq!(list[0].channels(), 8);
+        // What a four-channel device gets: A and B, and no notice yet.
+        let four = list.iter().find(|r| r.channels() <= 4).unwrap();
+        assert_eq!(*four, split(None, None));
+        assert!(output_notes(external, 44_100, false, *four).is_empty());
+        let pairs = external.deck_pairs;
+        assert_eq!(silent_decks(*four, pairs, [true, true, false, false]), None);
+        let problem = silent_decks(*four, pairs, [true, false, true, false]).unwrap();
+        assert_eq!(problem, "deck C is silent: outputs 5/6 aren't available");
+        // C on A's outputs: silent, D still has its own.
+        let clash = OutputSettings {
+            deck_pairs: [0, 1, 0, 3],
+            ..external
+        };
+        assert_eq!(routings(clash)[0], split(None, Some(3)));
+        let problem = silent_decks(split(None, Some(3)), clash.deck_pairs, [true; DECKS]);
+        assert!(problem.unwrap().contains("same outputs"));
     }
 
     #[test]
@@ -2661,7 +2818,9 @@ mod mixing_tests {
     #[test]
     fn external_mixer_gives_each_deck_its_own_pair_untouched() {
         let (mut m, tx) = mixer(flat(24_576, 4), Some(flat(28_672, 4)));
-        m.routing = Routing::External { decks: [2, 0] };
+        m.routing = Routing::External {
+            decks: [Some(2), Some(0), None, None],
+        };
         tx.send(Command::Play(0)).unwrap();
         tx.send(Command::Play(1)).unwrap();
         tx.send(Command::Volume(0, 0.0)).unwrap();
@@ -2701,16 +2860,19 @@ mod mixing_tests {
         assert_eq!(output_notes(same, 44_100, false, plain).len(), 1);
         let external = OutputSettings {
             mode: OutputMode::External,
-            deck_pairs: [1, 2],
+            // C and D on A's and B's outputs: they have none.
+            deck_pairs: [1, 2, 1, 2],
             ..Default::default()
         };
-        let split = Routing::External { decks: [1, 2] };
+        let split = Routing::External {
+            decks: [Some(1), Some(2), None, None],
+        };
         assert_eq!(routings(external), vec![split, plain]);
         assert_eq!(split.channels(), 6);
         assert!(output_notes(external, 44_100, false, split).is_empty());
         assert_eq!(output_notes(external, 44_100, false, plain).len(), 1);
         let clash = OutputSettings {
-            deck_pairs: [1, 1],
+            deck_pairs: [1, 1, 2, 3],
             ..external
         };
         assert_eq!(routings(clash), vec![plain]);

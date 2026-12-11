@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("building the {} position table…", format.name());
     let lookup = Arc::new(Lookup::build(format));
-    let capture = dvs_input::open(&device.id, &[pair], 0, 256, std::thread::current())?;
+    let capture = dvs_input::open(&device.id, &[Some(pair)], 0, 256, std::thread::current())?;
     let ring = capture.rings[0]
         .clone()
         .ok_or("the device doesn't have those channels")?;

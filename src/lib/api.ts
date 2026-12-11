@@ -398,8 +398,10 @@ export interface Settings {
   versions_merge: VersionPrefer;
   /** Engine DJ profile editor in OpenCrate's own look or copying Engine DJ's. */
   engine_profile_style: EngineProfileStyle;
-  /** Simple player, one deck, or two decks. */
+  /** Simple player, one deck, two or four decks. */
   player_layout: PlayerLayout;
+  /** Performance mode: the player on top of the library, no tab bar. */
+  player_performance: boolean;
   /** EQ as knobs or kill buttons. */
   eq_controls: EqControls;
   /** Mixer whose EQ the decks model (`MixerModel.id`). */
@@ -434,9 +436,11 @@ export interface Settings {
   output_mode: string;
   /** Headphone channel pair, null = no headphone output. */
   cue_channels: number | null;
-  /** Channel pairs of deck A and B with an external mixer. */
+  /** Channel pairs of decks A-D with an external mixer. */
   deck_a_channels: number;
   deck_b_channels: number;
+  deck_c_channels: number;
+  deck_d_channels: number;
   /** "smooth" or "cut". */
   crossfader_curve: string;
   /** A loaded track starts at its "cue" or its "start". */
@@ -467,7 +471,7 @@ export type ListWavePlace = "behind" | "column";
 /** Track list preview: whole waveform (mirrored) or its top half only. */
 export type ListWaveShape = "full" | "half";
 
-export type PlayerLayout = "simple" | "single" | "double";
+export type PlayerLayout = "simple" | "single" | "double" | "quad";
 
 export type EqControls = "knobs" | "buttons";
 

@@ -601,7 +601,9 @@
   async function openMenu(x: number, y: number, trackId: number) {
     const t = [...pages.values()].flat().find((r) => r.id === trackId);
     const ids = t ? selectionWith(t).map((r) => r.id) : [trackId];
-    const items: MenuItem[] = trackMenu().map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId, ids) }));
+    const items: MenuItem[] = trackMenu()
+      .filter((a) => a.shown?.() ?? true)
+      .map((a) => ({ label: a.label(), hint: a.hint?.(), action: () => a.run(trackId, ids) }));
     for (const sm of trackSubmenus()) {
       items.push({ label: sm.label(ids), hint: sm.hint?.(), submenu: await sm.items(trackId, ids, x, y) });
     }

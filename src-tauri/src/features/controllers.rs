@@ -18,7 +18,7 @@ use krate_controllers::{
     Adapter, Command, ControlRegistry, Controllers, MappingChoice, choice_from_text,
     choice_to_text, choices_from_json, choices_to_json,
 };
-use krate_core::deck::DeckAction;
+use krate_core::deck::{DeckAction, DeckSurface};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -294,37 +294,53 @@ fn eq_bands(app: &AppHandle) -> CmdResult<usize> {
     Ok(player::saved_mixer_model(&lib)?.bands.len())
 }
 
-/// Load the selected library track as a controller asked: into `deck`, or
-/// the first one that isn't playing. A playing deck is never replaced.
+/// The deck a controller's load goes to: the one it named, or else the first
+/// free one of the window's layout (all four with four decks, else A or B). A
+/// deck in use is never replaced.
+fn load_target(
+    decks: &[DeckSurface],
+    wanted: Option<usize>,
+    layout: usize,
+) -> Result<usize, String> {
+    let free = |i: usize| {
+        decks
+            .get(i)
+            .is_some_and(|d| !(d.playing || d.previewing || d.scratching || d.loading))
+    };
+    if let Some(d) = wanted {
+        if d >= decks.len() {
+            return Err(format!("there is no deck {d}"));
+        }
+        if free(d) {
+            return Ok(d);
+        }
+        let name = char::from(b'A' + d as u8);
+        return Err(format!(
+            "Deck {name} is playing: a controller doesn't replace a playing track"
+        ));
+    }
+    let shown = if layout == 4 { 4 } else { 2 };
+    (0..shown).find(|&i| free(i)).ok_or_else(|| {
+        let all = if shown == 4 { "All four" } else { "Both" };
+        format!("{all} decks are playing: pause one to load the track")
+    })
+}
+
+/// Load the selected library track as a controller asked (see
+/// [`load_target`]). `decks`: how many the window's layout has (1, 2 or 4).
 #[tauri::command]
 pub async fn controller_load(
     app: AppHandle,
     deck: Option<usize>,
     track_id: i64,
     play: bool,
+    decks: usize,
 ) -> CmdResult<()> {
     blocking(move || {
         let surface = player::surface(&app)?;
-        let free = |i: usize| {
-            surface
-                .decks
-                .get(i)
-                .is_some_and(|d| !(d.playing || d.previewing || d.scratching || d.loading))
-        };
-        let deck = match deck {
-            Some(d) if free(d) => d,
-            Some(d) => {
-                let name = if d == 0 { "A" } else { "B" };
-                return Err(CommandError(format!(
-                    "Deck {name} is playing: a controller doesn't replace a playing track"
-                )));
-            }
-            None => (0..surface.decks.len()).find(|&i| free(i)).ok_or_else(|| {
-                CommandError("Both decks are playing: pause one to load the track".into())
-            })?,
-        };
+        let deck = load_target(&surface.decks, deck, decks).map_err(CommandError)?;
         let before = surface.decks[deck].version;
-        // Deck B may be hidden: the window shows it.
+        // The deck may be hidden: the window shows it.
         let _ = app.emit("controller-loading", deck);
         player::dispatch_wait(&app, DeckAction::LoadIdle { deck, track_id })?;
         if play && player::surface(&app)?.decks[deck].version > before {
@@ -593,4 +609,32 @@ pub async fn controllers_learn_poll(app: AppHandle) -> CmdResult<Option<Learned>
         }))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_load_goes_to_a_free_deck_of_the_layout() {
+        let mut decks: [DeckSurface; 4] = Default::default();
+        assert_eq!(load_target(&decks, None, 2), Ok(0));
+        assert_eq!(load_target(&decks, Some(3), 4), Ok(3));
+        decks[0].playing = true;
+        decks[1].loading = true;
+        for layout in [1, 2] {
+            let full = load_target(&decks, None, layout).unwrap_err();
+            assert!(full.starts_with("Both decks"), "{full}");
+        }
+        assert_eq!(load_target(&decks, None, 4), Ok(2));
+        decks[2].previewing = true;
+        decks[3].scratching = true;
+        let full = load_target(&decks, None, 4).unwrap_err();
+        assert!(full.starts_with("All four"), "{full}");
+        for (deck, name) in ["Deck A", "Deck B", "Deck C", "Deck D"].iter().enumerate() {
+            let error = load_target(&decks, Some(deck), 4).unwrap_err();
+            assert!(error.starts_with(name), "{error}");
+        }
+        assert!(load_target(&decks, Some(4), 4).is_err());
+    }
 }

@@ -599,6 +599,12 @@ pub(crate) fn saved_output_settings(
             lib.setting(DECK_B_CHANNELS)?
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1),
+            lib.setting(DECK_C_CHANNELS)?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(2),
+            lib.setting(DECK_D_CHANNELS)?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(3),
         ],
     })
 }

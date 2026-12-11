@@ -33,7 +33,7 @@ pub fn functions() -> Vec<Function> {
             label: label.into(),
         });
     };
-    for (deck, name) in [(1, "Deck A"), (2, "Deck B")] {
+    for (deck, name) in [(1, "Deck A"), (2, "Deck B"), (3, "Deck C"), (4, "Deck D")] {
         let g = &format!("[Channel{deck}]");
         let eq = &format!("[EqualizerRack1_{g}_Effect1]");
         for (key, label) in [
