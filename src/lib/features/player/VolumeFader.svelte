@@ -4,13 +4,11 @@
   interface Props {
     /** 0 (silent) .. 1 (full). */
     value: number;
-    /** Half the strip's height, in the middle of it. */
-    short?: boolean;
     /** A hardware mixer sets the volume. */
     disabled?: boolean;
     onchange: (value: number) => void;
   }
-  let { value, short = false, disabled = false, onchange }: Props = $props();
+  let { value, disabled = false, onchange }: Props = $props();
 
   let slot: HTMLDivElement | undefined = $state();
 
@@ -57,7 +55,7 @@
   }
 </script>
 
-<div class="column" class:short class:disabled>
+<div class="column" class:disabled>
 <div
   class="fader"
   role="slider"
@@ -121,11 +119,6 @@
     touch-action: none;
     user-select: none;
     border-radius: 4px;
-  }
-  .short .fader {
-    flex: none;
-    height: 50%;
-    min-height: 48px;
   }
   .fader:focus-visible {
     outline: 2px solid var(--accent);

@@ -55,6 +55,7 @@ export const learnStart = (port: string, control: string) => invoke<void>("contr
 /** Null while no control has been moved yet. */
 export const learnPoll = () => invoke<{ before: string[] } | null>("controllers_learn_poll");
 export const learnStop = () => invoke<void>("controllers_learn_stop");
-/** Load a library track into `deck`, or the first deck that isn't playing. */
-export const controllerLoad = (deck: number | null, trackId: number, play: boolean) =>
-  invoke<void>("controller_load", { deck, trackId, play });
+/** Load a library track into `deck`, or the first deck that isn't playing,
+ * of the `decks` the player shows. */
+export const controllerLoad = (deck: number | null, trackId: number, play: boolean, decks: number) =>
+  invoke<void>("controller_load", { deck, trackId, play, decks });

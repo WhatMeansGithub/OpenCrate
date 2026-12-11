@@ -13,8 +13,11 @@
     mixing?: boolean;
     /** Placed inside the deck's main control row (one-deck layout). */
     inline?: boolean;
+    /** Narrow decks split the row: "sync" is sync, master and the phase
+     * meter; "tempo" everything else. */
+    part?: "all" | "sync" | "tempo";
   }
-  let { deck, mixing = false, inline = false }: Props = $props();
+  let { deck, mixing = false, inline = false, part = "all" }: Props = $props();
   const d = $derived(decks[deck]);
   const isMaster = $derived(view.master === deck);
   const following = $derived(d.sync && !isMaster);
@@ -54,8 +57,8 @@
   }
 </script>
 
-<div class="mix" class:inline>
-  {#if mixing}
+<div class="mix" class:inline class:split={part === "sync"}>
+  {#if mixing && part !== "tempo"}
     <button
       class="tog sync"
       class:on={d.sync}
@@ -85,6 +88,7 @@
     </div>
   {/if}
 
+  {#if part !== "sync"}
   <div class="captioned">
     <div class="nudge" role="group" aria-label="Pitch bend">
       <button {...hold(-1)} class:on={d.nudging === -1} disabled={!d.loaded} title="Pitch bend: slow down 4 % while held" aria-label="Bend slower">
@@ -138,6 +142,7 @@
       KEY SYNC
     </button>
   {/if}
+  {/if}
 </div>
 
 <style>
@@ -157,6 +162,19 @@
     margin-left: 6px;
     padding-left: 12px;
     border-left: 1px solid var(--border);
+  }
+  /* Beside CUE and play: stays together on one line. */
+  .mix.split {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .split .phase {
+    width: 34px;
+    flex: 0 1 34px;
+    min-width: 16px;
+  }
+  .split .tog {
+    padding: 0 5px;
   }
   .mix.inline .tempo {
     min-width: 120px;

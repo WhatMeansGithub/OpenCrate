@@ -14,7 +14,7 @@ async function load(deck: number | null, play: boolean) {
     return;
   }
   try {
-    await controllerLoad(deck, ui.selectedTrackId, play);
+    await controllerLoad(deck, ui.selectedTrackId, play, ui.deckCount);
   } catch (e) {
     flash(String(e), 8000);
   }

@@ -17,7 +17,7 @@
   import StatusBar from "$lib/StatusBar.svelte";
   import { activeFeatures, loadFeatures } from "$lib/features/state.svelte";
   import type { AppContext } from "$lib/features/types";
-  import { loadUi } from "$lib/ui.svelte";
+  import { loadUi, ui } from "$lib/ui.svelte";
   import UpdateBanner from "$lib/UpdateBanner.svelte";
   import AfterUpdate from "$lib/whatsnew/AfterUpdate.svelte";
   import SetupWizard from "$lib/SetupWizard.svelte";
@@ -45,6 +45,10 @@
     if (tabs.some((f) => f.id === tab) && !visited.includes(tab)) visited = [...visited, tab];
     section = sec;
   }
+
+  // Performance mode (the player's button): on the library, the player sits
+  // on top and the tab bar is hidden.
+  const performing = $derived(ui.performance && view === "library");
 
   // Features can ask for a tab (their track actions can't reach `show`).
   $effect(() => {
@@ -542,8 +546,9 @@
     </div>
   </div>
 {:else}
-<div class="app">
+<div class="app" class:performing>
   <header>
+    {#if !performing}
     <h1>OpenCrate</h1>
     <nav class="tabs">
       <button class:on={view === "library"} onclick={() => show("library")}>Library</button>
@@ -552,6 +557,7 @@
       {/each}
       <button class:on={view === "settings"} onclick={() => show("settings")}>Settings</button>
     </nav>
+    {/if}
     {#if view === "library"}
     <input
       class="search"
@@ -559,9 +565,11 @@
       placeholder="Search title, artist, album, genre, label…"
       bind:value={searchInput}
     />
+    {#if !performing}
     <div class="actions">
       <ImportPicker {detected} busy={busy !== ""} onimport={importChoice} />
     </div>
+    {/if}
     {/if}
     <div class="corner"><BatteryStatus /></div>
   </header>
@@ -740,6 +748,16 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--header-bg);
+  }
+  /* Performance mode: the library keeps a usable height under the player. */
+  .app .main {
+    min-height: 90px;
+  }
+  .app.performing .main {
+    min-height: 130px;
+  }
+  .performing header {
+    padding-block: 5px;
   }
   .tabs {
     display: flex;

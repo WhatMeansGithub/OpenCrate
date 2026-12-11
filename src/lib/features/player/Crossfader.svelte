@@ -1,10 +1,11 @@
 <script lang="ts">
-  // The crossfader between deck A (left) and B, drawn like the channel
-  // faders. Drag, scroll or arrow keys (Shift: fine); double-click centres.
+  // The crossfader between the left decks (A, and C with four) and the
+  // right ones (B, D), drawn like the channel faders. Drag, scroll or arrow keys (Shift: fine); double-click centres.
   import { setCrossfader, view } from "./playback.svelte";
 
   let slot: HTMLDivElement | undefined = $state();
   const value = $derived(view.crossfader);
+  const four = $derived(view.layout === "quad");
 
   function set(v: number) {
     let next = Math.round(Math.max(-1, Math.min(1, v)) * 100) / 100;
@@ -52,7 +53,7 @@
 </script>
 
 <div class="row">
-  <span class="letter">A</span>
+  <span class="letter">{four ? "AC" : "A"}</span>
   <div
     class="fader"
     role="slider"
@@ -61,7 +62,7 @@
     aria-valuemin={-1}
     aria-valuemax={1}
     aria-valuenow={value}
-    title="Crossfader: left deck A, right deck B. Double-click to centre."
+    title="Crossfader: left {four ? 'decks A and C' : 'deck A'}, right {four ? 'decks B and D' : 'deck B'}. Double-click to centre."
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -78,7 +79,7 @@
       <div class="cap" style:left="{(value + 1) * 50}%"><span class="line"></span></div>
     </div>
   </div>
-  <span class="letter">B</span>
+  <span class="letter">{four ? "BD" : "B"}</span>
 </div>
 
 <style>

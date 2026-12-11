@@ -17,16 +17,18 @@ import { parseKey, shiftKey, speedSemitones, type Key } from "./keys";
 
 export { DETAIL_PER_SECOND };
 
+/** Decks A-D. The layout says how many are shown. */
+export const DECKS = 4;
+export const letter = (deck: number) => String.fromCharCode(65 + deck);
+const perDeck = <T>(make: () => T): T[] => Array.from({ length: DECKS }, make);
+
 /** Per deck: the heavy drawing data, kept out of reactive state (see
  * render.ts). `DeckView.version` changes whenever this does. */
-export const waveData: (WaveData | null)[] = [null, null];
+export const waveData: (WaveData | null)[] = perDeck(() => null);
 
 /** Per deck: the latest channel meter reading (1 = full scale), also kept out
  * of reactive state; VuMeter.svelte reads it every frame. */
-export const levels = [
-  { rms: 0, peak: 0 },
-  { rms: 0, peak: 0 },
-];
+export const levels = perDeck(() => ({ rms: 0, peak: 0 }));
 
 /** The gain knob's range either way, in dB (`GAIN_RANGE_DB` in engine.rs). */
 export const GAIN_RANGE_DB = 12;
@@ -129,7 +131,7 @@ function emptyDeck(): DeckView {
   };
 }
 
-export const decks = $state<DeckView[]>([emptyDeck(), emptyDeck()]);
+export const decks = $state<DeckView[]>(perDeck(emptyDeck));
 
 /** Display options shared by all decks (from Settings). */
 export const view = $state({
@@ -140,7 +142,7 @@ export const view = $state({
   layout: "single" as PlayerLayout,
   /** Tempo master (null = none yet). */
   master: null as number | null,
-  /** -1 (deck A) .. 1 (deck B). */
+  /** -1 (decks A and C) .. 1 (decks B and D). */
   crossfader: 0,
   /** Headphones: 0 = cued decks .. 1 = the mix, and their volume. */
   cueMix: 0,
@@ -195,8 +197,8 @@ export function currentModel(): MixerModel | null {
 /** The newest snapshot taken (events and replies can cross). */
 let lastSeq = 0;
 /** Per deck: which `data_rev` is shown, and the beats of its grid. */
-const dataRev = [0, 0];
-const beatsOf: Beat[][] = [[], []];
+const dataRev = perDeck(() => 0);
+const beatsOf: Beat[][] = perDeck(() => []);
 let meterReads = 0;
 
 function adopt(s: DeckSnapshot) {
@@ -373,8 +375,8 @@ let lastLog = 0;
 let frameAt = -1;
 let frameDrawn = false;
 /** Called by every deck's waveform on every display refresh (`didDraw`:
- * it was redrawn). Both decks share one refresh (same `now`), so it's
- * counted once, and as drawn if either deck drew. */
+ * it was redrawn). All decks share one refresh (same `now`), so it's
+ * counted once, and as drawn if any deck drew. */
 export function countFrame(now: number, didDraw: boolean) {
   if (now !== frameAt) {
     frameAt = now;
@@ -400,19 +402,53 @@ export function countFrame(now: number, didDraw: boolean) {
   }
 }
 
+/** How many decks a layout shows. */
+export function deckCount(layout: PlayerLayout = view.layout): number {
+  return layout === "quad" ? 4 : layout === "double" ? 2 : 1;
+}
+
 /** Switch the player layout and remember it. */
 export async function setLayout(layout: PlayerLayout) {
   view.layout = layout;
   await saveSettings({ player_layout: layout });
 }
 
-/** Load a track the user asked for into `deck`: shows deck B if needed,
+/** The user picks another layout. Decks that would be hidden and are
+ * playing stop (after asking), and the tempo master and crossfader are put
+ * right. False: the user said no, nothing changed. The caller saves. */
+export async function changeLayout(layout: PlayerLayout): Promise<boolean> {
+  const count = deckCount(layout);
+  const hidden = decks.map((d, i) => (i >= count && d.playing ? i : -1)).filter((i) => i >= 0);
+  if (hidden.length) {
+    const one = hidden.length === 1;
+    const names = hidden.map(letter);
+    const list = one ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    const shown = count === 1 ? "one deck" : "two decks";
+    const ok = await ask(
+      `${one ? "Deck" : "Decks"} ${list} ${one ? "is" : "are"} playing. With ${shown} ${one ? "it" : "they"} would play on out of sight, so ${one ? "it stops" : "they stop"}.`,
+      { title: `Stop ${one ? "deck" : "decks"} ${list}?`, kind: "warning", okLabel: `Stop ${one ? "deck" : "decks"} ${list}` },
+    );
+    if (!ok) return false;
+    for (const i of hidden) await pause(i);
+  }
+  // A deck that stays leads: one that's playing, else A.
+  if (view.master !== null && view.master >= count) {
+    const next = decks.findIndex((d, i) => i < count && d.playing && d.loaded);
+    await setMaster(next >= 0 ? next : decks[0].loaded ? 0 : null);
+  }
+  // No crossfader with one deck: it mustn't stay to one side, muting A.
+  if (count === 1 && view.crossfader !== 0) await setCrossfader(0);
+  view.layout = layout;
+  return true;
+}
+
+/** Load a track the user asked for into `deck`: shows the deck if needed,
  * and asks before replacing a track that's playing. */
 export async function loadInto(deck: number, trackId: number) {
-  if (deck === 1 && view.layout !== "double") await setLayout("double");
+  if (deck >= deckCount()) await setLayout(deck > 1 ? "quad" : "double");
   const d = decks[deck];
   if (d.playing) {
-    const ok = await ask(`Deck ${String.fromCharCode(65 + deck)} is playing "${d.loaded?.track.title ?? ""}". Replace it?`, {
+    const ok = await ask(`Deck ${letter(deck)} is playing "${d.loaded?.track.title ?? ""}". Replace it?`, {
       title: "Load into a playing deck?",
       kind: "warning",
       okLabel: "Load",
@@ -422,10 +458,10 @@ export async function loadInto(deck: number, trackId: number) {
   return load(deck, trackId);
 }
 
-/** Load into the first deck that isn't playing (deck A in 1-deck modes). */
+/** Load into the first shown deck that isn't playing, else deck A. */
 export function loadAuto(trackId: number) {
-  const deck = view.layout === "double" && decks[0].playing && !decks[1].playing ? 1 : 0;
-  return loadInto(deck, trackId);
+  const free = decks.findIndex((d, i) => i < deckCount() && !d.playing);
+  return loadInto(Math.max(0, free), trackId);
 }
 
 /** The deck's position right now, extrapolated since the last poll. */
@@ -444,6 +480,11 @@ export function livePosition(d: DeckView, now = performance.now()): number {
 export async function checkAudio() {
   try {
     const s = await audioStatus();
+    // Said even while the output runs: that deck can't be heard.
+    if (s?.deck_problem) {
+      view.audioProblem = `${s.deck_problem.charAt(0).toUpperCase()}${s.deck_problem.slice(1)}. Choose its outputs in Settings → Audio.`;
+      return;
+    }
     if (!s || s.running || s.uptime_ms < 1500) {
       view.audioProblem = "";
       return;
@@ -610,6 +651,7 @@ export async function refreshOutput() {
     if (s) {
       view.externalMixer = s.external_mixer;
       view.headphones = s.headphones;
+      void checkAudio();
       return;
     }
     const set = await getSettings();

@@ -209,6 +209,8 @@ export interface AudioStatus {
   error: string | null;
   /** Settings the device couldn't do (its own were used). */
   notice: string | null;
+  /** A loaded deck that can't be heard (external mixer, no outputs for it). */
+  deck_problem: string | null;
   /** Each deck has its own output: a hardware mixer does the mixing. */
   external_mixer: boolean;
   /** There is a headphone output. */

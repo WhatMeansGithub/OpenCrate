@@ -56,12 +56,18 @@
     if (id === settings.audio_output) return;
     switching = true;
     // Channel choices belong to the device left behind.
-    await save({ ...settings, audio_output: id, output_channels: 0, cue_channels: null, deck_a_channels: 0, deck_b_channels: 1 });
+    await save({ ...settings, audio_output: id, output_channels: 0, cue_channels: null, deck_a_channels: 0, deck_b_channels: 1, deck_c_channels: 2, deck_d_channels: 3 });
     await reconnectAudio();
     switching = false;
   }
   const external = $derived(settings.output_mode === "external");
   const pairName = (i: number) => `${2 * i + 1} / ${2 * i + 2}`;
+  const deckOutputs = [
+    ["A", "deck_a_channels"],
+    ["B", "deck_b_channels"],
+    ["C", "deck_c_channels"],
+    ["D", "deck_d_channels"],
+  ] as const;
   /** The pairs to offer, always including the one chosen. */
   const pairList = (chosen: number) => Array.from({ length: Math.max(pairs, chosen + 1) }, (_, i) => i);
 
@@ -126,7 +132,7 @@
     <input type="radio" name="output-mode" checked={!external} disabled={switching} onchange={() => setMode({ output_mode: "internal" })} />
     <span>
       <b>Mix in OpenCrate</b>
-      <span class="desc">Both decks play through one stereo output, with an optional second one for headphones.</span>
+      <span class="desc">All decks play through one stereo output, with an optional second one for headphones.</span>
     </span>
   </label>
   <label class="option">
@@ -138,18 +144,14 @@
   </label>
   <div class="caps">
     {#if external}
-      <label>
-        <span>Deck A</span>
-        <select value={settings.deck_a_channels} disabled={switching} onchange={(e) => setMode({ deck_a_channels: +e.currentTarget.value })}>
-          {#each pairList(settings.deck_a_channels) as i (i)}<option value={i}>{pairName(i)}</option>{/each}
-        </select>
-      </label>
-      <label>
-        <span>Deck B</span>
-        <select value={settings.deck_b_channels} disabled={switching} onchange={(e) => setMode({ deck_b_channels: +e.currentTarget.value })}>
-          {#each pairList(settings.deck_b_channels) as i (i)}<option value={i}>{pairName(i)}</option>{/each}
-        </select>
-      </label>
+      {#each deckOutputs as [name, key] (key)}
+        <label>
+          <span>Deck {name}</span>
+          <select value={settings[key]} disabled={switching} onchange={(e) => setMode({ [key]: +e.currentTarget.value })}>
+            {#each pairList(settings[key]) as i (i)}<option value={i}>{pairName(i)}</option>{/each}
+          </select>
+        </label>
+      {/each}
     {:else}
       <label>
         <span>Main output</span>
