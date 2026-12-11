@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCrate FAQ</title>
+<meta name="description" content="Answers about OpenCrate: what it does, how it keeps your library safe, which DJ apps and players it works with, and installing it.">
+<meta name="theme-color" content="#07090a">
+<meta property="og:title" content="OpenCrate FAQ">
+<meta property="og:description" content="Answers about OpenCrate: what it does, how it keeps your library safe, which DJ apps and players it works with, and installing it.">
+<meta property="og:image" content="assets/icon.png">
+<link rel="icon" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="32" height="32">OpenCrate <span class="tag">ALPHA</span></a>
+    <button class="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <nav class="nav" id="nav">
+      <a href="index.html#features">Features</a>
+      <a href="download.html">Download</a>
+      <a href="faq.html" aria-current="page">FAQ</a>
+      <a href="https://github.com/WhatMeansGithub/OpenCrate-releases#readme">Manual</a>
+      <a class="btn btn-primary btn-sm" href="download.html" data-download><span data-label>Download</span></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="page-head">
+    <div class="wrap">
+      <span class="eyebrow">FAQ</span>
+      <h1>Questions &amp; answers</h1>
+      <p>Can't find yours? Ask on <a href="https://github.com/WhatMeansGithub/OpenCrate-releases/issues">GitHub</a>, or read the full <a href="https://github.com/WhatMeansGithub/OpenCrate-releases#readme">user manual</a>.</p>
+    </div>
+  </section>
+
+  <section style="padding-top:16px">
+    <div class="wrap faq-layout">
+      <nav class="faq-nav" aria-label="FAQ sections">
+        <a href="#general">General</a>
+        <a href="#safety">Safety</a>
+        <a href="#apps">DJ apps &amp; players</a>
+        <a href="#install">Installing</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#help">Getting help</a>
+      </nav>
+
+      <div>
+        <div class="faq-group" id="general">
+          <h2>General</h2>
+          <details open><summary>What is OpenCrate?</summary><div class="answer">
+            <p>A desktop app that manages your DJ music library. It reads your Rekordbox, Engine DJ and Traktor libraries, shows them in one place, and lets you sync playlists, cues, loops and beatgrids between them, clean up track info, play tracks with waveforms, export to USB sticks and back everything up.</p>
+          </div></details>
+          <details><summary>Is it really free?</summary><div class="answer">
+            <p>Yes. OpenCrate is free and open source under the GPL-3.0 licence. There's no account, no subscription, no ads and no paid tier.</p>
+          </div></details>
+          <details><summary>Is it finished?</summary><div class="answer">
+            <p>Not yet. OpenCrate is in <strong>alpha</strong>: it's used on real libraries every day, but things still change quickly and you may find bugs. It backs up before every change, but please keep your own backups as well and check your library before a gig.</p>
+          </div></details>
+          <details><summary>Can it replace Rekordbox or Engine DJ?</summary><div class="answer">
+            <p>For preparing music, more and more: you can browse, tag, set cues and loops, edit beatgrids, analyse, build playlists and export sticks in OpenCrate. You can also make OpenCrate your main library and let it keep Rekordbox and Engine DJ in step.</p>
+            <p>It isn't performance software (yet): there's no DJ controller support, effects or headphone cue output.</p>
+          </div></details>
+          <details><summary>What's planned next?</summary><div class="answer">
+            <p>Among other things: a crossfader and beat jump, effects, keyboard shortcuts, DJ controller support, identifying songs by their sound, scheduled backups and syncing OpenCrate between two computers. The manual's "Not in OpenCrate yet" section has the current list.</p>
+          </div></details>
+        </div>
+
+        <div class="faq-group" id="safety">
+          <h2>Safety</h2>
+          <details><summary>Can OpenCrate damage my library?</summary><div class="answer">
+            <p>It's built so it can't do so silently:</p>
+            <ul>
+              <li>Reading and browsing never change anything.</li>
+              <li>Before any write, the library is copied and the copy is checked.</li>
+              <li>After writing, the database is checked; if something is wrong the backup is put back automatically.</li>
+              <li>Syncs and fixes show a preview and only write after you confirm.</li>
+            </ul>
+            <p>It's still alpha software, so keep your own backups too.</p>
+          </div></details>
+          <details><summary>Do I need to close Rekordbox or Engine DJ?</summary><div class="answer">
+            <p>Only for changes. OpenCrate can read your libraries while your DJ apps are open, but it won't write into Rekordbox, Engine DJ or Traktor while that app is running. The status bar shows whether each app is open.</p>
+          </div></details>
+          <details><summary>Can I back up to Dropbox, iCloud or my own server?</summary><div class="answer">
+            <p>Yes. In <strong>Settings → Cloud</strong>, choose a folder that Dropbox, Google Drive, OneDrive or iCloud Drive keeps in step, or one on your NAS. Or let OpenCrate sign in to Dropbox, OneDrive, Google Drive, pCloud or Box, or connect to your own WebDAV, SFTP or S3 server. Signing in directly needs a free add-on that, for now, is for Apple Silicon Macs.</p>
+          </div></details>
+          <details><summary>Does it sync my library between two computers?</summary><div class="answer">
+            <p>Not yet. Cloud backup copies your libraries and music somewhere safe, and you can restore them on another computer, but changes aren't merged between computers.</p>
+          </div></details>
+          <details><summary>How do I undo a change?</summary><div class="answer">
+            <p>Open the <strong>Backups</strong> tab. <strong>Libraries</strong> restores a DJ app's library to how it was before a change, and <strong>Tag changes</strong> undoes edits to audio file tags. Close the DJ app before restoring.</p>
+          </div></details>
+          <details><summary>Will it delete or re-encode my music?</summary><div class="answer">
+            <p>No. OpenCrate only changes tags (title, artist, artwork and so on) and keeps the old values. Audio is never re-encoded in place. Converting a file makes a new file, and removing originals is always a separate step you choose.</p>
+          </div></details>
+        </div>
+
+        <div class="faq-group" id="apps">
+          <h2>DJ apps &amp; players</h2>
+          <details><summary>Which DJ apps does it work with?</summary><div class="answer">
+            <ul>
+              <li><strong>Rekordbox</strong> 6 and 7: the library on your computer, or an XML export</li>
+              <li><strong>Engine DJ</strong>: the library on your computer and on USB drives</li>
+              <li><strong>Traktor</strong>: its collection, for importing and syncing</li>
+            </ul>
+            <p>Serato, VirtualDJ and streaming services aren't supported.</p>
+          </div></details>
+          <details><summary>Which way can I sync?</summary><div class="answer">
+            <p>From Rekordbox (or a Rekordbox XML), Traktor or OpenCrate's own library into Engine DJ or Traktor, and from OpenCrate into Rekordbox. Playlists also go onto USB sticks. <strong>Merge</strong> (the default) only adds missing tracks, playlists, cues and grids and never deletes. <strong>Rewrite</strong> makes the target's playlists match exactly, and asks first.</p>
+          </div></details>
+          <details><summary>Can I use one app's beatgrid and another's cues?</summary><div class="answer">
+            <p>Yes. For songs in OpenCrate's own library, right-click → <strong>Cues &amp; grid versions…</strong> and pick one source for the cues and loops and one for the beatgrid: Rekordbox, Engine DJ, a stick or OpenCrate's own. It works on many songs at once, and every version is kept so you can switch back.</p>
+          </div></details>
+          <details><summary>Can OpenCrate analyse BPM and key?</summary><div class="answer">
+            <p>Yes. Tracks added to OpenCrate's library are analysed in the background for tempo, beatgrid, key and waveform, or right-click → <strong>Analyze</strong>. A key already in the file's tags is never replaced. Like any key detector it's an estimate and won't always agree with Rekordbox, so check by ear.</p>
+          </div></details>
+          <details><summary>Will my cues line up on MP3s?</summary><div class="answer">
+            <p>Yes. Rekordbox and Engine DJ place MP3 cues slightly differently depending on how the file was encoded. OpenCrate measures this per file and corrects it when it syncs. WAV, AIFF and FLAC line up exactly.</p>
+          </div></details>
+          <details><summary>Which players can use the USB sticks it makes?</summary><div class="answer">
+            <p>OpenCrate writes both of Rekordbox's stick formats, for older Pioneer players such as the CDJ-2000NXS2 and XDJ-XZ and newer ones such as the CDJ-3000X, XDJ-AZ and OPUS-QUAD, and Engine DJ's format for Denon players. Denon players can also browse OpenCrate's library over your network.</p>
+          </div></details>
+          <details><summary>A Denon player's stick import stops halfway. Can OpenCrate help?</summary><div class="answer">
+            <p>Often, yes. <strong>Tidy → Health</strong> finds what typically breaks imports on other gear: odd characters, Unicode differences in file names, paths that are too long, missing or broken files, oversized artwork and unusual formats.</p>
+          </div></details>
+        </div>
+
+        <div class="faq-group" id="install">
+          <h2>Installing</h2>
+          <details><summary>Which computers does it run on?</summary><div class="answer">
+            <p>Macs and Windows PCs. Right now new versions are built for <strong>Apple Silicon Macs</strong> (M1 or newer) first. Intel Mac and Windows builds return when the build service is back; the <a href="download.html">download page</a> always shows what's available. There's no Linux, iOS or Android version.</p>
+          </div></details>
+          <details><summary>My Mac says OpenCrate can't be opened or "is damaged"</summary><div class="answer">
+            <p>OpenCrate isn't signed by Apple yet. Go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>, or right-click the app → <strong>Open</strong>. If it says "is damaged", run <code>xattr -cr /Applications/OpenCrate.app</code> in Terminal.</p>
+          </div></details>
+          <details><summary>Windows SmartScreen warns about an unknown app</summary><div class="answer">
+            <p>Click <strong>More info → Run anyway</strong>. The warning appears because the installer isn't signed yet.</p>
+          </div></details>
+          <details><summary>How do updates work?</summary><div class="answer">
+            <p>OpenCrate checks for updates and shows a banner when one is out, with what's new. Updates are signed and only installed from OpenCrate's own releases, and OpenCrate never restarts by itself or while it's busy. You can turn update checks off in Settings.</p>
+          </div></details>
+        </div>
+
+        <div class="faq-group" id="privacy">
+          <h2>Privacy</h2>
+          <details><summary>Does OpenCrate send my data anywhere?</summary><div class="answer">
+            <p>No. There are no accounts, analytics or tracking, and the developer has no server that receives your data. OpenCrate only goes online to check for updates, for lookups you start (artwork, tags), and for cloud backups you set up. The <a href="privacy.html">privacy policy</a> lists every case.</p>
+          </div></details>
+          <details><summary>Can OpenCrate see my Google Drive?</summary><div class="answer">
+            <p>Only the files OpenCrate created there itself. It asks Google for the narrowest permission (<code>drive.file</code>), so your other files stay out of reach.</p>
+          </div></details>
+        </div>
+
+        <div class="faq-group" id="help">
+          <h2>Getting help</h2>
+          <details><summary>How do I report a problem?</summary><div class="answer">
+            <p>Open an issue on <a href="https://github.com/WhatMeansGithub/OpenCrate-releases/issues">GitHub</a>: what you did, what you expected and what happened, with a screenshot if you can. In OpenCrate, <strong>Settings → About → Copy log</strong> copies a log to paste in. It has no passwords.</p>
+          </div></details>
+          <details><summary>Something looks wrong after a change</summary><div class="answer">
+            <p>Close the DJ app, then restore the backup from <strong>Backups → Libraries</strong> (or undo it in <strong>Backups → Tag changes</strong>) before doing anything else, and let us know.</p>
+          </div></details>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="32" height="32">OpenCrate</a>
+        <p>A free DJ library manager for Mac and Windows. Rekordbox, Engine DJ and Traktor in one place.</p>
+      </div>
+      <div><h4>Product</h4><ul>
+        <li><a href="index.html#features">Features</a></li>
+        <li><a href="download.html">Download</a></li>
+        <li><a href="https://github.com/WhatMeansGithub/OpenCrate-releases/releases">What's new</a></li>
+      </ul></div>
+      <div><h4>Help</h4><ul>
+        <li><a href="faq.html">FAQ</a></li>
+        <li><a href="https://github.com/WhatMeansGithub/OpenCrate-releases#readme">User manual</a></li>
+        <li><a href="https://github.com/WhatMeansGithub/OpenCrate-releases/issues">Report a problem</a></li>
+      </ul></div>
+      <div><h4>Legal</h4><ul>
+        <li><a href="privacy.html">Privacy policy</a></li>
+        <li><a href="terms.html">Terms of service</a></li>
+        <li><a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0 licence</a></li>
+      </ul></div>
+    </div>
+    <div class="foot-legal">
+      <span>© <span data-year>2026</span> OpenCrate. Free software under the GPL-3.0.</span>
+      <span>Not affiliated with AlphaTheta (Rekordbox), inMusic (Engine DJ) or Native Instruments (Traktor).</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
