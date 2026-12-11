@@ -205,7 +205,6 @@
     });
 
     document.querySelectorAll("[data-release-date]").forEach((el) => { if (rel) el.textContent = fmtDate(rel.date); });
-    document.querySelectorAll("[data-release-page]").forEach((el) => { if (rel) el.href = rel.page; });
   }
 
   init();
