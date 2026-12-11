@@ -64,7 +64,7 @@ pub(crate) fn with_engine<T>(
         .lock()
         .map_err(|_| CommandError("audio engine unavailable".into()))?;
     if guard.is_none() {
-        let (model, limiter, output, wanted, curve) = {
+        let (model, limiter, output, wanted, curve, fader) = {
             let lib = locked(state)?;
             (
                 saved_mixer_model(&lib)?,
@@ -72,12 +72,14 @@ pub(crate) fn with_engine<T>(
                 lib.setting(AUDIO_OUTPUT)?,
                 saved_output_settings(&lib)?,
                 saved_crossfader_curve(&lib)?,
+                saved_fader_curve(&lib)?,
             )
         };
         let engine = Engine::start(output.as_deref().filter(|o| !o.is_empty()), wanted)?;
         engine.set_mixer_model(model)?;
         engine.set_limiter(limiter)?;
         engine.set_crossfader_curve(curve)?;
+        engine.set_fader_curve(fader)?;
         *guard = Some(engine);
     }
     Ok(f(guard.as_ref().expect("just started"))?)
@@ -609,6 +611,12 @@ pub(crate) fn saved_output_settings(
     })
 }
 
+pub(crate) fn saved_fader_curve(lib: &Library) -> CmdResult<krate_core::audio::engine::FaderCurve> {
+    Ok(krate_core::audio::engine::FaderCurve::from_setting(
+        &lib.setting(FADER_CURVE)?.unwrap_or_default(),
+    ))
+}
+
 pub(crate) fn saved_crossfader_curve(
     lib: &Library,
 ) -> CmdResult<krate_core::audio::engine::CrossfaderCurve> {
@@ -698,7 +706,7 @@ pub(crate) fn settings_saved(
     app: &AppHandle,
     mixer_model: &str,
     limiter: bool,
-    curve: &str,
+    (crossfader, fader): (&str, &str),
     output_changed: bool,
     playback: DeckSettings,
 ) -> CmdResult<()> {
@@ -710,8 +718,9 @@ pub(crate) fn settings_saved(
         } else if let Some(engine) = guard.as_ref() {
             engine.set_limiter(limiter)?;
             engine.set_crossfader_curve(
-                krate_core::audio::engine::CrossfaderCurve::from_setting(curve),
+                krate_core::audio::engine::CrossfaderCurve::from_setting(crossfader),
             )?;
+            engine.set_fader_curve(krate_core::audio::engine::FaderCurve::from_setting(fader))?;
             engine.set_sync_mode(playback.sync_mode)?;
             if let Some(model) = krate_core::audio::eq::model(mixer_model) {
                 engine.set_mixer_model(model)?;

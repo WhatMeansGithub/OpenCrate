@@ -53,6 +53,9 @@ const DECLICK_SECONDS: f32 = 0.003;
 /// travel) the far deck reaches full level.
 const CUT_WIDTH: f32 = 0.05;
 
+/// How strongly the gradual and fast volume fader curves bend.
+const FADER_BEND: f32 = 2.5;
+
 /// Externally driven decks (DVS): fastest speed either way.
 const EXTERNAL_MAX_SPEED: f64 = 8.0;
 /// How quickly an externally driven deck takes on a new speed, which
@@ -90,6 +93,45 @@ impl SyncMode {
     }
 }
 
+/// How the level rises along a channel's volume fader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FaderCurve {
+    /// The level follows the fader's position.
+    #[default]
+    Linear,
+    /// Quiet over most of the travel, rising steeply near the top: fine
+    /// control for long blends.
+    Gradual,
+    /// Loud almost at once, then little change: for cutting in.
+    Fast,
+}
+
+impl FaderCurve {
+    /// From the setting's value ("linear", "gradual", "fast"); anything else
+    /// is Linear.
+    pub fn from_setting(value: &str) -> FaderCurve {
+        match value {
+            "gradual" => FaderCurve::Gradual,
+            "fast" => FaderCurve::Fast,
+            _ => FaderCurve::Linear,
+        }
+    }
+
+    /// The level with the fader at `position` (0 = closed, 1 = fully up).
+    fn gain(self, position: f32) -> f32 {
+        // Every curve ends at the same two points; above full is left alone.
+        if position >= 1.0 {
+            return position;
+        }
+        let position = position.max(0.0);
+        match self {
+            FaderCurve::Linear => position,
+            FaderCurve::Gradual => position.powf(FADER_BEND),
+            FaderCurve::Fast => 1.0 - (1.0 - position).powf(FADER_BEND),
+        }
+    }
+}
+
 /// How the crossfader fades between decks A and C (-1) and decks B and D (+1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CrossfaderCurve {
@@ -97,16 +139,24 @@ pub enum CrossfaderCurve {
     /// smoothly (a cosine) as the fader leaves the middle.
     #[default]
     Smooth,
+    /// Constant power: both sides 3 dB down in the middle, so a blend of two
+    /// tracks keeps about the same loudness across the whole travel.
+    Power,
+    /// Straight lines: both sides at half level (6 dB down) in the middle.
+    Linear,
     /// Sharp cut, for scratching: both sides at full level except right at
     /// the ends.
     Cut,
 }
 
 impl CrossfaderCurve {
-    /// From the setting's value ("smooth", "cut"); anything else is Smooth.
+    /// From the setting's value ("smooth", "power", "linear", "cut");
+    /// anything else is Smooth.
     pub fn from_setting(value: &str) -> CrossfaderCurve {
         match value {
             "cut" => CrossfaderCurve::Cut,
+            "power" => CrossfaderCurve::Power,
+            "linear" => CrossfaderCurve::Linear,
             _ => CrossfaderCurve::Smooth,
         }
     }
@@ -121,6 +171,11 @@ impl CrossfaderCurve {
                 CrossfaderCurve::Smooth => {
                     (away.max(0.0) * std::f32::consts::FRAC_PI_2).cos().max(0.0)
                 }
+                // 1 - away: 2 on the deck's own end, 0 on the other.
+                CrossfaderCurve::Power => {
+                    ((1.0 - away) * std::f32::consts::FRAC_PI_4).sin().max(0.0)
+                }
+                CrossfaderCurve::Linear => ((1.0 - away) / 2.0).clamp(0.0, 1.0),
                 CrossfaderCurve::Cut => ((1.0 - away) / CUT_WIDTH).clamp(0.0, 1.0),
             }
         })
@@ -324,6 +379,7 @@ enum Command {
     /// Crossfader position, -1 (A) .. 1 (B).
     Crossfader(f32),
     CrossfaderCurve(CrossfaderCurve),
+    FaderCurve(FaderCurve),
     /// Hear the deck in the headphones (before its fader).
     Pfl(usize, bool),
     /// Headphones: 0 = cued decks only .. 1 = the mix only.
@@ -734,6 +790,10 @@ impl Engine {
         Self::finite(position.into())?;
         self.send(Command::Crossfader(position.clamp(-1.0, 1.0)))
     }
+    pub fn set_fader_curve(&self, curve: FaderCurve) -> Result<()> {
+        self.send(Command::FaderCurve(curve))
+    }
+
     pub fn set_crossfader_curve(&self, curve: CrossfaderCurve) -> Result<()> {
         self.send(Command::CrossfaderCurve(curve))
     }
@@ -994,6 +1054,8 @@ struct Deck {
     buf: Vec<f32>,
     /// The crossfader's level for this deck.
     cross: f32,
+    /// How `volume` turns into a level.
+    fader_curve: FaderCurve,
     /// Cued in the headphones.
     pfl: bool,
     external: Option<External>,
@@ -1037,6 +1099,7 @@ impl Deck {
             eq: Eq::new(default_model(), rate),
             buf: vec![0.0; CHUNK * 2],
             cross: 1.0,
+            fader_curve: FaderCurve::default(),
             pfl: false,
             external: None,
             gain_now: 1.0,
@@ -1104,7 +1167,7 @@ impl Deck {
         let fader = if bypass {
             1.0
         } else {
-            self.volume * self.cross
+            self.fader_curve.gain(self.volume) * self.cross
         };
         let pfl = if self.pfl { 1.0 } else { 0.0 };
         if sounding {
@@ -1592,6 +1655,11 @@ impl Mixer {
                 Command::Crossfader(position) => {
                     self.crossfader = position;
                     self.apply_crossfader();
+                }
+                Command::FaderCurve(curve) => {
+                    for d in &mut self.decks {
+                        d.fader_curve = curve;
+                    }
                 }
                 Command::CrossfaderCurve(curve) => {
                     self.curve = curve;
@@ -2652,9 +2720,39 @@ mod mixing_tests {
     }
 
     #[test]
+    fn fader_curves() {
+        for curve in [FaderCurve::Linear, FaderCurve::Gradual, FaderCurve::Fast] {
+            assert_eq!(curve.gain(0.0), 0.0, "{curve:?}");
+            assert_eq!(curve.gain(1.0), 1.0, "{curve:?}");
+            assert_eq!(curve.gain(1.5), 1.5, "{curve:?}");
+        }
+        assert_eq!(FaderCurve::Linear.gain(0.5), 0.5);
+        assert!(FaderCurve::Gradual.gain(0.5) < 0.2);
+        assert!(FaderCurve::Fast.gain(0.5) > 0.8);
+    }
+
+    #[test]
+    fn fader_curve_shapes_the_mix() {
+        let (mut m, tx) = four_decks([8_192, 0, 0, 0]);
+        tx.send(Command::Volume(0, 0.5)).unwrap();
+        let linear = settle(&mut m, 2)[0];
+        tx.send(Command::FaderCurve(FaderCurve::Gradual)).unwrap();
+        let gradual = settle(&mut m, 2)[0];
+        assert!((linear - 0.125).abs() < 0.005, "{linear}");
+        assert!(
+            (gradual - 0.25 * 0.5f32.powf(FADER_BEND)).abs() < 0.005,
+            "{gradual}"
+        );
+    }
+
+    #[test]
     fn crossfader_curves() {
-        for curve in [CrossfaderCurve::Smooth, CrossfaderCurve::Cut] {
-            assert_eq!(curve.gains(0.0), [1.0; DECKS]);
+        for curve in [
+            CrossfaderCurve::Smooth,
+            CrossfaderCurve::Power,
+            CrossfaderCurve::Linear,
+            CrossfaderCurve::Cut,
+        ] {
             // A and C on the left, B and D on the right.
             let [a, b, c, d] = curve.gains(-1.0);
             assert!(a == 1.0 && c == 1.0, "{curve:?} {a} {c}");
@@ -2663,6 +2761,11 @@ mod mixing_tests {
             assert!(a < 1e-6 && c < 1e-6, "{curve:?} {a} {c}");
             assert!(b == 1.0 && d == 1.0, "{curve:?} {b} {d}");
         }
+        // Fully open in the middle, or lowered there to keep a blend even.
+        assert_eq!(CrossfaderCurve::Smooth.gains(0.0), [1.0; DECKS]);
+        assert_eq!(CrossfaderCurve::Cut.gains(0.0), [1.0; DECKS]);
+        assert!((CrossfaderCurve::Power.gains(0.0)[1] - 0.707).abs() < 0.001);
+        assert_eq!(CrossfaderCurve::Linear.gains(0.0), [0.5; DECKS]);
         assert!((CrossfaderCurve::Smooth.gains(0.5)[0] - 0.707).abs() < 0.001);
         assert_eq!(CrossfaderCurve::Cut.gains(0.9), [1.0; DECKS]);
     }

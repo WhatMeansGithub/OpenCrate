@@ -141,8 +141,10 @@ pub struct Settings {
     pub deck_b_channels: u32,
     pub deck_c_channels: u32,
     pub deck_d_channels: u32,
-    /// "smooth" (both full in the middle) or "cut".
+    /// "smooth" (both full in the middle), "power", "linear" or "cut".
     pub crossfader_curve: String,
+    /// The channel volume faders: "linear", "gradual" or "fast".
+    pub fader_curve: String,
 }
 
 /// Choice settings added in M3c: (key, allowed values, default). The first
@@ -165,10 +167,16 @@ pub(crate) const CHOICES: &[(&str, &[&str], &str)] = &[
     ("time_format", &["static", "dynamic"], "static"),
     ("cue_types", &["both", "hot", "memory"], "both"),
     (OUTPUT_MODE, &["internal", "external"], "internal"),
-    (CROSSFADER_CURVE, &["smooth", "cut"], "smooth"),
+    (
+        CROSSFADER_CURVE,
+        &["smooth", "power", "linear", "cut"],
+        "smooth",
+    ),
+    (FADER_CURVE, &["linear", "gradual", "fast"], "linear"),
 ];
 pub(crate) const OUTPUT_MODE: &str = "output_mode";
 pub(crate) const CROSSFADER_CURVE: &str = "crossfader_curve";
+pub(crate) const FADER_CURVE: &str = "fader_curve";
 pub(crate) const CUE_CHANNELS: &str = "cue_channels";
 pub(crate) const DECK_A_CHANNELS: &str = "deck_a_channels";
 pub(crate) const DECK_B_CHANNELS: &str = "deck_b_channels";
@@ -529,6 +537,7 @@ pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
         deck_c_channels: number(&lib, DECK_C_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 2)?,
         deck_d_channels: number(&lib, DECK_D_CHANNELS, |v| OUTPUT_PAIRS.contains(&v), 3)?,
         crossfader_curve: choice(&lib, CROSSFADER_CURVE)?,
+        fader_curve: choice(&lib, FADER_CURVE)?,
     })
 }
 
@@ -619,6 +628,7 @@ pub fn set_settings(
         ("cue_types", &settings.cue_types),
         (OUTPUT_MODE, &settings.output_mode),
         (CROSSFADER_CURVE, &settings.crossfader_curve),
+        (FADER_CURVE, &settings.fader_curve),
     ];
     for (key, value) in chosen {
         let allowed = CHOICES
@@ -729,6 +739,7 @@ pub fn set_settings(
         ("cue_types", &settings.cue_types),
         (OUTPUT_MODE, &settings.output_mode),
         (CROSSFADER_CURVE, &settings.crossfader_curve),
+        (FADER_CURVE, &settings.fader_curve),
     ] {
         lib.set_setting(key, value)?;
     }
@@ -754,7 +765,7 @@ pub fn set_settings(
         &app,
         &mixer_model,
         settings.limiter,
-        &settings.crossfader_curve,
+        (&settings.crossfader_curve, &settings.fader_curve),
         output_changed,
         krate_core::deck::DeckSettings::from_values(
             &settings.track_start,
