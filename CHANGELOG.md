@@ -7,6 +7,11 @@
   smooth or sharp-cut curve. [Audio settings](app:settings/audio)
 - **Headphone cue:** pick a second output for your headphones, then cue
   either deck and set the cue/mix balance and headphone volume. [Audio settings](app:settings/audio)
+- **DJ controllers:** play the decks from MIDI and some USB HID hardware,
+  using Mixxx's mappings (and one for the Denon DN-X1700), or assign controls
+  yourself by pressing them. Lights and meters follow the decks, and a
+  controller never replaces a playing track. Off until you switch it on; not
+  yet tried on real hardware. [Controller settings](app:settings/controllers)
 - **External mixer:** send each deck to its own outputs and mix on a hardware
   mixer. [Audio settings](app:settings/audio)
 

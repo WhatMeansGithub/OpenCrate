@@ -929,3 +929,81 @@ fn an_externally_driven_deck_is_read_and_survives_a_reload() {
         .unwrap();
     assert!(rig.e.take().iter().any(|c| c == "external 0 true"));
 }
+
+#[test]
+fn a_controller_load_never_replaces_a_playing_deck() {
+    let mut rig = Rig::loaded();
+    rig.run(DeckAction::Play { deck: A });
+    let before = rig.status(A).version;
+    let effect = rig.run(DeckAction::LoadIdle {
+        deck: A,
+        track_id: 9,
+    });
+    assert_eq!(effect, Effect::Done);
+    assert_eq!(rig.status(A).version, before);
+    assert!(!rig.status(A).loading);
+
+    // Stopped: it loads.
+    rig.run(DeckAction::Pause { deck: A });
+    let effect = rig.run(DeckAction::LoadIdle {
+        deck: A,
+        track_id: 9,
+    });
+    assert_eq!(
+        effect,
+        Effect::Load {
+            deck: A,
+            track_id: 9
+        }
+    );
+    // A second one while that is decoding is refused too.
+    let again = rig.run(DeckAction::LoadIdle {
+        deck: A,
+        track_id: 10,
+    });
+    assert_eq!(again, Effect::Done);
+    // Play pressed meanwhile: the old track keeps playing.
+    rig.run(DeckAction::Play { deck: A });
+    rig.e.take();
+    rig.finish(A, track(9));
+    assert_eq!(rig.status(A).version, before);
+    assert!(!rig.status(A).loading);
+    assert!(!rig.e.take().iter().any(|c| c.starts_with("load")));
+}
+
+#[test]
+fn beat_jumps_move_by_the_grid() {
+    let mut rig = Rig::loaded();
+    rig.run(DeckAction::Seek {
+        deck: A,
+        position_ms: 10_000.0,
+    });
+    rig.run(DeckAction::BeatJump {
+        deck: A,
+        beats: 4.0,
+    });
+    assert_eq!(rig.position(A), 12_000.0);
+    rig.run(DeckAction::BeatJump {
+        deck: A,
+        beats: -8.0,
+    });
+    assert_eq!(rig.position(A), 8_000.0);
+    // Never before the start.
+    rig.run(DeckAction::BeatJump {
+        deck: A,
+        beats: -64.0,
+    });
+    assert_eq!(rig.position(A), 0.0);
+}
+
+#[test]
+fn the_surface_shows_hot_cues_and_stops_the_meters() {
+    let mut rig = Rig::loaded();
+    rig.run(DeckAction::SetHotCue { deck: A, slot: 2 });
+    let s = rig.c.surface(rig.now);
+    assert!(s.decks[A].loaded);
+    assert!(s.decks[A].hot_cues[2].is_some());
+    assert!(s.decks[A].hot_cues[0].is_none());
+    assert_eq!(s.decks[A].level, Level::default());
+    assert!(!s.decks[B].loaded);
+}

@@ -31,6 +31,13 @@ pub enum DeckAction {
         deck: usize,
         track_id: i64,
     },
+    /// [`Load`](Self::Load) for a controller, which cannot ask first: does
+    /// nothing if the deck is playing or loading (or starts playing before
+    /// the new track is decoded).
+    LoadIdle {
+        deck: usize,
+        track_id: i64,
+    },
     Play {
         deck: usize,
     },
@@ -202,6 +209,11 @@ pub enum DeckAction {
         deck: usize,
         factor: f64,
     },
+    /// Jump by this many beats (negative = back).
+    BeatJump {
+        deck: usize,
+        beats: f64,
+    },
     /// Call a saved loop.
     CallLoop {
         deck: usize,
@@ -264,6 +276,8 @@ impl DeckAction {
         use DeckAction::*;
         match *self {
             Load { deck, .. }
+            | LoadIdle { deck, .. }
+            | BeatJump { deck, .. }
             | Play { deck }
             | Pause { deck }
             | TogglePlay { deck }

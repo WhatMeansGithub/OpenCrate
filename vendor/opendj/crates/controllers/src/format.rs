@@ -1017,7 +1017,7 @@ impl OpenDjMapping {
         };
         let out = opendj_mapping::downgrade::for_runtime(&m, device.as_ref());
         for line in &out.report {
-            eprintln!("{}: {line}", m.name);
+            log::warn!("mapping {}: {line}", m.name);
         }
         Self::from_json(&out.value)
     }

@@ -2755,6 +2755,7 @@ dependencies = [
 name = "krate"
 version = "0.1.31"
 dependencies = [
+ "krate-controllers",
  "krate-core",
  "krate-remote",
  "log",
@@ -2778,6 +2779,19 @@ name = "krate-beats"
 version = "0.1.0"
 dependencies = [
  "tract-onnx",
+]
+
+[[package]]
+name = "krate-controllers"
+version = "0.1.31"
+dependencies = [
+ "krate-core",
+ "log",
+ "opendj-control",
+ "opendj-controllers",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -3723,6 +3737,7 @@ version = "0.9.8-dev"
 dependencies = [
  "base64 0.22.1",
  "hidapi",
+ "log",
  "midir",
  "opendj-control",
  "opendj-mapping",

@@ -1,0 +1,19 @@
+[package]
+name = "krate-controllers"
+description = "OpenCrate's side of DJ controller support: the controls a mapping reaches and what they do to the decks"
+version.workspace = true
+edition.workspace = true
+
+# Between krate-core (which knows nothing about MIDI) and the vendored openDJ
+# controller crates (which know nothing about OpenCrate). No Tauri, so the
+# whole path from MIDI bytes to the decks is tested without a window.
+[dependencies]
+krate-core = { path = "../krate-core" }
+log = "0.4"
+opendj-control = { path = "../../vendor/opendj/crates/control" }
+opendj-controllers = { path = "../../vendor/opendj/crates/controllers" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

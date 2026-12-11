@@ -17,17 +17,18 @@ files so they work on every player.
 2. [How OpenCrate keeps your library safe](#how-krate-keeps-your-library-safe)
 3. [Getting started](#getting-started)
 4. [Library: browsing your tracks](#library-browsing-your-tracks)
-5. [Sync: Rekordbox to Engine DJ](#sync-rekordbox-to-engine-dj)
-6. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
-7. [Convert: changing audio formats](#convert-changing-audio-formats)
-8. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
-9. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
-10. [Backups: undoing changes](#backups-undoing-changes)
-11. [Cloud backup](#cloud-backup)
-12. [Settings](#settings)
-13. [The status bar](#the-status-bar)
-14. [Not in OpenCrate yet](#not-in-krate-yet)
-15. [Reporting problems](#reporting-problems)
+5. [Controllers: playing from DJ hardware](#controllers-playing-from-dj-hardware)
+6. [Sync: Rekordbox to Engine DJ](#sync-rekordbox-to-engine-dj)
+7. [Tidy: cleaning up your library](#tidy-cleaning-up-your-library)
+8. [Convert: changing audio formats](#convert-changing-audio-formats)
+9. [Player Preferences: settings on a USB stick](#player-preferences-settings-on-a-usb-stick)
+10. [Remote library: players browse OpenCrate over the network](#remote-library-players-browse-opencrate-over-the-network)
+11. [Backups: undoing changes](#backups-undoing-changes)
+12. [Cloud backup](#cloud-backup)
+13. [Settings](#settings)
+14. [The status bar](#the-status-bar)
+15. [Not in OpenCrate yet](#not-in-krate-yet)
+16. [Reporting problems](#reporting-problems)
 
 ---
 
@@ -526,6 +527,55 @@ the same distance apart, so you can see whether they line up.
 
 Cue points and beatgrids come from the library the track belongs to, and
 line up with the audio for both Rekordbox and Engine DJ libraries.
+
+---
+
+## Controllers: playing from DJ hardware
+
+OpenCrate can be played from DJ controllers, mixers and players that send
+MIDI, and from some USB HID controllers. It uses the mappings of the
+[Mixxx](https://mixxx.org) project (a few hundred devices) and its own.
+This is new and has been tested without hardware: expect rough edges, and
+tell us what your device does.
+
+**Turn it on** under Settings → **Controllers** → **Use DJ controllers**
+(off by default). Connected devices appear in the list, also when you plug
+them in later, with the mapping each one runs. Pick another mapping in the
+list beside a device, or **Off**. **Look again** reopens every device.
+
+What a controller can do, depending on its mapping:
+
+- play / pause, cue, hot cues (set, jump, delete), loops (in, out, reloop,
+  auto loop, halve, double), beat jump;
+- tempo fader and nudge, jog wheels and scratching, sync, master, keylock,
+  key sync, quantize;
+- channel faders, gain, EQ and EQ kills, crossfader, headphone cue, cue/mix
+  and headphone volume (these need a headphone output under Settings →
+  Audio);
+- browse: move through playlists and tracks, open a playlist, and load the
+  selected track into a deck;
+- lights and level meters on the hardware follow the decks.
+
+Good to know:
+
+- **A controller never replaces the track of a playing deck.** Pause the
+  deck first.
+- Knobs and faders **pick up**: after you move something on screen (or a
+  track load changes it), the hardware control does nothing until it reaches
+  that position, so nothing jumps.
+- With a four-band mixer model chosen, a controller's mid knob moves both
+  mid bands.
+- Filter, effects, samplers, slip, reverse, loop roll, master volume and
+  decks C and D don't do anything yet.
+- A mapping for the **Denon DN-X1700** mixer is included; it hasn't been
+  tried on the mixer yet.
+
+**Assign a control yourself (MIDI learn):** under **Assign a control**,
+choose the device and what the control should do, press **Learn**, then
+press or turn the control on the hardware. It's saved as your own mapping
+for that device, next to everything its mapping already did, and you can
+delete it again under **Your own mappings**. This also works for a device
+without any mapping.
 
 ---
 
@@ -1863,6 +1913,8 @@ Settings are grouped in a sidebar:
   **Update** or **Remove**. Every module is signed by OpenCrate and checked
   before it's installed. A feature that needs a module offers the
   download the first time you use it. There are no modules yet.
+- **Controllers:** DJ hardware over MIDI and USB; see
+  [Controllers](#controllers-playing-from-dj-hardware).
 - **About:** OpenCrate's version and licence. **Copy log** copies OpenCrate's log
   (what it did and any errors) for a bug report; **Show log file** opens
   its folder.
@@ -1902,7 +1954,8 @@ Hover over a badge for details.
 Planned, but not available in this version:
 
 - More mixing tools: beat jump
-- Filter and effects; keyboard shortcuts; DJ controller support
+- Filter and effects; keyboard shortcuts
+- Controller effects, samplers, slip, reverse, loop roll and decks C and D
 - Exporting to a USB stick from Engine DJ's library or an XML export
 - Cleaning old copies of music off a stick
 - Identifying songs by their sound (AcoustID); writing Rekordbox's own

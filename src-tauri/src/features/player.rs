@@ -15,7 +15,7 @@ use krate_core::audio::engine::{DeckState, Engine, SyncMode};
 use krate_core::audio::mp3::Timeline;
 use krate_core::deck::{
     DeckAction, DeckController, DeckEngine, DeckSettings, DeckSnapshot, EditSave, Effect,
-    LOAD_SETTLE,
+    LOAD_SETTLE, Surface,
 };
 use krate_core::library::{Library, PlaybackTrack};
 use serde::{Deserialize, Serialize};
@@ -269,7 +269,10 @@ fn start_ticking(app: &AppHandle) -> CmdResult<()> {
 fn is_slow(action: &DeckAction) -> bool {
     matches!(
         action,
-        DeckAction::Load { .. } | DeckAction::RevertEdits { .. } | DeckAction::Reconnect
+        DeckAction::Load { .. }
+            | DeckAction::LoadIdle { .. }
+            | DeckAction::RevertEdits { .. }
+            | DeckAction::Reconnect
     )
 }
 
@@ -290,7 +293,10 @@ pub(crate) fn dispatch(app: &AppHandle, action: DeckAction) -> CmdResult<()> {
 
 /// Do an action to the end (blocks while a track is decoded).
 fn run(app: &AppHandle, action: DeckAction) -> CmdResult<()> {
-    if matches!(action, DeckAction::Load { .. }) {
+    if matches!(
+        action,
+        DeckAction::Load { .. } | DeckAction::LoadIdle { .. }
+    ) {
         apply_settings(app)?;
     }
     let flush = matches!(action, DeckAction::FlushEdits { .. });
@@ -318,6 +324,16 @@ fn run(app: &AppHandle, action: DeckAction) -> CmdResult<()> {
         write_saves(app)?;
     }
     Ok(())
+}
+
+/// [`dispatch`], done when it returns (blocks while a track is decoded).
+pub(crate) fn dispatch_wait(app: &AppHandle, action: DeckAction) -> CmdResult<()> {
+    run(app, action)
+}
+
+/// The decks as a MIDI controller shows them (cheap: no track data).
+pub(crate) fn surface(app: &AppHandle) -> CmdResult<Surface> {
+    with_decks(app, |c, _| c.surface(Instant::now()))
 }
 
 /// Do something to the decks: cue, play, loop, load...

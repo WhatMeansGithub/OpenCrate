@@ -635,11 +635,11 @@ impl Host {
     }
 
     pub(crate) fn log(&self, message: &str) {
-        eprintln!("[{}] {message}", self.name);
+        log::info!("controller [{}] {message}", self.name);
     }
 
     pub(crate) fn error(&mut self, message: &str) {
-        eprintln!("[{}] error: {message}", self.name);
+        log::warn!("controller [{}] {message}", self.name);
         if self.errors.len() < 100 {
             self.errors.push(message.to_string());
         }

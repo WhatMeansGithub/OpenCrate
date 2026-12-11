@@ -156,6 +156,8 @@ pub fn run() {
             // Tell the window when a drive is plugged in or out.
             features::library::watch_drives(app.handle().clone());
             features::player::init(app.handle());
+            // Only opens MIDI if switched on, and after the first screen.
+            features::controllers::init(app.handle());
             // Analyse the tracks added to OpenCrate's own library.
             features::analysis::start(app.handle().clone());
             features::remote::start(app.handle().clone());
@@ -403,6 +405,18 @@ pub fn run() {
             features::player::audio_status,
             features::player::audio_outputs,
             features::player::audio_output_options,
+            // controllers
+            features::controllers::controllers_status,
+            features::controllers::controllers_set_enabled,
+            features::controllers::controllers_rescan,
+            features::controllers::controllers_set_choice,
+            features::controllers::controllers_mappings,
+            features::controllers::controllers_delete_mapping,
+            features::controllers::controllers_functions,
+            features::controllers::controllers_learn_start,
+            features::controllers::controllers_learn_poll,
+            features::controllers::controllers_learn_stop,
+            features::controllers::controller_load,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenCrate")
@@ -416,6 +430,7 @@ pub fn run() {
                 window_state::save(&window);
             }
             if matches!(event, tauri::RunEvent::Exit) {
+                features::controllers::shutdown(app);
                 features::library::forget_devices(&app.state::<state::AppState>());
             }
         });

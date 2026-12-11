@@ -173,7 +173,7 @@ fn observe(
             }
         }
         if std::env::var_os("OPENDJ_LIFT_DEBUG").is_some() {
-            eprintln!("observe {s:02X} {n:02X}: plain {plain} key {key:?}");
+            log::debug!("observe {s:02X} {n:02X}: plain {plain} key {key:?}");
         }
         if let (true, Some(k)) = (plain, key) {
             out.plain.insert((s, n), k);
@@ -288,7 +288,7 @@ pub fn lift(m: &Mapping, registry: &dyn Fn() -> Arc<ControlRegistry>) -> Report 
             break;
         };
         if std::env::var_os("OPENDJ_LIFT_DEBUG").is_some() {
-            eprintln!("round: {} chosen, failed {failed:02X?}", chosen.len());
+            log::debug!("round: {} chosen, failed {failed:02X?}", chosen.len());
         }
         if failed.is_empty() {
             break;

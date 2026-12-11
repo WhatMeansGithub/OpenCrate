@@ -5,9 +5,10 @@ members = [
     "src-tauri",
     "crates/krate-core",
     "crates/krate-beats",
+    "crates/krate-controllers",
     "crates/krate-remote",
     # MIDI/HID controller support, vendored from openDJ
-    # (vendor/opendj/KRATE-VENDORED.md). Not used by the app yet.
+    # (vendor/opendj/KRATE-VENDORED.md).
     "vendor/opendj/crates/control",
     "vendor/opendj/crates/controllers",
     "vendor/opendj/crates/mapping",

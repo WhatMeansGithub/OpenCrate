@@ -428,6 +428,34 @@
     for (const t of rows) rate(sourceId, t.location, Number(e.key));
   }
 
+  // A DJ controller's library knob (`krate:browse`): move the selection.
+  $effect(() => {
+    const onBrowse = (ev: Event) => {
+      const d = (ev as CustomEvent<{ kind: string; steps?: number }>).detail;
+      if (d.kind === "move" && ui.browseFocus === "tracks") void step(d.steps ?? 0);
+    };
+    window.addEventListener("krate:browse", onBrowse);
+    return () => window.removeEventListener("krate:browse", onBrowse);
+  });
+
+  /** Select the track `steps` rows from the selected one, and keep it in view. */
+  async function step(steps: number) {
+    if (!total || !steps) return;
+    const index = anchor === null ? 0 : Math.min(total - 1, Math.max(0, anchor + steps));
+    anchor = index; // the next turn of the knob counts from here at once
+    if (viewport) {
+      const top = index * ROW_HEIGHT;
+      if (top < viewport.scrollTop) viewport.scrollTop = top;
+      else if (top + ROW_HEIGHT > viewport.scrollTop + viewportHeight) viewport.scrollTop = top + ROW_HEIGHT - viewportHeight;
+    }
+    if (!trackAt(index)) await loadPage(Math.floor(index / PAGE_SIZE), baseQuery(), generation);
+    const track = trackAt(index);
+    if (!track || anchor !== index) return;
+    selected = new Set([track.id]);
+    selectedId = track.id;
+    ui.selectedTrackId = track.id;
+  }
+
   let viewport: HTMLDivElement | undefined = $state();
   let scrollTop = $state(0);
   // The header row scrolls sideways with the list (columns wider than the

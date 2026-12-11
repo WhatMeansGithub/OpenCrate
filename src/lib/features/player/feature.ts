@@ -7,7 +7,7 @@ import Player from "./Player.svelte";
 import PlayerSettings from "./PlayerSettings.svelte";
 import SetupPlayer from "./SetupPlayer.svelte";
 import AudioSettings from "./AudioSettings.svelte";
-import { decks, initMixer, loadAuto, loadInto, view } from "./playback.svelte";
+import { decks, initMixer, loadAuto, loadInto, setLayout, view } from "./playback.svelte";
 import { saveToLibrarySoon, saveWaiting } from "./libraryEdits";
 
 const deckAction = (deck: number) => {
@@ -36,6 +36,10 @@ const player: FeatureUI = {
     window.addEventListener("krate:app-closed", () => void saveWaiting());
     // Cues or a grid edited on a deck were saved in OpenCrate.
     void listen<number>("deck-edits-saved", (e) => saveToLibrarySoon(e.payload));
+    // A DJ controller is loading a deck: show deck B if it's hidden.
+    void listen<number>("controller-loading", (e) => {
+      if (e.payload === 1 && view.layout !== "double") void setLayout("double");
+    });
   },
 };
 

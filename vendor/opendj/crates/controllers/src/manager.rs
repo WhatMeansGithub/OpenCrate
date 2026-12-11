@@ -20,7 +20,7 @@ use crate::format::OpenDjMapping;
 use crate::hid;
 use crate::mapping::Mapping;
 
-const CLIENT: &str = "openDJ";
+const CLIENT: &str = "OpenCrate";
 const RESCAN: Duration = Duration::from_secs(1);
 /// LEDs and connection callbacks are refreshed at least this often.
 const POLL: Duration = Duration::from_millis(10);
@@ -163,6 +163,7 @@ impl Controllers {
         choices: HashMap<String, MappingChoice>,
         versions: HashMap<String, PathBuf>,
     ) -> Self {
+        keep_midi_notices();
         let connected = Arc::new(Mutex::new(Vec::new()));
         let shared = Arc::new(Shared {
             choices: Mutex::new(choices),
@@ -732,13 +733,13 @@ fn watch_devices(
         match hid::Hid::new() {
             Ok(h) => Some(h),
             Err(e) => {
-                eprintln!("USB HID is unavailable ({e}); HID controllers are disabled");
+                log::warn!("USB HID is unavailable ({e}); HID controllers are disabled");
                 None
             }
         }
     };
     if input.is_none() && stand_ins.is_empty() && hid_api.is_none() {
-        eprintln!("MIDI is unavailable; controllers are disabled");
+        log::warn!("MIDI is unavailable; controllers are disabled");
         return;
     }
 
@@ -871,7 +872,7 @@ fn watch_devices(
                         Ok(d) => d,
                         Err(e) => {
                             let problem = hid_open_problem(&e);
-                            eprintln!("{port}: cannot open the HID device: {e}");
+                            log::warn!("{port}: cannot open the HID device: {e}");
                             shared
                                 .problems
                                 .lock()
@@ -937,7 +938,7 @@ fn watch_devices(
                                     &d_stop,
                                     &connected,
                                     rx,
-                                    |m| eprintln!("{name} <- {m:02X?}"),
+                                    |m| log::info!("{name} <- {m:02X?}"),
                                 )
                             }
                             None => run_device(
@@ -992,15 +993,20 @@ fn follow_keyboards(
 ) {
     let choices = shared.choices.lock().unwrap().clone();
     let hid_ports = shared.hid_ports.lock().unwrap().clone();
+    // OpenCrate plays no instruments: unmapped devices are opened only for
+    // MIDI learn to hear them (and Windows lets one app hold a port).
+    let learning = LEARNING.load(Ordering::Relaxed);
     let wanted: Vec<&String> = picked
         .iter()
         .filter(|(port, path)| {
-            plays_instruments(
-                port,
-                path.is_some(),
-                choices.get(&device_key(port)),
-                hid_ports.contains_key(port.as_str()),
-            ) && !stand_ins.iter().any(|s| &s.name == port)
+            learning
+                && plays_instruments(
+                    port,
+                    path.is_some(),
+                    choices.get(&device_key(port)),
+                    hid_ports.contains_key(port.as_str()),
+                )
+                && !stand_ins.iter().any(|s| &s.name == port)
         })
         .map(|(port, _)| port)
         .collect();
@@ -1019,7 +1025,7 @@ fn follow_keyboards(
         let thread = {
             let (port, stop, shared) = (port.clone(), stop.clone(), shared.clone());
             let watch = crate::routing::DeckWatch::new(registry);
-            eprintln!("{port}: plays instruments");
+            log::info!("{port}: listening for MIDI learn");
             std::thread::Builder::new()
                 .name(format!("midi keys {port}"))
                 .spawn(move || run_keyboard(&port, &stop, &shared, watch))
@@ -1083,7 +1089,7 @@ fn run_keyboard(
     let mut held = vec![NOT_HELD; 16 * 128];
     let conn = input.connect(
         &in_port,
-        "openDJ keys",
+        "OpenCrate keys",
         move |_, msg, _| {
             monitor(&name, msg);
             if LEARNING.load(Ordering::Relaxed) {
@@ -1176,6 +1182,33 @@ fn channel_message(msg: &[u8]) -> Option<[u8; 3]> {
     Some([status, msg[1], if len == 3 { msg[2] } else { 0 }])
 }
 
+/// OpenCrate: CoreMIDI delivers plug/unplug notices to the run loop of the
+/// thread that made the process's first MIDI client, for good. Controllers
+/// can be switched off and on again, so that thread is one of its own that
+/// never ends, made before any device thread.
+#[cfg(target_os = "macos")]
+fn keep_midi_notices() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let (ready, wait) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("midi-notices".into())
+            .spawn(move || {
+                let _client = MidiInput::new(CLIENT);
+                let _ = ready.send(());
+                loop {
+                    wait_for_system(Duration::from_secs(3600));
+                }
+            });
+        if spawned.is_ok() {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keep_midi_notices() {}
+
 /// Waits `time` on the device thread. On macOS and iPadOS the thread's run loop runs
 /// meanwhile: CoreMIDI tells this process about devices plugged in or out
 /// through the run loop of the thread that opened MIDI first, and without it
@@ -1223,11 +1256,15 @@ fn run_device(
     else {
         return;
     };
+    let name = port.to_string();
     let _in_conn = match input.connect(
         &in_port,
-        "openDJ in",
+        "OpenCrate in",
         move |_, msg, _| {
-            let _ = tx.send(msg.to_vec());
+            // Judged here, when it arrives, not when a busy script gets to it.
+            if !mirrored(&name, msg, Instant::now()) {
+                let _ = tx.send(msg.to_vec());
+            }
         },
         (),
     ) {
@@ -1239,7 +1276,7 @@ fn run_device(
             } else {
                 ""
             };
-            eprintln!("{port}: cannot open MIDI input: {e}{hint}");
+            log::warn!("{port}: cannot open MIDI input: {e}{hint}");
             return;
         }
     };
@@ -1250,6 +1287,46 @@ fn run_device(
         }
     };
     run_controller(port, mapping_path, own, registry, stop, connected, rx, send);
+}
+
+/// A message seen lately on one of a device's ports.
+struct Heard {
+    device: String,
+    port: String,
+    msg: Vec<u8>,
+    at: Instant,
+}
+
+/// Longer than two ports of one device are apart, shorter than two presses.
+const MIRROR_WINDOW: Duration = Duration::from_millis(30);
+
+/// OpenCrate: some devices (the Denon DN-X1700) show two MIDI ports that
+/// both match the mapping. Whether `msg` on `port` is the copy of one that
+/// the device's other port has just delivered, so one press isn't acted on
+/// twice. Each copy cancels one original.
+fn mirrored(port: &str, msg: &[u8], now: Instant) -> bool {
+    static SEEN: Mutex<Vec<Heard>> = Mutex::new(Vec::new());
+    let device = device_key(port);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.retain(|h| now.saturating_duration_since(h.at) < MIRROR_WINDOW);
+    let twin = seen
+        .iter()
+        .position(|h| h.device == device && h.port != port && h.msg == msg);
+    match twin {
+        Some(i) => {
+            seen.remove(i);
+            true
+        }
+        None => {
+            seen.push(Heard {
+                device,
+                port: port.to_string(),
+                msg: msg.to_vec(),
+                at: now,
+            });
+            false
+        }
+    }
 }
 
 /// The MIDI output with the same name as input `port`, or failing that the
@@ -1267,7 +1344,7 @@ fn open_midi_output(port: &str) -> Option<midir::MidiOutputConnection> {
                 .find(|p| output.port_name(p).is_ok_and(|n| tokens(&n) == want))
         })?
         .clone();
-    output.connect(&p, "openDJ out").ok()
+    output.connect(&p, "OpenCrate out").ok()
 }
 
 /// Runs a mapping until `stop` is set or the input ends.
@@ -1286,7 +1363,7 @@ fn run_controller(
         Ok(m) => m,
         Err(e) => {
             let file = own.unwrap_or(mapping_path);
-            eprintln!("{port}: cannot read {}: {e}", file.display());
+            log::warn!("{port}: cannot read {}: {e}", file.display());
             return;
         }
     };
@@ -1294,7 +1371,7 @@ fn run_controller(
     let mut controller = match Controller::new(port, mapping, registry) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("{port}: mapping {mapping_name} failed to load: {e}");
+            log::warn!("{port}: mapping {mapping_name} failed to load: {e}");
             return;
         }
     };
@@ -1303,7 +1380,7 @@ fn run_controller(
     if let Some(f) = mapping_path.file_name() {
         controller.kind_from(&f.to_string_lossy());
     }
-    eprintln!("{port}: using mapping {mapping_name}");
+    log::info!("{port}: using mapping {mapping_name}");
     connected.lock().unwrap().push(ConnectedController {
         port: port.to_string(),
         mapping: mapping_name,
@@ -1352,13 +1429,13 @@ fn run_controller(
 /// What to tell the DJ when an HID device won't open.
 fn hid_open_problem(error: &str) -> String {
     if cfg!(target_os = "linux") {
-        "Linux didn't let openDJ open it. Add the udev rule from the controllers guide, \
+        "Linux didn't let OpenCrate open it. Add the udev rule from the controllers guide, \
          then plug it in again."
             .into()
     } else if cfg!(windows) {
-        format!("Windows didn't let openDJ open it ({error}). Is another DJ app using it?")
+        format!("Windows didn't let OpenCrate open it ({error}). Is another DJ app using it?")
     } else {
-        format!("The system didn't let openDJ open it ({error}). Quit Traktor and try again.")
+        format!("The system didn't let OpenCrate open it ({error}). Quit Traktor and try again.")
     }
 }
 
@@ -1376,7 +1453,7 @@ fn run_hid(
     let mapping = match Mapping::load(mapping_path) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("{port}: cannot read {}: {e}", mapping_path.display());
+            log::warn!("{port}: cannot read {}: {e}", mapping_path.display());
             return;
         }
     };
@@ -1385,7 +1462,7 @@ fn run_hid(
     let mut controller = match Controller::new_hid(port, mapping, registry, device.clone()) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("{port}: mapping {mapping_name} failed to load: {e}");
+            log::warn!("{port}: mapping {mapping_name} failed to load: {e}");
             return;
         }
     };
@@ -1393,7 +1470,7 @@ fn run_hid(
     if let Some(f) = mapping_path.file_name() {
         controller.kind_from(&f.to_string_lossy());
     }
-    eprintln!("{port}: using HID mapping {mapping_name}");
+    log::info!("{port}: using HID mapping {mapping_name}");
     connected.lock().unwrap().push(ConnectedController {
         port: port.to_string(),
         mapping: mapping_name,
@@ -1405,7 +1482,7 @@ fn run_hid(
     let flush = |c: &mut Controller| {
         for report in c.take_reports() {
             if let Err(e) = device.write(&report) {
-                eprintln!("{port}: HID write failed: {e}");
+                log::warn!("{port}: HID write failed: {e}");
                 c.report_failed(report[0]);
             }
         }
@@ -1426,7 +1503,7 @@ fn run_hid(
                 Ok(n) => controller.receive_report(&buf[..n]),
                 Err(e) => {
                     // Unplugged: the next scan notices it's gone.
-                    eprintln!("{port}: HID read failed: {e}");
+                    log::warn!("{port}: HID read failed: {e}");
                     break 'run;
                 }
             }
@@ -1854,5 +1931,28 @@ mod tests {
         // Linux adds the port's own name and numbers.
         assert_eq!(named(&["DDJ-FLX10:DDJ-FLX10 MIDI 1 24:0"]), ["DDJ-FLX10"]);
         assert_eq!(named(&[]), ["DDJ-FLX10"]);
+    }
+}
+
+#[cfg(test)]
+mod mirror_tests {
+    use super::{mirrored, MIRROR_WINDOW};
+    use std::time::Instant;
+
+    #[test]
+    fn one_press_on_two_ports_counts_once() {
+        let t = Instant::now();
+        let press = [0x90, 0x03, 0x40];
+        assert!(!mirrored("Mirror-1 Port 1", &press, t));
+        assert!(mirrored("Mirror-1 Port 2", &press, t));
+        // The next press, either port first.
+        assert!(!mirrored("Mirror-1 Port 2", &press, t));
+        assert!(mirrored("Mirror-1 Port 1", &press, t));
+        // The same port twice is two presses, and so is a later one.
+        assert!(!mirrored("Mirror-1 Port 1", &press, t));
+        assert!(!mirrored("Mirror-1 Port 1", &press, t));
+        assert!(!mirrored("Mirror-1 Port 2", &press, t + MIRROR_WINDOW * 2));
+        // Another device is never a copy.
+        assert!(!mirrored("Other-2", &press, t + MIRROR_WINDOW * 2));
     }
 }

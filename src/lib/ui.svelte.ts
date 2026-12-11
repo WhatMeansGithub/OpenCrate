@@ -14,6 +14,9 @@ export const ui = $state({
   keyNotation: "original",
   /** The track selected in the track list. */
   selectedTrackId: null as number | null,
+  /** Which list a DJ controller's library knob moves in (Settings → Controllers).
+   * The sidebar and the track list act on the `krate:browse` window event. */
+  browseFocus: "tracks" as "tracks" | "playlists",
   /** Files played in the player this session (shown in the played colour). */
   played: new Set<string>(),
 });

@@ -15,8 +15,11 @@ mappings.
 - `NOTICE` is openDJ's whole notice, unchanged, so it also names parts that
   are not vendored here.
 
-Not connected to the app yet: nothing in `src-tauri` depends on these crates.
-How to connect them: `crates/controllers/KRATE-INTEGRATION.md`.
+Connected to the app through `crates/krate-controllers` (controls to deck
+actions) and `src-tauri/src/features/controllers.rs`. The wiring guide is
+`crates/controllers/KRATE-INTEGRATION.md`. `res/controllers` and the
+repository's `controllers/` are bundled together as the `controllers`
+resource folder (`src-tauri/tauri.conf.json`).
 
 ## What was copied
 
@@ -66,8 +69,23 @@ Workspace:
 
 - `tests/files.rs`: reads the spec examples from `tests/examples`.
 
-Unchanged on purpose (see the integration notes): the MIDI client name
-"openDJ", `eprintln!` logging, `OPENDJ_*` environment variables, and the
+Changes for connecting it to OpenCrate (`crates/controllers`):
+
+- The MIDI client and port names and the messages users see say "OpenCrate".
+- `eprintln!` replaced by the `log` crate (`log` added to `Cargo.toml`); one
+  in a `host.rs` test remains.
+- `lib.rs`: `set_mappings_dir`, so the app can say where the bundled mappings
+  are; `default_mappings_dir` looks there first.
+- `manager.rs`: a device with no mapping is opened (as a keyboard) only while
+  MIDI learn runs, so its port isn't taken the rest of the time.
+- `manager.rs`: a message that a device with two ports sends on both (the
+  Denon DN-X1700) is handled once: the same bytes from the other port of the
+  same device within 30 ms are dropped.
+- `manager.rs` (macOS): a permanent `midi-notices` thread opens CoreMIDI
+  first, so plug and unplug notices keep arriving after controller support is
+  switched off and on.
+
+Unchanged on purpose: the `OPENDJ_*` environment variables and the
 `cfg(target_os = "ios")` code.
 
 ## Updating

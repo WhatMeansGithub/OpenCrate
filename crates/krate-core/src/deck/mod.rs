@@ -23,6 +23,7 @@ mod engine;
 pub mod grid;
 pub mod keys;
 mod load;
+mod surface;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +33,7 @@ use std::time::{Duration, Instant};
 pub use action::*;
 pub use engine::DeckEngine;
 pub use load::{Reconnecting, Reload};
+pub use surface::{DeckSurface, HOT_CUES, Surface};
 
 use crate::audio::decode::TrackAudio;
 use crate::audio::engine::{DECKS, GAIN_RANGE_DB, SyncMode};
@@ -144,6 +146,11 @@ struct Deck {
     pfl: bool,
     /// Driven from outside (DVS).
     external: bool,
+    /// The last meter reading.
+    meter: Level,
+    /// The load under way must not replace a track that is playing by then
+    /// (see [`DeckAction::LoadIdle`]).
+    only_if_idle: bool,
 }
 
 impl Deck {
@@ -184,6 +191,8 @@ impl Deck {
             beats: Vec::new(),
             pfl: false,
             external: false,
+            meter: Level::default(),
+            only_if_idle: false,
         }
     }
 }
@@ -265,6 +274,14 @@ impl DeckController {
         match action {
             A::Load { deck, track_id } => {
                 self.begin_load(e, deck)?;
+                return Ok(Effect::Load { deck, track_id });
+            }
+            A::LoadIdle { deck, track_id } => {
+                if self.busy(deck) {
+                    return Ok(Effect::Done);
+                }
+                self.begin_load(e, deck)?;
+                self.decks[deck].only_if_idle = true;
                 return Ok(Effect::Load { deck, track_id });
             }
             A::RevertEdits { deck, part } => {
@@ -361,6 +378,7 @@ impl DeckController {
             A::ReloopExit { deck } => self.reloop_exit(e, deck)?,
             A::AutoLoop { deck, beats } => self.auto_loop(e, deck, beats)?,
             A::ResizeLoop { deck, factor } => self.resize_loop(e, deck, factor)?,
+            A::BeatJump { deck, beats } => self.beat_jump(e, deck, beats)?,
             A::CallLoop {
                 deck,
                 start_ms,
@@ -451,10 +469,11 @@ impl DeckController {
                 continue;
             };
             // Before the checks below: a scratched deck is audible too.
-            levels.push(Level {
+            d.meter = Level {
                 rms: s.rms,
                 peak: s.peak,
-            });
+            };
+            levels.push(d.meter);
             // A reading from just after a command (or a load) can still have
             // the old state: it would put the playhead back at 0.
             if d.scratching || d.loading || d.hold_until > now {
@@ -532,6 +551,23 @@ impl DeckController {
             p = p.max(0.0);
         }
         p.min(loaded.duration_ms)
+    }
+
+    /// Is the deck in use, so that loading it would interrupt the music (or
+    /// another load)?
+    pub fn busy(&self, deck: usize) -> bool {
+        self.decks.get(deck).is_none_or(|d| {
+            d.loading || d.playing || d.previewing || d.scratching || (d.external && d.speed != 0.0)
+        })
+    }
+
+    /// Jump `beats` beats forwards (or back, if negative).
+    fn beat_jump(&mut self, e: &dyn DeckEngine, deck: usize, beats: f64) -> Result<()> {
+        if self.decks[deck].loaded.is_none() || !beats.is_finite() {
+            return Ok(());
+        }
+        let target = self.beats_after(deck, self.position(deck), beats);
+        self.seek(e, deck, target)
     }
 
     pub fn master(&self) -> Option<usize> {

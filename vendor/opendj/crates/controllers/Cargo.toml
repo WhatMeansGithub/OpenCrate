@@ -12,6 +12,8 @@ opendj-control = { path = "../control" }
 opendj-script = { path = "../script" }
 opendj-mapping = { path = "../mapping" }
 base64 = "0.22"
+# OpenCrate: logging instead of eprintln!.
+log = "0.4"
 # USB HID controllers (Native Instruments Traktor Kontrol and others). On
 # Linux it uses hidraw through libudev; on macOS devices are opened shared,
 # as Mixxx does, so another app can keep using them.

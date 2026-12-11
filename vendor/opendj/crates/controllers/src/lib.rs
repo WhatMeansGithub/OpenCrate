@@ -63,12 +63,26 @@ pub fn is_system_port(port: &str) -> bool {
     SYSTEM.iter().any(|s| port.contains(s))
 }
 
+/// OpenCrate: where the app bundles the mappings.
+static MAPPINGS_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// OpenCrate: own mappings find the mapping they are based on through
+/// [`default_mappings_dir`], so the app sets it to the folder it passes to
+/// [`Controllers::start`]. Only the first call counts.
+pub fn set_mappings_dir(dir: PathBuf) {
+    let _ = MAPPINGS_DIR.set(dir);
+}
+
 /// Where Mixxx's mappings are: `OPENDJ_CONTROLLERS` if set, otherwise next
 /// to the executable (`../Resources/controllers` in a macOS bundle,
 /// `controllers/` beside it, or `../share/opendj/controllers` in a Linux
 /// install or AppImage), otherwise the repository's `res/controllers`.
 pub fn default_mappings_dir() -> Option<PathBuf> {
     let valid = |p: &PathBuf| p.join(mapping::REQUIRED_SCRIPT).is_file();
+    // OpenCrate: the app names its bundled folder (see `set_mappings_dir`).
+    if let Some(dir) = MAPPINGS_DIR.get() {
+        return Some(dir.clone()).filter(valid);
+    }
     if let Some(dir) = std::env::var_os("OPENDJ_CONTROLLERS") {
         return Some(PathBuf::from(dir)).filter(valid);
     }

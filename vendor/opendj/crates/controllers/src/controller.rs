@@ -393,7 +393,7 @@ impl Controller {
     pub fn receive(&mut self, msg: &[u8]) {
         let Some(&status) = msg.first() else { return };
         if self.debug {
-            eprintln!("{} -> {msg:02X?}", self.name);
+            log::info!("{} -> {msg:02X?}", self.name);
         }
         // Clock and other real-time messages aren't mapped.
         if status >= 0xF8 {
@@ -442,7 +442,7 @@ impl Controller {
             return;
         }
         if self.debug {
-            eprintln!("{} -> {report:02X?}", self.name);
+            log::info!("{} -> {report:02X?}", self.name);
         }
         for p in self.prefixes.clone() {
             if self.script.has_function(&format!("{p}.incomingData")) {
@@ -457,7 +457,7 @@ impl Controller {
     /// functions get it.
     pub fn receive_twin(&mut self, msg: [u8; 3]) {
         if self.debug {
-            eprintln!("{} midi -> {msg:02X?}", self.name);
+            log::info!("{} midi -> {msg:02X?}", self.name);
         }
         for p in self.prefixes.clone() {
             let f = format!("{p}.incomingMidi");
@@ -476,7 +476,7 @@ impl Controller {
         };
         if self.debug {
             for r in &out {
-                eprintln!("{} <- {r:02X?}", self.name);
+                log::info!("{} <- {r:02X?}", self.name);
             }
         }
         out
@@ -758,7 +758,7 @@ impl Controller {
         }
         if self.debug {
             for m in &out {
-                eprintln!("{} <- {m:02X?}", self.name);
+                log::info!("{} <- {m:02X?}", self.name);
             }
         }
         out

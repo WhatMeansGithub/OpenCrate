@@ -19,6 +19,7 @@
   // shows all its tracks; selecting a playlist shows just that playlist.
   import { canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
   import { drag, dragSource, dropZone } from "$lib/drag.svelte";
+  import { ui } from "$lib/ui.svelte";
   import { flash, track } from "$lib/status.svelte";
   import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -535,6 +536,53 @@
     return () => window.removeEventListener("krate:ask-name", onAsk);
   });
 
+  // ---- A DJ controller's library knob (`krate:browse`) ----
+
+  // The highlighted row is marked on the element itself: rows come and go
+  // with their folders, and this is only used with a controller.
+  let nav: HTMLElement | undefined = $state();
+  let cursor: HTMLElement | null = null;
+
+  function browse(kind: string, steps: number) {
+    if (!nav) return;
+    const rows = [...nav.querySelectorAll<HTMLElement>(".item")];
+    if (!rows.length) return;
+    if (!cursor?.isConnected) cursor = null;
+    const at = cursor ?? rows.find((r) => r.classList.contains("selected")) ?? null;
+    if (kind === "move" || kind === "playlist") {
+      const from = at ? rows.indexOf(at) : -1;
+      mark(rows[Math.min(rows.length - 1, Math.max(0, from < 0 ? 0 : from + steps))]);
+    } else if (at) {
+      mark(at);
+      const folder = at.querySelector<HTMLButtonElement>("button.label.folder");
+      if (kind === "toggle") (folder ?? at.querySelector<HTMLButtonElement>("button.twisty"))?.click();
+      else if (kind === "enter") {
+        if (folder) folder.click();
+        else {
+          at.querySelector<HTMLButtonElement>("button.label")?.click();
+          ui.browseFocus = "tracks";
+        }
+      }
+    }
+  }
+
+  function mark(row: HTMLElement) {
+    cursor?.classList.remove("cursor");
+    cursor = row;
+    row.classList.add("cursor");
+    row.scrollIntoView({ block: "nearest" });
+  }
+
+  $effect(() => {
+    const onBrowse = (ev: Event) => {
+      const d = (ev as CustomEvent<{ kind: string; steps?: number }>).detail;
+      if (d.kind === "playlist") ui.browseFocus = "playlists";
+      if (d.kind === "playlist" || ui.browseFocus === "playlists") browse(d.kind, d.steps ?? 0);
+    };
+    window.addEventListener("krate:browse", onBrowse);
+    return () => window.removeEventListener("krate:browse", onBrowse);
+  });
+
   function dropTracks(locations: string[], source: Source, path: string) {
     dropOver = "";
     if (!locations.length) return;
@@ -554,7 +602,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav data-oc-sidebar onkeydown={onNavKey}>
+<nav data-oc-sidebar bind:this={nav} onkeydown={onNavKey}>
   <div class="head">
     <h2>Libraries</h2>
     {#if oncollapse}
@@ -899,6 +947,10 @@
   }
   .item.selected {
     background: var(--accent-bg);
+  }
+  .item:global(.cursor) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   button {
     background: none;

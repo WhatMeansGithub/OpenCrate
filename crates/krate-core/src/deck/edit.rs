@@ -539,7 +539,7 @@ impl DeckController {
 
     /// The position `beats` beats after `start` (on the grid; without one,
     /// at the track's tempo or 120 BPM).
-    fn beats_after(&self, deck: usize, start: f64, beats: f64) -> f64 {
+    pub(super) fn beats_after(&self, deck: usize, start: f64, beats: f64) -> f64 {
         let d = &self.decks[deck];
         if let Some(b) = grid::beat_index_at(&d.beats, start) {
             return grid::ms_at_beat_index(&d.beats, b + beats);

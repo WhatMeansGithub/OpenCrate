@@ -53,6 +53,7 @@ impl DeckController {
     pub fn begin_load(&mut self, e: &dyn DeckEngine, deck: usize) -> Result<()> {
         let d = &mut self.decks[deck];
         d.loading = true;
+        d.only_if_idle = false;
         d.error.clear();
         // Loading into the master deck: like a CDJ, the master role first
         // passes to the other deck if it's synced or playing, so that deck
@@ -83,6 +84,13 @@ impl DeckController {
         audio: Arc<TrackAudio>,
     ) -> Result<()> {
         self.now = now;
+        let d = &mut self.decks[deck];
+        // Play was pressed while a controller's track was being decoded: the
+        // music wins.
+        if std::mem::take(&mut d.only_if_idle) && (d.playing || d.previewing) {
+            d.loading = false;
+            return Ok(());
+        }
         let duration_ms = audio.duration_ms();
         let beats = beats_from_grid(&track.beatgrid, duration_ms);
         let (phase, per) = bar_phase(&track.beatgrid);
@@ -160,6 +168,7 @@ impl DeckController {
         let d = &mut self.decks[deck];
         d.error = error;
         d.loading = false;
+        d.only_if_idle = false;
         d.hold_until = now;
     }
 

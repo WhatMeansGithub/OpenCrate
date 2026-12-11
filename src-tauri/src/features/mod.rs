@@ -9,6 +9,7 @@ pub mod app;
 pub mod artwork;
 pub mod backups;
 pub mod cloud;
+pub mod controllers;
 pub mod convert;
 pub mod edit;
 pub mod library;
