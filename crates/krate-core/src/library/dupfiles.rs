@@ -248,6 +248,7 @@ impl Library {
                 }
             }
         }
+        super::own::refresh_keys(&tx)?;
         tx.commit()?;
         log::info!(
             "duplicate files: {} entries merged, {} re-pointed in OpenCrate's library",
@@ -328,6 +329,8 @@ impl Library {
         )?;
         let backup = rusqlite::backup::Backup::new(&src, &mut self.conn)?;
         backup.run_to_completion(500, std::time::Duration::from_millis(0), None)?;
+        drop(backup); // it borrows the connection mutably
+        super::own::refresh_keys(&self.conn)?;
         Ok(())
     }
 

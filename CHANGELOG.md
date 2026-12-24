@@ -1,5 +1,14 @@
 # What's new in OpenCrate
 
+## 0.1.33
+
+### Fixed
+- **Converted songs and playlists:** a song whose file was converted (or
+  moved) could no longer be added to a playlist in OpenCrate's own library:
+  it showed up for a moment and disappeared again. Removing or reordering it
+  inside a playlist didn't work either. Songs already affected are repaired
+  when OpenCrate starts.
+
 ## 0.1.32
 
 ### New
