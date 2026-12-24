@@ -18,7 +18,7 @@
   // Imported libraries, each with its playlist tree. Selecting a library
   // shows all its tracks; selecting a playlist shows just that playlist.
   import { canEditPlaylists, deviceEject, devices as listDevices, isDevice, listPlaylists, type Device, type PathEdit, type PlaylistRow, type Source } from "$lib/api";
-  import { drag, dragSource, dropZone } from "$lib/drag.svelte";
+  import { drag, dragScroll, dragSource, dropZone } from "$lib/drag.svelte";
   import { ui } from "$lib/ui.svelte";
   import { flash, track } from "$lib/status.svelte";
   import { untrack } from "svelte";
@@ -26,6 +26,7 @@
   import { ask } from "$lib/dialog.svelte";
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { sourceMarks } from "./actions";
+  import { inOrder, moveLibrary, savedOrder } from "./order";
   import { savePlaylistEdits } from "./playlistEdits";
   import SmartEditor from "./SmartEditor.svelte";
   import { smartDelete, smartList, smartUpdate, type SmartPlaylist } from "./smartApi";
@@ -52,7 +53,16 @@
 
   let devices: Device[] = $state([]);
   let ejecting = $state("");
-  const libraries = $derived(sources.filter((s) => !isDevice(s)));
+  let order = $state(savedOrder());
+  const libraries = $derived(inOrder(sources.filter((s) => !isDevice(s)), order));
+  /** Where a dragged library would go: above or below this one. */
+  let libraryOver: { id: number; below: boolean } | null = $state(null);
+  /** Above the upper half of a library's own row, else below the whole of it
+   * (its open playlists included). */
+  const isBelow = (y: number, node: HTMLElement) => {
+    const row = (node.firstElementChild ?? node).getBoundingClientRect();
+    return y >= row.top + row.height / 2;
+  };
   const byId = (id: number | null) => (id === null ? undefined : sources.find((s) => s.id === id));
 
   async function checkDevices() {
@@ -602,7 +612,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav data-oc-sidebar bind:this={nav} onkeydown={onNavKey}>
+<nav data-oc-sidebar bind:this={nav} onkeydown={onNavKey} use:dragScroll>
   <div class="head">
     <h2>Libraries</h2>
     {#if oncollapse}
@@ -635,7 +645,22 @@
 
 {#snippet sourceRow(source: Source)}
     {@const key = `s${source.id}`}
-    <div class="source">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="source"
+      class:drop-above={libraryOver?.id === source.id && !libraryOver.below}
+      class:drop-below={libraryOver?.id === source.id && libraryOver.below}
+      use:dropZone={{
+        accepts: (p) => p.kind === "library" && p.sourceId !== source.id && !isDevice(source),
+        over: (_, at, node) => (libraryOver = { id: source.id, below: isBelow(at.y, node) }),
+        leave: () => {
+          if (libraryOver?.id === source.id) libraryOver = null;
+        },
+        drop: (p, at, node) => {
+          if (p.kind === "library") order = moveLibrary(libraries, p.sourceId, source.id, isBelow(at.y, node)) ?? order;
+        },
+      }}
+    >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="item"
@@ -643,6 +668,11 @@
         class:selected={selectedSource === source.id && selectedPlaylist === null && selectedSmart === null}
         class:drop={dropOver === `${source.id}:`}
         oncontextmenu={(e) => sourceMenu(e, source)}
+        use:dragSource={{
+          // A stick's libraries stay under their device.
+          payload: () => (isDevice(source) ? null : { kind: "library", sourceId: source.id, label: source.name }),
+          ignore: ".twisty, .add, .remove",
+        }}
         use:dropZone={{
           accepts: (p) => p.kind === "playlist" && p.sourceId === source.id,
           over: () => (dropOver = `${source.id}:`),
@@ -833,6 +863,12 @@
     box-shadow: inset 0 2px 0 var(--accent);
   }
   .item.drop-below {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .source.drop-above {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .source.drop-below {
     box-shadow: inset 0 -2px 0 var(--accent);
   }
   .name-box {

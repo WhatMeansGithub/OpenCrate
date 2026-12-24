@@ -7,7 +7,7 @@ place. Licence: GPL-3.0.
 
 CLAUDE.md holds the architecture, safety rules and conventions; this file holds
 **what's done and what's next**. Keep both up to date. Status reflects `main`
-on 2026-11-19: release **0.1.29-alpha** (see "Status and handoff" below). Krate is now called
+on 2026-12-24: release **0.1.33-alpha** (see "Status and handoff" below). Krate is now called
 **OpenCrate** (code names such as `krate-core` stay); the GitHub repos are
 `WhatMeansGithub/OpenCrate` and `WhatMeansGithub/OpenCrate-releases` (old
 names redirect).
@@ -132,6 +132,19 @@ Rekordbox and Engine DJ without known ways to lose data:
 - [ ] Code signing (Apple Developer ID, Windows) so testers don't need
       "Open Anyway" (moved up from M11)
 - [ ] A short "known limitations" section in the manual
+
+## Status and handoff (2026-12-24: 0.1.33, sidebar order)
+
+**0.1.33-alpha** (merged into `main` and tagged; built by Actions → Release) contains one fix:
+
+- **Converted songs couldn't be added to playlists** (`fix-converted-song-keys`). OpenCrate's own songs are looked up by `source_track_id` = `path_key(location)`. Converting (`own_switch_files`), its undo and re-pointing a duplicate changed `location` but not the key, so adding, removing and reordering in playlists silently did nothing (the add still reported success). `own::refresh_keys` now runs after each of those, after a snapshot restore and on every open (which repairs existing rows; no schema migration). On the developer's library it repaired 60 songs.
+
+**Built after the release, not merged** (`reorder-sidebar-libraries`, for 0.1.34): drag libraries in the sidebar into any order. Kept in the window's `localStorage` (`krate-library-order`, by kind and path: `features/library/order.ts`); the top library is selected at startup. Stick libraries stay under Devices. Not tried by hand yet.
+
+### Open
+- **Duplicate entries:** 63 files are still listed twice in the developer's library: an old entry with the outdated key (in no playlist) beside a newer one (in the playlists). The stale key is very likely why they were added a second time (the open question from the 0.1.30 handoff). The old entries need merging or removing.
+- An add to a playlist that matches no song still reports "Added to playlist".
+- `auto-cues-sections` is unmerged and its changelog section is also numbered 0.1.33: renumber it when it is merged.
 
 ## Status and handoff (2026-11-20, evening: 0.1.30)
 

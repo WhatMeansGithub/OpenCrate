@@ -1,5 +1,12 @@
 # What's new in OpenCrate
 
+## 0.1.34
+
+### New
+- **Order your libraries:** drag a library in the sidebar above or below
+  another one, for example OpenCrate above Rekordbox. The order is
+  remembered, and the top library is the one selected when OpenCrate starts.
+
 ## 0.1.33
 
 ### Fixed

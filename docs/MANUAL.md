@@ -183,7 +183,10 @@ that in Settings → General.
   folders. The small number in front of a playlist is how many tracks it
   has. Click a playlist to show its tracks; click the library name for all
   tracks.
-- **OpenCrate's own library** is always at the top of the sidebar, even
+- **Order the libraries** as you like: drag a library by its name above or
+  below another one. The one at the top is selected when OpenCrate starts.
+  (Sticks stay under **Devices**.)
+- **OpenCrate's own library** is always in the sidebar, even
   before you import anything. It's where music comes in without Rekordbox
   or Engine DJ. Click the **+** on its row (or right-click it) for **New
   playlist…**, **New folder…**, **Add files…** (songs), **Add folder…**

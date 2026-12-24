@@ -16,6 +16,8 @@ export type DragPayload =
   | { kind: "tracks"; id: number; locations: string[]; label: string }
   /** A playlist or folder in the sidebar. */
   | { kind: "playlist"; sourceId: number; path: string; label: string }
+  /** A library in the sidebar. */
+  | { kind: "library"; sourceId: number; label: string }
   /** A column header in the track list. */
   | { kind: "column"; key: string; label: string };
 

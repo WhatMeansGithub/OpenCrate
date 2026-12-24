@@ -13,6 +13,7 @@
   import { startCloseGuard } from "$lib/closeGuard.svelte";
   import { detectLibraries, foundLibraries, getSettings, setupNeeded, type FoundLibrary, newerLibrary, openDownloads, importEngineDj, importRekordboxDb, importRekordboxXml, importTraktorNml, listSources, listPlaylists, addMusic as addMusicToLibrary, dataProblem as dataProblemApi, useStandardDataFolder, playlistPath, refreshSources, removeSource, isDevice, canEditPlaylists, type DetectedLibraries, type ImportSummary, type Source } from "$lib/api";
   import SettingsView from "$lib/SettingsView.svelte";
+  import { inOrder, savedOrder } from "$lib/features/library/order";
   import Sidebar from "$lib/features/library/Sidebar.svelte";
   import StatusBar from "$lib/StatusBar.svelte";
   import { activeFeatures, loadFeatures } from "$lib/features/state.svelte";
@@ -183,10 +184,13 @@
   async function loadSources() {
     sources = await listSources();
     // Always show one library: an unfiltered view would list every track
-    // once per library it's in. A DJ library first, else OpenCrate's own.
+    // once per library it's in. The top one of the sidebar if the user put
+    // them in an order, else a DJ library first, else OpenCrate's own.
     if (selectedSource === null || !sources.some((s) => s.id === selectedSource)) {
       const own = (s: Source) => s.kind === "opencrate";
-      selectedSource = (sources.find((s) => !isDevice(s) && !own(s)) ?? sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
+      const order = savedOrder();
+      const top = order.length ? inOrder(sources.filter((s) => !isDevice(s)), order)[0] : undefined;
+      selectedSource = (top ?? sources.find((s) => !isDevice(s) && !own(s)) ?? sources.find((s) => !isDevice(s)) ?? sources[0])?.id ?? null;
       selectedPlaylist = null;
       selectedSmart = null;
     }
