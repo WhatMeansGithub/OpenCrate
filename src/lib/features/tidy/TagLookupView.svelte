@@ -50,6 +50,8 @@
   let fieldOn: Record<string, boolean> = $state({ album: true, year: true, label: true, genre: true });
   let mode: TagMode = $state("fill_empty");
   let onlyMissing = $state(true);
+  // Off: songs searched before are answered from OpenCrate's lookup cache.
+  let fresh = $state(false);
   const fields = $derived(FIELD_LABELS.filter((f) => fieldOn[f.field]).map((f) => f.field));
 
   let lookingIn = $state("");
@@ -194,7 +196,7 @@
     const todo = gaps.filter((g) => !matches[g.location]);
     progress = { done: 0, total: todo.length };
     try {
-      const found = await track(`Looking up tags… 0 of ${todo.length}`, tagsFind(todo, fields, mode), stopFind);
+      const found = await track(`Looking up tags… 0 of ${todo.length}`, tagsFind(todo, fields, mode, fresh), stopFind);
       for (const m of found) if (!matches[m.location]) storeMatch(m);
       looked = true;
     } catch (e) {
@@ -322,6 +324,7 @@
         </select>
       </label>
       <label class="chk"><input type="checkbox" bind:checked={onlyMissing} onchange={optionsChanged} disabled={busy !== ""} /> Only tracks missing something</label>
+      <label class="chk" title="Songs searched before are normally answered from what was found then."><input type="checkbox" bind:checked={fresh} onchange={optionsChanged} disabled={busy !== ""} /> Ask the services again</label>
     </div>
     <p class="note muted">Only these fields are changed. Titles and artists are never touched and nothing is ever cleared.</p>
     <div class="row">

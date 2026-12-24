@@ -307,8 +307,8 @@ export const tagsScan = (source: SourceSpec | null, fields: Field[], onlyMissing
 
 /** Look tags up online. Emits `tags-find-progress` ({done,total}), `tags-find-result`
  * (a TagMatch per finished track, any order) and `tags-find-stats`. Changes nothing. */
-export const tagsFind = (wanted: TagWanted[], fields: Field[], mode: TagMode) =>
-  invoke<TagMatch[]>("tags_find", { wanted, fields, mode });
+export const tagsFind = (wanted: TagWanted[], fields: Field[], mode: TagMode, fresh: boolean) =>
+  invoke<TagMatch[]>("tags_find", { wanted, fields, mode, fresh });
 
 /** Stop a running lookup after the current tracks; `tagsFind` then resolves. */
 export const tagsFindStop = () => invoke<void>("tags_find_stop");

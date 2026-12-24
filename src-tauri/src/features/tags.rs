@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use krate_core::cleanup::{Field, FieldChange};
 use krate_core::lookup;
+use krate_core::lookup::cache::{Asked, TagCache};
 use krate_core::lookup::tags::{
     CurrentTags, TagInput, TagMode, TagSuggestion, merge, plan_changes,
 };
@@ -188,10 +189,55 @@ pub fn tags_find_stop() {
     TAGS_STOP.store(true, Ordering::SeqCst);
 }
 
+/// Earlier answers, shared by the workers (`None`: the cache couldn't be
+/// opened, so everything is asked).
+struct Kept {
+    cache: Option<std::sync::Mutex<TagCache>>,
+    /// The services switched on, as the cache remembers them.
+    sources: String,
+    /// Ask again even where there is an answer.
+    fresh: bool,
+    reused: AtomicUsize,
+}
+
+impl Kept {
+    fn get(&self, q: &lookup::Query, wants: u8) -> Option<Vec<TagInput>> {
+        if self.fresh {
+            return None;
+        }
+        let cache = self.cache.as_ref()?.lock().ok()?;
+        let asked = Asked {
+            sources: &self.sources,
+            wants,
+        };
+        let found = cache.get(q, asked).ok().flatten()?;
+        self.reused.fetch_add(1, Ordering::SeqCst);
+        Some(found)
+    }
+
+    fn put(&self, q: &lookup::Query, wants: u8, results: &[TagInput]) {
+        let Some(Ok(cache)) = self.cache.as_ref().map(|c| c.lock()) else {
+            return;
+        };
+        let asked = Asked {
+            sources: &self.sources,
+            wants,
+        };
+        if let Err(e) = cache.put(q, asked, results) {
+            log::warn!("couldn't keep a tag lookup: {e}");
+        }
+    }
+}
+
+fn bits_of(w: TagWants) -> u8 {
+    u8::from(w.album) | u8::from(w.year) << 1 | u8::from(w.label) << 2 | u8::from(w.genre) << 3
+}
+
 /// Look up one track and plan its changes.
 async fn lookup_one(
     w: TagWanted,
     client: &'static LookupClient,
+    kept: &Kept,
     sources: &Sources,
     fields: &[Field],
     mode: TagMode,
@@ -205,32 +251,44 @@ async fn lookup_one(
         needs_review: false,
         error: None,
     };
-    match client.find_tags(&query, sources, wants_of(fields)).await {
-        Ok(results) => {
-            let inputs: Vec<TagInput> = results
-                .into_iter()
-                .map(|r| TagInput {
-                    source: r.source.to_string(),
-                    confidence: r.confidence,
-                    album: r.album,
-                    year: r.year,
-                    label: r.label,
-                    genre: r.genre,
-                })
-                .collect();
-            if let Some(s) = merge(&inputs) {
-                let current = CurrentTags {
-                    album: w.album,
-                    year: w.year,
-                    label: w.label,
-                    genre: w.genre,
-                };
-                m.changes = plan_changes(&current, &s, fields, mode);
-                m.needs_review = !s.exact;
-                m.suggestion = Some(s);
+    let wants = wants_of(fields);
+    let inputs = match kept.get(&query, bits_of(wants)) {
+        Some(inputs) => inputs,
+        None => match client.find_tags(&query, sources, wants).await {
+            Ok((results, complete)) => {
+                let inputs: Vec<TagInput> = results
+                    .into_iter()
+                    .map(|r| TagInput {
+                        source: r.source.to_string(),
+                        confidence: r.confidence,
+                        album: r.album,
+                        year: r.year,
+                        label: r.label,
+                        genre: r.genre,
+                    })
+                    .collect();
+                // With a service unreachable the answer may be thin.
+                if complete {
+                    kept.put(&query, bits_of(wants), &inputs);
+                }
+                inputs
             }
-        }
-        Err(e) => m.error = Some(e),
+            Err(e) => {
+                m.error = Some(e);
+                return m;
+            }
+        },
+    };
+    if let Some(s) = merge(&inputs) {
+        let current = CurrentTags {
+            album: w.album,
+            year: w.year,
+            label: w.label,
+            genre: w.genre,
+        };
+        m.changes = plan_changes(&current, &s, fields, mode);
+        m.needs_review = !s.exact;
+        m.suggestion = Some(s);
     }
     m
 }
@@ -245,13 +303,16 @@ fn progress(app: &AppHandle, done: usize, total: usize) {
 /// Look up tags for `wanted`, four tracks at a time. Emits
 /// `tags-find-progress` {done,total}, `tags-find-result` (a `TagMatch`) as
 /// each track finishes (in no particular order) and `tags-find-stats` (what
-/// each source did) at the end; also returns every result. Changes nothing.
+/// each source did) at the end; also returns every result. Changes nothing in
+/// any library. Songs searched before are answered from the lookup cache
+/// unless `fresh`.
 #[tauri::command]
 pub async fn tags_find(
     app: AppHandle,
     wanted: Vec<TagWanted>,
     fields: Vec<Field>,
     mode: TagMode,
+    fresh: bool,
 ) -> CmdResult<Vec<TagMatch>> {
     let client = client()?;
     TAGS_STOP.store(false, Ordering::SeqCst);
@@ -264,6 +325,20 @@ pub async fn tags_find(
         discogs_token: Some(settings.discogs_token.0.trim().to_string())
             .filter(|t| !t.is_empty() && !off("discogs")),
         musicbrainz: !off("musicbrainz"),
+    });
+    let names = [
+        sources.itunes.then_some("itunes"),
+        sources.discogs_token.is_some().then_some("discogs"),
+        sources.musicbrainz.then_some("musicbrainz"),
+    ];
+    let cache = TagCache::open(&data_dir(&app)?.join("tag-lookups.db"))
+        .inspect_err(|e| log::warn!("tag lookups won't be remembered: {e}"))
+        .ok();
+    let kept = Arc::new(Kept {
+        cache: cache.map(std::sync::Mutex::new),
+        sources: names.into_iter().flatten().collect::<Vec<_>>().join(","),
+        fresh,
+        reused: AtomicUsize::new(0),
     });
     let fields = Arc::new(fields);
     client.take_stats(); // start the numbers from zero
@@ -278,7 +353,7 @@ pub async fn tags_find(
         .map(|_| {
             let (app, queue, results, done) =
                 (app.clone(), queue.clone(), results.clone(), done.clone());
-            let (sources, fields) = (sources.clone(), fields.clone());
+            let (sources, fields, kept) = (sources.clone(), fields.clone(), kept.clone());
             tauri::async_runtime::spawn(async move {
                 loop {
                     if TAGS_STOP.load(Ordering::SeqCst) {
@@ -286,7 +361,7 @@ pub async fn tags_find(
                     }
                     let next = queue.lock().ok().and_then(|mut q| q.pop_front());
                     let Some(w) = next else { break };
-                    let found = lookup_one(w, client, &sources, &fields, mode).await;
+                    let found = lookup_one(w, client, &kept, &sources, &fields, mode).await;
                     let _ = app.emit("tags-find-result", &found);
                     if let Ok(mut r) = results.lock() {
                         r.push(found);
@@ -324,9 +399,10 @@ pub async fn tags_find(
         .count();
     let errors = out.iter().filter(|m| m.error.is_some()).count();
     log::info!(
-        "tag lookup: {} of {total} tracks in {:.1} s, {with_changes} with changes ({review} to review), {errors} failed",
+        "tag lookup: {} of {total} tracks in {:.1} s ({} searched before), {with_changes} with changes ({review} to review), {errors} failed",
         out.len(),
-        started.elapsed().as_secs_f64()
+        started.elapsed().as_secs_f64(),
+        kept.reused.load(Ordering::SeqCst)
     );
     let _ = app.emit("tags-find-stats", &stats);
     progress(&app, out.len(), total);

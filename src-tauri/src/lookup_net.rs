@@ -302,13 +302,14 @@ impl LookupClient {
     /// order (iTunes, Discogs with a token, MusicBrainz) and later ones are
     /// skipped once the best results cover every wanted field. Within a
     /// source, results from the track's own album come first. Only if every
-    /// source that ran failed is this an error.
+    /// source that ran failed is this an error. The flag says whether every
+    /// source asked did answer (only then is the result worth keeping).
     pub async fn find_tags(
         &self,
         q: &Query,
         sources: &Sources,
         wants: TagWants,
-    ) -> Result<Vec<TagResult>, String> {
+    ) -> Result<(Vec<TagResult>, bool), String> {
         let mut results: Vec<TagResult> = Vec::new();
         let mut tally = Tally::default();
         // Own-album results first within one source (stable sort).
@@ -344,7 +345,7 @@ impl LookupClient {
                 tally.last_error
             ));
         }
-        Ok(results)
+        Ok((results, tally.failed == 0))
     }
 
     async fn itunes_tags(&self, q: &Query) -> Result<Vec<TagResult>, String> {
@@ -1283,8 +1284,8 @@ mod live {
         ] {
             let q = build(artist, title, album);
             match client.find_tags(&q, &Sources::default(), wants).await {
-                Ok(list) if list.is_empty() => println!("{artist} / {title}: no results"),
-                Ok(list) => {
+                Ok((list, _)) if list.is_empty() => println!("{artist} / {title}: no results"),
+                Ok((list, _)) => {
                     for t in list {
                         println!(
                             "{artist} / {title}: {:?} {} | album {:?} year {:?} label {:?} genre {:?}",

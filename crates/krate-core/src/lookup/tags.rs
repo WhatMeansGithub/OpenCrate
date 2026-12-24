@@ -22,7 +22,7 @@ pub enum TagMode {
 }
 
 /// What one service said about the track.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TagInput {
     pub source: String,
     pub confidence: Confidence,

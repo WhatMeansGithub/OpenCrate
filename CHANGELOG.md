@@ -1,5 +1,12 @@
 # What's new in OpenCrate
 
+## 0.1.34
+
+### Fixed
+- **Find tags online remembers what it found:** searching again no longer
+  looks up every song anew, only the ones it hasn't asked about. Tick **Ask
+  the services again** to search everything.
+
 ## 0.1.33
 
 ### Fixed

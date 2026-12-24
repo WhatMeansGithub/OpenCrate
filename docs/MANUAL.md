@@ -1435,6 +1435,13 @@ at the top for you to check, sure matches (**Exact**) are ticked, and tracks
 with no match are at the end. Every change is shown field by field (for
 example "Genre: — → Dance"), and you can untick single fields.
 
+**What was found is remembered**, also after you quit OpenCrate or stop a
+search halfway: the next search only goes online for songs it hasn't asked
+about, or whose artist, title or album changed. A song nobody knew is asked
+about again after 30 days. Choosing more fields to fill, or switching a
+service on or off, asks again too. Tick **Ask the services again** to search
+everything anew.
+
 Rules that keep your library safe: **titles and artists are never touched**
 (they are what OpenCrate searches by) and **nothing is ever cleared**. By
 default only empty fields are filled; **Replace differing values too**
