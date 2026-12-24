@@ -22,6 +22,8 @@ export interface MusicAdded {
   /** New songs the automatic conversion left as they were. */
   convert_skipped: number;
   convert_error: string | null;
+  /** Where the songs went besides OpenCrate. */
+  pushed: Pushed;
 }
 
 /** Add files and folders to OpenCrate's own library (the files are only read). */

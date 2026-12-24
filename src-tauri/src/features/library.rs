@@ -76,6 +76,8 @@ pub struct MusicAdded {
     pub convert_skipped: usize,
     /// Why the automatic conversion couldn't run, if it couldn't.
     pub convert_error: Option<String>,
+    /// Where the songs went besides OpenCrate (Rekordbox, Engine DJ).
+    pub pushed: crate::push::Pushed,
 }
 
 /// Add the picked files and folders to OpenCrate's own library (read-only on
@@ -94,6 +96,8 @@ pub async fn add_music(
         let picked: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         let mut out = MusicAdded::default();
         let mut new_ids: Vec<i64> = Vec::new();
+        // What was added where, to pass on once the files are final.
+        let mut groups: Vec<(Option<String>, Vec<String>)> = Vec::new();
         // Into an existing playlist: no new playlists from folders.
         let as_playlists = folders_as_playlists && into_playlist.is_none();
         for group in import::groups(&picked, as_playlists) {
@@ -111,16 +115,73 @@ pub async fn add_music(
             out.added += added.added;
             out.already_there += added.already_there;
             new_ids.extend(added.new_ids);
+            drop(lib);
+            let playlist = into_playlist.clone().or_else(|| group.playlist.clone());
+            groups.push((playlist, tracks.into_iter().map(|t| t.location).collect()));
             out.playlists.extend(group.playlist);
         }
+        let before = locations_of(&app, &new_ids);
         if !new_ids.is_empty() {
             auto_convert(&app, &new_ids, &mut out);
         }
+        out.pushed = pass_on_added(&app, groups, &before, &new_ids, into_playlist.is_some());
         // Whoever analyses new tracks listens for this.
         let _ = app.emit("library-music-added", ());
         Ok(out)
     })
     .await
+}
+
+/// Where the songs `ids` of OpenCrate's library are, by id.
+fn locations_of(app: &AppHandle, ids: &[i64]) -> std::collections::HashMap<i64, String> {
+    locked(&app.state::<AppState>())
+        .and_then(|l| Ok(l.track_infos(ids)?))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|t| (t.id, t.location))
+        .collect()
+}
+
+/// Pass added songs, and the playlists they went into, on to Rekordbox and
+/// Engine DJ. `before` is where the new songs were before any conversion.
+fn pass_on_added(
+    app: &AppHandle,
+    groups: Vec<(Option<String>, Vec<String>)>,
+    before: &std::collections::HashMap<i64, String>,
+    new_ids: &[i64],
+    into_existing: bool,
+) -> crate::push::Pushed {
+    use krate_core::convert::PathEdit;
+    let after = locations_of(app, new_ids);
+    let converted: std::collections::HashMap<&String, &String> = before
+        .iter()
+        .filter_map(|(id, old)| after.get(id).map(|new| (old, new)))
+        .collect();
+    let mut songs = Vec::new();
+    let mut edits = Vec::new();
+    for (playlist, locations) in groups {
+        let locations: Vec<String> = locations
+            .into_iter()
+            .map(|l| converted.get(&l).map_or(l.clone(), |new| (*new).clone()))
+            .collect();
+        songs.extend(locations.iter().cloned());
+        if let Some(path) = playlist {
+            if !into_existing {
+                edits.push(PathEdit::Create {
+                    path: path.clone(),
+                    folder: false,
+                    after: None,
+                });
+            }
+            edits.push(PathEdit::AddTracks { path, locations });
+        }
+    }
+    crate::push::queue_songs(app, &songs);
+    if edits.is_empty() {
+        crate::push::flush(app)
+    } else {
+        crate::push::playlist_edits(app, &edits)
+    }
 }
 
 /// If the setting is on, convert the newly added songs to the default
@@ -1109,6 +1170,9 @@ fn bring_in_from_devices(
             copied += 1;
         }
         locked(&app.state::<AppState>())?.own_add(&tracks, None)?;
+        // Ahead of the playlist change the caller passes on.
+        let added: Vec<String> = tracks.iter().map(|t| t.location.clone()).collect();
+        crate::push::queue_songs(app, &added);
         // Whoever analyses new tracks listens for this.
         let _ = app.emit("library-music-added", ());
         let locations = locations

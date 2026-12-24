@@ -13,7 +13,7 @@ use std::path::Path;
 use krate_core::backup::{self, Target};
 use krate_core::convert::{self, PathEdit, playlist_push};
 use krate_core::library::{PlaylistRow, Source};
-use krate_core::model::SourceKind;
+use krate_core::model::{ParsedLibrary, SourceKind};
 use krate_core::sync::LibraryRef;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -29,6 +29,8 @@ pub(crate) const PULL: &str = "pull_from_libraries";
 const PLAYLIST: &str = "playlist";
 pub(crate) const PLAYLIST_KIND: &str = PLAYLIST;
 const RATINGS: &str = "ratings";
+/// Songs added to OpenCrate (a list of file locations).
+const SONGS: &str = "songs";
 const TAGS: &str = "tags";
 
 /// What a push did, for the message after an edit.
@@ -130,6 +132,120 @@ pub fn playlist_edits(app: &AppHandle, edits: &[PathEdit]) -> Pushed {
 /// changes, if there is one (taken over, passing on not switched off).
 pub fn target_of(app: &AppHandle, kind: SourceKind) -> Option<Source> {
     targets(app).into_iter().find(|s| s.kind == kind)
+}
+
+/// Songs were added to OpenCrate: remember them for the libraries that get
+/// its changes. They are written by the next `flush` (or `playlist_edits`),
+/// ahead of the playlists they may be in. A library that already has a song
+/// leaves it as it is.
+pub fn queue_songs(app: &AppHandle, locations: &[String]) {
+    if locations.is_empty() {
+        return;
+    }
+    let Ok(payload) = serde_json::to_string(locations) else {
+        return;
+    };
+    let targets = targets(app);
+    let state = app.state::<AppState>();
+    let Ok(mut lib) = locked(&state) else {
+        return;
+    };
+    for t in &targets {
+        if let Err(e) = lib.outbox_push(t.kind.as_str(), &t.path, SONGS, &payload) {
+            log::warn!("couldn't queue new songs for {}: {e}", name_of(t.kind));
+        }
+    }
+}
+
+/// Add the waiting songs to `t` (if its app is closed).
+fn flush_songs(app: &AppHandle, t: &Source, root: &Path, pushed: &mut Pushed) {
+    let name = name_of(t.kind).to_string();
+    let waiting = {
+        let state = app.state::<AppState>();
+        let Ok(lib) = locked(&state) else {
+            return;
+        };
+        lib.outbox_waiting(t.kind.as_str(), &t.path, SONGS)
+            .unwrap_or_default()
+    };
+    if waiting.is_empty() {
+        return;
+    }
+    if is_open(t.kind) {
+        pushed.waiting.push(name);
+        return;
+    }
+    let ids: Vec<i64> = waiting.iter().map(|w| w.id).collect();
+    let locations: HashSet<String> = waiting
+        .iter()
+        .filter_map(|w| serde_json::from_str::<Vec<String>>(&w.payload).ok())
+        .flatten()
+        .collect();
+    let result = {
+        let state = app.state::<AppState>();
+        let own = match locked(&state) {
+            Ok(mut lib) => lib.own_export_library(),
+            Err(_) => return,
+        };
+        own.and_then(|mut own| {
+            // Only these songs, and no playlists: nothing else is touched.
+            own.tracks.retain(|(_, s)| locations.contains(&s.location));
+            own.playlists.clear();
+            write_songs(t, &own, root)
+        })
+    };
+    let state = app.state::<AppState>();
+    let Ok(mut lib) = locked(&state) else {
+        return;
+    };
+    match result {
+        Ok(added) => {
+            let _ = lib.outbox_done(&ids);
+            if added > 0 {
+                log::info!("{added} song(s) added to OpenCrate written into {name}");
+                pushed.saved_in.push(name);
+            }
+        }
+        Err(e) => {
+            log::warn!("couldn't add OpenCrate's new songs to {name}: {e}");
+            let _ = lib.outbox_failed(&ids, &format!("{name}: {e}"));
+            pushed.failed.push(format!("{name} ({e})"));
+        }
+    }
+}
+
+/// Back the library up and add the songs of `songs` it doesn't have. Returns
+/// how many were added.
+fn write_songs(t: &Source, songs: &ParsedLibrary, root: &Path) -> krate_core::Result<usize> {
+    let path = Path::new(&t.path);
+    let target = target_for(t);
+    let reason = "before adding OpenCrate's new songs";
+    let added = if t.kind == SourceKind::RekordboxDb {
+        let plan = convert::rekordbox_add::plan(path, songs, false)?;
+        if plan.tracks_added.is_empty() {
+            return Ok(0);
+        }
+        let proof = backup::create(&target, root, reason)?;
+        convert::rekordbox_add::apply(path, songs, false, &plan, &proof, root)?
+            .tracks_added
+            .len()
+    } else {
+        // Merge: adds what's missing, never removes or overwrites.
+        let options = convert::SyncOptions {
+            lock_beatgrids: true,
+            ..convert::SyncOptions::default()
+        };
+        let plan = convert::engine_dj::plan(songs, path, &options)?;
+        if plan.tracks_added.is_empty() {
+            return Ok(0);
+        }
+        let proof = backup::create(&target, root, reason)?;
+        convert::engine_dj::apply(songs, path, &options, &plan, &proof, root)?
+            .tracks_added
+            .len()
+    };
+    let _ = backup::prune(&target, root, BACKUPS_TO_KEEP);
+    Ok(added)
 }
 
 /// Keep ratings (location, 0-5) for a library whose app is open: they are
@@ -273,6 +389,8 @@ pub fn flush(app: &AppHandle) -> Pushed {
     }
     for t in targets(app) {
         let name = name_of(t.kind).to_string();
+        // Songs first: ratings and playlists may be about them.
+        flush_songs(app, &t, &root, &mut pushed);
         flush_other(app, &t, &root, &mut pushed);
         let (waiting, existing) = {
             let state = app.state::<AppState>();
@@ -338,7 +456,9 @@ pub fn flush(app: &AppHandle) -> Pushed {
                         "{} playlist change(s) from OpenCrate written into {name}",
                         fitted.edits.len()
                     );
-                    pushed.saved_in.push(name);
+                    if !pushed.saved_in.contains(&name) {
+                        pushed.saved_in.push(name);
+                    }
                     drop(lib);
                     crate::pull::record_baseline(app, &t);
                 }

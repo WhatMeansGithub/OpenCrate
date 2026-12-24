@@ -492,7 +492,12 @@
       if (r.converted) parts.push(`${r.converted.toLocaleString()} converted`);
       if (r.convert_skipped) parts.push(`${r.convert_skipped.toLocaleString()} left as they were`);
       if (r.convert_error) parts.push(`not converted: ${r.convert_error}`);
+      if (r.pushed.saved_in.length) parts.push(`also added to ${r.pushed.saved_in.join(" and ")}`);
+      if (r.pushed.waiting.length) parts.push(`${r.pushed.waiting.join(" and ")} gets them when you close it`);
+      if (r.pushed.failed.length) parts.push(`couldn't pass them on to ${r.pushed.failed.join(", ")}`);
       notice = parts.join("; ") + (total === 0 ? ". No music files found." : ".");
+      // Songs went into a DJ library too: its counts changed.
+      if (r.pushed.saved_in.length) await refreshChanged();
     } catch (e) {
       error = `Couldn't add music: ${e}`;
     }

@@ -1,5 +1,13 @@
 # What's new in OpenCrate
 
+## 0.1.34
+
+### Fixed
+- **Songs you add now reach Rekordbox and Engine DJ:** with passing changes
+  on, files added to OpenCrate are also added to both libraries, together
+  with the playlist they went into. If one of the apps is open, it gets them
+  when you close it. Rekordbox still needs to analyse them.
+
 ## 0.1.33
 
 ### Fixed

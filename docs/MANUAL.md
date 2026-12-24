@@ -2026,8 +2026,12 @@ Settings are grouped in a sidebar:
   same way when the app is open. **Deleting a playlist or folder is not passed
   on** unless you also tick **Mirror deletions too**: then it is deleted in
   Rekordbox and Engine DJ as well (never the songs, only playlists and
-  folders). Songs that aren't in Rekordbox or Engine DJ yet are not added by
-  this; use Sync → From OpenCrate for that. **What you change in Rekordbox
+  folders). **Songs you add** to OpenCrate (files, folders, or dragged from a
+  USB stick into one of its playlists) are added to Rekordbox and Engine DJ
+  too, with the playlist they went into; a song a library already has is left
+  as it is. Rekordbox lists them as not analysed. Songs that were in
+  OpenCrate before, or came in through a stick import, aren't added this way:
+  add the files again, or use Sync → From OpenCrate. **What you change in Rekordbox
   or Engine DJ comes back** into OpenCrate when you close that app (and when
   OpenCrate starts): playlists (new ones, added songs, the order of songs, and
   with Mirror deletions on, deleted ones and removed songs), star ratings,

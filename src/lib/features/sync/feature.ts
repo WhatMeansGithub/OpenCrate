@@ -19,7 +19,7 @@ const sync: FeatureUI = {
       try {
         const r = await outboxFlush();
         if (r.saved_in.length) {
-          flash(`Playlist changes passed on to ${r.saved_in.join(" and ")}`, 8000);
+          flash(`Changes passed on to ${r.saved_in.join(" and ")}`, 8000);
           window.dispatchEvent(new Event("krate:libraries-changed"));
         }
         if (r.pulled.length) {
