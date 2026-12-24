@@ -341,6 +341,11 @@ impl Library {
         tags::register(&conn)?;
         let mut lib = Library { conn };
         migrations::run(&mut lib.conn)?;
+        // Repairs songs converted or moved before their key followed the file.
+        let repaired = own::refresh_keys(&lib.conn)?;
+        if repaired > 0 {
+            log::info!("OpenCrate library: repaired the file key of {repaired} songs");
+        }
         Ok(lib)
     }
 

@@ -772,6 +772,28 @@ impl Library {
     }
 }
 
+/// Own songs are looked up by `source_track_id`, which is [`path_key`] of the
+/// file's location, so it has to follow whenever a location changes (a
+/// converted or moved file). This brings every key that fell behind up to
+/// date and returns how many it changed. A key that another song already
+/// holds is left alone. (`tag_key` is the SQL form of `path_key`.)
+pub(super) fn refresh_keys(conn: &rusqlite::Connection) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "UPDATE OR IGNORE tracks SET source_track_id = tag_key(location)
+         WHERE source_id IN (SELECT id FROM sources WHERE kind = 'opencrate')
+           AND source_track_id <> tag_key(location)",
+    )?;
+    let mut total = 0;
+    loop {
+        // One song's new key can be free only once another has moved on.
+        let n = stmt.execute([])?;
+        if n == 0 {
+            return Ok(total);
+        }
+        total += n;
+    }
+}
+
 /// Playlist edits in OpenCrate's own library. Same edits (and paths, "Folder
 /// / Playlist") as the DJ apps' writers take (`convert::PathEdit`), applied
 /// to OpenCrate's database in one transaction: all or none.

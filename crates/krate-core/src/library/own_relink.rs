@@ -115,6 +115,7 @@ impl Library {
             });
             report.switched += 1;
         }
+        super::own::refresh_keys(&tx)?;
         tx.commit()?;
         log::info!(
             "OpenCrate library: {} songs switched to converted files, {} skipped",
@@ -169,6 +170,7 @@ impl Library {
                 restored += n;
             }
         }
+        super::own::refresh_keys(&tx)?;
         tx.commit()?;
         log::info!("OpenCrate library: {restored} songs switched back to their old files");
         Ok(restored)
@@ -277,6 +279,57 @@ mod tests {
             0
         );
         assert_eq!(count(&lib, "SELECT COUNT(*) FROM cues"), 1);
+    }
+
+    /// Playlist edits find a song by its file, also after that file changed.
+    #[test]
+    fn switched_songs_can_still_be_added_to_and_removed_from_playlists() {
+        use crate::convert::PathEdit;
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.own_add(&[track("/m/a.mp3")], None).unwrap();
+        lib.own_add(&[], Some("P")).unwrap();
+        let add = |path: &str| PathEdit::AddTracks {
+            path: "P".into(),
+            locations: vec![path.into()],
+        };
+        let remove = |path: &str| PathEdit::RemoveTracks {
+            path: "P".into(),
+            locations: vec![path.into()],
+        };
+        let in_list = |lib: &Library| count(lib, "SELECT COUNT(*) FROM playlist_tracks");
+
+        let (_, undo) = lib
+            .own_switch_files(&[switch("/m/a.mp3", "/m/a.flac")])
+            .unwrap();
+        lib.own_apply_path_edits(&[add("/m/a.flac")]).unwrap();
+        assert_eq!(in_list(&lib), 1);
+        lib.own_apply_path_edits(&[remove("/m/a.flac")]).unwrap();
+        assert_eq!(in_list(&lib), 0);
+
+        lib.own_restore_switched(&undo).unwrap();
+        lib.own_apply_path_edits(&[add("/m/a.mp3")]).unwrap();
+        assert_eq!(in_list(&lib), 1);
+    }
+
+    #[test]
+    fn opening_the_library_repairs_keys_that_fell_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("krate.db");
+        let mut lib = Library::open(&db).unwrap();
+        lib.own_add(&[track("/m/a.mp3")], None).unwrap();
+        // As a conversion by 0.1.32 left it: new location, old key.
+        lib.conn
+            .execute("UPDATE tracks SET location = '/m/A.aiff'", [])
+            .unwrap();
+        drop(lib);
+        let lib = Library::open(&db).unwrap();
+        assert_eq!(
+            count(
+                &lib,
+                "SELECT COUNT(*) FROM tracks WHERE source_track_id = '/m/a.aiff'"
+            ),
+            1
+        );
     }
 
     #[test]
