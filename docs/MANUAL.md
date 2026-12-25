@@ -1435,6 +1435,10 @@ at the top for you to check, sure matches (**Exact**) are ticked, and tracks
 with no match are at the end. Every change is shown field by field (for
 example "Genre: — → Dance"), and you can untick single fields.
 
+iTunes allows about 20 searches a minute, so a first search through several
+hundred songs takes a while (about 40 minutes for 800). You can stop it at
+any time and carry on later.
+
 **What was found is remembered**, also after you quit OpenCrate or stop a
 search halfway: the next search only goes online for songs it hasn't asked
 about, or whose artist, title or album changed. A song nobody knew is asked

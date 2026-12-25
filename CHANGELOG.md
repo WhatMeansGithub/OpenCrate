@@ -6,6 +6,9 @@
 - **Find tags online remembers what it found:** searching again no longer
   looks up every song anew, only the ones it hasn't asked about. Tick **Ask
   the services again** to search everything.
+- **Fewer failed searches:** OpenCrate asked iTunes faster than it allows, so
+  in a large library most songs got no answer. It now keeps to the limit
+  (about 20 songs a minute), for tags and cover art.
 
 ## 0.1.33
 

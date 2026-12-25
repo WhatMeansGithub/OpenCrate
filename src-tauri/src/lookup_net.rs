@@ -83,13 +83,16 @@ const MAX_RESULTS: usize = 8;
 const MB_GAP: Duration = Duration::from_millis(1100);
 /// Deezer: stay well under its limit (about 5 requests a second).
 const DEEZER_GAP: Duration = Duration::from_millis(200);
-/// About three requests a second to iTunes (Apple documents far fewer, but
-/// this pace has worked); keeps parallel lookups from bursting.
-const ITUNES_GAP: Duration = Duration::from_millis(330);
+/// Apple allows about 20 searches a minute. Faster works for a short burst,
+/// then iTunes refuses nearly everything (seen: 713 of 801 searches failed).
+const ITUNES_GAP: Duration = Duration::from_millis(3100);
 /// Discogs allows 60 requests a minute with a token.
 const DISCOGS_GAP: Duration = Duration::from_millis(1100);
 /// How long to wait before the single retry after a 429 / 503.
 const RETRY_WAIT: Duration = Duration::from_secs(2);
+/// How long to leave a service alone after it says 403 ("slow down"): a
+/// short wait doesn't end iTunes' block.
+const BLOCKED_WAIT: Duration = Duration::from_secs(30);
 
 /// Spaces out requests to one service: `wait()` returns once at least `gap`
 /// has passed since the previous caller was let through.
@@ -114,6 +117,12 @@ impl Limiter {
             tokio::time::sleep_until(*next).await;
         }
         *next = Instant::now() + self.gap;
+    }
+
+    /// Let nobody through for this long.
+    async fn pause(&self, how_long: Duration) {
+        let mut next = self.next.lock().await;
+        *next = (*next).max(Instant::now() + how_long);
     }
 }
 
@@ -469,7 +478,11 @@ impl LookupClient {
             ) || (status == StatusCode::FORBIDDEN && auth.is_none())
             {
                 if attempt == 0 {
-                    tokio::time::sleep(RETRY_WAIT).await;
+                    match limiter {
+                        // The next `wait` sleeps, for every worker.
+                        Some(l) if status == StatusCode::FORBIDDEN => l.pause(BLOCKED_WAIT).await,
+                        _ => tokio::time::sleep(RETRY_WAIT).await,
+                    }
                     continue;
                 }
                 return Err("the service is busy, try again later".into());
