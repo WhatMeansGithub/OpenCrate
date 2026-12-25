@@ -1,5 +1,11 @@
 # What's new in OpenCrate
 
+## 0.1.34
+
+### Fixed
+- **The deck's whole-track waveform shows the song's shape again:** loud songs
+  looked like one solid block, even over a quiet intro.
+
 ## 0.1.33
 
 ### Fixed
