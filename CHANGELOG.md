@@ -7,6 +7,8 @@
   on, files added to OpenCrate are also added to both libraries, together
   with the playlist they went into. If one of the apps is open, it gets them
   when you close it. Rekordbox still needs to analyse them.
+- **The deck's whole-track waveform shows the song's shape again:** loud songs
+  looked like one solid block, even over a quiet intro.
 
 ## 0.1.33
 

@@ -64,8 +64,11 @@ const RGB_WEIGHT = WAVE_RGB_WEIGHT;
 /** Column heights (0-1) for `n` pixels: the overall level and each band.
  * Where a pixel covers less than one waveform value (zoomed in), values
  * are blended between neighbours instead of stepping; where it covers
- * several, their peak is used. A light smoothing pass softens the edge. */
-function columns(data: WaveData, n: number, indexAt: (x: number) => number) {
+ * several, their peak is used, or with `average` their mean (the whole-track
+ * overview: a pixel there covers seconds, so every kick would reach the top
+ * and the track would look like a solid block). A light smoothing pass
+ * softens the edge. */
+function columns(data: WaveData, n: number, indexAt: (x: number) => number, average = false) {
   const { detail, bands } = data;
   const out = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
   const sources = [detail, bands[0], bands[1], bands[2]];
@@ -84,11 +87,24 @@ function columns(data: WaveData, n: number, indexAt: (x: number) => number) {
         const f = c - i;
         v = src[i] * (1 - f) + (src[Math.min(len - 1, i + 1)] ?? 0) * f;
       } else {
+        const from = Math.max(0, Math.floor(a));
+        const to = Math.min(len, Math.ceil(b));
         v = 0;
-        for (let i = Math.max(0, Math.floor(a)); i < Math.min(len, Math.ceil(b)); i++) if (src[i] > v) v = src[i];
+        if (average) {
+          for (let i = from; i < to; i++) v += src[i];
+          v /= Math.max(1, to - from);
+        } else {
+          for (let i = from; i < to; i++) if (src[i] > v) v = src[i];
+        }
       }
       out[s][x] = v / 255;
     }
+  }
+  if (average) {
+    // Averages are lower than peaks: the loudest column fills the height
+    // again, all four on one scale so the bands keep their balance.
+    const top = out[0].reduce((m, v) => Math.max(m, v), 0);
+    if (top > 0) for (const arr of out) for (let x = 0; x < n; x++) arr[x] = Math.min(1, arr[x] / top);
   }
   for (const arr of out) {
     let prev = arr[0];
@@ -122,8 +138,9 @@ function drawColumns(
   indexAt: (x: number) => number,
   mid: number,
   half: number,
+  average = false,
 ) {
-  const [v, bass, mids, highs] = columns(data, n, indexAt);
+  const [v, bass, mids, highs] = columns(data, n, indexAt, average);
   if (style === "blue") {
     ctx.fillStyle = BLUE;
     fillShape(ctx, v, mid, half);
@@ -369,7 +386,7 @@ export class OverviewRenderer {
       c.height = Math.round(h * ratio);
       const octx = c.getContext("2d")!;
       const perPx = this.data.detail.length / c.width;
-      drawColumns(octx, this.data, style, c.width, (x) => x * perPx, c.height / 2, c.height / 2 - ratio);
+      drawColumns(octx, this.data, style, c.width, (x) => x * perPx, c.height / 2, c.height / 2 - ratio, true);
       octx.scale(ratio, ratio);
       for (const cue of this.data.cues) {
         const x = (cue.position_ms / this.data.durationMs) * w;
