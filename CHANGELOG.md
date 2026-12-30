@@ -2,6 +2,13 @@
 
 ## 0.1.34
 
+### New
+- **Browse your music folders in OpenCrate:** add the folders your music is in
+  under **Folders** in the sidebar, look through them and search them, and drag
+  songs or whole folders from there onto your OpenCrate playlists, or use
+  **Add to playlist**. A ✓ marks the songs OpenCrate already has. Removing a
+  folder only takes it off the list; nothing on your disk changes.
+
 ### Fixed
 - **The deck's whole-track waveform shows the song's shape again:** loud songs
   looked like one solid block, even over a quiet intro.

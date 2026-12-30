@@ -14,6 +14,9 @@
 export type DragPayload =
   /** Tracks from a list: `id` is the pressed one, `locations` all dragged. */
   | { kind: "tracks"; id: number; locations: string[]; label: string }
+  /** Music files and folders on disk (the folder browser), which may not be
+   * in OpenCrate yet. `id`: the pressed one's track, when it is. */
+  | { kind: "files"; id: number | null; paths: string[]; label: string }
   /** A playlist or folder in the sidebar. */
   | { kind: "playlist"; sourceId: number; path: string; label: string }
   /** A column header in the track list. */

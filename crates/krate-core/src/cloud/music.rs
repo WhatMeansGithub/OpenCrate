@@ -51,7 +51,7 @@ fn is_music_path(path: &Path) -> bool {
 
 /// Is the file's content not on this computer? Looking at it is harmless;
 /// reading it would download it.
-fn online_only(meta: &fs::Metadata) -> bool {
+pub(crate) fn online_only(meta: &fs::Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;

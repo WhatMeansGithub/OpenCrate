@@ -27,6 +27,7 @@
   import ContextMenu, { type MenuItem } from "$lib/ContextMenu.svelte";
   import { sourceMarks } from "./actions";
   import { savePlaylistEdits } from "./playlistEdits";
+  import FolderTree from "./FolderTree.svelte";
   import SmartEditor from "./SmartEditor.svelte";
   import { smartDelete, smartList, smartUpdate, type SmartPlaylist } from "./smartApi";
 
@@ -41,12 +42,17 @@
     onremove: (source: Source) => void;
     /** Add music to OpenCrate's own library (file / folder pickers). */
     onaddmusic: (mode: "files" | "folder" | "playlists", intoPlaylist?: string) => void;
+    /** Add these files and folders to OpenCrate's own library (and playlist). */
+    onaddpaths: (paths: string[], foldersAsPlaylists: boolean, intoPlaylist?: string) => void;
+    /** The open music folder (instead of a library). */
+    selectedFolder?: string | null;
+    onselectfolder: (path: string) => void;
     /** Hide the sidebar. */
     oncollapse?: () => void;
     /** A stick's libraries were read, changed or went away. */
     ondevices?: () => void;
   }
-  let { sources, selectedSource, selectedPlaylist, selectedSmart = null, onselectsmart, onselect, onremove, onaddmusic, oncollapse, ondevices }: Props = $props();
+  let { sources, selectedSource, selectedPlaylist, selectedSmart = null, onselectsmart, onselect, onremove, onaddmusic, onaddpaths, selectedFolder = null, onselectfolder, oncollapse, ondevices }: Props = $props();
 
   // ---- Devices (USB sticks), checked every few seconds while visible ----
 
@@ -615,6 +621,7 @@
   {#each libraries as source (source.id)}
     {@render sourceRow(source)}
   {/each}
+  <FolderTree selected={selectedFolder} onselect={onselectfolder} onadd={onaddpaths} />
   {#if devices.length}
     <h2 class="devices">Devices</h2>
     {#each devices as d (d.root)}
@@ -640,16 +647,21 @@
       <div
         class="item"
         data-oc-drop={source.kind === "opencrate" ? "" : undefined}
-        class:selected={selectedSource === source.id && selectedPlaylist === null && selectedSmart === null}
+        class:selected={selectedFolder === null && selectedSource === source.id && selectedPlaylist === null && selectedSmart === null}
         class:drop={dropOver === `${source.id}:`}
         oncontextmenu={(e) => sourceMenu(e, source)}
         use:dropZone={{
-          accepts: (p) => p.kind === "playlist" && p.sourceId === source.id,
+          // Files and folders from disk: into the library, folders as playlists
+          // (as when dropped from Finder / Explorer).
+          accepts: (p) => (p.kind === "playlist" && p.sourceId === source.id) || (p.kind === "files" && source.kind === "opencrate"),
           over: () => (dropOver = `${source.id}:`),
           leave: () => {
             if (dropOver === `${source.id}:`) dropOver = "";
           },
-          drop: (p) => p.kind === "playlist" && dropPlaylist(p, source, "", "into", ""),
+          drop: (p) => {
+            if (p.kind === "playlist") dropPlaylist(p, source, "", "into", "");
+            else if (p.kind === "files") onaddpaths(p.paths, true);
+          },
         }}
       >
         <button class="twisty" aria-label="Expand" onclick={() => toggle(key, source)}>
@@ -724,7 +736,7 @@
         accepts: (d) =>
           d.kind === "playlist"
             ? canMoveTo(d, source, path)
-            : d.kind === "tracks" && !p.is_folder && editable(source),
+            : !p.is_folder && ((d.kind === "tracks" && editable(source)) || (d.kind === "files" && source.kind === "opencrate")),
         over: (d, at, node) => {
           dropOver = dropKey;
           if (d.kind === "playlist") dropWhere = whereOn(at.y, node, p.is_folder, expanded.has(key));
@@ -737,6 +749,7 @@
             const prev = i > 0 ? join(prefix, list[i - 1].playlist.name) : "";
             dropPlaylist(d, source, path, whereOn(at.y, node, p.is_folder, expanded.has(key)), prev);
           } else if (d.kind === "tracks") dropTracks(d.locations, source, path);
+          else if (d.kind === "files") onaddpaths(d.paths, false, path);
         },
       }}
     >

@@ -23,6 +23,7 @@
   import SetupWizard from "$lib/SetupWizard.svelte";
   import SelectMenus from "$lib/SelectMenus.svelte";
   import { startUpdates } from "$lib/updates.svelte";
+  import FolderTable from "$lib/features/library/FolderTable.svelte";
   import TrackTable from "$lib/features/library/TrackTable.svelte";
   import FoundLibraries from "$lib/features/library/FoundLibraries.svelte";
   import BatteryStatus from "$lib/BatteryStatus.svelte";
@@ -65,6 +66,8 @@
   let selectedPlaylist: number | null = $state(null);
   /** An open smart playlist (never together with a playlist). */
   let selectedSmart: number | null = $state(null);
+  /** An open music folder: shown instead of the selected library. */
+  let selectedFolder: string | null = $state(null);
   let searchInput = $state("");
   let search = $state("");
   let busy = $state("");
@@ -322,6 +325,7 @@
       notice = `Imported ${summary.tracks.toLocaleString()} tracks and ${summary.playlists} playlists from ${summary.source.name}.`;
       await loadSources();
       selectedSource = summary.source.id;
+      selectedFolder = null;
       selectedPlaylist = null;
       selectedSmart = null;
       // Reload the list even when this library was already showing.
@@ -473,7 +477,8 @@
       const r = await track("Adding music…", addMusicToLibrary(paths, foldersAsPlaylists, intoPlaylist));
       await loadSources();
       const own = sources.find((s) => s.kind === "opencrate");
-      if (own && !intoPlaylist) {
+      // From the folder browser: stay there, to add more.
+      if (own && !intoPlaylist && selectedFolder === null) {
         selectedSource = own.id;
         selectedPlaylist = null;
       selectedSmart = null;
@@ -562,7 +567,7 @@
     <input
       class="search"
       type="search"
-      placeholder="Search title, artist, album, genre, label…"
+      placeholder={selectedFolder !== null ? "Search file names in this folder…" : "Search title, artist, album, genre, label…"}
       bind:value={searchInput}
     />
     {#if !performing}
@@ -616,8 +621,11 @@
         {selectedSource}
         {selectedPlaylist}
         {selectedSmart}
-        onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p), (selectedSmart = null))}
-        onselectsmart={(s, id) => ((selectedSource = s), (selectedPlaylist = null), (selectedSmart = id))}
+        {selectedFolder}
+        onselect={(s, p) => ((selectedSource = s), (selectedPlaylist = p), (selectedSmart = null), (selectedFolder = null))}
+        onselectsmart={(s, id) => ((selectedSource = s), (selectedPlaylist = null), (selectedSmart = id), (selectedFolder = null))}
+        onselectfolder={(path) => ((selectedFolder = path), (selectedPlaylist = null), (selectedSmart = null))}
+        onaddpaths={(paths, asPlaylists, into) => void addPaths(paths, asPlaylists, into)}
         onremove={remove}
         onaddmusic={addMusic}
         oncollapse={() => setCollapsed(true)}
@@ -635,7 +643,17 @@
       ></div>
     </div>
     <section>
-      {#if nothingYet}
+      {#if selectedFolder !== null}
+        <FolderTable
+          path={selectedFolder}
+          own={sources.find((s) => s.kind === "opencrate")?.id ?? null}
+          {search}
+          {revision}
+          onopen={(path) => ((selectedFolder = path), (searchInput = ""), (search = ""))}
+          onclose={() => (selectedFolder = null)}
+          onadd={addPaths}
+        />
+      {:else if nothingYet}
         <div class="welcome">
           <h2>Welcome to OpenCrate</h2>
           <p>

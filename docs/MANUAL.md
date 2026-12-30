@@ -228,6 +228,27 @@ that in Settings → General.
   OpenCrate playlist are copied with their details, not their cues and
   grids. Sending OpenCrate's tracks on to Rekordbox, Engine DJ or a USB
   stick comes next.
+- **Folders:** the folders on your computer (or an external drive) that your
+  music is in, so you don't have to drag files in from Finder or Explorer.
+  Click **+** next to **Folders** in the sidebar to add one or more. Click a
+  folder to see what's in it: its folders first (double-click to open one),
+  then its songs with their tags. The path above the list takes you back up,
+  a click on a column header sorts, and the **search** box finds files and
+  folders by name, in the folders inside too. A **✓** marks the songs that are
+  already in OpenCrate's library.
+  **Drag** songs or folders onto one of OpenCrate's own playlists, or select
+  them and choose **Add to playlist** (above the list, or in the right-click
+  menu; **New playlist…** makes one). A folder adds everything inside it.
+  Songs that weren't in OpenCrate's library yet are added to it. Dropped on the
+  OpenCrate library itself, songs are only added to the library, and a folder
+  also becomes a playlist. Playlists of Rekordbox and Engine DJ don't take
+  files from here. Double-click a song with a ✓ to play it; add other songs to
+  OpenCrate first.
+  The **×** (or right-click → **Remove from this list**) takes a folder off the
+  list; the folder and its music stay on your disk, and songs you added stay
+  in OpenCrate. A folder on a drive that isn't connected is shown in italics
+  until the drive is back. Songs that are only in the cloud (iCloud, Dropbox)
+  are listed without their tags, because reading them would download the file.
 - **Devices:** a plugged-in USB stick with a Rekordbox export or an Engine
   DJ library shows under **Devices** in the sidebar, with its free space
   and an **⏏** button to eject it. Browse its libraries like any other.

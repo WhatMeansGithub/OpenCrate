@@ -7,11 +7,13 @@ import { loadInto } from "./playback.svelte";
 export function deckDrop(node: HTMLElement, deck: number) {
   let current = deck;
   const zone = dropZone(node, {
-    accepts: (p) => p.kind === "tracks",
+    // A file from the folder browser only once it is a song in OpenCrate.
+    accepts: (p) => p.kind === "tracks" || (p.kind === "files" && p.id !== null),
     over: () => node.classList.add("drop-hover"),
     leave: () => node.classList.remove("drop-hover"),
     drop: (p) => {
-      if (p.kind === "tracks" && Number.isFinite(p.id) && p.id > 0) loadInto(current, p.id);
+      const id = p.kind === "tracks" || p.kind === "files" ? p.id : null;
+      if (id !== null && Number.isFinite(id) && id > 0) loadInto(current, id);
     },
   });
   return {

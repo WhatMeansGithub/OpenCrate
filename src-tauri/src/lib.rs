@@ -223,6 +223,12 @@ pub fn run() {
             features::smart::smart_delete,
             features::smart::smart_count,
             features::smart::smart_values,
+            // music folders
+            features::folders::folders_list,
+            features::folders::folders_add,
+            features::folders::folders_remove,
+            features::folders::folders_browse,
+            features::folders::folders_tags,
             // analysis
             features::versions::versions_song,
             features::versions::versions_choose,

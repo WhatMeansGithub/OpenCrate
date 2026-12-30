@@ -20,7 +20,7 @@ use crate::model::Track;
 /// File types OpenCrate adds (those DJ players play).
 pub const EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac"];
 
-fn is_music(path: &Path) -> bool {
+pub(crate) fn is_music(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
@@ -105,7 +105,7 @@ pub fn groups(picked: &[PathBuf], folders_as_playlists: bool) -> Vec<Group> {
 }
 
 /// "MP3 File" etc., as the other readers name them.
-fn kind_name(path: &Path) -> String {
+pub(crate) fn kind_name(path: &Path) -> String {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())

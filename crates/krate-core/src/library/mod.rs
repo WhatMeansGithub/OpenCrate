@@ -15,6 +15,7 @@ use crate::model::{ParsedLibrary, PlaylistNode, SourceKind};
 use crate::{Error, Result};
 
 pub mod dupfiles;
+pub mod folders;
 mod merge;
 mod outbox;
 mod own;
