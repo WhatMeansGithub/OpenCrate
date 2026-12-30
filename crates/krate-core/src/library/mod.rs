@@ -16,7 +16,7 @@ use crate::{Error, Result};
 
 pub mod dupfiles;
 mod merge;
-mod outbox;
+pub mod outbox;
 mod own;
 mod own_import;
 mod own_relink;

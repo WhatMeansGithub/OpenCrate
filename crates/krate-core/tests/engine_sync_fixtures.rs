@@ -1697,7 +1697,7 @@ fn fitted_playlist_edits_create_what_engine_lacks() {
     let fitted = playlist_push::fit(
         &[P::AddTracks {
             path: "Made in OpenCrate / Warm up".into(),
-            locations: vec![track.clone()],
+            locations: vec![track.clone(), "/not/in/engine.mp3".into()],
         }],
         &existing,
     );
@@ -1710,7 +1710,8 @@ fn fitted_playlist_edits_create_what_engine_lacks() {
         "test",
     )
     .unwrap();
-    writer::apply_path_edits(&lib, &fitted.edits, &proof, &backups).unwrap();
+    let missing = writer::apply_path_edits(&lib, &fitted.edits, &proof, &backups).unwrap();
+    assert_eq!(missing, ["/not/in/engine.mp3"], "left out, and said so");
     check_engine_invariants(&engine_dj::database_path(&lib));
     let after = engine_dj::parse(&lib).unwrap();
     let got = after.playlists.iter().find_map(|n| match n {

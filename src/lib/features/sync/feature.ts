@@ -28,6 +28,7 @@ const sync: FeatureUI = {
           window.dispatchEvent(new Event("krate:playlists-reload"));
           window.dispatchEvent(new Event("krate:libraries-changed"));
         }
+        if (r.notes.length) flash(r.notes.join(". "), 12000);
         if (r.failed.length) flash(`Couldn't pass changes on to ${r.failed.join("; ")}`, 12000);
       } catch {
         // Nothing waiting, or the library is busy: tried again next time.

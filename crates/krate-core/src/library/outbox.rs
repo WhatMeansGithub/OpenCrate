@@ -4,9 +4,12 @@
 //! lost when the app is open or OpenCrate quits in between.
 
 use rusqlite::params;
+use serde::de::DeserializeOwned;
 
-use super::Library;
+use super::{Library, Source};
 use crate::Result;
+use crate::model::SourceKind;
+use crate::sync::LibraryRef;
 
 /// One waiting change.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,7 +18,59 @@ pub struct Waiting {
     pub payload: String,
 }
 
+/// Waiting changes, read back from their stored form.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadBack<T> {
+    /// The changes, oldest first.
+    pub items: Vec<T>,
+    /// The outbox entries `items` came from: done once those are written.
+    pub ids: Vec<i64>,
+    /// Entries that can't be read (say, from a newer OpenCrate). They were
+    /// not written, so they must stay in the outbox.
+    pub unreadable: Vec<i64>,
+}
+
+/// Read waiting changes back. Every entry holds a list of `T`. One that can't
+/// be read is reported apart, so it's never taken for written.
+pub fn read_back<T: DeserializeOwned>(waiting: &[Waiting]) -> ReadBack<T> {
+    let mut out = ReadBack {
+        items: Vec::new(),
+        ids: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    for w in waiting {
+        match serde_json::from_str::<Vec<T>>(&w.payload) {
+            Ok(items) => {
+                out.items.extend(items);
+                out.ids.push(w.id);
+            }
+            Err(_) => out.unreadable.push(w.id),
+        }
+    }
+    out
+}
+
 impl Library {
+    /// The Rekordbox and Engine DJ libraries on this computer that were taken
+    /// over (Sync → Main library), which get OpenCrate's changes. An error is
+    /// passed up: it must not look like "there are none".
+    pub fn taken_over_libraries(&mut self) -> Result<Vec<Source>> {
+        let mut out = Vec::new();
+        for s in self.sources()? {
+            if !matches!(s.kind, SourceKind::RekordboxDb | SourceKind::EngineDj) {
+                continue;
+            }
+            let reference = LibraryRef {
+                kind: s.kind.as_str().to_string(),
+                path: s.path.clone(),
+            };
+            if self.taken_over(&reference)?.is_some() {
+                out.push(s);
+            }
+        }
+        Ok(out)
+    }
+
     /// Remember a change of kind `what` ("playlist") for the library at
     /// `target_path`.
     pub fn outbox_push(
@@ -121,5 +176,56 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(lib.outbox_summary().unwrap().0, 1);
+    }
+
+    fn taken_over_engine(lib: &mut Library) {
+        lib.conn
+            .execute_batch(
+                "INSERT INTO sources (kind, name, path, imported_at) VALUES
+                    ('engine_dj', 'Engine DJ', '/engine', 0),
+                    ('rekordbox_db', 'Rekordbox', '/rb/master.db', 0);
+                 INSERT INTO sync_libraries (kind, path, taken_over_at)
+                    VALUES ('engine_dj', '/engine', datetime('now'));",
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn only_libraries_taken_over_get_changes() {
+        let mut lib = Library::open_in_memory().unwrap();
+        assert!(lib.taken_over_libraries().unwrap().is_empty());
+        taken_over_engine(&mut lib);
+        let got = lib.taken_over_libraries().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].kind, SourceKind::EngineDj);
+    }
+
+    /// Used to look like "nobody gets changes", so the edit was lost.
+    #[test]
+    fn not_being_able_to_tell_who_gets_changes_is_an_error() {
+        let mut lib = Library::open_in_memory().unwrap();
+        taken_over_engine(&mut lib);
+        lib.conn
+            .execute_batch("ALTER TABLE sync_libraries RENAME TO gone;")
+            .unwrap();
+        assert!(lib.taken_over_libraries().is_err());
+    }
+
+    /// Used to be skipped and then marked as written.
+    #[test]
+    fn a_change_that_cant_be_read_stays_waiting() {
+        let mut lib = Library::open_in_memory().unwrap();
+        for payload in ["[\"a\",\"b\"]", "{broken", "[\"c\"]"] {
+            lib.outbox_push("engine_dj", "/engine", "songs", payload)
+                .unwrap();
+        }
+        let waiting = lib.outbox_waiting("engine_dj", "/engine", "songs").unwrap();
+        let read = read_back::<String>(&waiting);
+        assert_eq!(read.items, ["a", "b", "c"]);
+        assert_eq!(read.ids, [waiting[0].id, waiting[2].id]);
+        assert_eq!(read.unreadable, [waiting[1].id]);
+        lib.outbox_done(&read.ids).unwrap();
+        let left = lib.outbox_waiting("engine_dj", "/engine", "songs").unwrap();
+        assert_eq!(left, [waiting[1].clone()]);
     }
 }

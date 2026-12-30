@@ -215,6 +215,8 @@ export interface PlaylistsSaved {
   copied: number;
   saved_in: string[];
   skipped: string[];
+  /** Parts of the edit another library couldn't take, as full sentences. */
+  notes: string[];
 }
 
 /** Edit playlists in library `sourceId` (and the others if it's the primary library). */
@@ -228,6 +230,8 @@ export interface Pushed {
   /** Libraries whose own playlist changes were taken into OpenCrate. */
   pulled: string[];
   failed: string[];
+  /** Parts of a change a library couldn't take, as full sentences. */
+  notes: string[];
 }
 
 /** Write what waits for Rekordbox / Engine DJ (their app was open) into the ones that are closed now. */

@@ -17,7 +17,8 @@ async function save(sourceId: number, edits: PathEdit[], what: string): Promise<
     let text = `${what}: saved in ${saved.saved_in.join(" and ")}`;
     if (saved.copied) text += `; ${saved.copied} file${saved.copied === 1 ? "" : "s"} copied from the stick into your import folder`;
     if (saved.skipped.length) text += `; not in ${saved.skipped.join(", ")}`;
-    flash(text, 8000);
+    if (saved.notes.length) text += `. ${saved.notes.join(". ")}`;
+    flash(text, saved.notes.length ? 12000 : 8000);
     return true;
   } catch (e) {
     flash(`${what} not saved: ${e}`, 10000);

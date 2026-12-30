@@ -14,7 +14,9 @@ use krate_core::model::SourceKind;
 use krate_core::sync::playlists::{Snapshot, snapshot as snapshot_of_library};
 use tauri::{AppHandle, Manager};
 
-use crate::push::{MIRROR, PLAYLIST_KIND, PULL, is_open, name_of, paths_of, targets};
+use crate::push::{
+    MIRROR, PLAYLIST_KIND, PULL, enqueue, is_open, name_of, paths_of, targets, try_targets,
+};
 use crate::state::*;
 
 /// A library's playlists right now (read-only).
@@ -76,6 +78,15 @@ pub fn pull_target(app: &AppHandle, t: &Source) -> bool {
         log::warn!("{name} shows no playlists; not following that into OpenCrate");
         return false;
     }
+    // Who follows OpenCrate, asked before anything changes: if that can't be
+    // told, the change is taken next time instead of stopping halfway.
+    let others = match try_targets(app) {
+        Ok(t) => t,
+        Err(e) => {
+            log::warn!("{name}'s playlist changes wait: {}", e.0);
+            return false;
+        }
+    };
     let state = app.state::<AppState>();
     let mirror = locked(&state)
         .ok()
@@ -114,19 +125,24 @@ pub fn pull_target(app: &AppHandle, t: &Source) -> bool {
         "{} playlist change(s) made in {name} taken into OpenCrate",
         applied.len()
     );
-    store(app, t, &current);
     // The other libraries follow OpenCrate: queue it for them.
-    // (`targets` takes the library lock itself: ask before holding it.)
-    let others = targets(app);
-    if let Ok(payload) = serde_json::to_string(&applied)
-        && let Ok(mut lib) = locked(&state)
-    {
-        for other in others {
-            if other.kind == t.kind && other.path == t.path {
-                continue;
-            }
-            let _ = lib.outbox_push(other.kind.as_str(), &other.path, PLAYLIST_KIND, &payload);
+    let mut queued = true;
+    for other in others {
+        if other.kind == t.kind && other.path == t.path {
+            continue;
         }
+        if let Err(e) = enqueue(app, &other, PLAYLIST_KIND, &applied) {
+            log::warn!(
+                "couldn't queue {name}'s playlist changes for {}: {}",
+                name_of(other.kind),
+                e.0
+            );
+            queued = false;
+        }
+    }
+    // Only now in step: otherwise the same changes are found again next time.
+    if queued {
+        store(app, t, &current);
     }
     true
 }

@@ -151,12 +151,39 @@ fn pass_on_added(
     new_ids: &[i64],
     into_existing: bool,
 ) -> crate::push::Pushed {
-    use krate_core::convert::PathEdit;
     let after = locations_of(app, new_ids);
     let converted: std::collections::HashMap<&String, &String> = before
         .iter()
         .filter_map(|(id, old)| after.get(id).map(|new| (old, new)))
         .collect();
+    let (songs, edits) = added_changes(groups, &converted, into_existing);
+    let queued = crate::push::queue_songs(app, &songs);
+    let mut pushed = if edits.is_empty() {
+        crate::push::flush(app)
+    } else {
+        crate::push::playlist_edits(app, &edits)
+    };
+    if let Err(e) = queued {
+        log::warn!(
+            "couldn't queue new songs for Rekordbox and Engine DJ: {}",
+            e.0
+        );
+        pushed
+            .failed
+            .push(format!("Rekordbox and Engine DJ ({})", e.0));
+    }
+    pushed
+}
+
+/// What the other libraries need to follow added songs: the songs, and the
+/// edits that put them into their playlists. `converted` is where a converted
+/// song's file is now, by where it was.
+fn added_changes(
+    groups: Vec<(Option<String>, Vec<String>)>,
+    converted: &std::collections::HashMap<&String, &String>,
+    into_existing: bool,
+) -> (Vec<String>, Vec<krate_core::convert::PathEdit>) {
+    use krate_core::convert::PathEdit;
     let mut songs = Vec::new();
     let mut edits = Vec::new();
     for (playlist, locations) in groups {
@@ -176,12 +203,7 @@ fn pass_on_added(
             edits.push(PathEdit::AddTracks { path, locations });
         }
     }
-    crate::push::queue_songs(app, &songs);
-    if edits.is_empty() {
-        crate::push::flush(app)
-    } else {
-        crate::push::playlist_edits(app, &edits)
-    }
+    (songs, edits)
 }
 
 /// If the setting is on, convert the newly added songs to the default
@@ -1172,7 +1194,7 @@ fn bring_in_from_devices(
         locked(&app.state::<AppState>())?.own_add(&tracks, None)?;
         // Ahead of the playlist change the caller passes on.
         let added: Vec<String> = tracks.iter().map(|t| t.location.clone()).collect();
-        crate::push::queue_songs(app, &added);
+        crate::push::queue_songs(app, &added)?;
         // Whoever analyses new tracks listens for this.
         let _ = app.emit("library-music-added", ());
         let locations = locations
@@ -1193,6 +1215,8 @@ pub struct PlaylistsSaved {
     /// Other libraries skipped: their app is open, or the edit doesn't fit
     /// them (e.g. they don't have that playlist).
     pub skipped: Vec<String>,
+    /// Parts of the edit another library couldn't take, as full sentences.
+    pub notes: Vec<String>,
 }
 
 /// Apply playlist edits made in OpenCrate to the library `source_id` (backed
@@ -1221,6 +1245,9 @@ pub async fn edit_playlists(
         if own.kind == SourceKind::OpenCrate {
             // OpenCrate's own database: no backup needed (one transaction,
             // all or nothing). Reaching the DJ apps is Sync's / export's job.
+            // If it can't be told who gets the change, it isn't made at all:
+            // made here only, it would never reach the others.
+            crate::push::try_targets(&app)?;
             let (edits, copied) = bring_in_from_devices(&app, edits)?;
             locked(&state)?.own_apply_path_edits(&edits)?;
             // Then on to Rekordbox and Engine DJ (taken over libraries):
@@ -1238,6 +1265,7 @@ pub async fn edit_playlists(
                 copied,
                 saved_in,
                 skipped,
+                notes: pushed.notes,
             });
         }
         let mut targets = vec![own];
@@ -1324,8 +1352,10 @@ pub async fn edit_playlists(
         // An edit made in a taken-over library's view: take it into
         // OpenCrate and on to the other library too (pulling reads what
         // changed in that library, which is this edit).
+        let mut notes = Vec::new();
         if !saved_in.is_empty() {
             let pushed = crate::push::flush(&app);
+            notes = pushed.notes;
             for n in pushed.pulled {
                 saved_in.push(format!("OpenCrate (from {n})"));
             }
@@ -1340,11 +1370,13 @@ pub async fn edit_playlists(
                     .into_iter()
                     .map(|n| format!("{n} (open; it gets the change when it closes)")),
             );
+            skipped.extend(pushed.failed);
         }
         Ok(PlaylistsSaved {
             copied: 0,
             saved_in,
             skipped,
+            notes,
         })
     })
     .await
@@ -1361,4 +1393,43 @@ pub async fn outbox_flush(app: AppHandle) -> CmdResult<crate::push::Pushed> {
 #[tauri::command]
 pub fn playlist_path(state: State<'_, AppState>, playlist_id: i64) -> CmdResult<String> {
     Ok(locked(&state)?.playlist_path(playlist_id)?)
+}
+
+#[cfg(test)]
+mod added_changes_tests {
+    use super::added_changes;
+    use krate_core::convert::PathEdit;
+    use std::collections::HashMap;
+
+    /// Files dropped onto a playlist used to reach OpenCrate only.
+    #[test]
+    fn songs_dropped_onto_a_playlist_are_passed_on_with_it() {
+        let groups = vec![(
+            Some("Sets / Warm up".to_string()),
+            vec!["/m/a.flac".to_string()],
+        )];
+        let (old, new) = ("/m/a.flac".to_string(), "/m/a.aiff".to_string());
+        let (songs, edits) = added_changes(groups, &HashMap::from([(&old, &new)]), true);
+        assert_eq!(songs, ["/m/a.aiff"]);
+        assert_eq!(
+            edits,
+            [PathEdit::AddTracks {
+                path: "Sets / Warm up".into(),
+                locations: vec!["/m/a.aiff".into()],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_folder_added_as_a_playlist_is_created_first() {
+        let groups = vec![
+            (Some("New".to_string()), vec!["/m/a.mp3".to_string()]),
+            (None, vec!["/m/b.mp3".to_string()]),
+        ];
+        let (songs, edits) = added_changes(groups, &HashMap::new(), false);
+        assert_eq!(songs, ["/m/a.mp3", "/m/b.mp3"]);
+        assert_eq!(edits.len(), 2);
+        assert!(matches!(&edits[0], PathEdit::Create { path, folder: false, .. } if path == "New"));
+        assert!(matches!(&edits[1], PathEdit::AddTracks { path, .. } if path == "New"));
+    }
 }

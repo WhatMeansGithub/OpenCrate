@@ -2020,7 +2020,9 @@ Settings are grouped in a sidebar:
   reordering) are written into Rekordbox and Engine DJ by themselves, with a
   backup of each first. If one of them is open, the change waits and is
   written when it closes (or when OpenCrate next starts); the message after
-  the edit says which. A playlist OpenCrate has and the other app doesn't is
+  the edit says which. If a change can't be written, the message says why, and
+  OpenCrate keeps it and tries again with your next change, when the app
+  closes and when OpenCrate starts. A playlist OpenCrate has and the other app doesn't is
   created there. Star ratings, track info (title, artist, genre …), cues,
   loops and beatgrids you change in OpenCrate go the same way, and wait the
   same way when the app is open. **Deleting a playlist or folder is not passed

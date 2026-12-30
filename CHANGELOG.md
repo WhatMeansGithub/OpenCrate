@@ -7,6 +7,11 @@
   on, files added to OpenCrate are also added to both libraries, together
   with the playlist they went into. If one of the apps is open, it gets them
   when you close it. Rekordbox still needs to analyse them.
+- **Playlist changes no longer go missing on the way to Rekordbox and Engine
+  DJ:** files dropped straight onto a playlist reached OpenCrate only. And when
+  a change can't be passed on for any other reason, OpenCrate now says so and
+  keeps it to try again, instead of dropping it without a word. It also tells
+  you when a playlist went across without songs the other app doesn't have.
 - **The deck's whole-track waveform shows the song's shape again:** loud songs
   looked like one solid block, even over a quiet intro.
 

@@ -462,13 +462,14 @@ pub struct MetadataUpdate {
 /// [`crate::convert::PathEdit`]) to an Engine library. Engine has no
 /// separate folders: a folder is a playlist with playlists in it. Same
 /// safety as [`apply`]: backup proof, Engine closed, one transaction,
-/// integrity check with automatic restore.
+/// integrity check with automatic restore. Returns the songs that couldn't be
+/// added to a playlist because Engine's library doesn't have them.
 pub fn apply_path_edits(
     library_dir: &Path,
     edits: &[crate::convert::PathEdit],
     proof: &BackupProof,
     backups_root: &Path,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     use crate::convert::{PathEdit as P, split_path};
     proof.covers(&Target::EngineDj {
         library_dir: library_dir.to_path_buf(),
@@ -492,6 +493,7 @@ pub fn apply_path_edits(
             .copied()
             .ok_or_else(|| Error::Unsupported(format!("Engine DJ has no playlist \"{path}\"")))
     };
+    let mut missing: Vec<String> = Vec::new();
     for e in edits {
         match e {
             P::Create { path, .. } => {
@@ -589,6 +591,11 @@ pub fn apply_path_edits(
                     .filter_map(|l| state.by_path.get(&path_key(l)).map(|&i| state.tracks[i].id))
                     .collect();
                 let wanted: Vec<i64> = if matches!(e, P::AddTracks { .. }) {
+                    for l in locations {
+                        if !state.by_path.contains_key(&path_key(l)) && !missing.contains(l) {
+                            missing.push(l.clone());
+                        }
+                    }
                     let mut w = current.clone();
                     w.extend(ids.iter().filter(|t| !current.contains(t)));
                     w
@@ -622,7 +629,7 @@ pub fn apply_path_edits(
         library_dir.display(),
         edits.len()
     );
-    Ok(())
+    Ok(missing)
 }
 
 /// Engine's saved playlists by path ("Folder / Name") → id.
