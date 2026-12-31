@@ -5,6 +5,10 @@
 ### Fixed
 - **The deck's whole-track waveform shows the song's shape again:** loud songs
   looked like one solid block, even over a quiet intro.
+- **Rating a track no longer makes the list jump:** the track list stays where
+  it was when you click a star or press 0-5. An open Rekordbox or Engine DJ
+  playlist also keeps its place and its sorting when OpenCrate reads the
+  library again, for example after you switch back to its window.
 
 ## 0.1.33
 

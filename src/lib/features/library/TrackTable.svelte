@@ -468,8 +468,14 @@
   }
   let viewportHeight = $state(600);
 
-  // Inside a playlist, default to playlist order.
+  // Inside a playlist, default to playlist order. A playlist read again
+  // (`revision`) can have a new id: it keeps the order the user chose.
+  let sortedFor: { playlist: number | null; revision: number } | null = null;
   $effect(() => {
+    const before = sortedFor;
+    sortedFor = { playlist: playlistId, revision };
+    if (before && before.playlist === playlistId) return;
+    if (before && before.playlist !== null && playlistId !== null && before.revision !== revision) return;
     sort = playlistId !== null ? "position" : "title";
     descending = false;
   });
@@ -492,7 +498,9 @@
     const q = baseQuery();
     const reread = lastRevision !== -1 && revision !== lastRevision;
     lastRevision = revision;
-    forgetSaved();
+    // Untracked: it goes through all ratings set here, so this would run
+    // again (and jump to the top) at every click on a star.
+    untrack(forgetSaved);
     generation += 1;
     loading.clear();
     if (reread) {

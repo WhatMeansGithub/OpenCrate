@@ -266,6 +266,8 @@ that in Settings → General.
   layout.
 - **Rating:** click a star to rate a track (click the same star again to
   clear it), or select a track and press **1**–**5** (**0** clears). The
+  list stays where it is; if it's sorted by rating, the track moves to its
+  new place the next time the list is read again, not while you're rating. The
   rating is saved into the library you're viewing (backed up first;
   ratings you set quickly one after another are saved together), and
   that app must be closed. Your other libraries get it when you sync, or

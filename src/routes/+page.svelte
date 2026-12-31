@@ -122,10 +122,12 @@
       const openPath = selectedPlaylist !== null ? await playlistPath(selectedPlaylist).catch(() => null) : null;
       const refreshed = await track("Checking libraries for changes…", refreshSources());
       if (refreshed.length > 0) {
-        if (selectedSource !== null && refreshed.some((r) => r.source.id === selectedSource)) {
-          selectedPlaylist = openPath ? await findPlaylist(selectedSource, openPath) : null;
-        }
+        const reread = selectedSource !== null && refreshed.some((r) => r.source.id === selectedSource) ? selectedSource : null;
+        const reopened = reread !== null && openPath ? await findPlaylist(reread, openPath) : null;
         await loadSources();
+        // Together with `revision`, so the track list sees the same playlist
+        // read again, not another one opened, and stays where it is.
+        if (reread !== null && selectedSource === reread) selectedPlaylist = reopened;
         revision += 1;
       }
     } catch (e) {
